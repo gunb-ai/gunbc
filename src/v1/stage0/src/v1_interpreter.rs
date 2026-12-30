@@ -275,517 +275,37 @@ fn lexical_base_env(caller_env: &Rc<Env>) -> Rc<Env> {
     })
 }
 
-// ── THE CHECKER'S RECORDED CALL TARGET, AND THE TIER LEDGER THAT RETIRES THE NAME SEARCH ──────
-//
-// ONE CALL, ONE ANSWER. `ExprData::ExprCall::call_semantics` carries the target the checker
-// resolved FOR THIS OCCURRENCE — the node is the key, its `occurrence_identity` says so — and
-// the Rust emitter consumes that record. `eval_call` answered the same head a second time from
-// spellings (its own ladder: lexical binding, site-relative declaration, the fold intercept,
-// the generated `lookup_eval_builtin_inner` table by spelling, then the bare `fn_nodes` slot
-// whose winner is chosen by module walk order). Two authorities, one question: the same call
-// could bind to two declarations, and which one depended on load order
-// (gunbc.recurring_failure_mode.an_unimported_bare_name_binds_differently_per_realization).
-//
-// THIS BLOCK IS THE READ, AND THE INSTRUMENT THAT POLICES WHO ANSWERS.
-// `recorded_call_semantics` is the read. The ledger underneath answers, per call site, WHICH TIER
-// answered it and whether that tier's declaration is the one the checker recorded (`same=`, compared
-// by node identity). It is what justified the deletion in this change — a tier's removal rests on an
-// observed population, each site of which the record already covered, and not on an argument about
-// what would happen — and it is what keeps the remaining ladder honest: a spelling tier that
-// survives with a non-zero count is a second answerer that has not been retired. (The tiers named
-// above are gone from the CALL ladder only: a bare name used as a VALUE still resolves by spelling in
-// `eval_var`, through `InterpContext::lookup_fn_from` — `site_resolved_fn` then the bare slot — which
-// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.)
-// The ledger is compiled only under `interp_test_witness`, and at
-// run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
-fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
-    match node.expr_data.as_ref() {
-        ExprData::ExprCall {
-            call_semantics: Some(semantics),
-            ..
-        } => Some(semantics.clone()),
-        _ => None,
-    }
-}
-
-// HOW THE SWITCH WAS MEASURED, and why no gate for it survives here.
-//
-// `eval_call` used to answer a call head a second time from spellings, and the switch to the
-// checker's recorded target was put beside it behind `GUNBC_EVAL_RECORDED_TARGET` so that a claim's
-// verdict could be compared across the switch inside ONE artifact — "the claims are unchanged" has to
-// be a statement about two runs of the same binary, not of two binaries differing in more than the
-// switch. Once the tiers below the record were deleted (this commit), the gate had nothing left to
-// fall back to: a gate on the only path left measures nothing, and an environment variable that
-// makes every recorded call refuse is a red herring, not a control. The comparison the gate was
-// standing for is now a comparison between artifacts — the ladder-only answer measured before the
-// deletion, the record-only answer measured after — and both passes are cited in the pull request
-// with the artifact each ran.
-
-/// WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO, in the two forms the ladder can execute.
-///
-/// `SourceDeclarationCall{owner_module_path, decl_name}` selects the QUALIFIED slot — every
-/// authored top-level declaration is written into `fn_nodes` under its `module.name` key beside
-/// its bare one — so the pair picks a BODY and no spelling picks a winner. That is the whole
-/// difference from the tier this read replaces.
-///
-/// `RuntimePrimitiveCall{primitive_name, projected_from}` names a runtime OPERATION, and the
-/// ladder dispatches it by the RECORDED name: the generated table's arms stay reachable, but only
-/// through what the checker wrote on this occurrence, never through the head's spelling. Which arm
-/// runs is then the checker's answer and not a property of how the call was written.
-///
-/// The record's other arms name nothing to execute, and each is named apart in the ledger rather
-/// than folded into "no record": `LocallyBoundCall` is a lexical binding, which the binding tier
-/// answers and must keep answering (the nearest-first law at `v2.test.claim.local_binding_shadow`,
-/// whose 3x2 grid is what the two-variant gate there measures); `CallableTargetUndetermined` is the
-/// checker saying it could not set the target. A pair that has left the prepared closure is `None`
-/// too, and STAYS `None`: the checker resolved it in a scope this run does not carry, and answering
-/// that from a spelling is the defect this node retires, not a second opinion to try.
-#[derive(Default)]
-struct RecordedRead {
-    /// The declaration to execute, when the record names one that is in the prepared closure.
-    declaration: Option<Rc<Node>>,
-    /// The runtime operation to dispatch: (the recorded primitive name, is it projected).
-    primitive: Option<(String, bool)>,
-    /// For a projected primitive: the declaration it is projected FROM, which is what executes
-    /// when the operation has no host realization.
-    projected_declaration: Option<Rc<Node>>,
-}
-
-fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
-    use crate::v1_std_core::{CallSemantics, CallTargetIdentity};
-    let Some(semantics) = recorded_call_semantics(node) else {
-        return RecordedRead::default();
-    };
-    let target = match semantics.as_ref() {
-        CallSemantics::PlainCallSemantics { target }
-        | CallSemantics::ResolvedDirectCallSemantics { target, .. }
-        | CallSemantics::LookupCallSemantics { target } => target.clone(),
-        // `FunctionValueCallSemantics` carries no target to execute, and it is the checker saying
-        // the head is a value in hand: the binding tier is the answer, not a declaration.
-        CallSemantics::FunctionValueCallSemantics => return RecordedRead::default(),
-    };
-    match target.as_ref() {
-        CallTargetIdentity::SourceDeclarationCall {
-            owner_module_path,
-            decl_name,
-        } => RecordedRead {
-            declaration: ctx
-                .indexes
-                .recorded_target_fn(owner_module_path.as_str(), decl_name.as_str())
-                .cloned(),
-            primitive: None,
-            projected_declaration: None,
-        },
-        CallTargetIdentity::RuntimePrimitiveCall {
-            primitive_name,
-            projected_from,
-        } => RecordedRead {
-            declaration: None,
-            primitive: Some((primitive_name.clone(), projected_from.is_some())),
-            // THE DECLARATION THE OPERATION IS PROJECTED FROM, resolved by the pair the record
-            // carries. 900 of the native seven's distinct call sites are this arm — `length`,
-            // `empty_map`, ... recorded as `runtime_primitive(length projected_from
-            // std.algebra.length)` — and the ladder was executing the projected declaration for
-            // every one of them, reached by spelling through the tier deleted here. The record
-            // names that declaration directly, so the realization is tried by recorded name and the
-            // declaration it is projected from executes when the realization is absent.
-            projected_declaration: projected_from.as_ref().and_then(|from| {
-                ctx.indexes
-                    .recorded_target_fn(from.owner_module_path.as_str(), from.decl_name.as_str())
-                    .cloned()
-            }),
-        },
-        CallTargetIdentity::LocallyBoundCall { .. }
-        | CallTargetIdentity::CallableTargetUndetermined => RecordedRead::default(),
-    }
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn call_tier_trace_path() -> Option<&'static str> {
-    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| {
-        std::env::var("GUNBC_CALL_TARGET_TRACE")
-            .ok()
-            .filter(|path| !path.is_empty())
-    })
-    .as_deref()
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-thread_local! {
-    /// THE LEDGER, and the set of lines already written. One line per distinct
-    /// (site, head, recorded target, tier) rather than one per call: a fold that evaluates
-    /// `map` ten thousand times is one fact about a call site, and an unbounded ledger is a
-    /// measurement that changes what it measures.
-    static CALL_TIER_LEDGER: std::cell::RefCell<
-        Option<(std::fs::File, std::collections::HashSet<(usize, &'static str)>)>,
-    > = const { std::cell::RefCell::new(None) };
-}
-
-/// HAS THIS CALL SITE ALREADY BEEN LEDGERED UNDER THIS TIER. The key is the call node's identity and
-/// the tier label -- both cheap to get, the node pointer because the occurrence IS the node, the tier
-/// because the ladder's branch is a comparison and not a rendering -- so a call site reached a
-/// thousand times by a fold pays the span rendering, the recorded-target label and the line format
-/// ONCE. Without this the census is a per-call source scan, and the native seven's claims run ten
-/// times slower under `GUNBC_CALL_TARGET_TRACE` than without it: a measurement that changes what it
-/// measures by an order of magnitude is not a measurement.
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn call_tier_is_new(node: &Rc<Node>, tier: &'static str) -> bool {
-    let key = (Rc::as_ptr(node) as usize, tier);
-    CALL_TIER_LEDGER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            let opened = call_tier_trace_path().and_then(|path| {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)
-                    .ok()
-            });
-            let Some(file) = opened else { return false };
-            *slot = Some((file, std::collections::HashSet::new()));
-        }
-        let Some((_, seen)) = slot.as_mut() else {
-            return false;
-        };
-        seen.insert(key)
-    })
-}
-
-/// WHAT THE CHECKER SAID ABOUT THIS SITE, in the ledger's words. `not_recorded` and
-/// `undetermined` are named apart on purpose: the first is a call the elaboration never
-/// reached, the second a call it reached and could not settle. They retire differently.
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn recorded_target_label(node: &Rc<Node>) -> String {
-    use crate::v1_std_core::{CallSemantics, CallTargetIdentity};
-    match recorded_call_semantics(node).as_deref() {
-        None => "not_recorded".to_string(),
-        Some(CallSemantics::FunctionValueCallSemantics) => "function_value".to_string(),
-        Some(
-            CallSemantics::PlainCallSemantics { target }
-            | CallSemantics::ResolvedDirectCallSemantics { target, .. }
-            | CallSemantics::LookupCallSemantics { target },
-        ) => match target.as_ref() {
-            CallTargetIdentity::SourceDeclarationCall {
-                owner_module_path,
-                decl_name,
-            } => format!("source_declaration({owner_module_path}.{decl_name})"),
-            CallTargetIdentity::RuntimePrimitiveCall {
-                primitive_name,
-                projected_from,
-            } => match projected_from {
-                Some(from) => format!(
-                    "runtime_primitive({primitive_name} projected_from {}.{})",
-                    from.owner_module_path, from.decl_name
-                ),
-                None => format!("runtime_primitive({primitive_name})"),
-            },
-            CallTargetIdentity::LocallyBoundCall { name } => format!("locally_bound({name})"),
-            CallTargetIdentity::CallableTargetUndetermined => "undetermined".to_string(),
-        },
-    }
-}
-
-/// WHETHER THE DECLARATION A TIER ANSWERS WITH IS THE ONE THE CHECKER RECORDED FOR THE OCCURRENCE.
-///
-/// Compared by NODE IDENTITY, not by the label a module path prints: two routes can name the same
-/// declaration through different strings (the record names the declaring module, the file map names
-/// the file's module) and a label comparison would report that as a disagreement when the call
-/// executes the same body either way. `no` is the STOP condition the node names — a tier answering
-/// something the checker never saw.
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn same_declaration(tier_answer: Option<&Rc<Node>>, recorded: Option<&Rc<Node>>) -> &'static str {
-    match (tier_answer, recorded) {
-        (Some(tier), Some(record)) if Rc::ptr_eq(tier, record) => "yes",
-        (Some(_), Some(_)) => "no",
-        _ => "n/a",
-    }
-}
-
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn record_call_tier(
-    ctx: &InterpContext,
-    node: &Rc<Node>,
-    head: &str,
-    tier: &str,
-    answer: &str,
-    same: &str,
-) {
-    use std::io::Write;
-    if call_tier_trace_path().is_none() {
-        return;
-    }
-    let site = crate::v1_std_core::render_span_location(node.span.clone(), ctx.si());
-    let recorded = recorded_target_label(node);
-    CALL_TIER_LEDGER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let Some((file, _)) = slot.as_mut() else {
-            return;
-        };
-        let line = format!(
-            "{site}\thead={head}\trecorded={recorded}\ttier={tier}\tanswer={answer}\tsame={same}\n"
-        );
-        let _ = file.write_all(line.as_bytes());
-    });
-}
-
-/// ONE CALL SITE, AS THE LADDER SAW IT. The fields are the ledger's own columns: the rendered site,
-/// the head, what the checker recorded on the occurrence (`recorded_target_label`, the same rendering
-/// the ledger writes), which tier answered it (`census_call_tier`, the same function the ledger
-/// consults), and whether that tier's answer is the node the record names.
+// The seam control records completed host calls and attempts to dispatch by spelling.
+// It must see the node that ran. Other copies in a prepared module can lack the record.
 #[cfg(test)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CapturedCallRow {
-    pub site: String,
-    pub head: String,
-    pub recorded: String,
-    pub tier: &'static str,
-    pub same: String,
+#[derive(Debug)]
+struct CapturedCallRow {
+    site: String,
+    head: String,
+    served: Option<Rc<crate::v1_std_core::CallTargetIdentity>>,
 }
 
 #[cfg(test)]
 thread_local! {
-    /// THE SAME FACTS, IN MEMORY, FOR ONE ARMED CONTROL AT A TIME.
-    ///
-    /// The file ledger answers "which tier answered this corpus", and a carrier test wants that fact
-    /// at ONE site. Reading a tree instead is not the same fact: `call_semantics` is an `Rc<ExprData>`
-    /// written when the node is BUILT, and the prepared closure carries several copies of one module's
-    /// source. Measured on the bare-seam fixture, a walk of the typed module and of the qualified slot
-    /// finds its two calls with `not_recorded` on each, while `eval_call`, standing on the copy it
-    /// executes, reads a `RuntimePrimitiveCall` there. So a control that means to assert what a call
-    /// was answered FROM asks the ladder, and the ladder answers from the occurrence it is evaluating.
-    /// Arming is per thread, and the whole capture is compiled only under `cfg(test)`: the release
-    /// build the fleet ships (its features come from `ci_release_build.dag`
-    /// `ci_release_features`, which enables `interp_test_witness`) does not contain it. No `.dag`
-    /// witness reads these rows -- the file ledger, gated by the feature, answers the corpus
-    /// question; these rows answer ONE site for a carrier test, and only a carrier test asks.
-    static CAPTURED_CALL_ROWS: std::cell::RefCell<
-        Option<(Vec<CapturedCallRow>, std::collections::HashSet<usize>, usize)>,
-    > = const { std::cell::RefCell::new(None) };
-}
-
-/// ARM THE CAPTURE. A control calls this on its own thread immediately before it evaluates, and
-/// reads the rows back with `captured_call_rows` after. Rows are deduplicated by call-site identity,
-/// as the file ledger is, so a fold that reaches one site a thousand times yields one row.
-#[cfg(test)]
-pub(crate) fn arm_call_row_capture() {
-    CAPTURED_CALL_ROWS.with(|cell| {
-        *cell.borrow_mut() = Some((Vec::new(), std::collections::HashSet::new(), 0));
-    });
-}
-
-/// HOW MANY CALLS REACHED THE LADDER SINCE THE CAPTURE WAS ARMED. Kept beside the rows because
-/// "no rows" has two very different meanings: the ladder ran and wrote nothing (the capture is
-/// broken), or nothing reached the ladder at all (the calls are answered above it, which is a fact
-/// about the program and not about the control).
-#[cfg(test)]
-pub(crate) fn captured_call_ladder_visits() -> usize {
-    CAPTURED_CALL_ROWS.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .map(|(_, _, visits)| *visits)
-            .unwrap_or(0)
-    })
-}
-
-#[cfg(test)]
-fn capture_rows_armed() -> bool {
-    CAPTURED_CALL_ROWS.with(|cell| cell.borrow().is_some())
-}
-
-#[cfg(test)]
-pub(crate) fn captured_call_rows() -> Vec<CapturedCallRow> {
-    CAPTURED_CALL_ROWS.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .map(|(rows, _, _)| rows.clone())
-            .unwrap_or_default()
-    })
+    static CAPTURED_CALL_ROWS: std::cell::RefCell<Option<Vec<CapturedCallRow>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]
 fn capture_call_row(
-    ctx: &InterpContext,
-    node: &Rc<Node>,
+    node: &Node,
     head: &str,
-    tier: &'static str,
-    same: &str,
+    served: Option<&Rc<crate::v1_std_core::CallTargetIdentity>>,
 ) {
-    let site = crate::v1_std_core::render_span_location(node.span.clone(), ctx.si());
-    let recorded = recorded_target_label(node);
-    CAPTURED_CALL_ROWS.with(|cell| {
-        if let Some((rows, seen, _)) = cell.borrow_mut().as_mut() {
-            if seen.insert(Rc::as_ptr(node) as usize) {
-                rows.push(CapturedCallRow {
-                    site,
-                    head: head.to_string(),
-                    recorded,
-                    tier,
-                    same: same.to_string(),
-                });
-            }
+    CAPTURED_CALL_ROWS.with(|slot| {
+        if let Some(rows) = slot.borrow_mut().as_mut() {
+            rows.push(CapturedCallRow {
+                site: node.span.file.to_string(),
+                head: head.to_string(),
+                served: served.cloned(),
+            });
         }
     });
-}
-
-/// The declaration selected by this tier, identified by its source file's module and name.
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
-    match ctx.indexes.file_module_paths.get(node.span.file.as_str()) {
-        Some(owner) => format!("{owner}.{}", node.name),
-        None => format!("<no-module:{}.{}>", node.span.file, node.name),
-    }
-}
-
-/// THE NAME SEARCH THIS NODE DID NOT CUT, COUNTED.
-///
-/// `eval_call` no longer reaches the site-relative reading or the bare-name `fn_nodes` slot — that is
-/// this node's deletion — but `eval_var` still asks `InterpContext::lookup_fn_from` for every bare
-/// name that is not a bound variable: a function taken as a VALUE, and a `data` item. Its two rungs
-/// are the two tiers the call ladder lost, so they are alive, answering by spelling, on a path this
-/// PR does not touch. Counted here rather than left to a reading of the code: the same ledger, the
-/// same `GUNBC_CALL_TARGET_TRACE` switch, tiers `value_ref_qualified_key` (a dotted reference reads
-/// the qualified key directly), `value_ref_site_resolved` (the site file's own module, then what its
-/// import line names), `value_ref_bare_slot` (the slot load order fills) and `value_ref_unbound`.
-///
-/// `recorded=` prints `not_recorded` for every one of these and `same=` prints `n/a`, and that is a
-/// fact about the record rather than a gap in the census: `CallTargetIdentity`
-/// (`v1_std_core::CallTargetIdentity`) records CALL targets, and a reference used as a value carries
-/// no `CallSemantics` at all. Nothing in the record can agree or disagree with a value reference, so
-/// the surviving population is reported as a count of sites per rung and the comparison is the
-/// follow-up node's subject, not this one's.
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn census_value_reference(
-    ctx: &InterpContext,
-    node: &Rc<Node>,
-    name: &str,
-    answered: Option<&Rc<Node>>,
-) {
-    if call_tier_trace_path().is_none() {
-        return;
-    }
-    let site_file = node.span.file.as_str();
-    let tier = if name.contains('.') {
-        "value_ref_qualified_key"
-    } else if ctx.indexes.site_resolved_fn(site_file, name).is_some() {
-        "value_ref_site_resolved"
-    } else if ctx.indexes.fn_nodes.get(name).is_some() {
-        "value_ref_bare_slot"
-    } else {
-        "value_ref_unbound"
-    };
-    if !call_tier_is_new(node, tier) {
-        return;
-    }
-    let answer = match answered {
-        Some(declaration) => census_answer_identity(ctx, declaration),
-        None => String::new(),
-    };
-    record_call_tier(ctx, node, name, tier, &answer, "n/a");
-}
-
-/// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same functions
-/// the surviving rungs use. It answers which tier WOULD serve this call, without serving it: a
-/// census that dispatches is a census that changes the thing it counts. The order is the whole
-/// content of the measurement — a site the by-spelling intercept could answer but that the record
-/// answers first is NOT in the intercept's population, which is the difference between retiring an
-/// arm and breaking a claim. `same=` on each line is the STOP condition the node names, measured on
-/// the site rather than argued: a tier answering a declaration the checker did not record for that
-/// occurrence.
-#[cfg(any(test, feature = "interp_test_witness"))]
-fn census_call_tier(
-    ctx: &InterpContext,
-    env: &Rc<Env>,
-    head: &str,
-    keyed_declaration: Option<&Rc<Node>>,
-    recorded: &RecordedRead,
-    want_detail: bool,
-) -> (&'static str, String, String) {
-    // The tier label is a comparison; the answer and `same` are renderings. The census asks for the
-    // label on every call and pays for the renderings only once per (site, tier) -- see
-    // `call_tier_is_new`.
-    let label = |node: &Rc<Node>| {
-        if want_detail {
-            census_answer_identity(ctx, node)
-        } else {
-            String::new()
-        }
-    };
-    // THE LADDER AS `eval_call` NOW RUNS IT: the demand share's keyed declaration, the checker's
-    // recorded target, the lexical binding, the recorded runtime operation, the by-spelling intercept
-    // that is another node's subject, refusal. The tiers it no longer probes are the ones this node
-    // deleted — the site-relative reading, the generated table reached by the head's spelling, and
-    // the bare-name slot — and a census that still probed them would describe a ladder that does not
-    // exist. Their populations are in the ledger written by the pre-deletion artifact.
-    if let Some(declaration) = keyed_declaration {
-        return (
-            "demand_share_keyed_declaration",
-            label(declaration),
-            same_declaration(Some(declaration), recorded.declaration.as_ref()).to_string(),
-        );
-    }
-    if let Some(declaration) = &recorded.declaration {
-        return (
-            "served_recorded_target",
-            label(declaration),
-            "yes".to_string(), // the tier IS the record's node
-        );
-    }
-    match env.lookup(ctx.sym(head)) {
-        Some(Value::Closure { .. }) => {
-            return ("lexical_binding_closure", String::new(), "n/a".to_string());
-        }
-        Some(Value::Fn { node: bound }) => {
-            return (
-                "lexical_binding_fn_value",
-                label(bound),
-                same_declaration(Some(bound), recorded.declaration.as_ref()).to_string(),
-            );
-        }
-        _ => {}
-    }
-    if let Some((primitive_name, projected)) = &recorded.primitive {
-        if *projected {
-            // A PROJECTED PRIMITIVE: the host realization is tried first, and the census cannot know
-            // whether this host has it. When it does not, what executes is the declaration the record
-            // says the operation is projected from, named after the `|` in the answer field. `same`
-            // is n/a because the record names no declaration for the call itself — the projected pair
-            // IS the record's own words, not a second opinion to compare it with.
-            return (
-                "recorded_primitive_projected",
-                match (&recorded.projected_declaration, want_detail) {
-                    (Some(node), true) => {
-                        format!("{primitive_name} | {}", census_answer_identity(ctx, node))
-                    }
-                    (None, true) => {
-                        format!("{primitive_name} | <projected declaration not in closure>")
-                    }
-                    _ => String::new(),
-                },
-                "n/a".to_string(),
-            );
-        }
-        return (
-            "served_recorded_primitive",
-            if want_detail {
-                format!("runtime_primitive({primitive_name})")
-            } else {
-                String::new()
-            },
-            "n/a".to_string(),
-        );
-    }
-    if crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(head).is_some() {
-        // A SPELLING TIER, and the last one standing: which arm runs is chosen by the head's
-        // spelling. Its population is what the node's handback is asked to show empty, and the
-        // census names it apart so a reader can count it rather than take the claim on faith.
-        return (
-            "native_intercept_by_spelling",
-            String::new(),
-            "n/a".to_string(),
-        );
-    }
-    ("refuse_unbound", String::new(), "n/a".to_string())
 }
 
 fn with_active_ctx<R>(ctx: &InterpContext, f: impl FnOnce() -> R) -> R {
@@ -6225,8 +5745,8 @@ pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
 //     `all_algebra_field_templates`), which is a function of its operands by what an algebra is;
 //   - a method: algebra method semantics.
 // A call of a function value or a local binding, a function or service referenced as a value, an
-// unresolved callee and every other primitive withhold the row, and the trace names the first such
-// operation. Withholding can only miss a share. What DID observe on one execution is still checked:
+// unresolved callee and every other primitive withhold the row. The reach memo retains the
+// first reason. What DID observe on one execution is still checked:
 // the service dispatch and the `observed_*` measurement seams advance the effect counter, and a
 // value whose production advanced it is not stored.
 //
@@ -6239,11 +5759,13 @@ pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
 #[derive(Clone)]
 struct DemandShareSite {
     key: Rc<str>,
+    #[cfg(test)]
     producer: Rc<str>,
     // The declaration this site executes.
     declaration: Rc<Node>,
 }
 
+#[cfg(test)]
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DemandShareProducerCounts {
     /// Productions whose value was stored for later demands of the same key.
@@ -6263,10 +5785,6 @@ pub(crate) struct DemandShare {
     // share, never serve one.
     rows: Vec<Rc<crate::v1_compiler_infer_demand_key::DemandKeyRow>>,
     keyed_modules: std::collections::HashSet<String>,
-    key_build_nanos: u128,
-    admitted: u64,
-    // Withheld rows by the first operation whose purity has no evidence.
-    withheld: std::collections::BTreeMap<Rc<str>, u64>,
     // The reach verdict of each declaration decided so far: `None` is pure.
     reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     // The primitives with evidence of purity, built on first use.
@@ -6276,9 +5794,11 @@ pub(crate) struct DemandShare {
     // Per root.
     root_open: bool,
     values: HashMap<Rc<str>, Value>,
+    #[cfg(test)]
     producers: HashMap<Rc<str>, DemandShareProducerCounts>,
-    traced_producer: Option<Rc<str>>,
+    #[cfg(test)]
     traced_node: Option<usize>,
+    #[cfg(test)]
     traced_body_entries: u64,
 }
 
@@ -6509,10 +6029,6 @@ fn data_value_reach_is_pure(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -
     verdict.is_none()
 }
 
-fn demand_share_trace() -> Option<String> {
-    std::env::var("GUNBC_DEMAND_SHARE_TRACE").ok()
-}
-
 fn demand_share_key_module(ctx: &InterpContext, file: &str) {
     let Some(module_path) = ctx.indexes.file_module_paths.get(file).cloned() else {
         return;
@@ -6525,7 +6041,6 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
     {
         return;
     }
-    let started = Instant::now();
     let (mut reach, pure_operations) = {
         let mut share = ctx.demand_share.borrow_mut();
         let pure_operations = share
@@ -6536,8 +6051,6 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
     };
     let mut sites: Vec<(usize, Option<DemandShareSite>)> = Vec::new();
     let mut rows = Vec::new();
-    let mut admitted = 0u64;
-    let mut withheld: Vec<Rc<str>> = Vec::new();
     if let Some(module) = ctx.typed_module_for_authored_path(&module_path) {
         for row in crate::v1_compiler_infer_demand_key::demand_key_rows_of_module(module).iter() {
             let site = match row.target.as_ref() {
@@ -6546,33 +6059,20 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
                     decl_name,
                 } => {
                     let producer = format!("{owner_module_path}.{decl_name}");
-                    match demand_share_reach(ctx, &producer, &pure_operations, &mut reach) {
-                        Some(reason) => {
-                            withheld.push(reason);
-                            None
-                        }
-                        None => match ctx.lookup_fn_node(&producer) {
-                            Some(declaration) => Some(DemandShareSite {
+                    if demand_share_reach(ctx, &producer, &pure_operations, &mut reach).is_some() {
+                        None
+                    } else {
+                        ctx.lookup_fn_node(&producer)
+                            .map(|declaration| DemandShareSite {
                                 key: Rc::from(row.key.as_str()),
-                                producer: Rc::from(producer.as_str()),
+                                #[cfg(test)]
+                                producer: Rc::from(producer),
                                 declaration,
-                            }),
-                            None => {
-                                withheld
-                                    .push(format!("{producer} is not a function in scope").into());
-                                None
-                            }
-                        },
+                            })
                     }
                 }
-                _ => {
-                    withheld.push("a row whose target is not a source declaration".into());
-                    None
-                }
+                _ => None,
             };
-            if site.is_some() {
-                admitted += 1;
-            }
             sites.push((Rc::as_ptr(&row.call) as usize, site));
             rows.push(row.clone());
         }
@@ -6582,13 +6082,9 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
     share.keyed_modules.insert(module_path);
     share.by_call.extend(sites);
     share.rows.extend(rows);
-    share.key_build_nanos += started.elapsed().as_nanos();
-    share.admitted += admitted;
-    for reason in withheld {
-        *share.withheld.entry(reason).or_default() += 1;
-    }
 }
 
+#[cfg(test)]
 /// Count one entry into the traced producer's body. Called where a declaration's body is
 /// evaluated, after every provider that could have answered instead.
 fn demand_share_note_body_entry(ctx: &InterpContext, fn_node: &Rc<Node>) {
@@ -6608,36 +6104,31 @@ fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<DemandShare
     share.by_call.entry(ptr).or_insert(None).clone()
 }
 
-/// One root of evaluation: a claim. Entering resets the demand share's per-root counts; leaving,
-/// on success, refusal or unwind, releases every value the share and the eval-frame memo stored.
+/// Values live for one entry evaluation, including when it refuses or unwinds.
 pub struct DemandShareRoot<'a> {
     ctx: &'a InterpContext,
-    label: String,
 }
 
 impl<'a> DemandShareRoot<'a> {
-    pub fn enter(ctx: &'a InterpContext, label: &str) -> Self {
-        let traced = demand_share_trace().filter(|t| t.contains('.'));
-        Self::enter_tracing(ctx, label, traced.as_deref())
-    }
-
-    /// Enter a root whose producer `traced` (`owner.decl`) has its body entries counted.
-    fn enter_tracing(ctx: &'a InterpContext, label: &str, traced: Option<&str>) -> Self {
+    pub fn enter(ctx: &'a InterpContext) -> Self {
         let mut share = ctx.demand_share.borrow_mut();
         share.root_open = true;
         share.values.clear();
-        share.producers.clear();
-        share.traced_producer = traced.map(Rc::from);
-        share.traced_node = share
-            .traced_producer
-            .as_deref()
-            .and_then(|t| ctx.lookup_fn_node(t))
-            .map(|node| Rc::as_ptr(&node) as usize);
-        share.traced_body_entries = 0;
-        DemandShareRoot {
-            ctx,
-            label: label.to_string(),
+        #[cfg(test)]
+        {
+            share.producers.clear();
+            share.traced_node = None;
+            share.traced_body_entries = 0;
         }
+        Self { ctx }
+    }
+
+    #[cfg(test)]
+    fn enter_tracing(ctx: &'a InterpContext, producer: &str) -> Self {
+        let root = Self::enter(ctx);
+        let node = ctx.lookup_fn_node(producer).expect("traced producer");
+        ctx.demand_share.borrow_mut().traced_node = Some(Rc::as_ptr(&node) as usize);
+        root
     }
 }
 
@@ -6646,41 +6137,6 @@ impl Drop for DemandShareRoot<'_> {
         let Ok(mut share) = self.ctx.demand_share.try_borrow_mut() else {
             return;
         };
-        if demand_share_trace().is_some() {
-            let served: u64 = share.producers.values().map(|c| c.served).sum();
-            let produced: u64 = share.producers.values().map(|c| c.produced).sum();
-            let observed: u64 = share.producers.values().map(|c| c.observed).sum();
-            let withheld: u64 = share.withheld.values().sum();
-            eprintln!(
-                "demand-share root={} modules_keyed={} key_build_ms={} sites_admitted={} \
-                 sites_withheld={} produced={} served={} observed={}",
-                self.label,
-                share.keyed_modules.len(),
-                share.key_build_nanos / 1_000_000,
-                share.admitted,
-                withheld,
-                produced,
-                served,
-                observed
-            );
-            let mut reasons: Vec<(&Rc<str>, &u64)> = share.withheld.iter().collect();
-            reasons.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-            for (reason, sites) in reasons.into_iter().take(12) {
-                eprintln!("demand-share withheld sites={sites} first_unvouched={reason}");
-            }
-            if let Some(traced) = share.traced_producer.clone() {
-                let counts = share.producers.get(&traced).copied().unwrap_or_default();
-                eprintln!(
-                    "demand-share root={} producer={} body_entries={} share_fills={} share_hits={} observed={}",
-                    self.label,
-                    traced,
-                    share.traced_body_entries,
-                    counts.produced,
-                    counts.served,
-                    counts.observed
-                );
-            }
-        }
         share.root_open = false;
         share.values.clear();
         drop(share);
@@ -7908,7 +7364,7 @@ impl InterpContext {
 
 #[cfg(feature = "interp_test_witness")]
 mod entry_sequence {
-    use super::{census_answer_identity, InterpContext, Node, Rc};
+    use super::{InterpContext, Node, Rc};
     use std::cell::Cell;
 
     thread_local! {
@@ -7934,10 +7390,13 @@ mod entry_sequence {
 
     pub(super) fn declaration(ctx: &InterpContext, node: &Rc<Node>, event: &str) {
         if ACTIVE.get() {
-            eprintln!(
-                "[eval-sequence] {event} {}",
-                census_answer_identity(ctx, node)
-            );
+            match ctx.indexes.file_module_paths.get(node.span.file.as_str()) {
+                Some(owner) => eprintln!("[eval-sequence] {event} {owner}.{}", node.name),
+                None => eprintln!(
+                    "[eval-sequence] {event} <no-module:{}.{}>",
+                    node.span.file, node.name
+                ),
+            }
         }
     }
 
@@ -7969,7 +7428,7 @@ pub fn evaluate_entry(
     entry_fn: &str,
     args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
-    let _root = DemandShareRoot::enter(ctx, entry_fn);
+    let _root = DemandShareRoot::enter(ctx);
     run_in_context_with_args(ctx, entry_fn, args)
 }
 
@@ -8774,6 +8233,7 @@ fn call_function_inner(
 
     #[cfg(feature = "interp_test_witness")]
     entry_sequence::declaration(ctx, fn_node, "enter");
+    #[cfg(test)]
     demand_share_note_body_entry(ctx, fn_node);
     // The fn body's final expression is a tail position (TAIL FRAME REUSE).
     let body_result = eval_tail_expr(body, &call_env, ctx);
@@ -9463,15 +8923,7 @@ fn eval_var(
     // in hash-seed order, so a `data` reference could be classified by a same-spelled `fn` in
     // another module and evaluate as `Value::Fn` on some runs and not others.
     let name = ctx.resolve(sym);
-    let value_reference = ctx.lookup_fn_from(&name, node.span.file.as_str());
-    // Counted, not changed: the two rungs below the record still answer a value reference. See
-    // `census_value_reference` for what the ledger says about them and why `same=` is `n/a` there.
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    let value_reference = {
-        census_value_reference(ctx, node, &name, value_reference);
-        value_reference
-    };
-    if let Some(fn_node) = value_reference {
+    if let Some(fn_node) = ctx.lookup_fn_from(&name, node.span.file.as_str()) {
         match item_kind(fn_node.clone()) {
             ItemKind::DataItem => {
                 if let Some(ref body) = fn_node.body {
@@ -12720,20 +12172,14 @@ mod imported_seam_builtin_record_tests {
     const IMPORTED_SEAM_FIXTURE: &str = "dag/test/fixture/imported_seam_builtin_data_item.dag";
     const IMPORTED_SEAM_MODULE: &str = "test.fixture.imported_seam_builtin_data_item";
 
-    fn tree_graph_and_context(
-        entry_rel: &str,
-        functions: &[&str],
-    ) -> (
-        Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
-        super::InterpContext,
-    ) {
+    fn tree_context(entry_rel: &str, functions: &[&str]) -> super::InterpContext {
         let root = crate::cli_run::workspace_root();
         let roots = vec![
             root.join("dag").to_string_lossy().into_owned(),
             root.join("src/v2").to_string_lossy().into_owned(),
         ];
         let entry = root.join(entry_rel).to_string_lossy().into_owned();
-        let (graph, ctx, _subject) = crate::cli_run::load_entry_for_functions(
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
             functions,
@@ -12742,11 +12188,7 @@ mod imported_seam_builtin_record_tests {
             None,
         )
         .expect("the imported-seam fixture resolves");
-        (graph, ctx)
-    }
-
-    fn tree_context(entry_rel: &str, functions: &[&str]) -> super::InterpContext {
-        tree_graph_and_context(entry_rel, functions).1
+        ctx
     }
 
     /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
@@ -12809,31 +12251,8 @@ mod imported_seam_builtin_record_tests {
         });
     }
 
-    // THE CONTROL, AT RUNTIME: a bare seam head whose primitive the host realizes, asserted on BOTH
-    // halves of the ruling. `std.content_hash.sha256_hex_of_text` is `fn sha256_hex_of_text(text:
-    // String) -> String { sha256_hex_of_text(text: text) }` -- a host seam -- and this fixture calls
-    // it with NO import of that module, so the census hands the site no declaration: the record can
-    // only be `RuntimePrimitiveCall { primitive_name: "sha256_hex_of_text", projected_from: none }`.
-    // The ruling says such a call is realized FROM THAT RECORD, through the interpreter's host table,
-    // and never by a spelling; a primitive with neither a host realization nor a seam refuses, located
-    // -- and that refusal half is pinned where it belongs, by
-    // `recorded_primitive_disposition_tests::a_recorded_primitive_with_neither_realization_nor_declaration_refuses`.
-    //
-    // WHY THE TEXT ARRIVES AS A PARAMETER, AND WHY HEADS DIFFER. Measured on this head with the
-    // capture armed: a bare `chars` under `count` with a literal text is CONSTANT-FOLDED above the
-    // ladder -- the value comes back 2 with zero calls reaching `eval_call` (`visits=0`) -- so a record
-    // assertion at that site would be an assertion about a call that never ran. `sha256_hex_of_text`
-    // has no such fold: the same run reports one call reaching the ladder and its row. The value below
-    // is therefore also a fact about that call having RUN -- the digest of "ab" is not a value any
-    // spelling tier could produce, and the two spelling tiers this node deletes no longer exist.
-    //
-    // WHY THE LADDER IS ASKED RATHER THAN A TREE WALKED. `call_semantics` is an `Rc<ExprData>` written
-    // when the node is built, and the prepared closure holds several copies of one module's source;
-    // measured, a walk of the typed module and of the qualified slot finds this fixture's calls with
-    // `not_recorded` on each. So the control arms `arm_call_row_capture` and reads what `eval_call`
-    // itself read at the occurrence -- `census_call_tier` and `recorded_target_label`, the same two
-    // functions the file ledger consults. An assertion that the ladder answered from a bare recorded
-    // primitive is then a statement about the answerer, not about a copy someone guessed right.
+    // Passing the input as a parameter keeps the call from being constant-folded.
+    // The control must see the recorded primitive actually return the digest.
     #[test]
     fn a_bare_seam_head_with_no_declaration_in_scope_is_realized_from_its_recorded_primitive() {
         const BARE_SEAM_FIXTURE: &str = "dag/test/fixture/bare_seam_sha256_head.dag";
@@ -12844,90 +12263,48 @@ mod imported_seam_builtin_record_tests {
         // file's opinion of what the primitive returns.
         const SHA256_OF_AB: &str =
             "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603";
-        let value_sink = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-        let rows_sink = std::sync::Arc::new(std::sync::Mutex::new(None::<(Vec<_>, usize)>));
-        let value_holder = std::sync::Arc::clone(&value_sink);
-        let rows_holder = std::sync::Arc::clone(&rows_sink);
-        in_big_stack(move || {
-            // ARMED BEFORE THE CONTEXT EXISTS: the row has to be written by the evaluation that
-            // answers the call, whenever that evaluation happens.
-            super::arm_call_row_capture();
+        in_big_stack(|| {
+            use crate::v1_std_core::CallTargetIdentity;
+            super::CAPTURED_CALL_ROWS.set(Some(Vec::new()));
             let ctx = tree_context(BARE_SEAM_FIXTURE, &["bare_sha256_head"]);
-            let value = match run_in_context_with_args(
+            let value = run_in_context_with_args(
                 &ctx,
                 &format!("{BARE_SEAM_MODULE}.bare_sha256_head"),
                 &[(Some("text".to_string()), Value::Str("ab".into()))],
-            ) {
-                Ok(value) => value,
-                Err(other) => panic!(
-                    "a host-realized recorded primitive refused instead of answering: {other:?}"
-                ),
-            };
-            let rendered = match &value {
-                Value::Str(text) => text.to_string(),
-                other => panic!("expected the digest as a Str, got {other:?}"),
-            };
-            *value_holder.lock().expect("the value sink is single-owner") = Some(rendered);
-            *rows_holder.lock().expect("the row sink is single-owner") = Some((
-                super::captured_call_rows(),
-                super::captured_call_ladder_visits(),
-            ));
-        });
-        let answered = value_sink
-            .lock()
-            .expect("the control produced a value")
-            .clone()
-            .expect("the control produced a value");
-        assert_eq!(
-            answered, SHA256_OF_AB,
-            "the bare head must be answered by the host realization of the primitive the record NAMES, which is the only thing left that can answer it"
-        );
-        let (rows, visits) = rows_sink
-            .lock()
-            .expect("the control read the ladder's rows")
-            .clone()
-            .expect("the control read the ladder's rows");
-        assert!(
-            visits > 0,
-            "no call reached the ladder at all, so this control would be asserting a record nobody read: {rows:?}"
-        );
-        let at_the_fixture: Vec<_> = rows
-            .iter()
-            .filter(|row| row.site.contains(BARE_SEAM_FILE))
-            .collect();
-        let seam_rows: Vec<_> = at_the_fixture
-            .iter()
-            .filter(|row| row.head == "sha256_hex_of_text")
-            .collect();
-        assert_eq!(
-            seam_rows.len(),
-            1,
-            "the fixture holds exactly one call to the seam head, and the ladder reported it ({} calls reached the ladder; every row it wrote: {rows:?})",
-            visits
-        );
-        let row = seam_rows.into_iter().next().expect("one seam row");
-        assert_eq!(
-            row.recorded, "runtime_primitive(sha256_hex_of_text)",
-            "the record must name the primitive by its own spelling, with NO projected_from -- site-module plus leaf, or a declaration found downstream by spelling, are both the deficit this node deletes"
-        );
-        assert_eq!(
-            row.tier, "served_recorded_primitive",
-            "the call must be answered by the host realization of the RECORDED primitive; any other tier is a second answerer, and `native_intercept_by_spelling` here is the spelling this node retires"
-        );
-        assert_eq!(
-            row.same, "n/a",
-            "the record names no declaration for this call, so there is nothing for a tier's answer to match -- a `yes` here would mean the record grew a declaration the site never had in scope"
-        );
-        if let Some(spelling_row) = at_the_fixture
-            .iter()
-            .find(|row| row.tier == "native_intercept_by_spelling")
-        {
-            panic!(
-                "a call in the fixture was answered by the by-spelling intercept: {spelling_row:?}"
+            )
+            .expect("the host realizes the recorded primitive");
+            assert!(
+                matches!(&value, Value::Str(text) if text.as_ref() == SHA256_OF_AB),
+                "{value:?}"
             );
-        }
+            let rows = super::CAPTURED_CALL_ROWS.take().expect("capture armed");
+            let fixture: Vec<_> = rows
+                .iter()
+                .filter(|row| row.site.ends_with(BARE_SEAM_FILE))
+                .collect();
+            assert!(
+                fixture.iter().all(|row| row.served.is_some()),
+                "native intercept by spelling: {fixture:?}"
+            );
+            let seam: Vec<_> = fixture
+                .iter()
+                .filter(|row| row.head == "sha256_hex_of_text")
+                .collect();
+            assert_eq!(
+                seam.len(),
+                1,
+                "expected one executed call in the fixture: {rows:?}"
+            );
+            assert!(
+                matches!(seam[0].served.as_deref(),
+                Some(CallTargetIdentity::RuntimePrimitiveCall { primitive_name, projected_from: None })
+                if primitive_name == "sha256_hex_of_text"),
+                "{seam:?}"
+            );
+        });
     }
 }
+
 fn eval_data_declaration(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -12959,12 +12336,15 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     };
     let shared = ctx.demand_share.borrow().values.get(&site.key).cloned();
     if let Some(value) = shared {
-        let mut share = ctx.demand_share.borrow_mut();
-        share
-            .producers
-            .entry(site.producer.clone())
-            .or_default()
-            .served += 1;
+        #[cfg(test)]
+        {
+            ctx.demand_share
+                .borrow_mut()
+                .producers
+                .entry(site.producer.clone())
+                .or_default()
+                .served += 1;
+        }
         return Ok(value);
     }
     let observations_before = ctx.effect_observation_count.get();
@@ -12975,11 +12355,16 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     }
     let mut share = ctx.demand_share.borrow_mut();
     let observed = ctx.effect_observation_count.get() != observations_before;
-    let counts = share.producers.entry(site.producer.clone()).or_default();
-    if observed {
-        counts.observed += 1;
-    } else {
-        counts.produced += 1;
+    #[cfg(test)]
+    {
+        let counts = share.producers.entry(site.producer).or_default();
+        if observed {
+            counts.observed += 1;
+        } else {
+            counts.produced += 1;
+        }
+    }
+    if !observed {
         share.values.insert(site.key, result.clone());
     }
     drop(share);
@@ -12992,14 +12377,7 @@ fn eval_call_unshared(
     ctx: &InterpContext,
     keyed_declaration: Option<&Rc<Node>>,
 ) -> InterpResult<Value> {
-    #[cfg(test)]
-    CAPTURED_CALL_ROWS.with(|cell| {
-        if let Some((_, _, visits)) = cell.borrow_mut().as_mut() {
-            *visits += 1;
-        }
-    });
-    // TAIL FRAME REUSE: this call site's consumed tail flag, read BEFORE argument evaluation
-    // (arguments are NOT tail positions; their eval_expr entries overwrite the cell).
+    use crate::v1_std_core::{call_semantics_target, CallTargetIdentity};
     let tail_here = CALL_TAIL_HERE.with(|c| c.get());
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
@@ -13018,42 +12396,11 @@ fn eval_call_unshared(
         }
     };
 
-    // THE CENSUS, TAKEN BEFORE ANY TIER IS DELETED: which rung of this function's own name
-    // search would answer this call, set beside what the checker recorded for the occurrence.
-    // Taken BEFORE the arguments are evaluated, so a call that refuses mid-argument still says
-    // what its head would have been served by.
-    // WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO. The occurrence is the key — this node, whose
-    // `occurrence_identity` says it is one call site — and it is the same record the Rust emitter
-    // consumes, so the two realizations bind a call once, at the checker's answer, which is the
-    // defect this node retires (gunbc.recurring_failure_mode
-    // .an_unimported_bare_name_binds_differently_per_realization).
-    let recorded = recorded_read(ctx, node);
-
-    // THE CENSUS, taken before the arguments are evaluated, so a call that refuses mid-argument
-    // still says what its head would have been served by. One line per distinct (site, head, record,
-    // tier, answer, same): the tier that answers, with what it answers, and whether that is the node
-    // the checker named.
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    if call_tier_trace_path().is_some() {
-        let tier = census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, false).0;
-        if call_tier_is_new(node, tier) {
-            let (tier, answer, same) =
-                census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, true);
-            record_call_tier(ctx, node, &func_name, tier, &answer, &same);
-        }
-    }
-
-    // THE SAME CENSUS, FOR A CONTROL THAT ASKED FOR IT IN PROCESS. `census_call_tier` is the ladder's
-    // own reading of this occurrence, so an armed control asserts the tier and the record without
-    // reaching for a node copy this function never evaluated. The `false` here is the no-renderings
-    // form: the label and `same` are comparisons, and the renderings only the file ledger needs.
-    #[cfg(test)]
-    if capture_rows_armed() {
-        let (tier, _answer, same) =
-            census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, false);
-        capture_call_row(ctx, node, &func_name, tier, &same);
-    }
-
+    // The checker and the emitter use this same projection of the call occurrence.
+    let target = match node.expr_data.as_ref() {
+        ExprData::ExprCall { call_semantics, .. } => call_semantics_target(call_semantics.clone()),
+        _ => call_semantics_target(None),
+    };
     let arg_nodes = &node.children;
 
     let args: Vec<(Option<String>, Value)> = arg_nodes
@@ -13066,151 +12413,70 @@ fn eval_call_unshared(
         })
         .collect::<InterpResult<_>>()?;
 
-    // A LEXICAL BINDING SHADOWS EVERY NAME-KEYED TIER (nearest-first, the law 04_infer states at
-    // call_locals_shadow_note). A parameter or let named `lookup`, `count`, `filter`, ... is a
-    // function VALUE; answering its call from the builtin or module free-function table by
-    // spelling silently calls a different function wherever arities agree.
-    //
-    // THE GATE IS THE BINDING, NOT THE VALUE'S REPRESENTATION. It formerly matched
-    // `Value::Closure` only, so the law held for a LAMBDA and failed for a NAMED top-level
-    // function -- `Value::Fn` (the `ItemKind::FnItem` arm of `eval_expr`'s identifier
-    // path), which fell past every tier and was answered by `ctx.lookup_fn` at the FREE FUNCTION
-    // sharing its spelling. Measured on the 3x2 grid (let / parameter / pattern x named-fn /
-    // lambda) in `v2.test.claim.local_binding_shadow`: the three named-fn cells reached the free
-    // function, the three lambda cells the local. Both variants are one concept -- a lexical
-    // binding holding something callable -- so the gate names that.
-    //
-    // THE TWO AUTHORITY RUNGS, in the order the ladder runs them.
-    //
-    // A KEYED call executes the declaration its demand key names, and that key is NOT a spelling:
-    // `demand_share_site` is keyed by the call node's identity, and the declaration it carries comes
-    // from the recorded `CallTargetIdentity` of `demand_key_rows_of_module` — the rung executes what
-    // the checker recorded for the occurrence, which is why it can sit here rather than being a
-    // second name search to retire.
-    //
-    // A RECORDED call executes the declaration the checker named for this occurrence. Both sit above
-    // the lexical binding for one reason each: the share because it has already paid for that
-    // declaration, the record because the checker resolved this occurrence. A site whose head is a
-    // local callable carries `LocallyBoundCall` or `FunctionValueCallSemantics`, which the read above
-    // answers with no declaration at all, so the shadowing law holds by the record's own arm and not
-    // by an exception made here.
-    let lexically_bound_fn: Option<Rc<Node>> =
-        if let Some(declaration) = keyed_declaration.or(recorded.declaration.as_ref()) {
-            Some(declaration.clone())
-        } else {
-            match env.lookup(ctx.sym(&func_name)) {
-                Some(closure @ Value::Closure { .. }) => {
-                    let closure = closure.clone();
-                    let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
-                    if tail_here {
-                        let _arm = ApplyDispatchTailArm::new();
-                        return apply_closure(&closure, &arg_vals, env, ctx);
-                    }
-                    return apply_closure(&closure, &arg_vals, env, ctx);
-                }
-                Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
-                _ => None,
+    // A demand key already names the recorded declaration. Local callable values
+    // take precedence over primitives, including when the binding holds a named fn.
+    let declaration = keyed_declaration.or_else(|| match target.as_ref() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path,
+            decl_name,
+        } => ctx.indexes.recorded_target_fn(owner_module_path, decl_name),
+        _ => None,
+    });
+    let fn_node = if let Some(decl) = declaration {
+        decl.clone()
+    } else {
+        match env.lookup(ctx.sym(&func_name)) {
+            Some(closure @ Value::Closure { .. }) => {
+                let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                let _arm = tail_here.then(ApplyDispatchTailArm::new);
+                return apply_closure(closure, &arg_vals, env, ctx);
             }
-        };
-
-    // THE NAME SEARCH DELETED HERE, each with the population the pre-deletion ledger measured it
-    // serving -- the native seven over 43,402 distinct call sites and the 27-module claim sample over
-    // 3,402, both taken with the census feature on from the artifact at sha256 e9743042b872c1e9…,
-    // each run cited on the PR.
-    //
-    //   * `eval_builtin(&func_name, ...)` — the generated `lookup_eval_builtin_inner` table entered
-    //     BY THE HEAD'S SPELLING. The arms stay; the record's primitive arm below enters them by the
-    //     RECORDED primitive name. Its measured population (12 sites in the seven — `concat`,
-    //     `atom_identity_hash` — and 63 in the sample — `to_string`, `char_at`, `string_contains`,
-    //     `parse_int`, ...) was recorded `RuntimePrimitiveCall` at every one of those sites, which is
-    //     what makes the swap the same answer rather than a new one.
-    //   * `ctx.lookup_fn_from(&func_name, site_file)`, whose second rung is the bare-name `fn_nodes`
-    //     slot — one map into which every module's declarations are written, the winner for a shared
-    //     spelling first-/last-write-wins by module order. Its measured population was two sites, and
-    //     the checker had recorded for both the very declaration the slot happened to hold.
-    //   * `ctx.indexes.site_resolved_fn(...)` — the site-relative reading: from where the call was
-    //     authored, and what that file imported. It answered 43,148 of the seven's sites and 2,953 of
-    //     the sample's, and everywhere but one population it handed back the declaration the checker
-    //     had ALREADY recorded for that same occurrence. That exception is 520 sites — heads
-    //     `symbol_intern_lexeme`, `symbol_lexeme`, `list_push`, `text_of_chars`, `chars`, every one a
-    //     host seam (`fn X(..) { X(..) }` at v2.std.node, std.algebra, std.host_text) — recorded
-    //     `RuntimePrimitiveCall` with NO declaration in the record, where this tier supplied a
-    //     callable the record had not named. That is the deficit this node exists to remove, so it is
-    //     closed where the record is made: `resolved_declaration_call_target`
-    //     (`src/v1/04_lookup.dag`, whose emitted mirror is `v1_compiler_infer_lookup.rs`) now records
-    //     the seam declaration as the projection's
-    //     `projected_from` for every seam, the same rule `std.algebra.length` has always carried. With
-    //     the record complete the arm below serves those sites, and the tier goes.
-    //
-    // A call the record does not answer, and no lexical binder answers, REFUSES as unbound. It never
-    // falls through to a spelling.
-    //
-    // WHAT SURVIVES BELOW THIS POINT IS STATED, NOT IMPLIED AWAY. These two tiers are gone from the
-    // call ladder only: `eval_var` still asks `InterpContext::lookup_fn_from` for every bare name that
-    // is not a bound variable — a function taken as a VALUE, and a `data` item — and that method is
-    // `PreparedScopeIndexes::site_resolved_fn` plus the bare-name `fn_nodes` slot. So the site-relative
-    // reading and the slot are alive and spelling-keyed on the value-reference path, where no
-    // `CallTargetIdentity` exists to bind a call's target (a reference carries no `CallSemantics`), and
-    // this PR neither cuts them nor claims they are cut. `census_value_reference` counts them on the
-    // same ledger — `tier=value_ref_site_resolved`, `value_ref_bare_slot`, `value_ref_qualified_key`,
-    // `value_ref_unbound`, `same=n/a` because the record names nothing to compare with — and the cut
-    // there is the value-reference follow-up node.
-    //
-    // WHAT A RECORDED PRIMITIVE THIS HOST CANNOT REALIZE RUNS INSTEAD: the declaration the record
-    // names, when that declaration MODELS the operation — `length`, `empty_map`, ..., 900 sites in the
-    // seven, which pre-deletion the site-relative tier answered by spelling and executed as
-    // `std.algebra.length`. When the declaration is a HOST SEAM there is no body to serve, and the
-    // call refuses, located — the answer the emitted build already gives for the same record
-    // (`v1_rt::unrealized_host_seam`). One rule, `primitive_call_disposition`.
-    let mut projected_declaration: Option<Rc<Node>> = None;
-    if lexically_bound_fn.is_none() {
-        if let Some((primitive_name, _)) = &recorded.primitive {
-            // THE RECORD'S PRIMITIVE ARM: the realization the by-spelling entry reached, entered by
-            // the name the checker wrote on this occurrence — never by how the call was spelled.
-            match eval_builtin(primitive_name, &args, ctx)? {
-                Some(value) => return Ok(value),
-                None => {
-                    // The host table declines this primitive for these arguments. The record's own
-                    // declaration takes it next -- `try_resolved_declaration_realization` asks the
-                    // bridge families (which is where `chars`, `text_of_chars`,
-                    // `symbol_intern_lexeme`, `symbol_lexeme` and `list_push` are realized, keyed by
-                    // the declaration the record names), and only if those decline too does
-                    // `primitive_call_disposition` decide between the declaration's model body and a
-                    // refusal. What this arm decides, and decides alone, is that a record naming no
-                    // declaration has nothing left to run: no spelling is asked.
-                    if let Some(decl) = recorded.projected_declaration.clone() {
-                        projected_declaration = Some(decl);
-                    } else {
-                        let owner = ctx
-                            .indexes
-                            .file_module_paths
-                            .get(node.span.file.as_str())
-                            .map(|owner| &**owner)
-                            .unwrap_or(node.span.file.as_str());
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "no host realization for {owner}.{func_name} ({primitive_name})"
-                            ),
+            Some(Value::Fn { node: bound_fn }) => bound_fn.clone(),
+            _ => {
+                match target.as_ref() {
+                    CallTargetIdentity::RuntimePrimitiveCall {
+                        primitive_name,
+                        projected_from,
+                    } => {
+                        if let Some(value) = eval_builtin(primitive_name, &args, ctx)? {
+                            #[cfg(test)]
+                            capture_call_row(node, &func_name, Some(&target));
+                            return Ok(value);
+                        }
+                        // Only the declaration named by the projection may realize a
+                        // declined primitive. Never retry its spelling as a native call.
+                        let Some(decl) = projected_from.as_ref().and_then(|from| {
+                            ctx.indexes
+                                .recorded_target_fn(&from.owner_module_path, &from.decl_name)
+                        }) else {
+                            let owner = ctx
+                                .indexes
+                                .file_module_paths
+                                .get(node.span.file.as_str())
+                                .map(|owner| &**owner)
+                                .unwrap_or(node.span.file.as_str());
+                            return Err(InterpError::TypeError {
+                            msg: format!("no host realization for {owner}.{func_name} ({primitive_name})"),
                         });
+                        };
+                        decl.clone()
+                    }
+                    CallTargetIdentity::SourceDeclarationCall { .. }
+                    | CallTargetIdentity::LocallyBoundCall { .. }
+                    | CallTargetIdentity::CallableTargetUndetermined => {
+                        #[cfg(test)]
+                        capture_call_row(node, &func_name, None);
+                        v1_native_intercept_arms!(
+                            v1_native_intercept_dispatch,
+                            func_name,
+                            args,
+                            env,
+                            ctx
+                        );
+                        return Err(InterpError::NoSuchFunction { name: func_name });
                     }
                 }
             }
-        }
-        if projected_declaration.is_none() {
-            // THE LAST SPELLING TIER, and not this node's to retire: the by-spelling native intercept
-            // is the free-call intercept's own roadmap node. The ledger counts it apart, so its
-            // population is measured rather than assumed, and the claim that no call is answered by a
-            // spelling is read off that count.
-            v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
-        }
-    }
-
-    let fn_node = match lexically_bound_fn.or(projected_declaration) {
-        Some(node) => node,
-        None => {
-            return Err(InterpError::NoSuchFunction {
-                name: func_name.clone(),
-            });
         }
     };
 
@@ -26333,156 +25599,12 @@ macro_rules! v1_builtin_dispatch {
     };
 }
 
-// ── OPAQUE-HOST-CALL REACH: OBSERVED AT THE ONE DISPATCH THAT CAN SEE IT ──────────────────
-//
-// WHY THIS EXISTS AND WHY IT IS HERE RATHER THAN AT THE FLOOR. `v2.workflow.required_floor`
-// classifies a completed-over-limit claim as `CompletedPastSafetyLimit` CARRYING a
-// `ClaimPreemptionReachability`, and `gunbc.v1.v1_interpreter_opaque_host_call` already grounds
-// which operations are unpollable. But the seed had no way to say which arm a claim actually
-// REACHED, so the field was supplied by hand in `test.claim.preemption_reachability` and
-// discarded everywhere else -- the two populations the model distinguishes arrived at the floor
-// as one bucket. `eval_builtin_inner` is the single point every `free_call.*` arm passes
-// through, so recording reach here costs one site rather than one per arm, and no arm can be
-// added that silently escapes it.
-//
-// IT RECORDS, IT DOES NOT DECIDE. Nothing here compares a cost or blocks a claim: the floor
-// reads this to REPORT which population a crossing belongs to, and blocking behaviour is
-// unchanged. The roster is NOT duplicated in Rust -- the floor reads
-// `gunbc.v1.v1_interpreter_opaque_host_call.opaque_host_call_surface()` and arms this recorder with
-// it, so the surface keeps one authority and an ungrounded surface refuses the run rather than
-// arming an empty one (an empty roster would report every crossing as pollable, which is the
-// reassuring direction and exactly the absorbing fallback gunbc.design_argument::fail_closed forbids).
-thread_local! {
-    static OPAQUE_HOST_CALL_SURFACE: std::cell::RefCell<Option<Vec<String>>> =
-        const { std::cell::RefCell::new(None) };
-    static OPAQUE_HOST_CALL_REACHED: std::cell::RefCell<Vec<String>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    // THE DENOMINATOR FOR THE REACH RECORD, AND THE ONLY THING THAT SEPARATES ITS TWO FAILURES.
-    // A claim reporting no reach is either a claim that called no opaque arm (the finding the
-    // column exists to report) or a claim whose calls never passed this hook at all (the column
-    // being a decoration). Those are indistinguishable from an empty list, so the hook counts
-    // EVERY dispatch it sees beside the ones it matches: `dispatches` is the population the
-    // identity test was applied to, and zero dispatches under a claim that provably compiled a
-    // module says the hook is not on the path — a statement the reach list alone cannot make.
-    static BUILTIN_DISPATCHES_OBSERVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    static BUILTIN_DISPATCH_LAST_NAME: std::cell::RefCell<Option<String>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-/// Arm the recorder with the grounded surface. `None` DISARMS it, which is not the same fact as
-/// an empty surface: a disarmed recorder answers `SurfaceUnarmed` and a caller that cannot tell
-/// those apart would read "no opaque call reached" out of "nobody told me what opaque means".
-pub fn set_opaque_host_call_surface(operations: Option<Vec<String>>) {
-    OPAQUE_HOST_CALL_SURFACE.with(|s| *s.borrow_mut() = operations);
-    OPAQUE_HOST_CALL_REACHED.with(|r| r.borrow_mut().clear());
-}
-
-/// Clear the per-claim record. Called by the floor before each claim; the surface stays armed.
-pub fn reset_opaque_host_call_reach() {
-    OPAQUE_HOST_CALL_REACHED.with(|r| r.borrow_mut().clear());
-    BUILTIN_DISPATCHES_OBSERVED.with(|c| c.set(0));
-    BUILTIN_DISPATCH_LAST_NAME.with(|n| *n.borrow_mut() = None);
-}
-
-/// How many builtin dispatches passed the reach hook since the last reset, and the last name it
-/// saw. Reported beside the reach so an empty reach can be read: with dispatches > 0 the hook ran
-/// and the claim genuinely reached no listed arm; with dispatches == 0 the hook never ran and the
-/// reach is not an observation at all.
-pub fn builtin_dispatches_observed() -> (u64, Option<String>) {
-    (
-        BUILTIN_DISPATCHES_OBSERVED.with(|c| c.get()),
-        BUILTIN_DISPATCH_LAST_NAME.with(|n| n.borrow().clone()),
-    )
-}
-
-/// Which armed opaque operations this claim reached, in first-reach order, deduplicated.
-pub fn opaque_host_call_reach() -> OpaqueHostCallReach {
-    let armed = OPAQUE_HOST_CALL_SURFACE.with(|s| s.borrow().is_some());
-    if !armed {
-        return OpaqueHostCallReach::SurfaceUnarmed;
-    }
-    let reached = OPAQUE_HOST_CALL_REACHED.with(|r| r.borrow().clone());
-    if reached.is_empty() {
-        OpaqueHostCallReach::CooperativelyPollable
-    } else {
-        OpaqueHostCallReach::OpaqueHostCallUnbounded {
-            operations: reached,
-        }
-    }
-}
-
-/// The seed's spelling of `v2.workflow.floor_terminal_ledger`'s `ClaimPreemptionReachability`,
-/// plus the third state the model does not need and the seed does: the surface was never armed.
-/// `SurfaceUnarmed` is a REFUSAL cause at the floor, never a synonym for `CooperativelyPollable`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OpaqueHostCallReach {
-    SurfaceUnarmed,
-    CooperativelyPollable,
-    OpaqueHostCallUnbounded { operations: Vec<String> },
-}
-
-/// Record a dispatch if the arm identity is on the armed surface. The identity compared is the
-/// AUTHORED SPELLING, which is the BARE dispatch key and is what
-/// `gunbc.v1.v1_interpreter_opaque_host_call` `opaque_host_call_surface` actually publishes -- not
-/// the `free_call.*` arm identity, which is the join's INPUT and never its output.
-fn note_opaque_host_call_reach(name: &str) {
-    BUILTIN_DISPATCHES_OBSERVED.with(|c| c.set(c.get().saturating_add(1)));
-    BUILTIN_DISPATCH_LAST_NAME.with(|n| *n.borrow_mut() = Some(name.to_string()));
-    OPAQUE_HOST_CALL_SURFACE.with(|s| {
-        let borrowed = s.borrow();
-        let Some(surface) = borrowed.as_ref() else {
-            return;
-        };
-        // THE SURFACE PUBLISHES `authored_spelling`, WHICH IS THE BARE DISPATCH KEY, AND THIS
-        // COMPARED AN ARM IDENTITY AGAINST IT. `gunbc.v1.v1_interpreter_opaque_host_call`
-        // `opaque_host_call_surface` projects `roster_arms_for_identity(..) |> map(a =>
-        // a.authored_spelling)`, and `gunbc.v1.v1_interpreter_primitive_surface` carries
-        // an `authored_spelling` beside the `free_call.` identity for one free-call arm, since
-        // deleted with its fixtures moved onto the test runner under
-        // `gunbc.plans.interpreter_back_doors` layer 1. This built the identity form and compared it
-        // to a list of spellings, so the two vocabularies never intersected and no claim could ever
-        // be recorded as reaching an opaque arm. The account stays because it is what the fix was
-        // MEASURED on, and deleting the evidence of a measured defect is how it comes back.
-        //
-        // MEASURED, NOT INFERRED: on run 33832137832 the published column read
-        // `cooperatively_pollable` for 3602 of 3602 claims including a witness authored to enter
-        // a listed arm, and gunbc#10336's probe then printed `dispatches=2
-        // last_builtin=<that arm> reach=cooperatively_pollable` -- the hook ran,
-        // saw the exact arm, and the identity test rejected it.
-        //
-        // THE BARE SPELLING IS THE CORRECT SIDE TO MOVE, AND NOT ONLY BECAUSE IT IS THE SMALLER
-        // DIFF. The whole `.dag` tower is authored in bare spellings -- the grandfather population
-        // in `v2.workflow.required_floor`, `claim_preemption_admission`, and the identity join
-        // `w_grandfather_population_matches_the_grounded_surface` that binds them -- so changing
-        // the projection would have reddened that wall and forked a vocabulary three authorities
-        // already agree on.
-        //
-        // WHAT MAKES THE BARE COMPARISON SAFE HERE IS THE CALL SITE, NOT THE STRING. An earlier
-        // note argued that matching a bare name could admit an arm the surface never listed,
-        // because the roster carries several spellings for one arm. That hazard is real for a
-        // comparison made anywhere; it cannot arise at THIS site. `eval_builtin_inner` is the
-        // free-call dispatch site and dispatches nothing else, and the grounded surface is
-        // all-`FreeCall` by construction -- `opaque_host_call_surface` refuses through
-        // `not_free_call` otherwise. So the form is fixed on both sides before the comparison.
-        if surface.iter().any(|op| op == name) {
-            OPAQUE_HOST_CALL_REACHED.with(|r| {
-                let mut reached = r.borrow_mut();
-                if !reached.iter().any(|o| o == name) {
-                    reached.push(name.to_string());
-                }
-            });
-        }
-    });
-}
-
 fn eval_builtin_inner(
     name: &str,
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
     let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
-    note_opaque_host_call_reach(name);
     v1_builtin_arms!(v1_builtin_dispatch, name, positional, ctx)
 }
 
@@ -30457,138 +29579,6 @@ mod evaluator_step_work_measure_tests {
     }
 }
 
-// ── OPAQUE-HOST-CALL REACH: THE EXECUTED EVIDENCE ────────────────────────────────────────────
-//
-// These are the discriminating controls for the recorder, not a demonstration that it runs. Each
-// one is RED under a specific wrong behaviour, and the third is the one that matters most: an
-// unarmed surface must NOT answer `CooperativelyPollable`, because that is the reassuring
-// direction — it would report every completed-over-ceiling crossing as an ordinary overshoot on
-// a run that never observed reachability at all.
-#[cfg(test)]
-mod opaque_host_call_reach_tests {
-    use super::*;
-
-    // The tests share one thread-local recorder, so each arms the surface it needs rather than
-    // inheriting whatever ran before it. Serial by construction within a thread; the arming call
-    // is itself the reset.
-    // THE SURFACE IS SPELLED THE WAY THE AUTHORITY SPELLS IT. `opaque_host_call_surface` projects
-    // `authored_spelling`, which is the BARE dispatch key, so these fixtures carry bare names. The
-    // previous fixtures armed the surface with `free_call.` identities, which is the join's INPUT
-    // vocabulary and never its output -- so they passed while the real surface could never match,
-    // and the column read `cooperatively_pollable` for 3602 of 3602 claims in production.
-    //
-    // THE SAMPLE ARM NAMES must be live members of `gunbc.v1.v1_interpreter_primitive_surface`:
-    // what these fixtures guard is the RECORDER's rule -- a name on the armed surface moves a claim,
-    // a name off it does not -- which is no arm's own fact.
-    #[test]
-    fn a_listed_arm_is_recorded_and_an_unlisted_one_is_not() {
-        set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
-        note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
-        assert_eq!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::CooperativelyPollable,
-            "an arm that is NOT on the surface must leave the claim in the pollable population"
-        );
-        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        assert_eq!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec!["compile_dag_multi_module_fixture".to_string()],
-            },
-            "a listed arm must move the claim into the unbounded population, carrying the \
-             operation rather than only the fact"
-        );
-    }
-
-    // THE REGRESSION CONTROL FOR THE DEFECT ITSELF, AND IT IS THE ONE THAT WOULD HAVE CAUGHT IT.
-    // A surface spelled the way the AUTHORITY spells it must move a claim out of the benign
-    // population. Under the previous comparison this went red: the hook built the `free_call.`
-    // identity form of the arm the sample named, and no bare-spelled surface could ever contain it,
-    // which is exactly the production reading. The old suite had the mirror of this test asserting
-    // that a bare surface must NOT match -- it enshrined the defect as the intended behaviour, so
-    // it is deleted rather than kept beside this one.
-    #[test]
-    fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
-        set_opaque_host_call_surface(Some(vec![
-            "compile_dag_multi_module_fixture".to_string(),
-            "parse_stage0_cargo_manifest_bins".to_string(),
-        ]));
-        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        assert_ne!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::CooperativelyPollable,
-            "a surface carrying the authority's own `authored_spelling` must record a reach; \
-             reporting the benign population here is the decoration this control exists to stop"
-        );
-    }
-
-    // THE ONE THAT GUARDS THE REASSURING DIRECTION.
-    #[test]
-    fn an_unarmed_surface_is_unknown_and_never_the_benign_population() {
-        set_opaque_host_call_surface(None);
-        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        assert_eq!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::SurfaceUnarmed,
-            "an unarmed surface must report UNKNOWN; answering `CooperativelyPollable` would \
-             report every crossing on such a run as a benign overshoot"
-        );
-    }
-
-    // Reach is per claim: the floor clears it between claims and the surface survives that.
-    #[test]
-    fn reset_clears_the_reach_but_leaves_the_surface_armed() {
-        // THE PRE-RESET ASSERTION IS THE HALF THIS TEST IS NAMED FOR, AND IT WAS DEAD. The
-        // fixture armed the surface with an arm's `free_call.` IDENTITY while the recorder compares
-        // the bare `authored_spelling` the authority publishes, so no reach was ever recorded and "reset CLEARS the reach" asserted nothing:
-        // the post-reset value would have been `CooperativelyPollable` whether reset ran or not.
-        // Only the surviving half, that the surface stays armed rather than going
-        // `SurfaceUnarmed`, was carrying any weight. A vocabulary change under a test leaves the
-        // test green and its name false, which is why the spelling is now taken from the
-        // authority and the cleared state is asserted against a reach that DEMONSTRABLY existed
-        // first.
-        set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
-        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        assert_eq!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec!["compile_dag_multi_module_fixture".to_string()],
-            },
-            "the reach must exist BEFORE the reset, or clearing it proves nothing"
-        );
-        reset_opaque_host_call_reach();
-        assert_eq!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::CooperativelyPollable,
-            "after a reset the next claim starts clean — but still ARMED, or every later claim \
-             would report `SurfaceUnarmed`"
-        );
-    }
-
-    // A claim reaching two opaque arms reports both: naming only the first would under-state the
-    // surface a repair has to cover.
-    #[test]
-    fn multiple_reached_operations_are_all_carried_and_deduplicated() {
-        set_opaque_host_call_surface(Some(vec![
-            "compile_dag_multi_module_fixture".to_string(),
-            "parse_stage0_cargo_manifest_bins".to_string(),
-        ]));
-        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
-        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        assert_eq!(
-            opaque_host_call_reach(),
-            OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec![
-                    "compile_dag_multi_module_fixture".to_string(),
-                    "parse_stage0_cargo_manifest_bins".to_string(),
-                ],
-            },
-            "both operations must appear, in first-reach order, without the repeat"
-        );
-    }
-}
-
 /// THE LISTING COLLECTOR'S OWN EVIDENCE.
 ///
 /// Every specimen here enters `collect_listing_names_from`, which is the function the production
@@ -32383,7 +31373,7 @@ fn inside() -> Bool {
     fn a_repeated_closed_pure_call_is_produced_once_per_root() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
             for _root in 0..2 {
-                let root = DemandShareRoot::enter(ctx, "all_have");
+                let root = DemandShareRoot::enter(ctx);
                 let value = run_in_context_with_args(ctx, "share_fix.all_have", &[]).expect("runs");
                 drop(root);
                 assert!(matches!(value, Value::Bool(true)), "got {value:?}");
@@ -32405,7 +31395,7 @@ fn inside() -> Bool {
     #[test]
     fn a_call_on_a_parameter_is_not_keyed() {
         with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
-            let root = DemandShareRoot::enter(ctx, "param_root");
+            let root = DemandShareRoot::enter(ctx);
             let value = run_in_context_with_args(ctx, "share_fix.param_root", &[]).expect("runs");
             drop(root);
             assert!(matches!(value, Value::Int(12)), "got {value:?}");
@@ -32427,7 +31417,7 @@ fn inside() -> Bool {
             fn roster() -> List<Int> { [2] }\n\
             fn twice() -> List<Int> { concat(roster(), roster()) }\n";
         with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
-            let root = DemandShareRoot::enter(ctx, "both");
+            let root = DemandShareRoot::enter(ctx);
             let from_a = run_in_context_with_args(ctx, "share_a.twice", &[]).expect("a runs");
             let from_b = run_in_context_with_args(ctx, "share_b.twice", &[]).expect("b runs");
             drop(root);
@@ -32470,7 +31460,7 @@ fn inside() -> Bool {
                 ("share_clock.direct", "observed_monotonic_nanos"),
             ] {
                 let before = effect_observations(ctx);
-                let root = DemandShareRoot::enter(ctx, entry);
+                let root = DemandShareRoot::enter(ctx);
                 run_in_context_with_args(ctx, entry, &[]).expect("runs");
                 drop(root);
                 assert_eq!(
@@ -32503,7 +31493,7 @@ fn inside() -> Bool {
             }\n";
         with_ctx(&[("share_order.dag", ordered)], |ctx| {
             let before = effect_observations(ctx);
-            let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
+            let root = DemandShareRoot::enter_tracing(ctx, "share_order.echo");
             run_in_context_with_args(ctx, "share_order.ordered", &[]).expect("runs");
             drop(root);
             assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
@@ -32530,14 +31520,19 @@ fn inside() -> Bool {
             demand_share_key_module(ctx, "toolchain_interference.dag");
             let share = ctx.demand_share.borrow();
             assert!(!share.keyed_modules.is_empty(), "the module was keyed");
-            assert_eq!(share.admitted, 0, "no site admitted: {:?}", share.withheld);
+            assert!(!share.by_call.is_empty(), "the module has call sites");
             assert!(
-                share
-                    .withheld
-                    .keys()
-                    .any(|r| r.contains("toolchain_home_interference_probe")),
-                "withheld for the probe: {:?}",
-                share.withheld
+                share.by_call.values().all(Option::is_none),
+                "no site admitted"
+            );
+            let withheld = share
+                .reach
+                .get("v2.extdeps.toolchain_interference.toolchain_interference_probe_on_host")
+                .and_then(Option::as_deref)
+                .expect("the host wrapper was withheld");
+            assert!(
+                withheld.contains("toolchain_home_interference_probe"),
+                "{withheld}"
             );
         });
     }
@@ -32574,7 +31569,7 @@ fn inside() -> Bool {
             |ctx| {
                 for memo in [true, false] {
                     ctx.eval_call_memo.borrow_mut().enabled = memo;
-                    let root = DemandShareRoot::enter(ctx, "inside_then_after");
+                    let root = DemandShareRoot::enter(ctx);
                     let value =
                         run_in_context_with_args(ctx, "frame_consumer.inside_then_after", &[])
                             .expect("runs");
@@ -32619,8 +31614,7 @@ fn inside() -> Bool {
             fn total() -> Int { count(filter(roster(), x => x > 1)) }\n\
             fn total_twice() -> Int { total() + total() }\n";
         with_ctx(&[("share_reach.dag", algebra)], |ctx| {
-            let root =
-                DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
+            let root = DemandShareRoot::enter_tracing(ctx, "share_reach.total");
             let value =
                 run_in_context_with_args(ctx, "share_reach.total_twice", &[]).expect("runs");
             drop(root);

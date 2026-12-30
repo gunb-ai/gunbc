@@ -87,34 +87,11 @@ pub fn make_eval_context_with_fixture_store(
     )
 }
 
-/// The published spelling of a claim's observed `ClaimPreemptionReachability`.
-///
-/// THE OPERATIONS ARE CARRIED, NOT JUST THE ARM. A reader asking "why could the deadline not
-/// fire here" needs the operation name to act, and re-deriving it from the claim body is the
-/// positional citation gunbc.design_argument::single_authority forbids. They are joined with `+` because a claim may reach
-/// more than one opaque arm and reporting only the first would under-state the surface a repair
-/// has to cover.
-pub(crate) fn preemption_reachability_label(reach: &v1_interpreter::OpaqueHostCallReach) -> String {
-    match reach {
-        v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed => "surface_unarmed".to_string(),
-        v1_interpreter::OpaqueHostCallReach::CooperativelyPollable => {
-            "cooperatively_pollable".to_string()
-        }
-        v1_interpreter::OpaqueHostCallReach::OpaqueHostCallUnbounded { operations } => {
-            format!("opaque_host_call_unbounded:{}", operations.join("+"))
-        }
-    }
-}
-
 pub(crate) fn run_claim_measured_at(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
     designation: &str,
 ) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
-    // PER-CLAIM, NOT PER-RUN: reach is a fact about THIS claim's evaluation, so it is cleared
-    // here rather than at floor start. The armed surface survives the reset -- disarming per
-    // claim would make every claim report `SurfaceUnarmed`.
-    v1_interpreter::reset_opaque_host_call_reach();
     if let Some(budget_ms) = ctx.witness_eval_budget() {
         ctx.arm_eval_deadline(budget_ms);
     }
@@ -215,29 +192,6 @@ pub(crate) fn run_claim_measured_at(
             eval_steps,
             fill_eval_steps,
             measured_eval_steps,
-        );
-        // THE DISCRIMINATOR FOR THE PREEMPTION-REACHABILITY COLUMN, PRINTED OVER THE POPULATION
-        // THAT MAKES IT DECIDABLE. A shared fill is opaque host work by construction — that is
-        // what the fill IS — so any claim reaching this line provably ran a host call, and its
-        // reach record is therefore FALSIFIABLE here and nowhere else in the corpus.
-        //
-        // WHY THE DENOMINATOR IS PRINTED BESIDE THE REACH RATHER THAN THE REACH ALONE. On run
-        // 33832137832 the column read `cooperatively_pollable` for 3602 of 3602 claims,
-        // INCLUDING a witness authored to enter a listed arm, and an empty reach cannot say
-        // which of its two causes produced it: the claim called no listed arm, or the hook was
-        // never on the path the call took. `dispatches` separates them. Zero dispatches under a
-        // claim that just paid a multi-hundred-millisecond fill is the decoration reading, and
-        // it is a statement about the INSTRUMENT; a positive count with an empty reach is a
-        // statement about the IDENTITY TEST, and the last name observed says which spelling to
-        // compare against. Both readings are actionable and neither is available from the
-        // published column.
-        let (dispatches, last_name) = v1_interpreter::builtin_dispatches_observed();
-        eprintln!(
-            "[floor-reach-probe] claim={function} fill_cpu_ms={} reach={} dispatches={}              last_builtin={}",
-            fill_cpu_nanos / 1_000_000,
-            preemption_reachability_label(&v1_interpreter::opaque_host_call_reach()),
-            dispatches,
-            last_name.unwrap_or_else(|| "<none>".to_string()),
         );
     }
     ctx.clear_eval_deadline();
