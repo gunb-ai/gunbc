@@ -581,7 +581,11 @@ fn network_install_store_withdrawal_refusal(
           _ => false
         }
       }
-      if std.algebra.length(xs: causes) == 0 {
+      if std.algebra.length(xs: file_causes) == 0 && std.algebra.length(xs: dir_causes) > 0 {
+        gunbc.host.network_install.BindingWithdrawnJournalHeld {
+          detail: join(dir_causes, "; ") as std.types.NonEmptyStr
+        }
+      } else if std.algebra.length(xs: causes) == 0 {
         gunbc.host.network_install.BindingWithdrawalUnverified {
           detail: join(
             [
