@@ -3,14 +3,15 @@ module gunbc.runner.runner_host_medium_publish
 
 data mtcollins1_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
   machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  architecture: extdeps.toolchain.types.Aarch64,
   console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
   console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
 }
 
 type RunnerImagePublishAttempt
   = RunnerImageNotDerived { reason: String }
-  | RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, link: ServedLinkReading }
-  | RunnerImageCleanupUnverified { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, link: ServedLinkReading, scratch: gunbc.host_command_binding.ScratchOutcome }
+  | RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, link: ServedLinkReading, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt? }
+  | RunnerImageCleanupUnverified { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, link: ServedLinkReading, scratch: gunbc.host_command_binding.ScratchOutcome, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt? }
 
 type ServedLinkReading
   = ServedLinkPointsAt { link_path: std.types.NonEmptyStr, target: std.types.NonEmptyStr }
@@ -87,11 +88,13 @@ fn render_served_link(l: ServedLinkReading) -> String {
 fn runner_image_publication_on(host: gunbc.host_command_binding.CommandHost, image: gunbc.runner.runner_host_medium.RunnerHostMediumImage) -> RunnerImagePublishAttempt {
   match image {
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: r } =>
-      RunnerImageNotDerived { reason: concat("no arm64 runner tarball is published for release ", r.version as String) }
+      RunnerImageNotDerived { reason: concat("no runner tarball is published for the host's architecture in release ", r.version as String) }
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => RunnerImageNotDerived { reason: concat("the user-data document does not render: ", r) }
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: a } => RunnerImageNotDerived { reason: concat("no base media row names architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String) }
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } => RunnerImageNotDerived { reason: concat("the host row is ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: h) as String, concat(" but the baked gunbc release is ", extdeps.toolchain.types.architecture_diagnostic_name(arch: b) as String))) }
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: host, input: i, stock_path: gunbc.machine_intake.mtcollins1_census_image.census_image_stock_path(), boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir })
-      RunnerImagePublishRan { publication: publication, link: served_link_on(host: host, publication: publication) }
+      let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: host, input: i, stock_path: gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir, image_name: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: i.stock_artifact)), boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir })
+      RunnerImagePublishRan { publication: publication, link: served_link_on(host: host, publication: publication), receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication) }
     }
   }
 }
@@ -99,8 +102,8 @@ fn runner_image_publication_on(host: gunbc.host_command_binding.CommandHost, ima
 fn runner_image_attempt_holds(a: RunnerImagePublishAttempt) -> Bool {
   match a {
     RunnerImageNotDerived { reason: _ } => false
-    RunnerImageCleanupUnverified { publication: _, link: _, scratch: _ } => false
-    RunnerImagePublishRan { publication: p, link: l } =>
+    RunnerImageCleanupUnverified { publication: _, link: _, scratch: _, receipt: _ } => false
+    RunnerImagePublishRan { publication: p, link: l, receipt: _ } =>
       gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: p) && served_link_holds(l: l)
   }
 }
@@ -108,10 +111,10 @@ fn runner_image_attempt_holds(a: RunnerImagePublishAttempt) -> Bool {
 fn render_runner_image_attempt(a: RunnerImagePublishAttempt) -> String {
   match a {
     RunnerImageNotDerived { reason: r } => concat("publication=not attempted\npublication_reason=", r, "\n")
-    RunnerImageCleanupUnverified { publication: p, link: l, scratch: o } =>
-      concat(gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p), render_served_link(l: l), gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o))
-    RunnerImagePublishRan { publication: p, link: l } =>
-      concat(gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p), render_served_link(l: l))
+    RunnerImageCleanupUnverified { publication: p, link: l, scratch: o, receipt: rc } =>
+      concat(gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p), render_served_link(l: l), gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: p, receipt: rc), gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o))
+    RunnerImagePublishRan { publication: p, link: l, receipt: rc } =>
+      concat(gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p), render_served_link(l: l), gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: p, receipt: rc))
   }
 }
 
@@ -126,6 +129,7 @@ type BakedReleaseBuildPlan {
   source_root: String
   stage_root: std.types.NonEmptyStr
   archive: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
 }
 
 fn baked_release_staged_locus(plan: BakedReleaseBuildPlan) -> String {
@@ -194,7 +198,7 @@ fn baked_release_build_over(plan: BakedReleaseBuildPlan, export_host: gunbc.host
                 std.optional.Absent => BakedReleaseNotBuilt { reason: concat("the copy on ", gunbc.host_command_binding.host_label(host: export_host), " was not measured: sha256sum printed no digest") }
                 std.optional.Present { value: read_back } =>
                   if (read_back.hex as String) == (measured.hex as String) {
-                    BakedReleaseBuilt { baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease { revision: plan.revision, digest: measured, staged_path: staged } }
+                    BakedReleaseBuilt { baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease { revision: plan.revision, digest: measured, staged_path: staged, architecture: plan.architecture } }
                   } else {
                     BakedReleaseNotBuilt { reason: join(["the copy on ", gunbc.host_command_binding.host_label(host: export_host), " reads back as ", read_back.hex as String, ", not the packed ", measured.hex as String], "") }
                   }
@@ -217,11 +221,11 @@ data mtcollins1_runner_image_attempt_raw: String = "mtcollins1-runner-image-publ
 
 fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, removed: gunbc.host_command_binding.ScratchOutcome) -> RunnerImagePublishAttempt {
   match published {
-    RunnerImagePublishRan { publication: p, link: l } =>
+    RunnerImagePublishRan { publication: p, link: l, receipt: rc } =>
       if gunbc.host_command_binding.scratch_removed(o: removed) {
         published
       } else {
-        RunnerImageCleanupUnverified { publication: p, link: l, scratch: removed }
+        RunnerImageCleanupUnverified { publication: p, link: l, scratch: removed, receipt: rc }
       }
     RunnerImageNotDerived { reason: r } =>
       if gunbc.host_command_binding.scratch_removed(o: removed) {
@@ -229,7 +233,7 @@ fn runner_image_attempt_after_scratch(published: RunnerImagePublishAttempt, remo
       } else {
         RunnerImageNotDerived { reason: concat(r, "; ", gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: removed)) }
       }
-    RunnerImageCleanupUnverified { publication: _, link: _, scratch: _ } => published
+    RunnerImageCleanupUnverified { publication: _, link: _, scratch: _, receipt: _ } => published
   }
 }
 
@@ -271,7 +275,7 @@ fn mtcollins1_runner_image_publish_at(revision: std.types.CommitSha, export: gun
     gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RunnerImageNotDerived { reason: concat("no export-host scratch for the baked release: ", gunbc.host_command_binding.render_scratch_outcome(label: "baked_release_scratch", prefix: mtcollins1_baked_release_export_prefix, o: o)) }
     gunbc.host_command_binding.ScratchAcquired { dir: dir } => {
       let built = baked_release_build_over(
-        plan: BakedReleaseBuildPlan { revision: revision, source_root: ".", stage_root: mtcollins1_baked_release_stage_root, archive: mtcollins1_baked_release_archive },
+        plan: BakedReleaseBuildPlan { revision: revision, source_root: ".", stage_root: mtcollins1_baked_release_stage_root, archive: mtcollins1_baked_release_archive, architecture: extdeps.toolchain.types.Aarch64 },
         export_host: export,
         export_dir: dir,
         copy: (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: target, local_path: local, remote_path: remote)),

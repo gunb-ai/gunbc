@@ -8,19 +8,25 @@ fn operator_tailscale_acl_grants() -> std.types.List<extdeps.tailscale.acl.Tails
     extdeps.tailscale.acl.tag_dashboard_self_grant(),
     extdeps.tailscale.acl.tag_dashboard_to_ci_ssh_grant(),
     extdeps.tailscale.acl.tag_dashboard_to_dusk_serving_api_grant(),
-    extdeps.tailscale.acl.tag_dashboard_to_serving_grant(ports: gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())),
+    extdeps.tailscale.acl.tag_dashboard_to_serving_grant(ports: gunbc.serving.router_dev_policy.router_dev_served_ports()),
   ]
 }
 
 fn operator_tailscale_acl_route_approvers() -> std.types.List<extdeps.tailscale.acl.TailscaleRouteApprover> {
-  map(flat_map(gunbc.fleet.site_router_site.site_routers, site => gunbc.fleet.site_router_tailnet.site_router_advertised_routes(site: site)), r => extdeps.tailscale.acl.TailscaleRouteApprover { route: r, approvers: [extdeps.tailscale.acl.tag_site_router] })
+  concat(
+    map(flat_map(gunbc.fleet.site_router_site.site_routers, site => gunbc.fleet.site_router_tailnet.site_router_advertised_routes(site: site)), r => extdeps.tailscale.acl.TailscaleRouteApprover { route: r, approvers: [extdeps.tailscale.acl.tag_site_router] }),
+    gunbc.fleet.bmc_tailnet_route.controller_route_approvers(routes: gunbc.fleet.bmc_tailnet_route.controller_routes_today()),
+  )
 }
 
 data operator_tailscale_acl_policy: extdeps.tailscale.acl.TailscaleAclPolicy = {
   grants: operator_tailscale_acl_grants(),
   ssh: extdeps.tailscale.acl.operator_tailscale_acl_ssh(),
   node_attrs: extdeps.tailscale.acl.operator_tailscale_acl_node_attrs(),
-  tag_owners: extdeps.tailscale.acl.operator_tailscale_acl_tag_owners(),
+  tag_owners: concat(
+    extdeps.tailscale.acl.operator_tailscale_acl_tag_owners(),
+    gunbc.fleet.bmc_tailnet_route.controller_relay_tag_owners(routes: gunbc.fleet.bmc_tailnet_route.controller_routes_today()),
+  ),
   route_approvers: operator_tailscale_acl_route_approvers(),
 }
 

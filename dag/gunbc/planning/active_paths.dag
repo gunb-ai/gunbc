@@ -1,0 +1,27 @@
+module gunbc.planning.active_paths
+
+
+type ActivePath {
+  result: String,
+  roots: std.types.List<String>,
+}
+
+fn active_paths(
+  active_results: std.types.List<gunbc.planning.piece.ResultId>,
+  pieces: std.types.List<gunbc.planning.piece.Piece>,
+) -> std.types.List<gunbc.planning.active_paths.ActivePath> {
+  let delivering = filter(pieces, p => count(p.delivers) > 0)
+  map(active_results, wanted => gunbc.planning.active_paths.ActivePath {
+    result: wanted as String,
+    roots: map(
+      filter(delivering, p => any(p.delivers, d => (d as String) == (wanted as String))),
+      p => p.id as String,
+    ),
+  })
+}
+
+fn active_root_order(paths: std.types.List<gunbc.planning.active_paths.ActivePath>) -> std.types.List<String> {
+  fold(paths, init: [], f: (acc, path) => fold(path.roots, init: acc, f: (seen, root) =>
+    if any(seen, held => held == root) { seen } else { concat(seen, [root]) }
+  ))
+}

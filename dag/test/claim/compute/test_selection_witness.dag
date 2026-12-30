@@ -130,7 +130,7 @@ test fn every_claim_declined_by_the_home_policy_is_its_own_refusal() -> Bool {
   match selection_of(operand: "//test/claim/long/...") {
     std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionAllDeclined { pattern: _, long_home, fixture_home, cost_debt, declined } } } =>
       long_home == 2 && fixture_home == 0 && cost_debt == 0 && count(declined) == 2
-        && std.algebra.string_contains(s: refusal_text(operand: "//test/claim/long/..."), pattern: "all-declined: the floor's home policy")
+        && std.algebra.string_contains(s: refusal_text(operand: "//test/claim/long/..."), pattern: "all-declined: the remote test home policy")
     _ => false
   }
 }
@@ -219,4 +219,40 @@ test fn every_help_label_form_is_admitted_and_selects_a_claim() -> Bool {
       _ => false
     })
     && match selection_of(operand: "//dag/test/claim:solo") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+fn joined(selections: std.types.List<gunbc.compute.test_selection.TestSelection>) -> std.types.List<String> {
+  let j = gunbc.compute.test_selection.join_selections(selections: selections)
+  let picked = match j.selection {
+    gunbc.compute.test_selection.TestSelectionMade { modules } => join(map(modules, m => m.path), ",")
+    gunbc.compute.test_selection.TestSelectionRefused { cause: _ } => "refused"
+  }
+  concat([picked], j.unfound)
+}
+
+fn picked_file(path: String) -> gunbc.compute.test_selection.TestSelection {
+  gunbc.compute.test_selection.TestSelectionMade { modules: [gunbc.compute.test_selection.ClaimModuleMatch { path: path, module_path: path, planned: ["t"], declined: [] }] }
+}
+
+test fn joined_selections_keep_what_was_found_and_name_what_was_not() -> Bool {
+  let gone = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoModule { pattern: "//gone:all", storage_path: "gone.dag", nearest_namespace: none } }
+  let off = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionModuleOffStoragePath { path: "p", module_path: "m", storage_path: "s" } }
+  joined(selections: [picked_file(path: "a"), gone, picked_file(path: "b")]) == ["a,b", "//gone:all"]
+    && joined(selections: [gone]) == ["refused", "//gone:all"]
+    && joined(selections: [picked_file(path: "a"), off]) == ["refused"]
+}
+
+test fn every_marked_declaration_is_found_whatever_its_spacing() -> Bool {
+  gunbc.compute.test_selection.test_declaration_names(content: "module m\ntest  fn second() -> Bool \{ true \}\n\ttest\tfn tabbed () -> Bool \{ true \}\nfn a() -> Bool \{ true \} test fn after_brace() -> Bool \{ true \}\ntest  data row : Bool = true\nfn test_fn() -> Bool \{ true \}\n")
+    == ["second", "tabbed", "after_brace", "row"]
+}
+
+test fn quoted_or_commented_markers_are_not_declarations() -> Bool {
+  gunbc.compute.test_selection.test_declaration_names(content: "data a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == ["real"]
+}
+
+test fn the_text_names_every_test_even_one_the_line_reader_misses() -> Bool {
+  gunbc.compute.test_selection.names_in_text(content: "module m\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn second() -> Bool \{ false \}\ntest  data all : Bool = true\n") == ["second", "all"]
+    && gunbc.compute.test_selection.names_in_text(content: "module m\ndata n: Int = 1test fn third() -> Bool \{ false \}\n") == ["third"]
+    && gunbc.compute.test_selection.names_in_text(content: "module test.claim.a_test\n\nfn helper() -> Bool \{ true \}\n") == []
 }

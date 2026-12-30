@@ -143,19 +143,21 @@ fn r2_head_advance_plan(expected: std.fabric_storage.FabricHeadExpectation, obse
 }
 
 type R2HeadStagingCustody {
+  credential_residue: std.types.List<std.types.NonEmptyStr>
   residue_paths: std.types.List<std.types.NonEmptyStr>
 }
 
 fn r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody) -> R2HeadStagingCustody {
   match custody {
-    gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => R2HeadStagingCustody { residue_paths: [p] }
-    gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => R2HeadStagingCustody { residue_paths: [] }
-    gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => R2HeadStagingCustody { residue_paths: [] }
+    gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: [p], credential_residue: [] }
+    gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: [], credential_residue: [] }
+    gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: [], credential_residue: [] }
+    gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: s } => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: match s { std.optional.Present { value: p } => [p]  std.optional.Absent => [] }, credential_residue: [gunbc.cloudflare.r2_staged_transfer.read_credential_residue_cause] }
   }
 }
 
 fn r2_head_staging_join(a: R2HeadStagingCustody, b: R2HeadStagingCustody) -> R2HeadStagingCustody {
-  R2HeadStagingCustody { residue_paths: concat(a.residue_paths, b.residue_paths) }
+  gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: concat(a.residue_paths, b.residue_paths), credential_residue: concat(a.credential_residue, b.credential_residue) }
 }
 
 type R2HeadAdvanceVerdict

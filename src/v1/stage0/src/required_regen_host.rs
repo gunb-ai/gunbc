@@ -194,7 +194,8 @@ fn compile_stage0(
 
 /// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. The caller supplies the
 /// partition rows the population is built under; which of the round's emitted modules the host
-/// executable shell compiles is answered by `gunbc.stage0.stage0_host_shell_modules` over the
+/// executable shell compiles is answered by
+/// `gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names` over the
 /// population the emitter produced and those rows, so no caller hands over a module roster of its
 /// own (gunbc.design_argument::single_authority). The admission itself is not relaxed for anyone.
 fn compile_stage0_admitted(
@@ -339,9 +340,11 @@ fn emitted_tree_packages(
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
     use crate::v1_interpreter::{self, str_value, ExecutionMode};
-    const SHELL_NAME: &str = "generated_host_shell_package_name";
-    const SHELL_DEPS: &str = "generated_host_shell_partition_dependencies";
-    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_as_declared";
+    const SHELL_NAME: &str =
+        "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name";
+    const SHELL_DEPS: &str = "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies";
+    const DECLARED_PACKAGES: &str =
+        "gunbc.stage0.stage0_crate_partition_emit.stage0_emitted_tree_packages_as_declared";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
@@ -374,8 +377,6 @@ fn emitted_tree_packages(
     .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-    // DECODE IS NOT HAND-WRITTEN: `Value` -> `value_to_wire_json` -> `serde_json::from_value` into
-    // the mirror types, the decode authority `namespace_baseline` `decode_environment_value` uses.
     // The wire encoder's tag policy and the mirror's `#[serde(...)]` attributes come from the same
     // emitter, so the row shape and the kind variants are not restated here, and a row or kind this
     // binary's mirror cannot represent refuses as undecodable rather than being guessed.

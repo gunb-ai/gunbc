@@ -46,11 +46,15 @@ fn ubuntu_install_media_flavor_wire(flavor: UbuntuInstallMediaFlavor) -> std.typ
   }
 }
 
+fn ubuntu_install_media_release_token(artifact: UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  concat("ubuntu-", artifact.point_release as String) as std.types.NonEmptyStr
+}
+
 fn ubuntu_install_media_filename(artifact: UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
   concat(
     concat(
       concat(
-        concat("ubuntu-", artifact.point_release as String),
+        ubuntu_install_media_release_token(artifact: artifact) as String,
         "-",
       ),
       ubuntu_install_media_flavor_wire(flavor: artifact.flavor) as String,
@@ -318,7 +322,13 @@ data noble_numbat_2404_3_live_server_arm64_grub_cfg: UbuntuInstallMediaGrubConfi
   content_sha256: "e1280b6cab9d57cf5a1e3b67153164cda0f730f85ebdcda14eda629995ecafe7",
 }
 
-data ubuntu_install_media_grub_configs: std.types.List<UbuntuInstallMediaGrubConfig> = [noble_numbat_2404_3_live_server_arm64_grub_cfg]
+data noble_numbat_2404_3_live_server_amd64_grub_cfg: UbuntuInstallMediaGrubConfig = UbuntuInstallMediaGrubConfig {
+  artifact_sha256: "c3514bf0056180d09376462a7a1b4f213c1d6e8ea67fae5c25099c6fd3d8274b",
+  content: "set timeout=30\n\nloadfont unicode\n\nset menu_color_normal=white/black\nset menu_color_highlight=black/light-gray\n\nmenuentry \"Try or Install Ubuntu Server\" \{\n\tset gfxpayload=keep\n\tlinux\t/casper/vmlinuz  ---\n\tinitrd\t/casper/initrd\n\}\nmenuentry \"Ubuntu Server with the HWE kernel\" \{\n\tset gfxpayload=keep\n\tlinux\t/casper/hwe-vmlinuz  ---\n\tinitrd\t/casper/hwe-initrd\n\}\ngrub_platform\nif [ \"$grub_platform\" = \"efi\" ]; then\nmenuentry 'Boot from next volume' \{\n\texit 1\n\}\nmenuentry 'UEFI Firmware Settings' \{\n\tfwsetup\n\}\nelse\nmenuentry 'Test memory' \{\n\tlinux16 /boot/memtest86+x64.bin\n\}\nfi\n",
+  content_sha256: "c41bfc7a3756df49e438b736dab17cc6f17114564178223a673ed310c07781be",
+}
+
+data ubuntu_install_media_grub_configs: std.types.List<UbuntuInstallMediaGrubConfig> = [noble_numbat_2404_3_live_server_arm64_grub_cfg, noble_numbat_2404_3_live_server_amd64_grub_cfg]
 
 fn ubuntu_install_media_grub_cfg_for(artifact: UbuntuInstallMediaArtifactRow) -> UbuntuInstallMediaGrubConfig? {
   first(flat_map(ubuntu_install_media_grub_configs, g => if (g.artifact_sha256 as String) == (artifact.content_sha256 as String) { [g] } else { [] }))

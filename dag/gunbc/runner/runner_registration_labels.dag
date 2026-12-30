@@ -197,10 +197,10 @@ fn runner_expected_slot_registration_labels(slot: gunbc.build_cache.build_cache_
   match gunbc.runner.runner_slot_job_role.runner_slot_job_role(slot: slot) {
     gunbc.runner.runner_slot_job_role.CiJobSlot =>
       match receipt {
-        gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: _ } =>
+        gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: w } =>
           RegistrationLabelsRefused {
             host: slot.host,
-            cause: "the converge receipt read failed, so whether this host's registration should carry the user-session label is undecided and the readback judges nothing" as std.types.NonEmptyStr,
+            cause: join(["the converge receipt read failed, so whether this host's registration should carry the user-session label is undecided and the readback judges nothing: ", w], "") as std.types.NonEmptyStr,
           }
         gunbc.runner.runner_user_session_receipt.ReceiptSupplied { value: _, read_at: _ } => runner_evidence_gated_registration_labels(host: slot.host, receipt: receipt)
         gunbc.runner.runner_user_session_receipt.ReceiptAbsent => runner_evidence_gated_registration_labels(host: slot.host, receipt: receipt)

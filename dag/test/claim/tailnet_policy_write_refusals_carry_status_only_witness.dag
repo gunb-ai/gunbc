@@ -1,0 +1,26 @@
+module test.claim.tailnet_policy_write_refusals_carry_status_only_witness
+
+
+data policy_write_refused_line: String = "tailnet-policy-apply=refused the tailnet refused the policy as invalid (400); its answer is not shown"
+
+data policy_write_ambiguous_line: String = "tailnet-policy-apply=outcome-unknown the tailnet answered 503 (a server-error status), which does not establish that the write did not land; its answer is not shown"
+
+data policy_write_rejected_line: String = "tailnet-policy-apply=refused the tailnet answered 403; its answer is not shown"
+
+data policy_write_no_status_line: String = "tailnet-policy-apply=outcome-unknown the write got no HTTP status, so whether it landed is unknown; its answer is not shown"
+
+test fn the_policy_write_receipt_line_of_a_refused_policy_names_no_answer() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: std.optional.Present { value: 400 }))) == policy_write_refused_line
+}
+
+test fn the_policy_write_receipt_line_of_an_ambiguous_answer_names_no_answer() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: std.optional.Present { value: 503 }))) == policy_write_ambiguous_line
+}
+
+test fn the_policy_write_receipt_line_of_a_rejected_status_names_no_answer() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: std.optional.Present { value: 403 }))) == policy_write_rejected_line
+}
+
+test fn the_policy_write_receipt_line_of_no_status_at_all_keeps_the_outcome_unknown() -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict_line(v: gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: std.optional.Absent))) == policy_write_no_status_line
+}

@@ -3,6 +3,7 @@ module gunbc.runner.runner_host_medium
 
 type RunnerHostMediumHost {
   machine: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
   console_device: std.types.NonEmptyStr
   console_kernel_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg
 }
@@ -10,7 +11,22 @@ type RunnerHostMediumHost {
 data runner_host_medium_nocloud_dir: std.types.NonEmptyStr = "gunbc-runner"
 data runner_host_medium_program_file: std.types.NonEmptyStr = "runner-host-up.sh"
 data runner_host_medium_volume_id: std.types.NonEmptyStr = "GUNBC_RUNNER_HOST_2404_3"
-data runner_host_medium_image_stem: std.types.NonEmptyStr = "gunbc-runner-host-ubuntu-24.04.3-arm64"
+data runner_host_medium_image_role: std.types.NonEmptyStr = "gunbc-runner-host"
+
+fn runner_host_medium_image_stem_for_media(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  join([
+    runner_host_medium_image_role as String,
+    extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_release_token(artifact: media) as String,
+    extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: media.architecture) as String,
+  ], "-") as std.types.NonEmptyStr
+}
+
+fn runner_host_medium_image_stem(architecture: extdeps.toolchain.types.Architecture) -> std.types.NonEmptyStr? {
+  match gunbc.host.host_image_manifest.host_image_base_media_for_arch(architecture: architecture) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => std.optional.Present { value: runner_host_medium_image_stem_for_media(media: row.stock_media) }
+  }
+}
 
 data runner_host_medium_halt_command: std.types.NonEmptyStr = "true"
 
@@ -37,6 +53,7 @@ type RunnerHostBakedRelease {
   revision: std.types.CommitSha
   digest: extdeps.crypto.hash.Digest
   staged_path: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
 }
 
 data runner_host_release_root: String = "/opt/gunbc-service"
@@ -369,7 +386,6 @@ fn runner_host_medium_program_on_medium() -> std.types.NonEmptyStr {
 }
 
 data runner_host_medium_live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
-  autoinstall_version: 1,
   early_commands: [extdeps.exec.command.shell_command_render(command: extdeps.posix.sh_invocation.posix_sh_script_command(path: runner_host_medium_program_on_medium())) as std.types.NonEmptyStr],
 }
 
@@ -377,57 +393,60 @@ type RunnerHostMediumImage
   = RunnerHostMediumImageDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, runner: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact }
   | RunnerHostMediumRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | RunnerHostMediumUserDataRefused { reason: String }
+  | RunnerHostMediumBaseMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
+  | RunnerHostMediumBakedReleaseArchitectureDiffers { host: extdeps.toolchain.types.Architecture, baked: extdeps.toolchain.types.Architecture }
 
 fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRelease) -> RunnerHostMediumImage {
-  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: extdeps.toolchain.types.Aarch64) {
+  if host.architecture != baked.architecture {
+    RunnerHostMediumBakedReleaseArchitectureDiffers { host: host.architecture, baked: baked.architecture }
+  } else {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: host.architecture) {
     std.optional.Absent => RunnerHostMediumRunnerUnpublished { binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release }
     std.optional.Present { value: artifact } =>
-      match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: runner_host_medium_live_commands) {
-        gunbc.os_install_emit.AutoinstallUserDataRefused { reason: r } => RunnerHostMediumUserDataRefused { reason: r }
-        gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } =>
-          match runner_host_program_envelopes(artifact: artifact, baked: baked) {
-            RunnerHostProgramEnvelopesRefused { path: p } =>
-              RunnerHostMediumUserDataRefused { reason: concat("a boot stage refused: the redirect pathname '", p, "' is not an admissible redirect target, so the runner boot seed document will not render (fail_closed; runner_host_fleet_authorized_keys_stage_command, gunbc.runner.runner_host_disk_capture runner_host_disk_stages)") }
-            RunnerHostProgramEnvelopesBuilt { envelopes: boot_envelopes } =>
-          RunnerHostMediumImageDerived {
-            runner: artifact,
-            input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
-              stock_artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64,
-              nocloud_dir_on_iso: runner_host_medium_nocloud_dir,
-              user_data_body: body as std.types.NonEmptyStr,
-              seed_files: [
-                extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile {
-                  name: runner_host_medium_program_file,
-                  content: gunbc.machine_intake.host_capture_envelope.host_capture_program_envelopes(
-                    machine: host.machine,
-                    console_device: host.console_device,
-                    envelopes: boot_envelopes,
-                    halt_command: runner_host_medium_halt_command,
-                  ),
-                },
-              ],
-              seed_artifacts: [runner_host_medium_seed_artifact(artifact: artifact), runner_host_baked_release_seed_artifact(baked: baked)],
-              grub_kernel_cmdline: std.algebra.list_append(
-                left: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: runner_host_medium_nocloud_dir),
-                right: [host.console_kernel_arg],
-              ),
-              volume_id: runner_host_medium_volume_id,
-              pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
-              image_stem: runner_host_medium_image_stem,
-              builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
-            },
+      match runner_host_program_envelopes(artifact: artifact, baked: baked) {
+        RunnerHostProgramEnvelopesRefused { path: p } =>
+          RunnerHostMediumUserDataRefused { reason: concat("a boot stage refused: the redirect pathname '", p, "' is not an admissible redirect target, so the runner boot seed document will not render (fail_closed; runner_host_fleet_authorized_keys_stage_command, gunbc.runner.runner_host_disk_capture runner_host_disk_stages)") }
+        RunnerHostProgramEnvelopesBuilt { envelopes: boot_envelopes } =>
+          match runner_host_medium_image_stem(architecture: host.architecture) {
+            std.optional.Absent => RunnerHostMediumBaseMediaAbsent { architecture: host.architecture }
+            std.optional.Present { value: stem } => match gunbc.host.host_image_manifest.host_image_build(manifest: gunbc.host.host_image_manifest.HostImageManifest {
+            architecture: host.architecture,
+            image_stem: stem,
+            nocloud_dir_on_iso: runner_host_medium_nocloud_dir,
+            live_commands: runner_host_medium_live_commands,
+            console_kernel_arg: host.console_kernel_arg,
+            seed_files: [
+              extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile {
+                name: runner_host_medium_program_file,
+                content: gunbc.machine_intake.host_capture_envelope.host_capture_program_envelopes(
+                  machine: host.machine,
+                  console_device: host.console_device,
+                  envelopes: boot_envelopes,
+                  halt_command: runner_host_medium_halt_command,
+                ),
+              },
+            ],
+            seed_artifacts: [runner_host_medium_seed_artifact(artifact: artifact), runner_host_baked_release_seed_artifact(baked: baked)],
+            volume_id: runner_host_medium_volume_id,
+            pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+            builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+          }) {
+            gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => RunnerHostMediumImageDerived { runner: artifact, input: input }
+            gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: a } => RunnerHostMediumBaseMediaAbsent { architecture: a }
+            gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: r } => RunnerHostMediumUserDataRefused { reason: r }
           }
           }
       }
   }
+  }
 }
 
-fn runner_host_boot_medium(output_digest: std.types.NonEmptyStr) -> gunbc.host.boot_medium.BootMedium {
+fn runner_host_boot_medium(output_digest: std.types.NonEmptyStr, media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.host.boot_medium.BootMedium {
   gunbc.host.boot_medium.BootMedium {
-    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem, output_digest: output_digest),
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem_for_media(media: media), output_digest: output_digest),
     digest: output_digest,
     export: gunbc.host.boot_medium.bmc_boot_image_export,
-    terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: runner_host_medium_volume_id },
+    terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: runner_host_medium_volume_id, architecture: gunbc.host.host_image_manifest.host_image_arch_of_media(arch: media.architecture) },
   }
 }
 
@@ -448,11 +467,12 @@ type RunnerHostUpRefusal
   | RunnerHostMeminfoFieldAbsent { field: std.types.NonEmptyStr }
   | RunnerHostNprocUnreadable { observed: String }
   | RunnerHostMachineUnrecognized { observed: String }
-  | RunnerHostMachineNotAarch64 { observed: extdeps.toolchain.types.Architecture }
+  | RunnerHostMachineUnexpectedArchitecture { observed: extdeps.toolchain.types.Architecture }
   | RunnerHostLabelAbsent { expected: std.types.NonEmptyStr, observed: std.types.List<String> }
   | RunnerHostTarballDigestDiffers { expected: std.types.NonEmptyStr, observed: String }
   | RunnerHostRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | RunnerHostMediumTerminalNotRunnerHostUp { image: std.types.NonEmptyStr }
+  | RunnerHostConsoleNameUnallocated { host: std.types.NonEmptyStr }
   | RunnerHostHostKeyUnchecked { reason: String }
 
 type RunnerHostUpReadback
@@ -469,11 +489,12 @@ fn runner_host_up_refusal_text(refusal: RunnerHostUpRefusal) -> String {
     RunnerHostMeminfoFieldAbsent { field: f } => concat("meminfo carries no ", f as String)
     RunnerHostNprocUnreadable { observed: o } => concat("nproc printed ", o, ", not a positive count")
     RunnerHostMachineUnrecognized { observed: o } => concat("uname -m printed ", concat(o, ", which is no Linux machine spelling this projection cites"))
-    RunnerHostMachineNotAarch64 { observed: a } => concat("uname -m read back ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String, ", the runner image is arm64"))
+    RunnerHostMachineUnexpectedArchitecture { observed: a } => concat("uname -m read back ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String, ", which is not the architecture the admitted medium for this boot names"))
     RunnerHostTarballDigestDiffers { expected: e, observed: o } => concat("the runner tarball on the medium read back sha256 ", concat(o, concat(", the release cites ", e as String)))
-    RunnerHostRunnerUnpublished { binary_release: r } => concat("no arm64 runner tarball is published for release ", r.version as String)
+    RunnerHostRunnerUnpublished { binary_release: r } => concat("no runner tarball is published for the boot's architecture in release ", r.version as String)
     RunnerHostLabelAbsent { expected: e, observed: o } => concat("no block device carries the admitted medium's label ", concat(e as String, concat("; labels read: ", join(o, ", "))))
     RunnerHostMediumTerminalNotRunnerHostUp { image: i } => concat("the admitted medium ", concat(i as String, " does not name the runner-host-up terminal"))
+    RunnerHostConsoleNameUnallocated { host: h } => concat("the boot subject's host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound"))
     RunnerHostHostKeyUnchecked { reason: r } => concat("the boot's host key does not check: ", r)
   }
 }
@@ -510,8 +531,8 @@ fn runner_host_section_output(read: RunnerHostSectionRead) -> std.types.List<Str
   }
 }
 
-fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead) -> std.types.List<RunnerHostUpRefusal> {
-  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: extdeps.toolchain.types.Aarch64) {
+fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead, host_architecture: extdeps.toolchain.types.Architecture) -> std.types.List<RunnerHostUpRefusal> {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: host_architecture) {
     std.optional.Absent => [RunnerHostRunnerUnpublished { binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release }]
     std.optional.Present { value: artifact } => {
       let expected = extdeps.github.actions_runner.actions_runner_release_digest(artifact: artifact).hex
@@ -529,7 +550,7 @@ fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead) -> std.types
   }
 }
 
-fn runner_host_up_over_closed(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, label: std.types.NonEmptyStr) -> RunnerHostUpReadback {
+fn runner_host_up_over_closed(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, label: std.types.NonEmptyStr, host_architecture: extdeps.toolchain.types.Architecture) -> RunnerHostUpReadback {
   let media_read = runner_host_section_read(envelope: envelope, name: runner_host_section_boot_media)
   let labels = filter(map(runner_host_section_output(read: media_read), l => std.algebra.trim(s: l)), l => l != "")
   let media_refusals = match media_read {
@@ -537,7 +558,7 @@ fn runner_host_up_over_closed(envelope: gunbc.machine_intake.host_capture_envelo
     RunnerHostSectionHeld { output: _ } =>
       if any(labels, l => l == (label as String)) { [] } else { [RunnerHostLabelAbsent { expected: label, observed: labels }] }
   }
-  let digest_refusals = runner_host_tarball_digest_refusals(read: runner_host_section_read(envelope: envelope, name: runner_host_section_tarball_digest))
+  let digest_refusals = runner_host_tarball_digest_refusals(read: runner_host_section_read(envelope: envelope, name: runner_host_section_tarball_digest), host_architecture: host_architecture)
   let gates = append(append(media_refusals, items: digest_refusals), items: flat_map(
     runner_host_up_plain_gate_section_names(),
     n => runner_host_section_refusal(read: runner_host_section_read(envelope: envelope, name: n)),
@@ -574,8 +595,7 @@ fn runner_host_up_over_closed(envelope: gunbc.machine_intake.host_capture_envelo
     RunnerHostSectionHeld { output: _ } =>
       match arch {
         std.optional.Absent => [RunnerHostMachineUnrecognized { observed: machine }]
-        std.optional.Present { value: extdeps.toolchain.types.Aarch64 } => []
-        std.optional.Present { value: other } => [RunnerHostMachineNotAarch64 { observed: other }]
+        std.optional.Present { value: a } => if a == host_architecture { [] } else { [RunnerHostMachineUnexpectedArchitecture { observed: a }] }
       }
   }
   let key_read = runner_host_checked_key_of(envelope: envelope)
@@ -619,8 +639,11 @@ fn runner_host_up_over_open(envelope: gunbc.machine_intake.host_capture_envelope
 
 fn runner_host_up_readback(capture: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> RunnerHostUpReadback {
   match subject.medium.terminal {
-    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: label } =>
-      runner_host_up_readback_of(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject), label: label)
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: label, architecture: host_architecture } =>
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: subject) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => RunnerHostUpRefused { refusals: [RunnerHostConsoleNameUnallocated { host: h as std.types.NonEmptyStr }] }
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } => runner_host_up_readback_of(capture: capture, machine: machine, label: label, host_architecture: host_architecture)
+      }
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
   }
@@ -641,12 +664,12 @@ fn runner_host_running_os_of_up(up: RunnerHostUp, subject: gunbc.host.managed_ho
   }
 }
 
-fn runner_host_up_readback_of(capture: String, machine: std.types.NonEmptyStr, label: std.types.NonEmptyStr) -> RunnerHostUpReadback {
+fn runner_host_up_readback_of(capture: String, machine: std.types.NonEmptyStr, label: std.types.NonEmptyStr, host_architecture: extdeps.toolchain.types.Architecture) -> RunnerHostUpReadback {
   match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: machine) {
     gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => RunnerHostUpPending { reason: "no begin marker for this machine yet" }
     gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => RunnerHostUpRefused { refusals: [RunnerHostCaptureUnbound { reason: r }] }
     gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: e } => runner_host_up_over_open(envelope: e)
-    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => runner_host_up_over_closed(envelope: e, label: label)
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => runner_host_up_over_closed(envelope: e, label: label, host_architecture: host_architecture)
   }
 }
 

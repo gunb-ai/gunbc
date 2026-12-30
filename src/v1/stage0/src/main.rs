@@ -4,234 +4,14 @@
 
 use v1_compiler::cli_run::stage0_command;
 
-use im::HashMap;
 use std::rc::Rc;
 use v1_compiler::cli_run;
-use v1_compiler::source_layout_seed_projection_generated::layout_root_is_governed;
+use v1_compiler::gunbc_host_placement::{cli_compile_placement, CliCompilePlacement};
 use v1_compiler::v1_compiler_compile::PipelineResult;
-use v1_compiler::v1_std_core::{
-    byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
-};
 
 mod gunbc_cli_dispatch_host_generated;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DependencyPoolIndex {
-    Strict,
-    PrimaryPrecedence,
-}
-
-fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {
-    match value {
-        "strict" => DependencyPoolIndex::Strict,
-        "primary-precedence" => DependencyPoolIndex::PrimaryPrecedence,
-        other => {
-            eprintln!(
-                "unknown --dependency-pool-index: {} (expected strict | primary-precedence)",
-                other
-            );
-            std::process::exit(1);
-        }
-    }
-}
-
-// SEVEN FUNCTIONS WERE DELETED HERE AND THE COMPILER IS WHAT FOUND THEM.
-//
-// `extract_module_path`, `report_moduleless_dag_entry_skips`, `extract_import_paths`,
-// `insert_module_path`, `index_source_root`, `build_module_index` and
-// `resolve_transitively_with_seen` were this handler's private module-indexing and
-// import-walking machinery. Routing the whole-root subject through `cli_run::compile_emission`
-// left each with no caller -- DESIGN's delete-first doctrine, the deletion BEING the census.
-// Surviving authorities are `cli_run`'s: `extract_module_path`, `extract_import_paths`,
-// `build_multi_entry_index*` and `resolve_transitively_bfs_legacy`.
-//
-// AN EARLIER REVISION OF THIS NOTE CLAIMED THE MODULE-LESS SKIP REPORT HAD NO COUNTERPART THERE.
-// False, corrected rather than dropped because a note asserting an ABSENCE is the claim a later
-// reader will not re-check: `report_moduleless_dag_entry_skips` and `moduleless_dag_entry_paths`
-// are both `pub` in `cli_run`, both carry tests, neither was deleted, and the behaviour is wired
-// into the transaction's `PrimaryRoot` arm through them -- nothing lost, no second authority.
-
-fn render_target_from_name(
-    target: &str,
-) -> Option<v1_compiler::v1_compiler_artifact::RenderTarget> {
-    match target {
-        "rust" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Rust),
-        "python" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Python),
-        "go" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Go),
-        "dag" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Dag),
-        _ => None,
-    }
-}
-
-/// THE PARSE RETURNS TARGETS, NOT (NAME, TARGET) PAIRS. The authored spelling is discarded
-/// deliberately: it is recoverable through `cli_run::render_target_name`, this function's
-/// inverse, and keeping both would let a caller carry a name that disagrees with its target.
-fn parse_render_targets(target: &str) -> Vec<v1_compiler::v1_compiler_artifact::RenderTarget> {
-    let mut targets = Vec::new();
-    for part in target.split('+') {
-        let trimmed = part.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match render_target_from_name(trimmed) {
-            Some(render_target) => targets.push(render_target),
-            None => {
-                eprintln!(
-                    "unknown target: {}. supported: rust, python, go, dag, rust+dag",
-                    target
-                );
-                std::process::exit(1);
-            }
-        }
-    }
-    if targets.is_empty() {
-        eprintln!("error: --target must name at least one target");
-        std::process::exit(1);
-    }
-    targets
-}
-
-/// THE OUTPUT WRITER'S OWN REFUSAL VOCABULARY. Three causes, one per host effect the writer
-/// performs, each naming the path it failed on.
-///
-/// The parent-directory arm had no representation: `create_dir_all(parent).ok()`, then a panic
-/// naming the WRITE, so a missing parent was reported as a write failure -- a silent arm feeding
-/// a misleading one, the absorbing failure arm gunbc.design_argument::fail_closed forbids.
-///
-/// The form follows `Stage0CargoBinManifestParseRefusal` in `cli_run` (gunbc#9285): a typed
-/// refusal with a `Display`, returned by `Result`, the exit taken at the command boundary.
-///
-/// `v1.05_emit_rust` `emit_compile_target_helpers` now renders the same three refusal arms, and
-/// `emit_main_rs` composes that helper with the candidate compile handler. `main.rs` remains a
-/// declared hand-maintained divergence for its other retained host bodies, but executing the
-/// emitted compile entry no longer regresses this boundary to panic-or-ignore semantics.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum OutputWriteRefusal {
-    OutputDirectoryNotCreated {
-        path: String,
-        cause: String,
-    },
-    ParentDirectoryNotCreated {
-        path: String,
-        file: String,
-        cause: String,
-    },
-    FileNotWritten {
-        path: String,
-        cause: String,
-    },
-    /// A Rust emission is written as its partitioned Cargo workspace, and the writer refused.
-    WorkspaceNotWritten {
-        path: String,
-        cause: String,
-    },
-}
-
-impl std::fmt::Display for OutputWriteRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Deliberately not the `refused at {phase}` sentence the compile arms use: that is the
-        // COMPILER disowning its output; this is the filesystem refusing output the compiler
-        // stands behind.
-        write!(f, "gunbc compile: output write refused: ")?;
-        match self {
-            Self::OutputDirectoryNotCreated { path, cause } => {
-                write!(f, "could not create output directory {path}: {cause}")
-            }
-            Self::ParentDirectoryNotCreated { path, file, cause } => {
-                write!(
-                    f,
-                    "could not create parent directory {path} for {file}: {cause}"
-                )
-            }
-            Self::FileNotWritten { path, cause } => {
-                write!(f, "could not write {path}: {cause}")
-            }
-            Self::WorkspaceNotWritten { path, cause } => {
-                write!(
-                    f,
-                    "could not write the emitted Rust workspace at {path}: {cause}"
-                )
-            }
-        }
-    }
-}
-
-impl OutputWriteRefusal {
-    /// THE BOUNDARY TRANSLATION, so no call site decides a status of its own.
-    ///
-    /// `1` already means "the compile refused, or the arguments were bad". Reusing it would
-    /// re-fuse at the exit status -- what a machine consumer reads -- exactly what the typed
-    /// refusal above splits at the message. So the writer gets its own, `3`, chosen here only.
-    fn verdict(self) -> Verdict {
-        Verdict {
-            status: 3,
-            message: Some(self.to_string()),
-        }
-    }
-}
-
-/// WRITING THE TREE IS A HOST EFFECT, NOT A COMPILE PHASE, AND IT NOW HAS A FAILURE CHANNEL.
-///
-/// This returned `()`, so two failures could only `panic!` and the third went unreported. At all
-/// three call sites the outcome was exit 101, a panic message, and no `compiled:` summary line
-/// after a compile that had SUCCEEDED through emit -- which every consumer classifies as a
-/// compile failure (`gunbc.emit_diagnostic_observation` reads the absent line as "the compile
-/// refused and wrote no tree"). "Your program is wrong" and "this disk would not take the
-/// output" have opposite remedies, and the unit return made them one symbol.
-fn write_output_files(
-    output_dir: &str,
-    result: &v1_compiler::v1_compiler_compile::PipelineResult,
-) -> Result<(), OutputWriteRefusal> {
-    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,
-    // written by the one workspace writer every emitted-Rust route uses. The top package sits at
-    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.
-    if let (1, Some(rust_crate)) = (result.rust_crates.len(), result.rust_crates.front()) {
-        if let Err(e) = std::fs::create_dir_all(output_dir) {
-            return Err(OutputWriteRefusal::OutputDirectoryNotCreated {
-                path: output_dir.to_string(),
-                cause: e.to_string(),
-            });
-        }
-        return v1_compiler::cli_run::write_emitted_workspace(
-            &result.files,
-            &result.emitted_edges,
-            &result.rust_crates,
-            std::path::Path::new(output_dir),
-            &rust_crate.crate_name,
-        )
-        .map(|_| ())
-        .map_err(|cause| OutputWriteRefusal::WorkspaceNotWritten {
-            path: output_dir.to_string(),
-            cause,
-        });
-    }
-    let src_dir = format!("{}/src", output_dir);
-    if let Err(e) = std::fs::create_dir_all(&src_dir) {
-        return Err(OutputWriteRefusal::OutputDirectoryNotCreated {
-            path: src_dir,
-            cause: e.to_string(),
-        });
-    }
-    for file in result.files.iter() {
-        let out_path = format!("{}/{}", output_dir, file.path);
-        if let Some(parent) = std::path::Path::new(&out_path).parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                return Err(OutputWriteRefusal::ParentDirectoryNotCreated {
-                    path: parent.display().to_string(),
-                    file: out_path,
-                    cause: e.to_string(),
-                });
-            }
-        }
-        if let Err(e) = std::fs::write(&out_path, &*file.content) {
-            return Err(OutputWriteRefusal::FileNotWritten {
-                path: out_path,
-                cause: e.to_string(),
-            });
-        }
-    }
-    Ok(())
-}
+use gunbc_cli_dispatch_host_generated::Verdict;
 
 fn main() {
     // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the
@@ -257,8 +37,48 @@ fn main() {
 const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 
 fn cli_command() -> clap::Command {
-    <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
+    use clap::CommandFactory;
+    use v1_compiler::gunbc_cli_dispatch_generated::Cli;
+
+    // The model supplies two host signatures. Compose their options into one
+    // command before parsing, sharing --source-root. Never infer a request
+    // from the spelling of a flag value, or reparse after a failed parse.
+    let surface = Cli::command();
+    let target = surface.find_subcommand("test").expect("target producer");
+    let mut run = surface
+        .find_subcommand("run")
+        .expect("entry runner")
+        .clone()
+        .about("Run functions, a native CLI entry, or named targets")
+        .mut_arg("functions", |arg| {
+            arg.help("Execute these functions in order over one load. Defaults to main.")
+        })
+        .mut_arg("entry", |arg| {
+            arg.help("Load this .dag entry for a function or native CLI request")
+        })
+        .after_help("Example: gunbc run //test/claim/demand_probe:probe_independent");
+    for arg in target.get_arguments().cloned() {
+        run = match arg.get_id().as_str() {
+            "source_roots" => continue,
+            "operands" => run.arg(arg.required(false).conflicts_with_all([
+                "functions",
+                "entry",
+                "args",
+                "native",
+            ])),
+            _ => run.arg(arg.requires("operands")),
+        };
+    }
+    // The compatibility spelling cannot run an entry, even by accident.
+    let legacy = run
+        .clone()
+        .name("test")
+        .hide(true)
+        .mut_arg("operands", |arg| arg.required(true));
+    surface
         .version(GUNBC_BUILD_IDENTITY)
+        .mut_subcommand("run", |_| run)
+        .mut_subcommand("test", |_| legacy)
         .arg(
             clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
                 .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
@@ -277,6 +97,32 @@ fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     ) {
         eprintln!("error: {why}");
         std::process::exit(2);
+    }
+    // Adapt the single parsed target request to the generated producer ABI.
+    // The legacy spelling has no routing or execution branch of its own.
+    if let Some(("run" | "test", args)) = matches.subcommand() {
+        if let Some(operands) = args.get_many::<String>("operands") {
+            use v1_compiler::gunbc_cli_dispatch_generated::{Cli, Commands};
+            return Cli {
+                dry_run: matches.get_flag("dry_run"),
+                command: Commands::Test {
+                    operands: operands.cloned().collect(),
+                    source_roots: args
+                        .get_many::<String>("source_roots")
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .collect(),
+                    hermetic: args.get_flag("hermetic"),
+                    wet: args.get_flag("wet"),
+                    record: args.get_flag("record"),
+                    fixture_store: args.get_one::<String>("fixture_store").cloned(),
+                    eval_step_standing: args.get_flag("eval_step_standing"),
+                    local: args.get_flag("local"),
+                    host: args.get_one::<String>("host").cloned(),
+                },
+            };
+        }
     }
     match <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(
         &mut matches,
@@ -303,252 +149,48 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         local: bool,
         host: Option<String>,
     ) -> ! {
-        // WHERE THIS COMPILE RUNS IS DECIDED FIRST, from the request and the environment alone
-        // (`compile_route`). A request that names --output-dir writes its emission on this host,
-        // exactly as before this route existed -- every caller that existed then named it, since
-        // it was required -- so no CI or host path changes. A request without it is a compile
-        // check: on a remote-build serving host by default, through the remote client's own
-        // `compile` operation, and a remote refusal is the answer -- nothing falls back to here.
-        match compile_route(
-            &CompileRouteRequest {
-                writes_output: output_dir.is_some(),
-                local,
-                dry_run: self.dry_run,
-                entry: entry.as_deref(),
-                source_roots: &source_roots,
-                target: target.as_deref(),
-                dependency_pool_index: &dependency_pool_index,
-                repository: repository.is_some(),
-                measured_root_demands: measured_root_demands.is_some(),
-                host: host.as_deref(),
-            },
-            &|name| std::env::var(name).ok(),
-        ) {
-            CompileRoute::Here => {}
-            CompileRoute::Remote { entry } => run_remotely(
-                RemoteVerb::COMPILE,
-                std::slice::from_ref(&entry),
-                host.as_deref().unwrap_or(""),
-            )
-            .apply(),
-            CompileRoute::Refused(why) => Verdict {
+        match cli_compile_placement(
+            output_dir.is_some(),
+            local,
+            self.dry_run,
+            entry.clone(),
+            Rc::new(source_roots.iter().cloned().collect()),
+            cli_run::governed_roots(),
+            target.clone(),
+            dependency_pool_index.clone(),
+            repository.is_some(),
+            measured_root_demands.is_some(),
+            host.clone(),
+            std::env::var("GUNBC_WORKSPACE_ROOT").unwrap_or_default(),
+            std::env::var("GITHUB_ACTIONS").unwrap_or_default(),
+        )
+        .as_ref()
+        {
+            CliCompilePlacement::CliCompileHere => {}
+            CliCompilePlacement::CliCompileRemote { entry } => {
+                let cli_run::RunVerdict { status, message } =
+                    cli_run::remote_compile(entry, host.as_deref().unwrap_or(""));
+                Verdict { status, message }.apply()
+            }
+            CliCompilePlacement::CliCompileRefused { reason: why } => Verdict {
                 status: 2,
                 message: Some(format!("gunbc compile: REFUSED: {why}")),
             }
             .apply(),
         }
-        let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());
-        // THE SILENT-PICK PIGGYBACK GATE THAT STOOD IN THIS HANDLER IS DELETED, AND THE
-        // PARAGRAPH THAT DESCRIBED IT IS THE CITATION THE DELETION CORRECTS. It claimed a
-        // live check — "fn_parent_first_hit: red-on-any raw count here" — over a vector that
-        // cannot be non-empty: the only producer of `fn_parent_first_hits` is
-        // `v1.compiler.infer_sigs` `lookup_resolved_sig_with_telemetry`, reached solely from
-        // the `else` of `name_resolution_policy_is_namespace_only()` in `lookup_resolved_sig`
-        // (the legacy ImportScoped arm), and that policy is a thread-local defaulting to TRUE
-        // whose only setters are two Rust tests. So the gate was permanently green by
-        // construction and held no rung; removing it declares no `gunbc.rung_drop` row
-        // because there was no rung to drop — what ends is a false claim of coverage.
-        //
-        // A SECOND REASON, INDEPENDENT AND ALSO FATAL, applied to THIS copy only: it sits
-        // BELOW the `--source-root` transaction's `std::process::exit(0)`, so it guarded the
-        // legacy `--source-dir` flat scan and nothing in the repository passes that flag. The
-        // twin gate inside `cli_run::compile_emission` — the one every modern compile reaches
-        // — was armed and live, and is deleted in the same change for the first reason alone.
-        //
-        // The `v1_rt` recording hooks themselves are LEFT IN PLACE deliberately: they were
-        // PRESERVED by an operator decision (`gunbc.ci.ci_layer_roots`
-        // `resolution_divergence_silent_pick_gate_retirement_receipt`, 2026-08-18) whose
-        // stated premise — that they are a compile-path proxy — this measurement refutes.
-        // Overturning that preservation is the operator's call, not this change's; the
-        // refutation is recorded on the failure-mode row for that decision.
-        let render_targets = parse_render_targets(&target);
-        let pool_index = parse_dependency_pool_index(&dependency_pool_index);
-
-        // -- THE SCOPED SINGLE-TARGET COMPILE IS THE SHARED EMISSION TRANSACTION --
-        //
-        // This is the invocation the cargo board's producer uses
-        // (`docs/probes/curated_cargo_probe_one.sh`), and the SAME FUNCTION the required
-        // v2-emission phase calls: `cli_run::compile_entry_emission`. Before, the phase
-        // reproduced the closure load, census assembly, refusal check and silent-pick gate
-        // beside these, with three parameters kept equal by hand -- a gate drifting from the
-        // board's producer can green while the board refuses (gunbc.design_argument::single_authority).
-        // -- BOTH CLI SUBJECTS REACH THE ONE TRANSACTION --
-        //
-        // `--entry` compiles that file's reference-derived closure; without it, the first
-        // `--source-root` is the primary root and the rest a dependency pool. Until this
-        // landed the second case was a SECOND index/load/resolve/admit/compile/refuse
-        // pipeline open-coded here, two producers of one fact (gunbc.design_argument::single_authority). The handler keeps
-        // what is its own: writing the tree, rendering diagnostics, choosing an exit code.
-        //
-        // THE MULTI-TARGET CASE ROUTES HERE TOO, as of the transaction taking a target
-        // VECTOR. Briefly it did not -- a REGRESSION, not a scope statement:
-        // `--source-root X --target rust+dag` fell through to the `--source-dir` branch and
-        // exited "provide --source-root or --source-dir" over an argv that provided one. The
-        // transaction resolves once and emits per target, as the deleted loop did.
-        let cli_subject = match (&entry, &source_roots.is_empty()) {
-            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),
-            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(
-                source_roots[0].clone(),
-            )),
-            // No subject: neither `--entry` nor `--source-root`. Refused below.
-            (None, true) => None,
-        };
-        if let Some(subject) = cli_subject {
-            let multi_target = render_targets.len() > 1;
-            let run = cli_run::compile_emission(&cli_run::CompileRequest {
-                subject,
-                root_demand: cli_run::RootDemandDeclaration {
-                    repository: repository.clone(),
-                    measured_root_demands: measured_root_demands.clone(),
-                },
-                source_roots: source_roots.clone(),
-                primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
-                render_targets: render_targets.clone(),
-                // The CLI realizes a Rust emission as a PARTITIONED CARGO WORKSPACE: `write_output_files`
-                // routes the single Rust crate through `write_emitted_workspace` (main.rs above), which
-                // supersedes the standalone crate root and population manifest by path. So the request
-                // states `WorkspaceFinalFiles` and the emitter renders each final file once, where it is
-                // consumed -- rendering those two bodies here and discarding them is exactly the
-                // anti-pattern gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards
-                // (gunbc.design_argument::declared_intent: a stated form, no silent pick).
-                output_form:
-                    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
-            });
-            match &run.disposition {
-                cli_run::CompileDisposition::NotExecuted {
-                    earlier_phase,
-                    cause,
-                } => {
-                    // The closure/census line is DELIBERATELY not printed: the transaction
-                    // never ran, so `resolved 0 sources` would report a resolve that did not
-                    // happen as one that found nothing.
-                    eprintln!("gunbc compile: {earlier_phase}: {cause}");
-                    cli_run::pre_entry_phase::print_invocation_receipt();
-                    end_process_without_teardown(1);
-                }
-                cli_run::CompileDisposition::Refused { phase, cause } => {
-                    eprintln!(
-                        "resolved {} sources ({})",
-                        run.closure_modules,
-                        run.subject.scope_receipt().render(),
-                    );
-                    // The tree is NOT written on a refusal: writing a partial tree the
-                    // compiler has disowned is a fabricated plausible output (gunbc.design_argument::fail_closed).
-                    eprintln!("gunbc compile: refused at {phase}: {cause}");
-                    for emission in &run.emissions {
-                        render_diagnostics(&emission.result);
-                    }
-                    cli_run::pre_entry_phase::print_invocation_receipt();
-                    end_process_without_teardown(1);
-                }
-                cli_run::CompileDisposition::Completed { emitted_count } => {
-                    eprintln!(
-                        "resolved {} sources ({})",
-                        run.closure_modules,
-                        run.subject.scope_receipt().render(),
-                    );
-                    // NOTHING IS MATERIALIZED UNTIL EVERY TARGET HAS COMPLETED. The
-                    // disposition above is over the whole emission set, so reaching here
-                    // means no target refused -- a per-target write inside the emit loop
-                    // would leave one target's tree on disk beside another's refusal, the
-                    // partial fabricated output gunbc.design_argument::fail_closed forbids.
-                    //
-                    // A single target writes to `output_dir` itself; several write to
-                    // `output_dir/<name>`, the layout the deleted loop used and downstream
-                    // consumers read.
-                    //
-                    // A check (`--local` with no --output-dir) writes nothing: the emission was
-                    // produced and judged, and there is no directory to materialize it in.
-                    let mut total_diagnostics = 0usize;
-                    for emission in &run.emissions {
-                        if let Some(output_dir) = &output_dir {
-                            let target_dir = if multi_target {
-                                format!("{}/{}", output_dir, emission.target_name)
-                            } else {
-                                output_dir.clone()
-                            };
-                            if let Err(refusal) = write_output_files(&target_dir, &emission.result)
-                            {
-                                refusal.verdict().apply();
-                            }
-                        }
-                        if multi_target {
-                            eprintln!(
-                                "compiled[{}]: {} files emitted, {} diagnostics",
-                                emission.target_name,
-                                emission.result.files.len(),
-                                emission.result.diagnostics.len()
-                            );
-                        }
-                        render_diagnostics(&emission.result);
-                        total_diagnostics += emission.result.diagnostics.len();
-                    }
-                    eprintln!(
-                        "compiled: {} files emitted, {} diagnostics",
-                        emitted_count, total_diagnostics
-                    );
-                    if output_dir.is_none() {
-                        eprintln!(
-                            "gunbc compile: checked here; no --output-dir was named, so nothing was written"
-                        );
-                    }
-                    cli_run::pre_entry_phase::print_invocation_receipt();
-                    end_process_without_teardown(0);
-                }
-            }
-        }
-
-        // THE WHOLE-ROOT PIPELINE THAT STOOD HERE IS DELETED, NOT DISABLED: ~200 lines
-        // re-implementing indexing, memory admission, entry-set discovery, the import walk,
-        // census fill and the refusal check `cli_run::compile_emission` owns. Every
-        // `--source-root` invocation routes through the transaction above, so keeping the
-        // code would be a second authority kept warm for nothing (gunbc.design_argument::replacement_migration, delete-first).
-        //
-        // WHAT STOOD BELOW -- THE `--source-dir` FLAT SCAN, the last fork in this handler --
-        // IS DELETED TOO: a legacy subject with no source roots, index or dependency pool,
-        // which the transaction's two subjects never described. Its grammar row is deleted
-        // from `gunbc.cli_dispatch_surface` in the same change, so the flag is refused by the
-        // generated surface before this host is reached, and this handler now has exactly two
-        // exits: the transaction above, or the up-front refusal it ends with.
-        //
-        // THE CENSUS BEHIND "ONE COMPILATION CONCEPT", AT CALL-SITE GRAIN RATHER THAN FILE
-        // GRAIN, because a file-grain claim is not checkable and this one was overstated
-        // once. Direct calls to the compile kernel (`compile_sources_with_options` /
-        // `compile_to_resolved_with_options` / `emit_resolved_for_target`) outside
-        // `cli_run::compile_emission`, in non-test code:
-        //
-        //   - main.rs, this handler: THE `--source-dir` ARM AND THE PIPELINE IT DROVE ARE
-        //     DELETED, not disabled. The flag's grammar row is deleted from
-        //     `gunbc.cli_dispatch_surface` in the same change, so clap refuses `--source-dir`
-        //     as an unknown option before this host is reached -- the fork this census listed
-        //     is gone rather than newly modelled, and this handler has no third subject.
-        //   - cli_run compile-clean oracle (2 sites) -- deliberately index- and
-        //     cache-independent; it exists to disagree with the via-index path.
-        //   - cli_run synthesized-resolved emit (1 site) -- emits a `ResolvedPipelineResult`
-        //     assembled in memory; no source set for a transaction to take.
-        //   - required_regen_host `compile_stage0` (1 site) -- calls `compile_sources` over
-        //     `regen_input_sources`. A FORK, declared: its subject is an EXACT SOURCE SET
-        //     from the regen roster, neither root nor entry; terminal form is a third
-        //     subject (`ExactSourceSet`) carrying the roster as authority. It also passes a
-        //     hardcoded refusal subject ("v2 self-compile") the transaction derives itself.
-        //
-        // THIS CENSUS WAS WRONG ONCE, IN THE DIRECTION THAT FLATTERS: its first revision
-        // omitted `required_regen_host`, present in the file-level count and lost in the
-        // call-site list transcribed from it. Caught in review. As the floor's own
-        // first-execution receipt records: a list transcribed from a wider measurement is
-        // not the measurement.
-        //
-        // NOT a claim that nothing else compiles: test files and witness bins call the
-        // kernel directly too, outside this census by scope, not because they were checked.
-        // THE `--source-dir` FLAT SCAN, ITS compile_subject AND THE PIPELINE IT DROVE ARE
-        // DELETED, NOT DISABLED. The flag's grammar row is deleted from
-        // `gunbc.cli_dispatch_surface` in the same change, so clap refuses `--source-dir` as
-        // an unknown option before this host is reached: there is no longer a subjectless
-        // invocation that could compile a directory with no root, index or dependency pool.
-        // Reaching here means neither `--entry` nor `--source-root` was given, and the
-        // transaction above is the only compilation this handler knows.
-        eprintln!("error: provide --source-root");
-        std::process::exit(1);
+        gunbc_cli_dispatch_host_generated::compile_local(
+            source_roots,
+            output_dir,
+            target,
+            dependency_pool_index,
+            entry,
+            repository,
+            measured_root_demands,
+            || {
+                eprintln!("error: provide --source-root");
+                std::process::exit(1);
+            },
+        )
     }
 
     fn stage0_verb(
@@ -580,6 +222,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     fn run_verb(
         &self,
         source_roots: Vec<String>,
+        native: bool,
         functions: Vec<String>,
         entry: Option<String>,
         args: Vec<String>,
@@ -587,6 +230,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         gunbc_cli_dispatch_host_generated::run_verb_host_body(
             self,
             source_roots,
+            native,
             functions,
             entry,
             args,
@@ -620,793 +264,10 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     }
 }
 
-/// Where one `gunbc test` request runs.
-#[derive(Debug, PartialEq, Eq)]
-enum TestRoute {
-    /// This host, through the bound target producer.
-    Local,
-    /// A remote-build serving host, one remote client run per operand; when the client cannot be
-    /// asked the request refuses typed with its receipt, and nothing runs here.
-    Remote,
-    /// Neither: the request cannot be honoured remotely and did not ask to run here.
-    Refused(String),
-}
-
-/// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
-const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
-
-/// The route a request takes, read from the request and the environment only.
-///
-/// Local when: `--local`; `--wet`/`--record`/`--fixture-store` (they read this host);
-/// `GUNBC_TEST_ROUTE=local`; `GUNBC_WORKSPACE_ROOT` set (a served restricted-compile unit
-/// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
-/// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
-/// in its own slot envelope); or no operand under `//test/claim` and no declared-operation
-/// label (remote serves claims and declared rows only; a declared label routed here refuses
-/// in `run_producer`, since no local-provider entry admits a declared row yet).
-/// Otherwise remote, unless the request mixes remote and local targets, names a corpus
-/// root the serving host does not read, or spells `--dry-run` -- those refuse rather than run
-/// somewhere else or make a service call the flag promised there would be none. A `--host` pin
-/// names a remote-build host, so a request whose route is local refuses it rather than dropping it.
-fn test_route(
-    operands: &[String],
-    local: bool,
-    wet: bool,
-    record: bool,
-    dry_run: bool,
-    fixture_store: &Option<String>,
-    source_roots: &[String],
-    host: &Option<String>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> TestRoute {
-    let route = test_route_unpinned(
-        operands,
-        local,
-        wet,
-        record,
-        dry_run,
-        fixture_store,
-        source_roots,
-        env,
-    );
-    match (host, route) {
-        (Some(pin), TestRoute::Local) => TestRoute::Refused(format!(
-            "--host {pin} pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"
-        )),
-        (_, route) => route,
-    }
-}
-
-fn test_route_unpinned(
-    operands: &[String],
-    local: bool,
-    wet: bool,
-    record: bool,
-    dry_run: bool,
-    fixture_store: &Option<String>,
-    source_roots: &[String],
-    env: &dyn Fn(&str) -> Option<String>,
-) -> TestRoute {
-    if fixture_store
-        .as_deref()
-        .is_some_and(|s| s.trim().is_empty())
-    {
-        return TestRoute::Refused(
-            "--fixture-store names no directory: a blank store is refused rather than read as \"run here\""
-                .to_string(),
-        );
-    }
-    if local || wet || record || fixture_store.is_some() {
-        return TestRoute::Local;
-    }
-    if env(TEST_ROUTE_ENV).as_deref().map(str::trim) == Some("local") {
-        return TestRoute::Local;
-    }
-    if runs_here_by_environment(env) {
-        return TestRoute::Local;
-    }
-    // A //test/claim pattern and a label bound to a declared operation row run remotely; the
-    // remote client decodes each (gunbc.compute.remote_build_client remote_test_operand_of).
-    let is_remote = |o: &String| {
-        o == "//test/claim"
-            || o.starts_with("//test/claim/")
-            || o.starts_with("//test/claim:")
-            || cli_run::target_invocation_host::operand_is_declared_operation_label(o)
-    };
-    let remote = operands.iter().filter(|o| is_remote(o)).count();
-    if remote == 0 {
-        return TestRoute::Local;
-    }
-    if remote != operands.len() {
-        let others: Vec<&str> = operands
-            .iter()
-            .filter(|o| !is_remote(o))
-            .map(String::as_str)
-            .collect();
-        return TestRoute::Refused(format!(
-            "this request mixes targets that run remotely (//test/claim, declared-operation labels) with {} (which run here); run them as two commands, or pass --local to run all of them here",
-            others.join(", ")
-        ));
-    }
-    let unserved: Vec<&str> = source_roots
-        .iter()
-        .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !layout_root_is_governed(*r))
-        .collect();
-    if !unserved.is_empty() {
-        return TestRoute::Refused(format!(
-            "a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names {}; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it",
-            unserved.join(", ")
-        ));
-    }
-    // `--dry-run` promises that no service call is made, and this dispatch IS one: ssh to a serving
-    // host, a bundle, a host-side walk. A mocked dispatch would observe nothing and report the mock
-    // as a verdict, so the request refuses here -- before `run_remotely` is entered -- rather
-    // than running somewhere else. `--local` is the honoured spelling: a hermetic batch that runs on
-    // this host makes no service call, and `execution_mode_for` gets the real flag.
-    if dry_run {
-        return TestRoute::Refused(
-            "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it"
-                .to_string(),
-        );
-    }
-    TestRoute::Remote
-}
-
-/// The environment facts that place any request on this host, whatever its verb: a served
-/// restricted-compile unit or a deployed release (`GUNBC_WORKSPACE_ROOT` -- the served unit IS the
-/// remote side, and forwarding it again would loop; served units also have no network), or CI
-/// (`GITHUB_ACTIONS=true`, which runs in its own slot envelope).
-fn runs_here_by_environment(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env("GUNBC_WORKSPACE_ROOT").is_some_and(|v| !v.trim().is_empty())
-        || env("GITHUB_ACTIONS").as_deref() == Some("true")
-}
-
-/// A verb that sends requests to a remote-build serving host: the remote client's operation word
-/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`), and what the verb's
-/// refusal names as running here instead.
-#[derive(Clone, Copy)]
-struct RemoteVerb {
-    operation: &'static str,
-    runs_here: &'static str,
-}
-
-impl RemoteVerb {
-    const TEST: RemoteVerb = RemoteVerb {
-        operation: "test",
-        runs_here: "--local, --wet and --record run here",
-    };
-    const COMPILE: RemoteVerb = RemoteVerb {
-        operation: "compile",
-        runs_here: "--local checks here, and --output-dir emits here",
-    };
-}
-
-/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
-/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
-/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
-fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> Verdict {
-    eprintln!(
-        "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
-        verb.operation, verb.runs_here
-    );
-    let mut worst = 0;
-    for operand in operands {
-        match cli_run::try_remote_dag_operation(verb.operation, operand.as_str(), host) {
-            cli_run::RemoteDispatchOutcome::Completed { status } => {
-                worst = worst.max(status.clamp(0, 2));
-            }
-            cli_run::RemoteDispatchOutcome::Refused { cause } => {
-                return Verdict {
-                    status: 2,
-                    message: Some(remote_client_unavailable_message(
-                        verb,
-                        operand,
-                        &cause,
-                        cli_run::write_remote_client_unavailable_receipt(&cause),
-                    )),
-                };
-            }
-        }
-    }
-    Verdict {
-        status: worst,
-        message: None,
-    }
-}
-
-/// The refusal a remote request answers when the remote client cannot be asked: the cause's
-/// wire word and detail, where its receipt is, and that nothing ran here.
-fn remote_client_unavailable_message(
-    verb: RemoteVerb,
-    operand: &str,
-    cause: &cli_run::RemoteClientUnavailable,
-    receipt: Result<std::path::PathBuf, String>,
-) -> String {
-    let receipt = match receipt {
-        Ok(path) => format!("receipt {}", path.display()),
-        Err(why) => format!("no receipt was written: {why}"),
-    };
-    format!(
-        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. {}",
-        verb.operation,
-        cause.word(),
-        cause.detail(),
-        verb.runs_here
-    )
-}
-
-/// What `compile_route` reads: the request's own fields, nothing from the host.
-struct CompileRouteRequest<'a> {
-    writes_output: bool,
-    local: bool,
-    dry_run: bool,
-    entry: Option<&'a str>,
-    source_roots: &'a [String],
-    target: Option<&'a str>,
-    dependency_pool_index: &'a str,
-    repository: bool,
-    measured_root_demands: bool,
-    host: Option<&'a str>,
-}
-
-/// Where one `gunbc compile` request runs.
-#[derive(Debug, PartialEq, Eq)]
-enum CompileRoute {
-    /// This host: an emission into --output-dir, or a check under --local, CI or a served unit.
-    Here,
-    /// A compile check of `entry` on a remote-build serving host (the remote client's `compile`
-    /// operation, realized as `RemoteCompileEntry`); when the client cannot be asked the request
-    /// refuses typed with its receipt, and nothing runs here.
-    Remote { entry: String },
-    /// Neither: remote cannot honour the request and it did not ask to run here.
-    Refused(String),
-}
-
-/// The target a remote compile check emits: the served unit's own argv
-/// (gunbc.compute.restricted_compile_units `restricted_compile_entry_command`: `--target dag`).
-const REMOTE_COMPILE_TARGET: &str = "dag";
-
-/// The dependency-pool index the served unit's argv leaves at its default.
-const REMOTE_COMPILE_POOL_INDEX: &str = "strict";
-
-/// The route a compile request takes, read from the request and the environment only.
-///
-/// Here when: --output-dir is named (the emission is written on this host -- the remote compile
-/// is a check and returns no files, and every caller that existed before this route named it,
-/// so none of them moves); --local; or `runs_here_by_environment`. Otherwise a remote check, unless
-/// the request names something the served unit does not run -- no --entry (a whole-root compile),
-/// a corpus root other than dag and src/v2, a target other than dag, a non-default pool index, a
-/// repository demand, or --dry-run -- which refuses rather than running somewhere else. Whether
-/// the entry is under dag/ is the remote client's own admission (`remote_build_entry_admitted`).
-/// A --host pin on a request that runs here refuses rather than being dropped.
-fn compile_route(
-    request: &CompileRouteRequest<'_>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> CompileRoute {
-    match (request.host, compile_route_unpinned(request, env)) {
-        (Some(pin), CompileRoute::Here) => CompileRoute::Refused(format!(
-            "--host {pin} pins a remote-build host, and this compile runs here (--output-dir writes its emission on this host, --local, CI or a served unit); drop --host, or drop --output-dir to check remotely"
-        )),
-        (_, route) => route,
-    }
-}
-
-fn compile_route_unpinned(
-    request: &CompileRouteRequest<'_>,
-    env: &dyn Fn(&str) -> Option<String>,
-) -> CompileRoute {
-    if request.writes_output || request.local || runs_here_by_environment(env) {
-        return CompileRoute::Here;
-    }
-    let Some(entry) = request.entry else {
-        return CompileRoute::Refused(
-            "a remote compile check compiles one --entry under dag/, and this request names none (a whole-root compile); name --entry, or pass --local to check here"
-                .to_string(),
-        );
-    };
-    let unserved: Vec<&str> = request
-        .source_roots
-        .iter()
-        .map(|r| r.trim_start_matches("./").trim_end_matches('/'))
-        .filter(|r| !layout_root_is_governed(*r))
-        .collect();
-    if !unserved.is_empty() {
-        return CompileRoute::Refused(format!(
-            "a remote compile check reads --source-root dag --source-root src/v2 only, and this request names {}; drop it, or pass --local to check here",
-            unserved.join(", ")
-        ));
-    }
-    if let Some(target) = request.target.filter(|t| *t != REMOTE_COMPILE_TARGET) {
-        return CompileRoute::Refused(format!(
-            "a remote compile check emits --target {REMOTE_COMPILE_TARGET} (gunbc.compute.restricted_compile_units restricted_compile_entry_command), and this request names --target {target}; drop --target, or pass --local to check it here, or --output-dir to emit it here"
-        ));
-    }
-    if request.dependency_pool_index != REMOTE_COMPILE_POOL_INDEX
-        || request.repository
-        || request.measured_root_demands
-    {
-        return CompileRoute::Refused(
-            "a remote compile check runs the served unit's argv, which names no --dependency-pool-index, --repository or --measured-root-demands; drop them, or pass --local to check here"
-                .to_string(),
-        );
-    }
-    if request.dry_run {
-        return CompileRoute::Refused(
-            "--dry-run mocks all service calls, and a remote compile check is itself one (ssh, bundle, host walk); pass --local to check here, or drop --dry-run"
-                .to_string(),
-        );
-    }
-    CompileRoute::Remote {
-        entry: entry.to_string(),
-    }
-}
-
-#[cfg(test)]
-mod test_route_tests {
-    use super::{test_route, TestRoute};
-
-    fn route(
-        operands: &[&str],
-        local: bool,
-        wet: bool,
-        roots: &[&str],
-        env: &[(&str, &str)],
-    ) -> TestRoute {
-        route_dry(operands, local, wet, false, roots, env)
-    }
-
-    /// The same request with the global `--dry-run` spelled, which is what the verb kernel hands
-    /// `test_route` now instead of dropping the flag.
-    fn route_dry(
-        operands: &[&str],
-        local: bool,
-        wet: bool,
-        dry_run: bool,
-        roots: &[&str],
-        env: &[(&str, &str)],
-    ) -> TestRoute {
-        let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
-        let roots: Vec<String> = roots.iter().map(|s| s.to_string()).collect();
-        let env: Vec<(String, String)> = env
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        test_route(
-            &operands,
-            local,
-            wet,
-            false,
-            dry_run,
-            &None,
-            &roots,
-            &None,
-            &|name| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()),
-        )
-    }
-
-    fn route_pinned(operands: &[&str], local: bool, wet: bool, host: &str) -> TestRoute {
-        let operands: Vec<String> = operands.iter().map(|s| s.to_string()).collect();
-        test_route(
-            &operands,
-            local,
-            wet,
-            false,
-            false,
-            &None,
-            &[],
-            &Some(host.to_string()),
-            &|_| None,
-        )
-    }
-
-    /// A pin rides the remote route unchanged; the pin's meaning is the remote client's
-    /// (`remote_build_host_pin`), so this function neither reads nor validates the name.
-    #[test]
-    fn a_pinned_claim_runs_remotely_and_the_name_is_not_judged_here() {
-        assert_eq!(
-            route_pinned(&["//test/claim/a_witness:all"], false, false, "srv4"),
-            TestRoute::Remote
-        );
-        assert_eq!(
-            route_pinned(
-                &["//test/claim/a_witness:all"],
-                false,
-                false,
-                "no-such-host"
-            ),
-            TestRoute::Remote
-        );
-    }
-
-    /// A pin on a request that runs here refuses: dropping it would run the request somewhere the
-    /// caller did not name.
-    #[test]
-    fn a_pin_on_a_request_that_runs_here_refuses_rather_than_being_dropped() {
-        for (local, wet, operand) in [
-            (true, false, "//test/claim/a_witness:all"),
-            (false, true, "//test/claim/a_witness:all"),
-            (false, false, "//gunbc/instruments:x"),
-        ] {
-            match route_pinned(&[operand], local, wet, "srv4") {
-                TestRoute::Refused(why) => {
-                    assert!(why.contains("--host srv4"), "{why}");
-                }
-                other => panic!("a pin on a local request must refuse: {other:?}"),
-            }
-        }
-    }
-
-    /// THE RULING'S CONTROL: a remote client that cannot be asked is a typed refusal naming its
-    /// cause, its receipt and that nothing ran here -- never a local run.
-    #[test]
-    fn an_unavailable_remote_client_is_a_typed_refusal_with_its_receipt() {
-        let cause = v1_compiler::cli_run::RemoteClientUnavailable::IdentityFileAbsent {
-            path: "/nowhere/key".to_string(),
-        };
-        let text = super::remote_client_unavailable_message(
-            super::RemoteVerb::TEST,
-            "//test/claim/a_witness:all",
-            &cause,
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-1-0",
-            )),
-        );
-        assert!(
-            text.contains("REFUSED: remote-client-unavailable (identity-file-absent)"),
-            "{text}"
-        );
-        assert!(text.contains("/nowhere/key"), "{text}");
-        assert!(text.contains("nothing ran on this host"), "{text}");
-        assert!(
-            text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
-            "{text}"
-        );
-        let unwritten = super::remote_client_unavailable_message(
-            super::RemoteVerb::TEST,
-            "//test/claim/a_witness:all",
-            &cause,
-            Err("read-only".to_string()),
-        );
-        assert!(
-            unwritten.contains("no receipt was written: read-only"),
-            "{unwritten}"
-        );
-    }
-
-    /// The compile verb's refusal names its own verb and what runs it here, never the test verb's.
-    #[test]
-    fn an_unavailable_remote_client_refuses_a_compile_check_in_its_own_words() {
-        let cause = v1_compiler::cli_run::RemoteClientUnavailable::IdentityUnconfigured;
-        let text = super::remote_client_unavailable_message(
-            super::RemoteVerb::COMPILE,
-            "dag/gunbc/a.dag",
-            &cause,
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-2-0",
-            )),
-        );
-        assert!(
-            text.starts_with(
-                "gunbc compile: REFUSED: remote-client-unavailable (identity-unconfigured)"
-            ),
-            "{text}"
-        );
-        assert!(
-            text.contains("dag/gunbc/a.dag was not sent and nothing ran on this host"),
-            "{text}"
-        );
-        assert!(
-            text.contains("--local checks here, and --output-dir emits here"),
-            "{text}"
-        );
-        assert!(!text.contains("--wet"), "{text}");
-    }
-
-    #[test]
-    fn a_hermetic_claim_runs_remotely_by_default() {
-        assert_eq!(
-            route(&["//test/claim/a_witness:all"], false, false, &[], &[]),
-            TestRoute::Remote
-        );
-        assert_eq!(
-            route(
-                &["//test/claim/dir/..."],
-                false,
-                false,
-                &["dag", "./src/v2/"],
-                &[]
-            ),
-            TestRoute::Remote
-        );
-    }
-
-    #[test]
-    fn the_exemptions_run_here() {
-        let c = ["//test/claim/a_witness:all"];
-        assert_eq!(route(&c, true, false, &[], &[]), TestRoute::Local);
-        assert_eq!(route(&c, false, true, &[], &[]), TestRoute::Local);
-        assert_eq!(
-            route(&c, false, false, &[], &[("GUNBC_TEST_ROUTE", "local")]),
-            TestRoute::Local
-        );
-        assert_eq!(
-            route(&c, false, false, &[], &[("GUNBC_WORKSPACE_ROOT", "/tmp")]),
-            TestRoute::Local
-        );
-        assert_eq!(
-            route(&c, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
-            TestRoute::Local
-        );
-        assert_eq!(
-            route(&["//gunbc/instruments:x"], false, false, &[], &[]),
-            TestRoute::Local
-        );
-    }
-
-    /// A label bound to a declared operation row runs remotely by default, mixes with claims, and
-    /// every exemption still routes it here -- where `run_producer` refuses it typed. Another
-    /// instrument label is not a declared row and stays local.
-    #[test]
-    fn a_declared_operation_label_runs_remotely_by_default_and_its_exemptions_run_here() {
-        let clippy = ["//gunbc/instruments:clippy"];
-        assert_eq!(route(&clippy, false, false, &[], &[]), TestRoute::Remote);
-        assert_eq!(
-            route(
-                &["//gunbc/instruments:clippy", "//test/claim/a:all"],
-                false,
-                false,
-                &[],
-                &[]
-            ),
-            TestRoute::Remote
-        );
-        assert_eq!(
-            route_pinned(&clippy, false, false, "srv4"),
-            TestRoute::Remote
-        );
-        assert_eq!(route(&clippy, true, false, &[], &[]), TestRoute::Local);
-        assert_eq!(
-            route(&clippy, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
-            TestRoute::Local
-        );
-        assert_eq!(
-            route(&["//gunbc/instruments:self-host"], false, false, &[], &[]),
-            TestRoute::Local
-        );
-    }
-
-    #[test]
-    fn what_remote_cannot_honour_refuses_instead_of_running_here() {
-        assert!(matches!(
-            route(
-                &["//test/claim/a:all", "//gunbc/instruments:x"],
-                false,
-                false,
-                &[],
-                &[]
-            ),
-            TestRoute::Refused(_)
-        ));
-        assert!(matches!(
-            route(
-                &["//test/claim/a:all"],
-                false,
-                false,
-                &["dag", "src/v1", "src/v2"],
-                &[]
-            ),
-            TestRoute::Refused(_)
-        ));
-        assert_eq!(
-            route(
-                &["//test/claim/a:all"],
-                false,
-                false,
-                &[],
-                &[("GITHUB_ACTIONS", "false"), ("GUNBC_TEST_ROUTE", "remote")]
-            ),
-            TestRoute::Remote
-        );
-    }
-
-    /// THE DEFECT'S OWN CONTROL. `--dry-run` means "mock all service calls", and the remote dispatch
-    /// is one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as
-    /// a verdict. It refuses, naming the flag and the honoured spelling, instead of dispatching.
-    #[test]
-    fn a_mocked_dispatch_refuses_rather_than_becoming_the_service_call_it_mocked_away() {
-        match route_dry(
-            &["//test/claim/a_witness:all"],
-            false,
-            false,
-            true,
-            &[],
-            &[],
-        ) {
-            TestRoute::Refused(why) => {
-                assert!(why.contains("--dry-run"), "{why}");
-                assert!(why.contains("--local"), "{why}");
-            }
-            other => panic!("a mocked request must refuse the dispatch, not take it: {other:?}"),
-        }
-    }
-
-    /// Where the flag CAN be honoured it is: a batch asked to run here makes no service call, and the
-    /// same request without `--dry-run` takes the identical route. `--wet` is answered Local by this
-    /// function for the reason it always was (it reads this host) and is refused by the mode admission
-    /// before any producer is selected -- either way no dispatch happens.
-    #[test]
-    fn a_mocked_batch_asked_to_run_here_is_routed_here() {
-        assert_eq!(
-            route_dry(&["//test/claim/a_witness:all"], true, false, true, &[], &[]),
-            TestRoute::Local
-        );
-        assert_eq!(
-            route(&["//test/claim/a_witness:all"], true, false, &[], &[]),
-            TestRoute::Local
-        );
-        assert_eq!(
-            route_dry(&["//test/claim/a_witness:all"], false, true, true, &[], &[]),
-            TestRoute::Local
-        );
-    }
-
-    /// Remote serves claims only, so a batch with no claim was never a dispatch and the flag costs it
-    /// nothing here; the native/registry route is where `--dry-run` is refused, as a claim-route option
-    /// (`target_invocation_host`'s controls read that).
-    #[test]
-    fn a_mocked_batch_with_no_claim_to_dispatch_runs_here() {
-        assert_eq!(
-            route_dry(&["//gunbc/instruments:x"], false, false, true, &[], &[]),
-            TestRoute::Local
-        );
-    }
-}
-
-/// Severity of one diagnostic, as a TOTAL partition.
-///
-/// The deleted `cli_run` pair asked two independent questions -- `..._is_hard` and an
-/// `..._is_advisory` ALLOWLIST -- so a non-blocking variant absent from the allowlist was counted
-/// by NEITHER: rendered to the terminal while every reported count read zero for it, the silent
-/// wrongness gunbc.design_argument::fail_closed forbids, reachable by adding a variant and forgetting a list. One classification
-/// with no third arm makes that unwritable: `hard + advisory == diagnostics.len()` by
-/// construction.
-///
-/// `is_interpreter_blocking_diagnostic` is the whole native answer. `cli_run` differed in one
-/// arm -- `UnlistedImportUse`, escalated to blocking via a policy read that reached a full source
-/// resolve, entry-graph build and interpreter run: the escape-hatch mechanism this cut removes,
-/// a projection owning a compiler invocation. The base predicate already answers `false` there,
-/// and import-list enforcement is being deleted at its root, so the override has no referent in
-/// the terminal model.
-/// A NOTE ON THE PARAMETER TYPE, wrong in both directions before the compiler could speak.
-/// `PipelineResult.diagnostics` is declared `Rc<Vec<Rc<ErrorNode>>>`, but
-/// `v1_compiler_compile.rs` opens with `use im::{.., Vector as Vec}`, so the field is an
-/// `im::Vector`: the declaring file's imports are part of the type. The deleted helpers'
-/// `compile_clean_im_vector_*` name was accurate and the signatures were "corrected" away from
-/// it on the strength of a declaration that reads as std `Vec`.
-enum DiagnosticSeverity {
-    Blocking,
-    Advisory,
-}
-
-fn classify_diagnostic(d: &Rc<v1_compiler::v1_std_core::ErrorNode>) -> DiagnosticSeverity {
-    if v1_compiler::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
-        DiagnosticSeverity::Blocking
-    } else {
-        DiagnosticSeverity::Advisory
-    }
-}
-
-fn blocking_diagnostic_count(
-    diagnostics: &im::Vector<Rc<v1_compiler::v1_std_core::ErrorNode>>,
-) -> usize {
-    diagnostics
-        .iter()
-        .filter(|d| matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking))
-        .count()
-}
-
-fn render_diagnostics(result: &PipelineResult) {
-    if result.diagnostics.is_empty() {
-        return;
-    }
-
-    let index_map: HashMap<String, Rc<NewlineIndex>> = result
-        .newline_indices
-        .iter()
-        .map(|idx| (idx.file.clone(), idx.clone()))
-        .collect();
-
-    // An advisory is written only where the installed output policy lets its channel through;
-    // a blocking diagnostic always is. The counts below still cover the whole population, so a
-    // suppressed advisory is counted, never silent.
-    let advisories_written = v1_compiler::v1_interpreter::output_decision(
+fn write_advisories() -> bool {
+    v1_compiler::v1_interpreter::output_decision(
         v1_compiler::v1_interpreter::OutputChannel::AdvisoryDiagnostic,
-    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed;
-    for d in result.diagnostics.iter() {
-        if advisories_written || matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking) {
-            render_one_diagnostic(d, &index_map, "");
-        }
-    }
-
-    let hard = blocking_diagnostic_count(result.diagnostics.as_ref());
-    // Derived, not separately scanned: the two counts partition one population, so they
-    // cannot disagree with the total or with each other.
-    let advisory = result.diagnostics.len() - hard;
-    if advisory > 0 {
-        eprintln!(
-            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy){}",
-            if advisories_written {
-                ""
-            } else {
-                "; the advisories were not written: the installed output policy suppresses advisory diagnostics"
-            }
-        );
-    } else {
-        eprintln!("\n{hard} error(s)");
-    }
-}
-
-fn render_one_diagnostic(
-    d: &Rc<v1_compiler::v1_std_core::ErrorNode>,
-    index_map: &HashMap<String, Rc<NewlineIndex>>,
-    indent: &str,
-) {
-    let severity = match classify_diagnostic(d) {
-        DiagnosticSeverity::Advisory => "advisory",
-        DiagnosticSeverity::Blocking => "error",
-    };
-    let message = diagnostic_to_message(d.diagnostic.clone());
-    let span = diagnostic_to_span(d.diagnostic.clone());
-
-    let located = if span.file.is_empty() {
-        None
-    } else {
-        index_map.get(&span.file).map(|idx| {
-            let lc = byte_to_line_col(idx.clone(), span.start);
-            (idx, lc)
-        })
-    };
-    let location = if !span.file.is_empty() {
-        if let Some((_, lc)) = &located {
-            format!("{}:{}:{}", span.file, lc.line, lc.col)
-        } else {
-            span.file.clone()
-        }
-    } else if !d.module_name.is_empty() {
-        d.module_name.clone()
-    } else {
-        String::new()
-    };
-
-    if location.is_empty() {
-        eprintln!("{}{}: {}", indent, severity, message);
-    } else {
-        eprintln!("{}{}[{}]: {}", indent, severity, location, message);
-    }
-
-    {
-        if let Some((idx, lc)) = &located {
-            let line_text = source_line_at(Rc::clone(idx), lc.line);
-            let line_num = format!("{}", lc.line);
-            let gutter_width = line_num.len();
-            eprintln!("{} {} |", indent, " ".repeat(gutter_width));
-            eprintln!("{} {} | {}", indent, line_num, line_text);
-
-            let span_len = std::cmp::max(1, (span.end - span.start) as usize);
-            let col_offset = (lc.col - 1) as usize;
-            eprintln!(
-                "{} {} | {}{}",
-                indent,
-                " ".repeat(gutter_width),
-                " ".repeat(col_offset),
-                "^".repeat(std::cmp::min(
-                    span_len,
-                    line_text.len().saturating_sub(col_offset)
-                ))
-            );
-        }
-    }
+    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed
 }
 
 #[cfg(test)]
@@ -1452,402 +313,9 @@ mod tests {
     }
 }
 
-/// Decode `--arg name=value` into the interpreter's named-argument shape.
-///
-/// This is DRIVER work and lives here rather than in the retained engine: argv is the
-/// driver's subject.
-/// A missing `=` REFUSES with the offending spec rather than guessing a positional —
-/// the deleted handler's own rule, kept because it is right, not because it was there.
-fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {
-    cli_run::parse_run_arg_specs(raw)
-}
-
-/// `gunbc run` -- argv -> modeled intent -> the RETAINED resolve/eval engine -> exit code.
-///
-/// The seam the cut's declared boundary was missing. It calls the engine
-/// (`cli_run::resolve_entry_graph`, `cli_run::make_eval_context`) and the interpreter
-/// (`evaluate_entry`), re-homes neither, and adds no policy beyond decoding argv and
-/// mapping an outcome to a status.
-///
-/// Every failure arm REFUSES with a typed, located reason and a nonzero status; none widens,
-/// defaults, or prints a plausible success -- the whole-tree case is declared unsupported rather
-/// than approximated by loading everything under `--source-root`.
-/// A verb's OUTCOME, returned rather than acted on.
-///
-/// The construction half. A pure mapping was not enough: the defect a planted-drift control
-/// caught was an arm that PRINTED AND FELL THROUGH, never calling any mapping -- a driver can
-/// always decline to call a function. With the verdict as RETURN TYPE, every arm of `run_verb`
-/// must produce a `Verdict`, one place maps it to a status, and a forgotten failure report is a
-/// TYPE ERROR rather than a silent zero exit.
-struct Verdict {
-    status: i32,
-    message: Option<String>,
-}
-
-impl Verdict {
-    /// The ONE place a verdict becomes a process status. Nothing else in this file calls
-    /// `std::process::exit` for a verb outcome.
-    ///
-    /// `OutputWriteRefusal::verdict` is the second producer and not a verb outcome: the output
-    /// writer's refusal, which before this change had no channel. The carrier is reused rather
-    /// than a second status-plus-message pair, so the writer's status is decided where the
-    /// writer refuses and nowhere else.
-    fn apply(self) -> ! {
-        if let Some(message) = self.message {
-            eprintln!("{message}");
-        }
-        // THE INVOCATION ROWS PRINT BEFORE THE `_exit` BELOW: an `atexit` hook would not run
-        // here, and the compile route reaches this function when writing the emitted tree is
-        // refused -- exactly the failure an operator needs the receipt for.
-        v1_compiler::cli_run::pre_entry_phase::print_invocation_receipt();
-        end_process_without_teardown(self.status)
-    }
-}
-
-/// THE ONE BOUNDARY AT WHICH THE CLI ENDS THE PROCESS WITHOUT EXIT-TIME TEARDOWN, shared by
-/// `Verdict::apply` and the compile route. CLI ROUTES ONLY: in-process callers (tests)
-/// never reach it and release normally. The caller prints the invocation receipt FIRST, because
-/// `_exit` skips every exit hook.
-fn end_process_without_teardown(status: i32) -> ! {
-    // THE PROCESS ENDS WITHOUT RUNNING EXIT-TIME DESTRUCTORS. `std::process::exit` calls libc
-    // `exit`, which runs this thread's thread-local destructors -- the interpreter's corpus-wide
-    // memos and caches -- before the process can end. Measured on the mtcollins1 SOL notice
-    // watcher (run 37102391062): 11.7 s between this line and the process ending under
-    // `exit`, 1.5 s under `_exit` (the remainder is the kernel reclaiming the address space).
-    // Nothing reads that memory after the verdict, and no thread-local or atexit hook on these
-    // paths holds a file, child, lock or lease, so the only work skipped is freeing memory the
-    // kernel reclaims anyway. Both standard streams are flushed first, because `_exit` does not.
-    {
-        use std::io::Write;
-        let _ = std::io::stdout().flush();
-        let _ = std::io::stderr().flush();
-    }
-    // SAFETY: `_exit` takes any int and does not return; no Rust invariant depends on code
-    // after this point running.
-    unsafe { libc::_exit(status) }
-}
-
-/// THE FUNCTIONS ONE `gunbc run` EXECUTES, decided before anything is loaded.
-///
-/// `--function` is repeatable (gunbc.cli_dispatch_surface): every name runs in ONE process over
-/// ONE resolve of the entry's closure, which is where ~90% of a run's wall clock goes. Absent, an
-/// ordinary run executes `main`. Claims are not executed here any more: the claim-execution cutover
-/// (gunbc.plans.claim_execution_consolidation) left the `gunbc test` route as the one entrypoint.
-fn functions_to_run(functions: &[String]) -> Vec<String> {
-    if functions.is_empty() {
-        return vec!["main".to_string()];
-    }
-    functions.to_vec()
-}
-
-fn run_verb(
-    source_roots: &[String],
-    functions: &[String],
-    entry: Option<&str>,
-    dry_run: bool,
-    args: &[String],
-) -> Verdict {
-    if source_roots.is_empty() {
-        return Verdict {
-            status: 1,
-            message: Some(format!("error: provide at least one --source-root")),
-        };
-    }
-
-    // THE WORKSPACE ROOT IS BOUND HERE, AND IT IS BOUND FIRST.
-    //
-    // Everything downstream keys module-graph facts and content indices against it, so it must be
-    // decided before the first read rather than discovered on first use -- and it is decided HERE
-    // because this is the only place that holds the request's source roots. Discovery is the
-    // incumbent authority and is asked first, so a run inside a checkout resolves exactly as it
-    // always did; the request names the base only where there is no checkout to discover one from,
-    // and a run that can name no base at all refuses with a located cause instead of aborting
-    // inside a helper thirty frames down.
-    // THE CHOICE IS REPORTED, NOT INFERRED. Two rules can name the base and they key the module
-    // graph differently, so which one answered is a fact the operator of a run is entitled to see
-    // without reconstructing it from their own cwd. A selection nobody can observe is how a
-    // fall-through becomes indistinguishable from a silent widen.
-    let bound = cli_run::pre_entry_phase::timed(
-        "workspace_discovery",
-        cli_run::pre_entry_phase::PhaseScale::Closure,
-        || cli_run::bind_process_workspace_root(source_roots),
-    );
-    match bound {
-        Ok((root, basis)) => {
-            eprintln!("[workspace-root] {} {}", basis.wire(), root.display());
-        }
-        Err(cause) => {
-            return Verdict {
-                status: 2,
-                message: Some(format!("error: {cause}")),
-            };
-        }
-    }
-
-    // Refuse a malformed --arg BEFORE the compile, so the diagnostic is the first thing
-    // printed rather than the last thing after a minute of resolution.
-    let run_args = match decode_run_args(args) {
-        Ok(parsed) => parsed,
-        Err(message) => {
-            return Verdict {
-                status: 2,
-                message: Some(format!("error: {message}")),
-            };
-        }
-    };
-
-    let Some(entry_file) = entry else {
-        return Verdict {
-            status: 2,
-            message: Some(format!(
-                "error: --entry <file.dag> is required.\n  \
-             cause: this seam resolves an entry's import closure; the whole-tree run the \
-             deleted handler also served is not implemented here.\n  \
-             status: refused rather than approximated — loading every file under \
-             --source-root would answer a different question with the same exit code."
-            )),
-        };
-    };
-
-    let to_run = functions_to_run(functions);
-
-    // DATED RECORD (claim-execution cutover, gunbc.plans.claim_execution_consolidation): this verb
-    // once ran claims under `--claim-run`, and a defect in its mode selection let a mocked effect
-    // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed
-    // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The
-    // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by
-    // the ONE shared authority `cli_run::execution_mode_for`
-    // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both
-    // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the
-    // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.
-    let execution_mode = cli_run::execution_mode_for(None, false, dry_run);
-    // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,
-    // scoped to the functions this run executes, is the only resolve -- for this verb and for
-    // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor
-    // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic
-    // itself, so no second gate over the same set follows it here.
-    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the
-    // executable this process runs (gunbc.design_ruling
-    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its
-    // binary, so no flag and no environment variable carries the store.
-    let store = match cli_run::resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            return Verdict {
-                status: cause.exit_status(),
-                message: Some(format!("error: {cause}")),
-            };
-        }
-    };
-    let (graph, ctx) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(source_roots),
-        cli_run::ProgramEntry::Path(entry_file),
-        &to_run,
-        execution_mode,
-        store.as_deref(),
-        None,
-    ) {
-        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),
-        Err(cause) => {
-            let what = match cause {
-                cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
-                cli_run::LoadEntryRefusal::Store(_)
-                | cli_run::LoadEntryRefusal::WrongAccount(_) => "run refused",
-            };
-            return Verdict {
-                status: cause.exit_status(),
-                message: Some(format!("error: {what} for {entry_file}\n  cause: {cause}")),
-            };
-        }
-    };
-
-    // ONE LOAD, MANY FUNCTIONS. Each function's verdict is decided exactly as it was when a run
-    // executed one; the run's verdict is the FIRST non-zero status, and the run stops at the first
-    // failure, because a later function may depend on the effects of an earlier one. Claims are not
-    // run here any more (gunbc.plans.claim_execution_consolidation): the `gunbc test` route is the
-    // one claim entrypoint and owns the 1 > 2 > 0 precedence over there.
-    let mut verdict = Verdict {
-        status: 0,
-        message: None,
-    };
-    // A bare name is looked up in the entry's module; a dotted name is used as written.
-    let mut failures: Vec<String> = Vec::new();
-    let designations: Vec<String> =
-        match cli_run::command_function_designations(&ctx, entry_file, &to_run) {
-            Ok(designations) => designations,
-            Err(cause) => {
-                verdict.status = 1;
-                failures.push(format!(
-                    "error: running `{}` in {entry_file}\n  cause: {cause}",
-                    cause.function()
-                ));
-                Vec::new()
-            }
-        };
-    for designation in &designations {
-        let one = run_one_function(&ctx, designation, entry_file, &run_args);
-        if one.status != 0 {
-            if let Some(m) = &one.message {
-                failures.push(m.clone());
-            }
-            if verdict.status == 0 {
-                verdict.status = one.status;
-            }
-            break;
-        } else if let Some(m) = &one.message {
-            eprintln!("{m}");
-        }
-    }
-    if verdict.status != 0 {
-        verdict.message = Some(failures.join("\n"));
-    }
-    // THE VERDICT IS DECIDED, SO NOTHING IS FREED. `Verdict::apply` ends the process and the OS
-    // reclaims the loaded corpus whole; dropping it here first walked its Rc/Value graph (~6.6 GB
-    // RSS) AFTER the answer was known. Measured on the mtcollins1 SOL notice watcher, whose step
-    // trap bounds it by its exit (10 s allowance; run 37102391062 went red on it): 27 s from the
-    // decided verdict to process end before this change, 12.9 s with only this forget, ~1.5 s
-    // with the `_exit` in `Verdict::apply` as well. Nothing either value owns does work in Drop:
-    // every effect is performed synchronously during evaluation, and InterpContext holds only
-    // in-memory caches.
-    std::mem::forget(ctx);
-    std::mem::forget(graph);
-    verdict
-}
-
-fn run_one_function(
-    ctx: &v1_compiler::v1_interpreter::InterpContext,
-    function: &str,
-    entry_file: &str,
-    run_args: &[(String, String)],
-) -> Verdict {
-    match cli_run::run_named_function(ctx, function, run_args) {
-        // The verdict a `.dag` entry returns IS the run's outcome. A Bool is an ordinary value
-        // and says nothing about success: claims are executed by the `gunbc test` route, not here. `cli_run::classify_exit`
-        // is the single authority for reading the ProcessExit variant; `exit_status_for`
-        // is the total map from that class to a status.
-        Ok(value) => {
-            // AN INGRESS BINDING IS A DEPLOYMENT FACT THE RUN REALIZES (gunbc.http_ingress,
-            // gunbc.plans.converged_ingress). Serving is not a verb: an entry that answers a bound
-            // HttpIngressAdmission is served by this process -- bind, accept, one independent
-            // handler evaluation per request -- and a refused one exits before any listener
-            // exists. Read from the answer's type, never from the entry's name.
-            match cli_run::http_ingress_host::ingress_answer(&value, ctx) {
-                cli_run::http_ingress_host::IngressAnswer::NotABinding => {}
-                cli_run::http_ingress_host::IngressAnswer::Refused(reason) => {
-                    return Verdict {
-                        status: 2,
-                        message: Some(format!("REFUSED: ingress binding `{function}`: {reason}")),
-                    }
-                }
-                cli_run::http_ingress_host::IngressAnswer::Bound(binding) => {
-                    let (status, message) = cli_run::http_ingress_host::realize(ctx, binding);
-                    return Verdict {
-                        status,
-                        message: Some(message),
-                    };
-                }
-            }
-            // A `CliWireResponse` is an ANSWER PLUS A VERDICT, and it is the only return shape
-            // that carries bytes for the operator. Binding it HERE rather than under a new
-            // `scm` subcommand keeps dispatch peripheral (gunbc.design_argument::single_authority): one binding serves every
-            // wire-returning entry -- `scm_log_cli_response`, `scm_status_cli_response`, and
-            // whatever else renders next -- instead of the host growing an arm per verb.
-            //
-            // Before this, such a function hit `classify_exit`'s `NotProcessExit` arm and the
-            // run refused with "wrap the result in ExitSuccess / ExitFailure", which is why
-            // gunbc.scm.render's two wire functions had no consumer outside their witness
-            // test: the answer was computed and discarded.
-            //
-            // A non-wire value falls through unchanged, so every existing `ProcessExit` entry
-            // behaves exactly as it did.
-            match cli_run::cli_wire_outcome(cli_run::classify_cli_wire(&value, ctx), function) {
-                Some(outcome) => {
-                    if let Some(bytes) = outcome.stdout {
-                        use std::io::Write;
-                        let mut out = std::io::stdout();
-                        // Written verbatim: the .dag renderer already decided every byte,
-                        // including trailing newlines. `print!` plus an implicit flush-at-exit
-                        // is not enough when the process exits nonzero, so flush explicitly
-                        // and refuse rather than silently dropping the answer.
-                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())
-                        {
-                            return Verdict {
-                                status: 1,
-                                message: Some(format!(
-                                    "error: `{function}` rendered {} bytes that could not be \
-                                     written to stdout.\n  cause: {err}\n  status: refused — \
-                                     exiting nonzero rather than reporting success for an \
-                                     answer the operator never received.",
-                                    bytes.len()
-                                )),
-                            };
-                        }
-                    }
-                    Verdict {
-                        status: outcome.status,
-                        message: outcome.message,
-                    }
-                }
-                None => {
-                    let (status, message) =
-                        exit_status_for(cli_run::classify_exit(&value, ctx), function);
-                    Verdict { status, message }
-                }
-            }
-        }
-        // An argument the declared parameter types do not admit is no observation: exit 2.
-        Err(cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => Verdict {
-            status: 2,
-            message: Some(format!("error: {message}")),
-        },
-        // An absent function or an evaluation error is a failed run: exit 1. The claim route's
-        // NO-OBSERVATION (exit 2) discipline for a refused host effect lives with the
-        // `gunbc test` route now.
-        Err(cli_run::NamedFunctionRefusal::FunctionAbsent) => Verdict {
-            status: 1,
-            message: Some(format!(
-                "error: evaluating {function} in {entry_file}\n  cause: no function \
-                 `{function}` is declared in the loaded closure"
-            )),
-        },
-        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict {
-            status: 1,
-            message: Some(format!(
-                "error: evaluating {function} in {entry_file}\n  cause: {err:?}"
-            )),
-        },
-    }
-}
-
-/// TOTAL map from a run's verdict to a process status, plus the message that explains it.
-///
-/// Pure on purpose (gunbc.design_argument::fail_closed construction-over-validation). The first version inlined this in a
-/// `match` arm and DROPPED the failure case -- printed `ExitFailure { code: 1, reason:
-/// "…drift…" }` and exited 0, green for every consumer of `gunbc run` regardless of content. A
-/// planted-drift control caught it; nothing else could, since a clean run and a malformed-argv
-/// refusal are both satisfiable by a seam that always exits 0.
-///
-/// Total and pure, the arm has nowhere to drop a verdict: every `ExitClass` yields a status,
-/// `Failure` cannot yield 0 (its code is the status, and the .dag side cannot construct
-/// `ExitFailure` with code 0 -- see the assertion below), and re-introducing the defect means
-/// editing THIS function rather than forgetting a case.
-///
-/// RUNG, HONESTLY: a construction, not an enrolled check. The tests below are Rust, and CI runs
-/// no Rust suite (removed 2026-07-11, operator ruling, local-only), so the class is
-/// `mechanically preventable` ONLY where the suite is run by hand; in CI it rests on the
-/// totality above. The planted-drift control is a manual procedure recorded in the PR.
-fn exit_status_for(class: cli_run::ExitClass, function: &str) -> (i32, Option<String>) {
-    // ONE AUTHORITY, in the lib. This function used to carry the match itself, and when the
-    // wire path needed the same decision the copy became a gunbc.design_argument::single_authority fork -- two places deciding what
-    // a verdict means, free to drift. The body moved to `cli_run::exit_status_for_class`, where
-    // it is also REACHABLE BY AN EXECUTING TEST: `rust-unit-tests` runs
-    // `cargo test -p v1-compiler --lib`, and this file is a BIN target whose tests are compiled
-    // by clippy and run by nobody.
-    cli_run::exit_status_for_class(class, function)
-}
-
 #[cfg(test)]
 mod exit_status_tests {
+    use super::gunbc_cli_dispatch_host_generated::OutputWriteRefusal;
     use super::*;
 
     /// THE DISCRIMINATING RED FOR THE WRITER/COMPILER CONFLATION.
@@ -1863,7 +331,7 @@ mod exit_status_tests {
     /// the stronger outcome.
     #[test]
     fn a_writer_refusal_does_not_exit_as_a_compile_refusal() {
-        // The status a compile refusal exits with, at every compile arm in `main`.
+        // The status a compile refusal exits with, at every compile arm in `compile_local`.
         const COMPILE_REFUSAL_STATUS: i32 = 1;
         for refusal in [
             OutputWriteRefusal::OutputDirectoryNotCreated {
@@ -1879,20 +347,24 @@ mod exit_status_tests {
                 path: "/proc/nope/src/a.rs".to_string(),
                 cause: "Permission denied".to_string(),
             },
+            OutputWriteRefusal::WorkspaceNotWritten {
+                path: "/proc/nope".to_string(),
+                cause: "Permission denied".to_string(),
+            },
         ] {
             let verdict = refusal.verdict();
             assert_ne!(
                 verdict.status, COMPILE_REFUSAL_STATUS,
                 "a writer refusal must not exit as a compile refusal"
             );
-            assert_ne!(verdict.status, 0, "a writer refusal must never exit 0");
+            assert_eq!(
+                verdict.status, 3,
+                "the writer has a distinct failure status"
+            );
         }
     }
 
-    /// THE THREE CAUSES STAY THREE. The parent-directory arm is here because it had no
-    /// representation at all -- `.ok()` discarded it and the write arm reported its own name for
-    /// the failure. Red if any arm collapses into another's wording, the state the repair
-    /// removed.
+    /// Each failed filesystem operation must name its own cause and path.
     #[test]
     fn each_writer_cause_names_itself_and_its_path() {
         assert_eq!(
@@ -1920,33 +392,43 @@ mod exit_status_tests {
             .to_string(),
             "gunbc compile: output write refused: could not write /out/src/a.rs: Permission denied"
         );
+        assert_eq!(
+            OutputWriteRefusal::WorkspaceNotWritten {
+                path: "/out".to_string(),
+                cause: "Permission denied".to_string(),
+            }
+            .to_string(),
+            "gunbc compile: output write refused: could not write the emitted Rust workspace at /out: Permission denied"
+        );
     }
 
     #[test]
     fn success_is_zero() {
-        assert_eq!(exit_status_for(cli_run::ExitClass::Success, "main").0, 0);
+        assert_eq!(
+            cli_run::exit_status_for_class(cli_run::ExitClass::Success, "main").0,
+            0
+        );
     }
 
     /// THE REGRESSION CONTROL for the defect the planted-drift run caught. If this ever
     /// returns 0, every consumer of `gunbc run` reports green regardless of content.
     #[test]
     fn failure_is_never_zero() {
-        for code in [1, 2, 42, 127] {
-            let (status, _) = exit_status_for(
+        for code in [1, 2, 42, 127, 255, 256, -256, -1, 258] {
+            let (status, _) = cli_run::exit_status_for_class(
                 cli_run::ExitClass::Failure {
                     code,
                     reason: Some("drift".to_string()),
                 },
                 "main",
             );
-            assert_eq!(status, code);
-            assert_ne!(status, 0, "a Failure verdict must never exit 0");
+            assert_eq!(status, i32::from((code as u8).max(1)));
         }
     }
 
     #[test]
     fn failure_with_zero_code_refuses_rather_than_reporting_success() {
-        let (status, message) = exit_status_for(
+        let (status, message) = cli_run::exit_status_for_class(
             cli_run::ExitClass::Failure {
                 code: 0,
                 reason: None,
@@ -1959,7 +441,7 @@ mod exit_status_tests {
 
     #[test]
     fn non_process_exit_refuses_rather_than_printing_and_succeeding() {
-        let (status, message) = exit_status_for(
+        let (status, message) = cli_run::exit_status_for_class(
             cli_run::ExitClass::NotProcessExit {
                 type_name: "Bool".to_string(),
             },
@@ -1973,7 +455,7 @@ mod exit_status_tests {
     /// driver swallows is the same silence as a wrong exit code, one channel over.
     #[test]
     fn failure_reason_is_carried_not_dropped() {
-        let (_, message) = exit_status_for(
+        let (_, message) = cli_run::exit_status_for_class(
             cli_run::ExitClass::Failure {
                 code: 1,
                 reason: Some("drift: docs/plans/x.md".to_string()),
@@ -1981,222 +463,5 @@ mod exit_status_tests {
             "main",
         );
         assert_eq!(message.as_deref(), Some("drift: docs/plans/x.md"));
-    }
-}
-
-#[cfg(test)]
-mod run_route_mode_tests {
-    use super::run_one_function;
-    use std::rc::Rc;
-    use v1_compiler::cli_run;
-    use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
-    use v1_compiler::v1_interpreter::{ExecutionMode, InterpContext};
-
-    // The boundary flag-to-mode decision itself is exercised, total, in
-    // `cli_run::claim_execution::execution_mode_for_tests` (the single shared authority). What is
-    // left HERE is the inhabitance: that the WET route the `run` verb actually builds DISPATCHES a
-    // mocked shell effect rather than surfacing the typed unbound-mock refusal (the Hermetic claim
-    // route's refusal discipline lives with the `gunbc test` route now --
-    // gunbc.plans.claim_execution_consolidation).
-
-    // A claim whose effect is MOCKED (a mockable shell operation) but carries NO `mock_response` —
-    // an unbound mock. The shell argv is a NONEXISTENT ABSOLUTE path so that a Wet attempt to
-    // dispatch it can only fail at spawn and touch nothing real (quick-newt: demonstrate the fall-
-    // through without executing a live host effect).
-    const FIXTURE_PATH: &str = "fixture/claim_run_route.dag";
-    const FIXTURE_SRC: &str = "module fixture.claim_run_route\n\nservice fixture.ClaimRoute {\n  operation UnboundEffect {\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"/nonexistent/gunbc-claim-route-probe\"] }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.ClaimRoute.UnboundEffect()\n  r.success\n}\n";
-
-    fn fixture_sources() -> Vec<Rc<SourceFile>> {
-        vec![Rc::new(SourceFile {
-            path: FIXTURE_PATH.to_string(),
-            content: FIXTURE_SRC.to_string(),
-        })]
-    }
-
-    // DISCRIMINATING CONTROL: the SAME function and the SAME unbound mocked effect, evaluated under
-    // WET, is DISPATCHED rather than refused — it does NOT take the typed-refusal (`NoMockResponse`)
-    // path the Hermetic claim route takes on this fixture. Host-safe: the argv is a nonexistent
-    // absolute path, so the Wet attempt fails at spawn and evaluates to `success:false`, never
-    // performing a real effect.
-    #[test]
-    fn wet_route_dispatches_the_same_unbound_effect_instead_of_refusing() {
-        let mode =
-            cli_run::execution_mode_for(None, /*is_claim*/ false, /*dry_run*/ false);
-        assert!(
-            matches!(mode, ExecutionMode::Wet),
-            "an ordinary (non-claim, non-dry) run must be Wet"
-        );
-
-        let resolved = compile_to_resolved(Rc::new(fixture_sources().into()));
-        let ctx = InterpContext::new(
-            resolved.graph.as_ref().expect("fixture graph"),
-            resolved.source_indices.clone(),
-            mode,
-        );
-        let verdict = run_one_function(&ctx, "witness", "f.dag", &[]);
-        let message = verdict.message.clone().unwrap_or_default();
-        // The discriminator is the typed refusal, not the exit code: under Wet the REAL transport is
-        // attempted (the shell spawn at the nonexistent absolute path fails and evaluates to a normal
-        // dispatch outcome), so the run does NOT surface the `NoMockResponse` typed refusal that the
-        // Hermetic claim route produces on the identical fixture. (The exit code is not asserted: a
-        // dispatch failure may surface as a caught panic or a failed verdict; either
-        // way it is not the typed unbound-mock refusal — that is what this control pins.)
-        assert!(
-            !message.contains("NoMockResponse"),
-            "the Wet route must DISPATCH the effect, not refuse it for an unbound mock (that \
-             fail-closed refusal is produced only by the Hermetic claim mode); got: {message}"
-        );
-    }
-}
-
-#[cfg(test)]
-mod compile_route_tests {
-    use super::{compile_route, CompileRoute, CompileRouteRequest};
-
-    fn roots(names: &[&str]) -> Vec<String> {
-        names.iter().map(|n| n.to_string()).collect()
-    }
-
-    fn check(entry: Option<&'static str>) -> CompileRouteRequest<'static> {
-        CompileRouteRequest {
-            writes_output: false,
-            local: false,
-            dry_run: false,
-            entry,
-            source_roots: &[],
-            target: None,
-            dependency_pool_index: "strict",
-            repository: false,
-            measured_root_demands: false,
-            host: None,
-        }
-    }
-
-    fn no_env(_: &str) -> Option<String> {
-        None
-    }
-
-    fn refused(route: CompileRoute) -> String {
-        match route {
-            CompileRoute::Refused(why) => why,
-            other => panic!("expected a refusal: {other:?}"),
-        }
-    }
-
-    /// Every caller that existed before this route named --output-dir (it was required), so an
-    /// emission request runs here exactly as before -- in CI, on a host, and anywhere else.
-    #[test]
-    fn an_emission_request_runs_here_as_before_wherever_it_is_issued() {
-        let pair = roots(&["dag", "src/v2"]);
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.writes_output = true;
-        request.source_roots = &pair;
-        request.target = Some("rust");
-        assert_eq!(compile_route(&request, &no_env), CompileRoute::Here);
-        let ci = |name: &str| (name == "GITHUB_ACTIONS").then(|| "true".to_string());
-        assert_eq!(compile_route(&request, &ci), CompileRoute::Here);
-        let three = roots(&["dag", "src/v1", "src/v2"]);
-        request.source_roots = &three;
-        request.entry = None;
-        assert_eq!(compile_route(&request, &no_env), CompileRoute::Here);
-    }
-
-    #[test]
-    fn a_check_runs_remotely_by_default() {
-        assert_eq!(
-            compile_route(&check(Some("dag/gunbc/a.dag")), &no_env),
-            CompileRoute::Remote {
-                entry: "dag/gunbc/a.dag".to_string()
-            }
-        );
-        let pair = roots(&["./dag/", "src/v2"]);
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.source_roots = &pair;
-        request.target = Some("dag");
-        request.host = Some("srv4");
-        assert_eq!(
-            compile_route(&request, &no_env),
-            CompileRoute::Remote {
-                entry: "dag/gunbc/a.dag".to_string()
-            }
-        );
-    }
-
-    #[test]
-    fn a_check_under_local_ci_or_a_served_unit_runs_here() {
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.local = true;
-        assert_eq!(compile_route(&request, &no_env), CompileRoute::Here);
-        let request = check(Some("dag/gunbc/a.dag"));
-        let served = |name: &str| (name == "GUNBC_WORKSPACE_ROOT").then(|| "/srv/unit".to_string());
-        assert_eq!(compile_route(&request, &served), CompileRoute::Here);
-        let ci = |name: &str| (name == "GITHUB_ACTIONS").then(|| "true".to_string());
-        assert_eq!(compile_route(&request, &ci), CompileRoute::Here);
-        let blank = |name: &str| (name == "GUNBC_WORKSPACE_ROOT").then(|| " ".to_string());
-        assert_eq!(
-            compile_route(&request, &blank),
-            CompileRoute::Remote {
-                entry: "dag/gunbc/a.dag".to_string()
-            }
-        );
-    }
-
-    #[test]
-    fn what_a_remote_check_cannot_honour_refuses_and_names_local() {
-        let why = refused(compile_route(&check(None), &no_env));
-        assert!(
-            why.contains("names none (a whole-root compile)") && why.contains("--local"),
-            "{why}"
-        );
-
-        let three = roots(&["dag", "src/v1", "src/v2"]);
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.source_roots = &three;
-        let why = refused(compile_route(&request, &no_env));
-        assert!(
-            why.contains("names src/v1") && why.contains("--local"),
-            "{why}"
-        );
-
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.target = Some("rust");
-        let why = refused(compile_route(&request, &no_env));
-        assert!(
-            why.contains("emits --target dag")
-                && why.contains("--target rust")
-                && why.contains("--local"),
-            "{why}"
-        );
-
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.repository = true;
-        assert!(refused(compile_route(&request, &no_env)).contains("--local"));
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.dependency_pool_index = "primary-precedence";
-        assert!(refused(compile_route(&request, &no_env)).contains("--local"));
-
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.dry_run = true;
-        let why = refused(compile_route(&request, &no_env));
-        assert!(
-            why.contains("--dry-run") && why.contains("--local"),
-            "{why}"
-        );
-    }
-
-    #[test]
-    fn a_pin_on_a_compile_that_runs_here_refuses_rather_than_being_dropped() {
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.writes_output = true;
-        request.host = Some("srv4");
-        let why = refused(compile_route(&request, &no_env));
-        assert!(
-            why.contains("--host srv4") && why.contains("--output-dir"),
-            "{why}"
-        );
-        let mut request = check(Some("dag/gunbc/a.dag"));
-        request.local = true;
-        request.host = Some("srv4");
-        assert!(refused(compile_route(&request, &no_env)).contains("--host srv4"));
     }
 }

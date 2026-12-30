@@ -484,9 +484,29 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         params: Rc::new(vec![]),
         returns: crate::v1_std_core::bool_type(),
     }));
-                __m.insert("type_ref_hit_ne_bind_measure_active".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: crate::v1_std_core::bool_type(),
+                __m.insert("resolution_type_lookup_miss".to_string(), Rc::new(BuiltinSignature {
+        params: Rc::new(vec![Rc::new(BuiltinParam {
+        name: "owner".to_string(),
+        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "String".to_string(),
+    }),
+    }), Rc::new(BuiltinParam {
+        name: "name".to_string(),
+        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "String".to_string(),
+    }),
+    }), Rc::new(BuiltinParam {
+        name: "start".to_string(),
+        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "Int".to_string(),
+    }),
+    }), Rc::new(BuiltinParam {
+        name: "file".to_string(),
+        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "String".to_string(),
+    }),
+    })]),
+        returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_record_global_bare_lcp_pick".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {

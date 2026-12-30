@@ -41,7 +41,7 @@ fn board_function_detach_route(catalog: extdeps.boards.types.BaseboardCatalogRow
 
 type EthernetControllerTopologyRow {
   catalog: extdeps.boards.types.BaseboardCatalogRow
-  controller: std.types.NonEmptyStr
+  instance: std.types.NonEmptyStr
   route: PcieDetachRoute
 }
 
@@ -58,11 +58,23 @@ data asrock_altrad8ud_1l2t_x550_route: PcieDetachRoute = PcieDetachRoute {
 data ethernet_controller_topology_rows: std.types.List<EthernetControllerTopologyRow> = [
   EthernetControllerTopologyRow {
     catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
-    controller: "Intel X550",
+    instance: "X550",
     route: asrock_altrad8ud_1l2t_x550_route,
   },
 ]
 
-fn ethernet_controller_detach_route(catalog: extdeps.boards.types.BaseboardCatalogRow, controller: std.types.NonEmptyStr) -> PcieDetachRoute? {
-  map(filter(ethernet_controller_topology_rows, r => extdeps.board_authority.board_authority_ref_eq(a: r.catalog.model, b: catalog.model) && (r.controller as String) == (controller as String)), r => r.route).first()
+fn ethernet_controller_detach_route(catalog: extdeps.boards.types.BaseboardCatalogRow, port: extdeps.boards.types.OnboardEthernetPortRow) -> PcieDetachRoute? {
+  if extdeps.boards.types.board_port_route_identified(catalog: catalog, port: port) {
+    match extdeps.boards.types.board_nic_instance(layout: catalog.layout, port: port) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: instance } =>
+        match std.list.sole_where(xs: ethernet_controller_topology_rows, keep: r =>
+          extdeps.board_authority.board_authority_ref_eq(a: r.catalog.model, b: catalog.model)
+            && r.instance == instance && r.catalog.model_label == catalog.model_label
+            && any(r.catalog.layout.parts, p => p.key == instance && p.kind == extdeps.boards.types.LayoutNic && p.label == port.controller)) {
+          std.list.SoleMatchOne { value: row } => std.optional.Present { value: row.route }
+          _ => std.optional.Absent
+        }
+    }
+  } else { std.optional.Absent }
 }

@@ -13,16 +13,22 @@ fn current(expected: String, actual: String, expected_main: String, main: String
   expected != "" && expected == actual && expected_main != "" && expected_main == main
 }
 
-fn readable(plan: Bool, log: Bool, prs: Bool) -> Bool { plan && log && prs }
+fn unreadable_reasons(plan: Bool, broken: std.types.List<String>, head: Bool, main: Bool, pulls: Bool) -> std.types.List<String> {
+  flat_map([
+    if plan { "" } else { "invalid plan" },
+    if count(broken) == 0 { "" } else { concat("unreadable history of ", join(broken, ", ")) },
+    if head { "" } else { "invalid event log commit" },
+    if main { "" } else { "invalid main commit" },
+    if pulls { "" } else { "invalid PR inventory" },
+  ], why => if why == "" { [] } else { [why] })
+}
 
-fn reachable(rows: std.types.List<Row>, roots: std.types.List<String>, id: String, budget: Int) -> Bool {
-  if any(roots, root => root == id) { true }
-  else if budget <= 0 || count(roots) == 0 { false }
-  else {
-    let additional = filter(rows, r => !any(roots, root => root == r.id) &&
-      any(r.needs, dep => any(roots, root => root == dep)))
-    count(additional) > 0 && reachable(rows: rows, roots: concat(roots, map(additional, r => r.id)), id: id, budget: budget - 1)
-  }
+fn reached_above(rows: std.types.List<Row>, seen: std.types.List<String>, budget: Int) -> std.types.List<String> {
+  let additional = filter(rows, r => !any(seen, held => held == r.id) &&
+    any(r.needs, dep => any(seen, held => held == dep)))
+  if budget <= 0 { seen }
+  else if count(additional) == 0 { seen }
+  else { gunbc.roadmap.piece_rules.reached_above(rows: rows, seen: concat(seen, map(additional, r => r.id)), budget: budget - 1) }
 }
 
 fn obstruction(rows: std.types.List<Row>, id: String, limit: Int) -> std.types.List<String> {
@@ -40,11 +46,18 @@ fn obstruction(rows: std.types.List<Row>, id: String, limit: Int) -> std.types.L
 fn blockers(rows: std.types.List<Row>, roots: std.types.List<String>, id: String, limit: Int) -> std.types.List<String> {
   match filter(rows, r => r.id == id).first() {
     Absent => ["NotInPlan", id]
-    Present { value: r } => if r.state != "open" && !(r.changed && (r.state == "started" || r.state == "finished" || r.state == "judging")) { ["NotOpen", id] }
-    else if !any(roots, root => reachable(rows: rows, roots: [id], id: root, budget: count(rows))) { ["NotActive", id] }
-    else if r.checks == 0 { ["RequirementsUnset", id] }
+    Present { value: r } => gunbc.roadmap.piece_rules.blockers_of(rows: rows, roots: roots, row: r, limit: limit)
+  }
+}
+
+fn blockers_of(rows: std.types.List<Row>, roots: std.types.List<String>, row: Row, limit: Int) -> std.types.List<String> {
+  if row.state != "open" && !(row.changed && (row.state == "started" || row.state == "finished" || row.state == "judging")) { ["NotOpen", row.id] }
+  else {
+    let reached = gunbc.roadmap.piece_rules.reached_above(rows: rows, seen: [row.id], budget: count(rows))
+    if !any(roots, root => any(reached, held => held == root)) { ["NotActive", row.id] }
+    else if row.checks == 0 { ["RequirementsUnset", row.id] }
     else {
-      let stopped = fold(r.needs, init: [], f: (acc, n) => concat(acc, obstruction(rows: rows, id: n, limit: limit)))
+      let stopped = fold(row.needs, init: [], f: (acc, n) => concat(acc, gunbc.roadmap.piece_rules.obstruction(rows: rows, id: n, limit: limit)))
       if count(stopped) == 0 { [] } else { concat(["DependencyNotReady"], stopped) }
     }
   }

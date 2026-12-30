@@ -1,7 +1,6 @@
 module test.claim.workspace_checkpoint_instrument
 
 
-
 fn instrument_writer(subject: String, slot: String, generation: Int, k: fn(std.attempt_workspace_identity.WorkspaceWriter) -> Bool) -> Bool {
   match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
     std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => k(w)
@@ -27,8 +26,23 @@ fn address(c: String) -> std.fabric_blob.FabricBlobAddress {
   std.fabric_blob.FabricBlobAddress { key: digest(c: c) }
 }
 
-fn entry(path: String, c: String) -> std.checkpointed_workspace.WorkspaceEntry {
-  std.checkpointed_workspace.WorkspaceEntry { path: path as std.types.NonEmptyStr, chunk: address(c: c), size: std.measure.byte_size(count: 3) }
+fn entry(path: String, c: String) -> std.checkpointed_workspace.WorkspaceEntry? {
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } => std.optional.Present { value: std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: address(c: c), size: std.measure.byte_size(count: 3) } }
+  }
+}
+
+fn all_present(entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry?>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  match entries {
+    std.algebra.Empty => std.optional.Present { value: [] }
+    std.algebra.Cons { head: std.optional.Absent, tail: _ } => std.optional.Absent
+    std.algebra.Cons { head: std.optional.Present { value: e }, tail: rest } =>
+      match all_present(entries: rest) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: xs } => std.optional.Present { value: std.algebra.Cons { head: e, tail: xs } }
+      }
+  }
 }
 
 test fn btrfs_is_the_realized_snapshot_capability() -> Bool {
@@ -94,8 +108,11 @@ test fn ordinary_workspace_paths_are_not_excluded() -> Bool {
 }
 
 test fn an_unreadable_size_refuses_the_line_rather_than_counting_zero() -> Bool {
-  let t = gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: "f\t600\t.env\t\tlots\nf\t600\tkeys/id_rsa\t\t-4")
-  t.excluded == 0 && t.excluded_credentials == 0 && length(t.unparsed) == 2
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: "f\t600\t.env\t//lots\t\0f\t600\tkeys/id_rsa//-4\t\0") {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: n, fault: f } =>
+      n == 1 && f == extdeps.shell.FaultUnreadableSize
+  }
 }
 
 test fn transcript_content_is_excluded_and_agent_state_is_carried() -> Bool {
@@ -123,38 +140,48 @@ data tally_root: gunbc.fabric.workspace_source.WorkspaceSourceRoot = gunbc.fabri
 
 test fn the_tally_admits_only_unexcluded_non_build_files() -> Bool {
   let listing = join([
-    "f\t644\tREADME.md\t\t120",
-    "l\t777\tlatest\tREADME.md\t9",
-    "f\t600\t.env\t\t40",
-    "f\t644\ttarget/release/gunbc\t\t9000",
-    "f\t600\tkeys/id_rsa\t\t400",
-    "f\t644\tprojects/p/0d3a.jsonl\t\t5000",
-    "f\t644\tprojects/p/memory/note.md\t\t300",
-    "f\t644\thistory.jsonl\t\t700",
-  ], "\n")
-  let t = gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing)
-  let members = map(t.members, m => m as String)
-  members == ["home/u/gunbc/README.md", "home/u/gunbc/latest", "home/u/gunbc/projects/p/memory/note.md"] && t.files == 2 && t.symlinks == 1 && t.excluded == 4
-    && t.excluded_credentials == 2 && std.measure.measure_count(m: t.excluded_credential_bytes) == 440
-    && map(t.excluded_credential_members, m => m as String) == ["home/u/gunbc/.env", "home/u/gunbc/keys/id_rsa"]
-    && t.excluded_transcripts == 2 && std.measure.measure_count(m: t.excluded_transcript_bytes) == 5700
-    && t.build_output == 1 && t.unparsed == []
-    && map(t.transcript_placeholders, p => join([p.member as String, "=", to_string(std.measure.measure_count(m: p.size))], "")) == ["home/u/gunbc/projects/p/0d3a.jsonl=5000", "home/u/gunbc/history.jsonl=700"]
+    "f\t644\tREADME.md\t//120\t",
+    "l\t777\tlatest\t//9\tREADME.md",
+    "f\t600\t.env\t//40\t",
+    "f\t644\ttarget/release/gunbc\t//9000\t",
+    "f\t600\tkeys/id_rsa\t//400\t",
+    "f\t644\tprojects/p/0d3a.jsonl\t//5000\t",
+    "f\t644\tprojects/p/memory/note.md\t//300\t",
+    "f\t644\thistory.jsonl\t//700\t",
+    "",
+  ], "\0")
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing) {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: _, fault: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: t } =>
+      {
+        let members = map(t.members, m => m as String)
+        members == ["home/u/gunbc/README.md", "home/u/gunbc/latest", "home/u/gunbc/projects/p/memory/note.md"] && t.files == 2 && t.symlinks == 1 && t.excluded == 4
+          && t.excluded_credentials == 2 && std.measure.measure_count(m: t.excluded_credential_bytes) == 440
+          && map(t.excluded_credential_members, m => m as String) == ["home/u/gunbc/.env", "home/u/gunbc/keys/id_rsa"]
+          && t.excluded_transcripts == 2 && std.measure.measure_count(m: t.excluded_transcript_bytes) == 5700
+          && t.build_output == 1
+          && map(t.transcript_placeholders, p => join([p.member as String, "=", to_string(std.measure.measure_count(m: p.size))], "")) == ["home/u/gunbc/projects/p/0d3a.jsonl=5000", "home/u/gunbc/history.jsonl=700"]
+      }
+  }
 }
 
 test fn a_credential_class_member_never_gets_a_placeholder() -> Bool {
   let listing = join([
-    "f\t600\t.credentials.json\t\t450",
-    "f\t600\tprojects/p/.env\t\t30",
-    "f\t600\tprojects/p/id_rsa.jsonl\t\t0",
-    "f\t600\tprojects/.ssh/k.jsonl\t\t80",
-    "l\t777\tprojects/p/link.jsonl\tother.jsonl\t11",
-    "f\t644\tprojects/p/s.jsonl\t\t9",
-  ], "\n")
-  let t = gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing)
-  t.excluded_credentials == 3
-    && map(t.transcript_placeholders, p => p.member as String) == ["home/u/gunbc/projects/p/id_rsa.jsonl", "home/u/gunbc/projects/p/s.jsonl"]
-    && t.excluded_transcripts == 3
+    "f\t600\t.credentials.json\t//450\t",
+    "f\t600\tprojects/p/.env\t//30\t",
+    "f\t600\tprojects/p/id_rsa.jsonl\t//0\t",
+    "f\t600\tprojects/.ssh/k.jsonl\t//80\t",
+    "l\t777\tprojects/p/link.jsonl\t//11\tother.jsonl",
+    "f\t644\tprojects/p/s.jsonl\t//9\t",
+    "",
+  ], "\0")
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing) {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: _, fault: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: t } =>
+      t.excluded_credentials == 3
+        && map(t.transcript_placeholders, p => p.member as String) == ["home/u/gunbc/projects/p/id_rsa.jsonl", "home/u/gunbc/projects/p/s.jsonl"]
+        && t.excluded_transcripts == 3
+  }
 }
 
 data readback_member: String = "home/u/.claude/projects/p/s 1.jsonl"
@@ -351,6 +378,14 @@ test fn the_draft_time_verdicts_are_withheld_and_the_quota_is_static() -> Bool {
     && (gunbc.fabric.workspace_source.workspace_transcript_caveat as String) == "transcript content synthetic, sizes preserved, static tree; NOT a 10 s / 60 s verdict"
 }
 
+test fn the_absent_draft_size_is_reported_as_undecided_by_the_whole_last_line() -> Bool {
+  let fast = [gunbc.fabric.workspace_checkpoint_instrument.PartMeasured { label: "snapshot", elapsed: test.claim.workspace_checkpoint_instrument.ms(n: 40) }, gunbc.fabric.workspace_checkpoint_instrument.PartMeasured { label: "upload", elapsed: test.claim.workspace_checkpoint_instrument.ms(n: 900) }, gunbc.fabric.workspace_checkpoint_instrument.PartMeasured { label: "commit", elapsed: test.claim.workspace_checkpoint_instrument.ms(n: 20) }]
+  let block = gunbc.fabric.workspace_checkpoint_instrument.workspace_draft_verdict_lines(snapshot_parts: fast, scan_parts: fast, static_size: std.optional.Absent, n: gunbc.fabric.workspace_checkpoint_instrument.workspace_draft_numbers)
+  let lines = split(block, separator: "\n")
+  length(filter(lines, l => l == "quota_static=undecided (no byte total was established)")) == 1
+    && length(filter(lines, l => string_contains(s: l, pattern: "the upload refused"))) == 0
+}
+
 test fn the_quota_verdict_compares_bytes_to_the_quota() -> Bool {
   let under = match gunbc.fabric.workspace_checkpoint_instrument.workspace_quota_verdict(size: std.measure.byte_size(count: 1600000000), quota: std.measure.byte_size(count: 10000000000)) { gunbc.fabric.workspace_checkpoint_instrument.QuotaHolds { size: _, quota: _ } => true  gunbc.fabric.workspace_checkpoint_instrument.QuotaExceeded { size: _, quota: _ } => false }
   let over = match gunbc.fabric.workspace_checkpoint_instrument.workspace_quota_verdict(size: std.measure.byte_size(count: 10000000001), quota: std.measure.byte_size(count: 10000000000)) { gunbc.fabric.workspace_checkpoint_instrument.QuotaExceeded { size: _, quota: _ } => true  gunbc.fabric.workspace_checkpoint_instrument.QuotaHolds { size: _, quota: _ } => false }
@@ -363,41 +398,99 @@ test fn an_ungrounded_cas_refuses_the_commit_with_its_read_obligation() -> Bool 
     read: gunbc.fabric.fabric_storage_r2_head.R2HeadCredential { access_key_id: "read-key", token_value: gunbc.secret_provision.fleet_secret_ref(secret_id: "cloudflare-r2-workspace-read-token") },
     write: gunbc.fabric.fabric_storage_r2_head.R2HeadCredential { access_key_id: "write-key", token_value: gunbc.secret_provision.fleet_secret_ref(secret_id: "cloudflare-r2-workspace-write-token") })
   instrument_writer(subject: "w", slot: "cas", generation: 1, k: fn(writer) {
-    match std.checkpointed_workspace.workspace_advance_plan(writer: writer, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [entry(path: "a", c: "a")] }), built_on: none) {
-      std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: plan } =>
-        match gunbc.fabric.workspace_checkpoint_instrument.workspace_instrument_commit(admission: (gunbc.fabric.fabric_storage_r2_head.R2HeadCasNotGrounded { read_obligation: "race two If-Match puts on one tag" }), plan: plan, binding: binding, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken).commit {
-          gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitCasNotGrounded { read_obligation: o } => (o as String) == "race two If-Match puts on one tag"
+    match all_present(entries: [entry(path: "a", c: "a")]) {
+      std.optional.Absent => false
+      std.optional.Present { value: fixture_entries } =>
+        match std.checkpointed_workspace.workspace_advance_plan(writer: writer, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: none) {
+          std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: plan } =>
+            match gunbc.fabric.workspace_checkpoint_instrument.workspace_instrument_commit(admission: (gunbc.fabric.fabric_storage_r2_head.R2HeadCasNotGrounded { read_obligation: "race two If-Match puts on one tag" }), plan: plan, binding: binding, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken).commit {
+              gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitCasNotGrounded { read_obligation: o } => (o as String) == "race two If-Match puts on one tag"
+              other => false
+            }
           other => false
         }
-      other => false
     }
   })
 }
 
-fn restored(path: String, c: String) -> gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile {
-  gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile { path: path as std.types.NonEmptyStr, digest: digest(c: c) }
+fn restored(path: String, c: String) -> gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile? {
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } =>
+      std.optional.Present { value: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile { path: checked, digest: digest(c: c) } }
+  }
 }
 
-data barrier_entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry> = [entry(path: "README.md", c: "a"), entry(path: "src/a.txt", c: "b")]
+fn all_present_files(files: std.types.List<gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile?>) -> std.types.List<gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile>? {
+  match files {
+    std.algebra.Empty => std.optional.Present { value: [] }
+    std.algebra.Cons { head: h, tail: rest } =>
+      match h {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: f } =>
+          match all_present_files(files: rest) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: tail } => std.optional.Present { value: std.algebra.Cons { head: f, tail: tail } }
+          }
+      }
+  }
+}
+
+fn barrier_entries() -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  all_present(entries: [entry(path: "README.md", c: "a"), entry(path: "src/a.txt", c: "b")])
+}
 
 test fn an_identical_tree_restores_byte_equal() -> Bool {
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "src/a.txt", c: "b"), restored(path: "README.md", c: "a")], uncommitted: address(c: "f")) {
-    gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: n } => n == 2
-    other => false
+  match barrier_entries() {
+    std.optional.Absent => false
+    std.optional.Present { value: barrier } =>
+      match all_present_files(files: [restored(path: "src/a.txt", c: "b"), restored(path: "README.md", c: "a")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: n } => n == 2
+            other => false
+          }
+      }
   }
 }
 
 test fn a_missing_extra_or_changed_file_is_its_own_refusal() -> Bool {
-  let missing = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "a")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
-  let extra = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile { path: p } => (p as String) == "stray"  other => false }
-  let changed = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
-  missing && extra && changed
+  match barrier_entries() {
+    std.optional.Absent => false
+    std.optional.Present { value: barrier } => {
+      let missing = match all_present_files(files: [restored(path: "README.md", c: "a")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
+      }
+      let extra = match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: test.claim.workspace_checkpoint_instrument.address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile => true  other => false }
+      }
+      let changed = match all_present_files(files: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
+      }
+      missing && extra && changed
+    }
+  }
 }
 
 test fn a_restored_file_holding_the_uncommitted_chunk_refuses() -> Bool {
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "f")], uncommitted: address(c: "f")) {
-    gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk { path: p } => (p as String) == "src/a.txt"
-    other => false
+  match barrier_entries() {
+    std.optional.Absent => false
+    std.optional.Present { value: barrier } =>
+      match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "f")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk => true
+            other => false
+          }
+      }
   }
 }
 
@@ -413,63 +506,91 @@ fn round_trips(e: std.checkpointed_workspace.WorkspaceHeadEntry) -> Bool {
 
 test fn a_revision_and_a_fence_decode_to_what_they_encode() -> Bool {
   instrument_writer(subject: "ops", slot: "lines", generation: 3, k: fn(w) {
-    let first = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: [entry(path: "a dir/with; odd:name", c: "a"), entry(path: "b", c: "b")] }
+    match all_present(entries: [entry(path: "a dir/with; odd:name", c: "a"), entry(path: "b", c: "b")]) {
+      std.optional.Absent => false
+      std.optional.Present { value: first_entries } => {
+    let first = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: first_entries }
     let parent = std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_head_entry_object(entry: first))
     round_trips(e: first)
       && round_trips(e: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: std.optional.Present { value: parent }, entries: [] })
       && instrument_writer(subject: "ops", slot: "lines", generation: 4, k: fn(w4) {
            round_trips(e: std.checkpointed_workspace.WorkspaceFence { writer: w4, parent: std.optional.Present { value: parent } })
          })
+      }
+    }
   })
 }
 
 test fn a_multi_entry_revision_decodes_its_entries_in_order() -> Bool {
   instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
-    let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: [entry(path: "c", c: "c"), entry(path: "a", c: "a"), entry(path: "b/d", c: "b"), entry(path: "e", c: "e")] }
+    match all_present(entries: [entry(path: "c", c: "c"), entry(path: "a", c: "a"), entry(path: "b/d", c: "b"), entry(path: "e", c: "e")]) {
+      std.optional.Absent => false
+      std.optional.Present { value: line_entries } => {
+    let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: line_entries }
     match std.checkpointed_workspace.workspace_head_entry_decode(object: std.checkpointed_workspace.workspace_head_entry_object(entry: revision)) {
       std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: read_back, parent: _, entries: es } } =>
         (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: read_back)) as String)
           == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String)
-        && map(es, e => e.path as String) == ["c", "a", "b/d", "e"] && round_trips(e: revision)
+        && map(es, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) == ["c", "a", "b/d", "e"] && round_trips(e: revision)
       other => false
+    }
+      }
     }
   })
 }
 
-fn numbered_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  if n <= 0 { acc } else { numbered_entries(n: n - 1, acc: std.algebra.Cons { head: entry(path: join(["dir/file-", to_string(n), ".txt"], ""), c: "b"), tail: acc }) }
+fn numbered_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  if n <= 0 {
+    std.optional.Present { value: acc }
+  } else {
+    match entry(path: join(["dir/file-", to_string(n), ".txt"], ""), c: "b") {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: e } => numbered_entries(n: n - 1, acc: std.algebra.Cons { head: e, tail: acc })
+    }
+  }
 }
 
-fn non_ascii_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  if n <= 0 { acc } else { non_ascii_entries(n: n - 1, acc: std.algebra.Cons { head: entry(path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], ""), c: "c"), tail: acc }) }
+fn non_ascii_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  if n <= 0 {
+    std.optional.Present { value: acc }
+  } else {
+    match entry(path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], ""), c: "c") {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: e } => non_ascii_entries(n: n - 1, acc: std.algebra.Cons { head: e, tail: acc })
+    }
+  }
 }
 
 test fn non_ascii_paths_decode_in_order_and_round_trip() -> Bool {
-  let es = non_ascii_entries(n: 20, acc: [])
-  instrument_writer(subject: "\u{e9}quipe", slot: "\u{e9}quipe", generation: 2, k: fn(w) {
+  match non_ascii_entries(n: 20, acc: []) {
+    std.optional.Absent => false
+    std.optional.Present { value: es } => instrument_writer(subject: "\u{e9}quipe", slot: "\u{e9}quipe", generation: 2, k: fn(w) {
     let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: es }
     match std.checkpointed_workspace.workspace_head_entry_decode(object: std.checkpointed_workspace.workspace_head_entry_object(entry: revision)) {
       std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: got_writer, parent: _, entries: got } } =>
         (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: got_writer)) as String)
           == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String)
-        && map(got, e => e.path as String) == map(es, e => e.path as String) && round_trips(e: revision)
+        && map(got, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) == map(es, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) && round_trips(e: revision)
       other => false
     }
   })
+  }
 }
 
 test fn a_twenty_entry_revision_decodes_in_order_and_round_trips() -> Bool {
-  let es = numbered_entries(n: 20, acc: [])
-  instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
+  match numbered_entries(n: 20, acc: []) {
+    std.optional.Absent => false
+    std.optional.Present { value: es } => instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
     let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: es }
     match std.checkpointed_workspace.workspace_head_entry_decode(object: std.checkpointed_workspace.workspace_head_entry_object(entry: revision)) {
       std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: got_writer, parent: _, entries: got } } =>
         (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: got_writer)) as String)
           == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String)
-        && map(got, e => e.path as String) == map(es, e => e.path as String) && round_trips(e: revision)
+        && map(got, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) == map(es, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) && round_trips(e: revision)
       other => false
     }
   })
+  }
 }
 
 test fn a_body_that_is_not_a_head_entry_does_not_decode() -> Bool {
@@ -584,9 +705,9 @@ test fn an_over_bound_blob_is_a_precondition_not_a_delivery() -> Bool {
 }
 
 test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
-  let advanced = gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.settled_by_answer(answer: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancedTo { object: std.fabric_storage.fabric_object_ref_of(object: put_object), generation: std.durable_compare_and_set.cas_generation_first() }) }, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: "the write credential's private directory could not be removed" }, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: ["/tmp/tmp.head-stage"] } }
+  let advanced = gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.settled_by_answer(answer: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancedTo { object: std.fabric_storage.fabric_object_ref_of(object: test.claim.workspace_checkpoint_instrument.put_object), generation: std.durable_compare_and_set.cas_generation_first() }) }, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: "MARKER-cause-not-carried" as std.types.NonEmptyStr }, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: ["/tmp/tmp.head-stage"] } }
   let dirty = match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_head_advance(r: advanced)) {
-    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "/tmp/tmp.head-stage") && string_contains(s: r, pattern: "private directory could not be removed")
+    std.process.ExitFailure { code: _, reason: r } => r == "workspace_checkpoint: the run completed but the clean up of its residue did not succeed; residue may remain and requires cleanup: custody=RESIDUE credential=[the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup] staging=[/tmp/tmp.head-stage]"
     std.process.ExitSuccess => false
   }
   let clean = match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false }
@@ -603,4 +724,546 @@ test fn the_decode_scaling_verdict_refuses_a_quadratic_step() -> Bool {
     other => false
   }
   linear && quadratic
+}
+
+fn record_text_of(listing: String) -> String {
+  match extdeps.shell.file_listing_records(output: listing) {
+    extdeps.shell.FileListingRecords { records: _ } => "parsed"
+    extdeps.shell.FileListingMalformed { record_number: n, fault: f } =>
+      extdeps.shell.file_listing_malformed_text(record_number: n, fault: f)
+  }
+}
+
+test fn one_malformed_record_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tfile\0f\t644\tok.md\t//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: it holds fewer fields than a record carries"
+}
+
+test fn an_unknown_kind_refuses_the_whole_listing() -> Bool {
+  record_text_of("x\t644\tjunk//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: its kind is neither a file nor a symlink"
+}
+
+test fn an_unreadable_mode_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\tzzz\tok\t//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: its mode is not a non-negative number"
+}
+
+test fn an_empty_path_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\t//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: it carries no path"
+}
+
+test fn an_unreadable_size_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tok.md\t//lots\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: its size is not a non-negative number"
+}
+
+test fn a_record_cut_short_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tok.md\t//2\t")
+    == "record 1 of the enumeration is not a file or symlink record: it is cut short before its end"
+}
+
+test fn a_record_without_its_target_field_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tok.md\t//2\0")
+    == "record 1 of the enumeration is not a file or symlink record: it holds fewer fields than a record carries"
+}
+
+test fn two_malformed_records_under_two_names_carry_the_same_text() -> Bool {
+  let first = record_text_of("x\t644\tsrc/a.txt//2\t\0")
+  let second = record_text_of("x\t644\tdocs/b.md//2\t\0")
+  first == "record 1 of the enumeration is not a file or symlink record: its kind is neither a file nor a symlink"
+    && first == second
+}
+
+test fn a_name_with_line_feed_and_tab_rounds_through_the_records() -> Bool {
+  match extdeps.shell.file_listing_records(output: "f\t644\tli\nne\t.txt\t//6\t\0") {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+    extdeps.shell.FileListingRecords { records: records } =>
+      match records {
+        std.algebra.Cons { head: r, tail: std.algebra.Empty } =>
+          r.kind == "f" && r.mode == "644" && (r.path as String) == "li\nne\t.txt"
+            && std.measure.measure_count(m: r.size) == 6 && r.link_target == ""
+        _ => false
+      }
+  }
+}
+
+test fn an_empty_listing_reads_as_no_records() -> Bool {
+  match extdeps.shell.file_listing_records(output: "") {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+    extdeps.shell.FileListingRecords { records: records } => records == []
+  }
+}
+
+test fn a_target_with_line_feed_tab_and_double_slash_rounds_through() -> Bool {
+  match extdeps.shell.file_listing_records(output: "l\t777\tlink\t//10\tta\nrge\t//t\0") {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+    extdeps.shell.FileListingRecords { records: records } =>
+      match records {
+        std.algebra.Cons { head: r, tail: std.algebra.Empty } =>
+          r.kind == "l" && (r.path as String) == "link"
+            && std.measure.measure_count(m: r.size) == 10 && r.link_target == "ta\nrge\t//t"
+        _ => false
+      }
+  }
+}
+
+data put_marker_cause: std.types.NonEmptyStr = "MARKER-cause-not-carried" as std.types.NonEmptyStr
+
+data readback_marker_member: std.types.NonEmptyStr = "MARKER-member" as std.types.NonEmptyStr
+
+data marker_exclusion: gunbc.fabric.workspace_source.WorkspaceExclusion = gunbc.fabric.workspace_source.WorkspaceExclusion { class: gunbc.fabric.workspace_source.CredentialExclusion, spelling: "MARKER-rule.pem", rule: gunbc.fabric.workspace_source.AnySegment { rule: gunbc.fabric.workspace_source.SegmentSuffix { text: "MARKER-rule.pem" } } }
+
+fn refused_put_text(fault: std.fabric_blob.FabricBlobFault) -> String {
+  gunbc.fabric.workspace_source.workspace_put_words(put: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: test.claim.workspace_checkpoint_instrument.address(c: "r"), fault: fault }, running: std.delivery.Finished } })
+}
+
+fn readback_words(readback: gunbc.fabric.workspace_source.WorkspacePackReadback) -> String {
+  match gunbc.fabric.workspace_source.workspace_pack_readback_refusal(readback: readback) {
+    std.optional.Present { value: v } => gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: v.refusal)
+    std.optional.Absent => ""
+  }
+}
+
+fn readback_why(readback: gunbc.fabric.workspace_source.WorkspacePackReadback) -> String {
+  match gunbc.fabric.workspace_source.workspace_pack_readback_refusal(readback: readback) {
+    std.optional.Present { value: v } => v.why
+    std.optional.Absent => ""
+  }
+}
+
+test fn a_run_that_could_not_be_started_names_the_program_without_the_cause() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_run_refusal(run: extdeps.shell.exec.ProcessNotSpawned { program: "tar" as std.types.NonEmptyStr, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) {
+    std.optional.Present { value: t } => t == "tar could not be started" && (! std.algebra.string_contains(s: t, pattern: "MARKER-cause-not-carried"))
+    std.optional.Absent => false
+  }
+}
+
+test fn a_run_that_ended_with_a_nonzero_code_carries_the_code_alone() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_run_refusal(run: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 2, stdout: "MARKER-stdout-not-carried", stderr: "MARKER-stderr-not-carried") }) {
+    std.optional.Present { value: t } => t == "the command ended with exit 2" && (! std.algebra.string_contains(s: t, pattern: "MARKER-stderr-not-carried")) && (! std.algebra.string_contains(s: t, pattern: "MARKER-stdout-not-carried"))
+    std.optional.Absent => false
+  }
+}
+
+test fn a_run_that_ended_cleanly_is_no_refusal() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_run_refusal(run: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "MARKER-stdout", stderr: "") }) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_fault_kind_words_name_every_fault() -> Bool {
+  std.fabric_blob.fabric_blob_fault_kind_words(fault: std.fabric_blob.FabricBlobStoreUnreachable { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "store-unreachable"
+    && std.fabric_blob.fabric_blob_fault_kind_words(fault: std.fabric_blob.FabricBlobStoreRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "store-refused"
+    && std.fabric_blob.fabric_blob_fault_kind_words(fault: std.fabric_blob.FabricBlobUnauthorized { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "credential-unavailable"
+    && std.fabric_blob.fabric_blob_fault_kind_words(fault: std.fabric_blob.FabricBlobStagingFailed { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "staging-failed"
+    && std.fabric_blob.fabric_blob_fault_kind_words(fault: std.fabric_blob.FabricBlobReadingUnavailable { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "reading-unavailable"
+}
+
+test fn an_answered_put_names_its_outcome() -> Bool {
+  let stored = std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: test.claim.workspace_checkpoint_instrument.address(c: "a") }, running: std.delivery.Finished } }
+  let occupied = std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: test.claim.workspace_checkpoint_instrument.address(c: "a") }, running: std.delivery.Finished } }
+  gunbc.fabric.workspace_source.workspace_put_words(put: stored) == "stored"
+    && gunbc.fabric.workspace_source.workspace_put_words(put: occupied) == "already-present"
+}
+
+test fn a_refused_put_names_the_kind_of_the_fault_and_no_cause() -> Bool {
+  test.claim.workspace_checkpoint_instrument.refused_put_text(fault: std.fabric_blob.FabricBlobStoreUnreachable { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "refused: store-unreachable"
+    && test.claim.workspace_checkpoint_instrument.refused_put_text(fault: std.fabric_blob.FabricBlobStoreRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "refused: store-refused"
+    && test.claim.workspace_checkpoint_instrument.refused_put_text(fault: std.fabric_blob.FabricBlobUnauthorized { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "refused: credential-unavailable"
+    && test.claim.workspace_checkpoint_instrument.refused_put_text(fault: std.fabric_blob.FabricBlobStagingFailed { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "refused: staging-failed"
+    && test.claim.workspace_checkpoint_instrument.refused_put_text(fault: std.fabric_blob.FabricBlobReadingUnavailable { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == "refused: reading-unavailable"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.refused_put_text(fault: std.fabric_blob.FabricBlobStoreRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn a_put_proven_not_sent_says_not_sent() -> Bool {
+  let unreachable = std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.ProvenNotSent { cause: std.fabric_blob.FabricBlobUnreachable { address: test.claim.workspace_checkpoint_instrument.address(c: "n"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } }
+  gunbc.fabric.workspace_source.workspace_put_words(put: unreachable) == "not sent"
+    && (! std.algebra.string_contains(s: gunbc.fabric.workspace_source.workspace_put_words(put: unreachable), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn an_uncertain_put_says_outcome_unknown_without_cause() -> Bool {
+  let uncertain = std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Uncertain { cause: std.fabric_blob.FabricBlobReplyLost { address: test.claim.workspace_checkpoint_instrument.address(c: "u"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } }
+  gunbc.fabric.workspace_source.workspace_put_words(put: uncertain) == "outcome unknown"
+    && (! std.algebra.string_contains(s: gunbc.fabric.workspace_source.workspace_put_words(put: uncertain), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn a_put_refused_by_precondition_carries_our_own_two_sentences() -> Bool {
+  let over_bound = std.fabric_blob.fabric_blob_verdict_of_over_bound(address: test.claim.workspace_checkpoint_instrument.address(c: "p"), size: std.measure.byte_size(count: 9000), bound: std.measure.byte_size(count: 5000))
+  let credential_absent = std.fabric_blob.fabric_blob_verdict_of_target_refused(address: test.claim.workspace_checkpoint_instrument.address(c: "p"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause)
+  gunbc.fabric.workspace_source.workspace_put_words(put: over_bound) == "too-large: 9000 > 5000"
+    && gunbc.fabric.workspace_source.workspace_put_words(put: credential_absent) == "credential unavailable"
+    && (! std.algebra.string_contains(s: gunbc.fabric.workspace_source.workspace_put_words(put: credential_absent), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn an_object_put_refusal_is_the_word_alone() -> Bool {
+  let obj = std.fabric_storage.fabric_object_ref_of(object: std.fabric_storage.FabricObject { links: [], body: "witness-object" })
+  let corrupt = std.fabric_storage.FabricObjectCorrupt { object: obj, detail: test.claim.workspace_checkpoint_instrument.put_marker_cause }
+  let precondition = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PreconditionRefused { object: obj, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause })
+  let foreign = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PutStep { delivery: std.delivery.Answered { answer: gunbc.fabric.fabric_object_r2.FabricObjectR2AlreadyPresent { object: obj, verification: gunbc.fabric.fabric_object_r2.FabricObjectR2Foreign { object: obj, detail: test.claim.workspace_checkpoint_instrument.put_marker_cause } }, running: std.delivery.Finished } })
+  let unverified = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PutStep { delivery: std.delivery.Answered { answer: gunbc.fabric.fabric_object_r2.FabricObjectR2AlreadyPresent { object: obj, verification: gunbc.fabric.fabric_object_r2.FabricObjectR2VerificationUnresolved { object: obj, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } }, running: std.delivery.Finished } })
+  let occupied = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PutStep { delivery: std.delivery.Answered { answer: gunbc.fabric.fabric_object_r2.FabricObjectR2OccupiedByOther { object: obj, fault: corrupt }, running: std.delivery.Finished } })
+  let target = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PutStep { delivery: std.delivery.Answered { answer: gunbc.fabric.fabric_object_r2.FabricObjectR2TargetRefused { fault: corrupt }, running: std.delivery.Finished } })
+  let not_sent = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PutStep { delivery: std.delivery.ProvenNotSent { cause: gunbc.fabric.fabric_object_r2.FabricObjectR2Unanswered { object: obj, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } })
+  let outcome = gunbc.fabric.workspace_checkpoint_instrument.workspace_object_put_words(v: gunbc.fabric.fabric_object_r2.FabricObjectR2PutStep { delivery: std.delivery.Uncertain { cause: gunbc.fabric.fabric_object_r2.FabricObjectR2Unanswered { object: obj, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } })
+  precondition == "precondition-refused"
+    && foreign == "already-present-foreign"
+    && unverified == "already-present-unverified"
+    && occupied == "occupied-by-other-bytes"
+    && target == "target-refused"
+    && not_sent == "not-sent"
+    && outcome == "outcome-unknown"
+    && (! std.algebra.string_contains(s: join([precondition, foreign, unverified, occupied, target, not_sent, outcome], "|"), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn a_head_advance_refusal_is_the_word_alone() -> Bool {
+  let unanswered = gunbc.fabric.fabric_storage_r2_head.R2HeadUnanswered { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause, expected: std.fabric_storage.ExpectHeadAbsent, attempted_successor: std.fabric_storage.FabricHeadAbsent }
+  let advance = v => gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitHeadAdvance { advance: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: v, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } } }
+  let precondition = gunbc.fabric.workspace_checkpoint_instrument.workspace_commit_words(c: advance(gunbc.fabric.fabric_storage_r2_head.R2HeadPreconditionRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }))
+  let outcome = gunbc.fabric.workspace_checkpoint_instrument.workspace_commit_words(c: advance(gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.Uncertain { cause: unanswered } }))
+  let not_sent = gunbc.fabric.workspace_checkpoint_instrument.workspace_commit_words(c: advance(gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.ProvenNotSent { cause: unanswered } }))
+  precondition == "head-advance-precondition-refused"
+    && outcome == "head-advance-outcome-unknown"
+    && not_sent == "head-advance-not-sent"
+    && (! std.algebra.string_contains(s: join([precondition, outcome, not_sent], "|"), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn a_capability_that_was_not_observed_says_unobserved_alone() -> Bool {
+  let words = gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability_words(c: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotUnobserved { parent: "mnt-parent" as std.types.NonEmptyStr, detail: "MARKER-stat-words-not-carried" })
+  words == "unobserved parent=mnt-parent"
+    && (! std.algebra.string_contains(s: words, pattern: "MARKER-stat-words-not-carried"))
+}
+
+test fn a_storage_fault_kind_words_say_only_the_kind() -> Bool {
+  let obj = std.fabric_storage.fabric_object_ref_of(object: std.fabric_storage.FabricObject { links: [], body: "witness-object" })
+  let wire = std.fabric_storage.fabric_object_ref_wire(object: obj) as String
+  let unreachable = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricStoreUnreachable { detail: test.claim.workspace_checkpoint_instrument.put_marker_cause })
+  let head_unreadable = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: test.claim.workspace_checkpoint_instrument.put_marker_cause } } })
+  let publication = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: test.claim.workspace_checkpoint_instrument.put_marker_cause } })
+  let exhausted = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationSpaceExhausted { head: std.durable_compare_and_set.cas_generation_first() } })
+  let missing = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricObjectMissing { object: obj })
+  let corrupt = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: test.claim.workspace_checkpoint_instrument.put_marker_cause })
+  let undecodable = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricReplyUndecodable { detail: test.claim.workspace_checkpoint_instrument.put_marker_cause })
+  let head_name = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricHeadNameRefused { name: test.claim.workspace_checkpoint_instrument.put_marker_cause })
+  let login_absent = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginAbsent })
+  let login_unrostered = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: test.claim.workspace_checkpoint_instrument.put_marker_cause } })
+  let peer_unrostered = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: test.claim.workspace_checkpoint_instrument.put_marker_cause } })
+  let peer_unattested = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested })
+  let peer_outside = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: test.claim.workspace_checkpoint_instrument.put_marker_cause, head: test.claim.workspace_checkpoint_instrument.put_marker_cause } })
+  unreachable == "store-access-not-completed"
+    && head_unreadable == "store-read-refused-or-unreadable"
+    && publication == "store-publication-refused"
+    && exhausted == "store-generation-space-exhausted"
+    && missing == join(["object-missing ", wire], "")
+    && corrupt == join(["object-corrupt ", wire], "")
+    && undecodable == "reply-undecodable"
+    && head_name == "head-name-refused"
+    && login_absent == "writer-refused"
+    && login_unrostered == "writer-refused"
+    && peer_unrostered == "writer-refused"
+    && peer_unattested == "writer-refused"
+    && peer_outside == "writer-refused"
+    && (! std.algebra.string_contains(s: join([unreachable, head_unreadable, publication, exhausted, undecodable, head_name, login_unrostered, peer_unrostered, peer_outside], "|"), pattern: "MARKER-cause-not-carried"))
+}
+
+test fn a_commit_refusal_names_the_store_kind_alone() -> Bool {
+  let obj = std.fabric_storage.fabric_object_ref_of(object: std.fabric_storage.FabricObject { links: [], body: "witness-object" })
+  let expected = join(["failed object-corrupt ", std.fabric_storage.fabric_object_ref_wire(object: obj) as String], "")
+  let commit = gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitClassified { commit: std.checkpointed_workspace.WorkspaceCommitFailed { fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: test.claim.workspace_checkpoint_instrument.put_marker_cause } }, state: gunbc.fabric.workspace_checkpoint_instrument.workspace_instrument_clean_state }
+  let words = gunbc.fabric.workspace_checkpoint_instrument.workspace_commit_words(c: commit)
+  words == expected
+    && (! std.algebra.string_contains(s: words, pattern: "MARKER-cause-not-carried"))
+}
+
+test fn a_credential_residue_custody_carries_the_fixed_sentence_alone() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_credential(c: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) == gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: [] }
+}
+
+test fn an_excluded_member_refuses_by_rule_alone() -> Bool {
+  let r = gunbc.fabric.workspace_source.WorkspacePackCarriesExcluded { member: test.claim.workspace_checkpoint_instrument.readback_marker_member, by: test.claim.workspace_checkpoint_instrument.marker_exclusion }
+  test.claim.workspace_checkpoint_instrument.readback_words(readback: r) == "refused-excluded-member rule=MARKER-rule.pem"
+    && test.claim.workspace_checkpoint_instrument.readback_why(readback: r) == "the archive carries a member that the workspace exclusion MARKER-rule.pem names and no placeholder stands for"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-member"))
+}
+
+test fn an_absent_placeholder_refuses_without_its_member() -> Bool {
+  let r = gunbc.fabric.workspace_source.WorkspacePackPlaceholderAbsent { member: test.claim.workspace_checkpoint_instrument.readback_marker_member }
+  test.claim.workspace_checkpoint_instrument.readback_words(readback: r) == "refused-placeholder-not-listed"
+    && test.claim.workspace_checkpoint_instrument.readback_why(readback: r) == "the archive's listing gave no readable entry for a transcript placeholder"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-member"))
+}
+
+test fn a_placeholder_of_another_type_refuses_without_member_and_type_letter() -> Bool {
+  let r = gunbc.fabric.workspace_source.WorkspacePackPlaceholderNotRegular { member: test.claim.workspace_checkpoint_instrument.readback_marker_member, type_letter: "l" }
+  test.claim.workspace_checkpoint_instrument.readback_words(readback: r) == "refused-placeholder-not-regular"
+    && test.claim.workspace_checkpoint_instrument.readback_why(readback: r) == "a transcript placeholder is archived under a non-regular entry type, not as a regular file"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-member"))
+}
+
+test fn a_placeholder_of_the_wrong_size_refuses_without_member_and_sizes() -> Bool {
+  let r = gunbc.fabric.workspace_source.WorkspacePackPlaceholderSizeDiffers { member: test.claim.workspace_checkpoint_instrument.readback_marker_member, planned: std.measure.byte_size(count: 5000), archived: std.measure.byte_size(count: 20) }
+  test.claim.workspace_checkpoint_instrument.readback_words(readback: r) == "refused-placeholder-size"
+    && test.claim.workspace_checkpoint_instrument.readback_why(readback: r) == "a transcript placeholder is archived at a size other than its planned one"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-member"))
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "5000"))
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "20"))
+}
+
+test fn an_unreadable_placeholder_refuses_without_its_member() -> Bool {
+  let r = gunbc.fabric.workspace_source.WorkspacePackPlaceholderUnread { member: test.claim.workspace_checkpoint_instrument.readback_marker_member }
+  test.claim.workspace_checkpoint_instrument.readback_words(readback: r) == "refused-placeholder-unread"
+    && test.claim.workspace_checkpoint_instrument.readback_why(readback: r) == "the archived bytes of a transcript placeholder could not be extracted and hashed"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-member"))
+}
+
+test fn a_differing_placeholder_digest_refuses_without_member_and_digests() -> Bool {
+  let r = gunbc.fabric.workspace_source.WorkspacePackPlaceholderDigestDiffers { member: test.claim.workspace_checkpoint_instrument.readback_marker_member, expected: test.claim.workspace_checkpoint_instrument.digest(c: "a"), archived: "MARKER-archived-hex" }
+  test.claim.workspace_checkpoint_instrument.readback_words(readback: r) == "refused-placeholder-digest"
+    && test.claim.workspace_checkpoint_instrument.readback_why(readback: r) == "the archived bytes of a transcript placeholder are not its staged placeholder; the archive may carry real transcript content"
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-member"))
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "MARKER-archived-hex"))
+    && (! std.algebra.string_contains(s: test.claim.workspace_checkpoint_instrument.readback_why(readback: r), pattern: "aaaaaaaa"))
+}
+
+data read_credential_residue_sentence: String = "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
+
+data read_credential_left_get_sentence: String = "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
+
+data netrc_refusal_marker: std.types.NonEmptyStr = "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr
+
+test fn a_netrc_refusal_without_residue_is_a_local_failure() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, residue_remains: false, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, residue_remains: false, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" } }
+}
+
+test fn a_netrc_refusal_that_left_residue_carries_the_read_credential_custody() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, residue_remains: true, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, staging: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/tmp.read-stage" } } }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, residue_remains: true, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: test.claim.workspace_checkpoint_instrument.netrc_refusal_marker, staging: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Absent } }
+}
+
+test fn a_fetch_that_left_the_credential_behind_is_residue_whatever_the_get_answered() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Absent }
+    _ => false
+  }
+    && match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+      gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Absent }
+      _ => false
+    }
+    && match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) {
+      gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/tmp.read-stage" } }
+      _ => false
+    }
+    && match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+      gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Absent }
+      _ => false
+    }
+}
+
+test fn a_shredded_fetch_reports_its_verdict_and_the_released_custody() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, tag: std.optional.Absent }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+}
+
+test fn the_upload_summary_of_only_refused_chunks_says_refused() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_upload_summary(outcomes: [gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: "record 1: MARKER-refused", custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean }]) == gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadRefused { detail: "record 1: MARKER-refused (0 further refusals)", custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean }
+}
+
+test fn the_upload_summary_of_an_unconfirmed_put_says_not_confirmed() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_upload_summary(outcomes: [gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: "record 1: MARKER-unconfirmed-first", custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean }, gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: "record 2: MARKER-unconfirmed-second", custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean }]) == gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadNotConfirmed { detail: "record 1: MARKER-unconfirmed-first (1 further unconfirmed puts, 0 further refusals)", custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean }
+}
+
+test fn the_upload_summary_reports_the_unconfirmed_put_in_either_order() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_upload_summary(outcomes: [gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: "record 1: MARKER-refused", custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: ["/tmp/tmp.aFaKp1Q" as std.types.NonEmptyStr] } }, gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: "record 2: MARKER-unconfirmed", custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [], staging_residue: ["/tmp/tmp.b7GrZ2K" as std.types.NonEmptyStr] } }]) == gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadNotConfirmed { detail: "record 2: MARKER-unconfirmed (0 further unconfirmed puts, 1 further refusals)", custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: ["/tmp/tmp.aFaKp1Q" as std.types.NonEmptyStr, "/tmp/tmp.b7GrZ2K" as std.types.NonEmptyStr] } }
+    && gunbc.fabric.workspace_checkpoint_instrument.workspace_upload_summary(outcomes: [gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: "record 1: MARKER-unconfirmed", custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [], staging_residue: ["/tmp/tmp.b7GrZ2K" as std.types.NonEmptyStr] } }, gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: "record 2: MARKER-refused", custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: ["/tmp/tmp.aFaKp1Q" as std.types.NonEmptyStr] } }]) == gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadNotConfirmed { detail: "record 1: MARKER-unconfirmed (0 further unconfirmed puts, 1 further refusals)", custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: ["/tmp/tmp.b7GrZ2K" as std.types.NonEmptyStr, "/tmp/tmp.aFaKp1Q" as std.types.NonEmptyStr] } }
+}
+
+test fn the_put_verdict_of_an_uncertain_delivery_becomes_an_unconfirmed_chunk() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "u")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 3, verdict: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Uncertain { cause: std.fabric_blob.FabricBlobReplyLost { address: test.claim.workspace_checkpoint_instrument.address(c: "u"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } }, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: d, custody: c } => d == "record 3: outcome unknown" && c == gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_put_verdict_of_a_delivery_not_sent_becomes_a_refused_chunk() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "n")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 4, verdict: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.ProvenNotSent { cause: std.fabric_blob.FabricBlobUnreachable { address: test.claim.workspace_checkpoint_instrument.address(c: "n"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } }, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } => d == "record 4: not sent" && c == gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_put_verdict_of_a_rejected_answer_becomes_a_refused_chunk_with_the_kind() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "r")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 5, verdict: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: test.claim.workspace_checkpoint_instrument.address(c: "r"), fault: std.fabric_blob.FabricBlobStoreRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } }, running: std.delivery.Finished } }, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } => d == "record 5: refused: store-refused" && c == gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_put_verdict_over_the_bound_becomes_a_refused_chunk_with_both_sizes() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "b")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 6, verdict: test.claim.workspace_checkpoint_instrument.fabric_blob_over_bound_verdict(size: 9, bound: 4), custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } => d == "record 6: too-large: 9 > 4" && c == gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_put_verdict_without_a_credential_becomes_a_refused_chunk_naming_neither_cause() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "c")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 7, verdict: std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: std.fabric_blob.FabricBlobCredentialAbsent { address: test.claim.workspace_checkpoint_instrument.address(c: "c"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } }, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } => d == "record 7: credential unavailable" && (! std.algebra.string_contains(s: d, pattern: "MARKER-cause-not-carried")) && c == gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_put_verdict_of_a_stored_chunk_carries_the_entry_and_the_custody() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "s")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 8, verdict: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: test.claim.workspace_checkpoint_instrument.address(c: "s") }, running: std.delivery.Finished } }, custody: test.claim.workspace_checkpoint_instrument.credential_residue_custody) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkStored { entry: got, custody: c } => got == e && c == test.claim.workspace_checkpoint_instrument.credential_residue_custody
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn the_put_verdict_of_an_already_present_chunk_is_occupied() -> Bool {
+  match test.claim.workspace_checkpoint_instrument.sole(entries: [test.claim.workspace_checkpoint_instrument.entry(path: "a/object", c: "o")]) {
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_put(entry: e, record_number: 9, verdict: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: test.claim.workspace_checkpoint_instrument.address(c: "o") }, running: std.delivery.Finished } }, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) {
+        gunbc.fabric.workspace_checkpoint_instrument.ChunkOccupied { entry: got, custody: c } => got == e && c == gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+data credential_residue_custody: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody = gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: [] }
+
+fn fabric_blob_over_bound_verdict(size: Int, bound: Int) -> std.fabric_blob.FabricBlobPutVerdict {
+  std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: std.fabric_blob.FabricBlobOverBound { address: test.claim.workspace_checkpoint_instrument.address(c: "b"), size: std.measure.byte_size(count: size), bound: std.measure.byte_size(count: bound) } }
+}
+test fn the_staging_stays_only_when_the_credential_was_shredded_and_the_bytes_landed() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent })
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr }))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent))
+}
+
+test fn the_restore_entry_causes_are_fixed_sentences_without_paths() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.chunk_absent_cause == "a chunk of the restored revision is absent"
+    && gunbc.fabric.workspace_checkpoint_instrument.chunk_hash_mismatch_cause == "the fetched bytes of a chunk do not hash to its address"
+    && gunbc.fabric.workspace_checkpoint_instrument.chunk_write_cause == "a fetched chunk could not be written to its path"
+    && join([gunbc.fabric.workspace_checkpoint_instrument.chunk_fetch_refused_prefix, "store-access-not-completed"], "") == "a chunk of the restored revision could not be fetched: store-access-not-completed"
+}
+
+test fn the_kopia_and_digest_refusals_speak_their_fixed_sentences() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.kopia_no_asset_cause == "no pinned kopia asset for this machine's architecture"
+    && gunbc.fabric.workspace_checkpoint_instrument.kopia_digest_mismatch_cause(name: "kopia-linux-amd64" as std.types.NonEmptyStr, pinned: "PINNED-HEX") == "the downloaded kopia-linux-amd64 does not have the pinned SHA-256 PINNED-HEX"
+    && gunbc.fabric.workspace_checkpoint_instrument.source_digest_mismatch_cause == "the fetched source does not hash to the dispatched address"
+}
+
+test fn the_read_refusal_of_an_object_speaks_the_read_kind_alone() -> Bool {
+  let words = std.fabric_storage.fabric_storage_fault_kind_words(fault: gunbc.fabric.fabric_object_r2.fabric_object_r2_read_refused_fault(cause: test.claim.workspace_checkpoint_instrument.put_marker_cause))
+  words == "store-read-refused-or-unreadable"
+    && (! std.algebra.string_contains(s: words, pattern: "MARKER-cause-not-carried"))
+}
+
+test fn the_unconfirmed_verdicts_are_named_as_verdicts() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.verdict_barrier_not_confirmed == "barrier-not-confirmed"
+    && gunbc.fabric.workspace_checkpoint_instrument.verdict_barrier_upload_not_confirmed == "barrier-upload-not-confirmed"
+    && gunbc.fabric.workspace_checkpoint_instrument.verdict_uncommitted_chunk_not_confirmed == "uncommitted-chunk-not-confirmed"
+    && (gunbc.fabric.workspace_checkpoint_instrument.verdict_measure_commit_line as String) == "verdict=measured-commit-not-confirmed\n"
+    && (gunbc.fabric.workspace_source.verdict_upload_not_confirmed_line as String) == "verdict=upload-not-confirmed\n"
+    && gunbc.fabric.workspace_source.verdict_upload_not_confirmed_with_residue == "upload-not-confirmed-with-residue"
+    && gunbc.fabric.workspace_checkpoint_instrument.workspace_commit_words(c: gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitObjectUnput { verdict: gunbc.fabric.fabric_object_r2.FabricObjectR2PreconditionRefused { object: std.fabric_storage.fabric_object_ref_of(object: test.claim.workspace_checkpoint_instrument.put_object), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } }) == "revision-object-not-confirmed precondition-refused"
+    && (gunbc.cloudflare.r2_staged_transfer.credential_residue_cause as String) == "the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup"
+    && (gunbc.cloudflare.r2_staged_transfer.read_credential_residue_cause as String) == "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
+    && (gunbc.cloudflare.r2_staged_transfer.read_credential_left_get_cause as String) == "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
+}
+
+test fn a_read_that_left_its_credential_is_residue_without_a_staging_path() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=[]"], "")
+    _ => false
+  }
+}
+
+test fn a_read_that_left_its_credential_and_its_staging_names_both() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=[/tmp/tmp.read-stage]"], "")
+    _ => false
+  }
+}
+
+test fn a_plain_store_failure_keeps_custody_clean() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: c, staging: st } => (c as String) == "the store refused the GET with 403" && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == "custody=clean"
+    _ => false
+  }
+}
+
+
+test fn an_exit_with_read_credential_residue_fails_a_run_that_succeeded() -> Bool {
+  let left = match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { staging: st } => std.optional.Present { value: st }
+    _ => std.optional.Absent
+  }
+  let c = gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: match left { std.optional.Present { value: st } => gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st)  std.optional.Absent => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } })
+  match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: c) {
+    std.process.ExitFailure { code: _, reason: r } => r == join(["workspace_checkpoint: the run completed but the clean up of its residue did not succeed; residue may remain and requires cleanup: custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=[]"], "")
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_publish_reason_says_not_known_both_when_refused_and_when_unknown() -> Bool {
+  gunbc.fabric.workspace_source.workspace_publish_reason(put: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Uncertain { cause: std.fabric_blob.FabricBlobReplyLost { address: test.claim.workspace_checkpoint_instrument.address(c: "u"), cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } } }) == "workspace_source_pack: the archive is not known to be published: outcome unknown"
+    && gunbc.fabric.workspace_source.workspace_publish_reason(put: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: test.claim.workspace_checkpoint_instrument.address(c: "r"), fault: std.fabric_blob.FabricBlobStoreRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause } }, running: std.delivery.Finished } }) == "workspace_source_pack: the archive is not known to be published: refused: store-refused"
+}
+
+test fn a_barrier_commit_without_a_confirmed_result_is_not_known_to_be_committed() -> Bool {
+  let unanswered = gunbc.fabric.fabric_storage_r2_head.R2HeadUnanswered { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause, expected: std.fabric_storage.ExpectHeadAbsent, attempted_successor: std.fabric_storage.FabricHeadAbsent }
+  let advance = v => gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitHeadAdvance { advance: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: v, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } } }
+  let outcome = gunbc.fabric.workspace_checkpoint_instrument.workspace_barrier_uncommitted_reason(c: advance(gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.Uncertain { cause: unanswered } }))
+  let refused = gunbc.fabric.workspace_checkpoint_instrument.workspace_barrier_uncommitted_reason(c: advance(gunbc.fabric.fabric_storage_r2_head.R2HeadPreconditionRefused { cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }))
+  outcome == "the barrier is not known to be committed, so there is nothing a restore may select: head-advance-outcome-unknown"
+    && refused == "the barrier is not known to be committed, so there is nothing a restore may select: head-advance-precondition-refused"
+}
+
+test fn a_measure_exit_says_not_known_to_be_committed() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_uncommitted_exit(receipt: "custody=clean\n") == "workspace_checkpoint_measure: the checkpoint is not known to be committed; the receipt carries every measured part\ncustody=clean\n"
+}
+
+test fn an_unput_reason_says_not_known_to_be_put() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_unput_reason() == "the uncommitted chunk is not known to be put, so its exclusion would prove nothing"
+}
+
+fn sole(entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry?>) -> std.checkpointed_workspace.WorkspaceEntry? {
+  match entries {
+    std.algebra.Cons { head: std.optional.Present { value: e }, tail: std.algebra.Empty } => std.optional.Present { value: e }
+    _ => std.optional.Absent
+  }
 }

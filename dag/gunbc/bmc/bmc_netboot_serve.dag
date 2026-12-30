@@ -13,7 +13,7 @@ type BmcNetbootServePlan {
 }
 
 data srv4_bmc_netboot_serve_plan: BmcNetbootServePlan = BmcNetbootServePlan {
-  bmc_host: "192.168.1.195",
+  bmc_host: gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host,
   serve_port: 8080,
   netboot_dir: "/tmp/netboot",
   boot_interface: "eth2",
@@ -122,7 +122,7 @@ fn bmc_netboot_user_seed_admission(plan: BmcNetbootServePlan) -> gunbc.provision
     }
     ClientMacNamed { mac: client_mac } => gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(
       client_mac: client_mac,
-      user_data: gunbc.os_install_emit.autoinstall_user_data_document(payload: plan.autoinstall),
+      user_data: gunbc.os_install_emit.autoinstall_user_data_document(document: plan.autoinstall.document),
     )
   }
 }

@@ -156,7 +156,7 @@ fn roadmap_criteria_digest(t: gunbc.roadmap.roadmap_status.TicketFields) -> std.
   let needs = fold(t.needs, init: std.content_hash.content_hash_atom(value: "needs"), f: (acc, n) =>
     std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: n as std.types.NonEmptyStr)))
   let checks = fold(t.checks, init: std.content_hash.content_hash_atom(value: "checks"), f: (acc, c) =>
-    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: gunbc.roadmap.roadmap_status.ticket_check(check: c) as std.types.NonEmptyStr)))
+    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: gunbc.planning.piece.check_text(check: c) as std.types.NonEmptyStr)))
   std.content_hash.content_hash_tagged_structural(
     tag: "roadmap-acceptance-criteria-v2",
     payload: std.content_hash.content_hash_combine_structural(
@@ -378,12 +378,14 @@ fn red_control_evidence_eq(a: gunbc.roadmap.roadmap_status.RedControlEvidence, b
     gunbc.roadmap.roadmap_status.RedControlNotRun =>
       match b {
         gunbc.roadmap.roadmap_status.RedControlNotRun => true
+        gunbc.roadmap.roadmap_status.OperatorAttested { note: _ } => false
         gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
         gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
       }
     gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: am, witness_fn: af, executed_on: ao, observation: aobs } =>
       match b {
         gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.OperatorAttested { note: _ } => false
         gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: bm, witness_fn: bf, executed_on: bo, observation: bobs } =>
           am == bm && af == bf && ao == bo && red_observation_eq(a: aobs, b: bobs)
         gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
@@ -391,9 +393,17 @@ fn red_control_evidence_eq(a: gunbc.roadmap.roadmap_status.RedControlEvidence, b
     gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: am, witness_fn: af, executed_on: ao } =>
       match b {
         gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.OperatorAttested { note: _ } => false
         gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
         gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: bm, witness_fn: bf, executed_on: bo } =>
           am == bm && af == bf && ao == bo
+      }
+    gunbc.roadmap.roadmap_status.OperatorAttested { note: an } =>
+      match b {
+        gunbc.roadmap.roadmap_status.OperatorAttested { note: bn } => an == bn
+        gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
+        gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
       }
   }
 }
@@ -404,12 +414,20 @@ fn handback_evidence_eq(a: gunbc.roadmap.roadmap_status.HandbackEvidence, b: gun
       match b {
         gunbc.roadmap.roadmap_status.HandbackNotDelivered => true
         gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: _, further_artifacts: _ } => false
+        gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: _, head_sha: _ } => false
       }
     gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: af, further_artifacts: afs } =>
       match b {
         gunbc.roadmap.roadmap_status.HandbackNotDelivered => false
         gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: bf, further_artifacts: bfs } =>
           af == bf && non_empty_str_list_eq_ordered(a: afs, b: bfs)
+        gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: _, head_sha: _ } => false
+      }
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: au, head_sha: ah } =>
+      match b {
+        gunbc.roadmap.roadmap_status.HandbackNotDelivered => false
+        gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: _, further_artifacts: _ } => false
+        gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: bu, head_sha: bh } => au == bu && ah == bh
       }
   }
 }
@@ -517,6 +535,11 @@ fn non_empty_str_list_digest(items: List<std.types.NonEmptyStr>) -> std.content_
 
 fn red_control_evidence_digest(e: gunbc.roadmap.roadmap_status.RedControlEvidence) -> std.content_hash.Fnv1a64Structural {
   match e {
+    gunbc.roadmap.roadmap_status.OperatorAttested { note } =>
+      std.content_hash.content_hash_tagged_structural(
+        tag: "roadmap-operator-attested-v1",
+        payload: std.content_hash.content_hash_atom(value: note),
+      )
     gunbc.roadmap.roadmap_status.RedControlNotRun =>
       std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-red-control-not-run-v1",
@@ -563,6 +586,14 @@ fn handback_evidence_digest(e: gunbc.roadmap.roadmap_status.HandbackEvidence) ->
         payload: std.content_hash.content_hash_combine_structural(
           left: std.content_hash.content_hash_atom(value: first_artifact),
           right: non_empty_str_list_digest(items: further_artifacts),
+        ),
+      )
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url, head_sha } =>
+      std.content_hash.content_hash_tagged_structural(
+        tag: "roadmap-handback-on-pull-request-v1",
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_atom(value: pr_url),
+          right: std.content_hash.content_hash_atom(value: head_sha),
         ),
       )
   }
@@ -730,8 +761,7 @@ fn replay_acceptance_event(
         } }
       }
     AcceptanceRevoked { exact_prior_receipt, disposition: _, reason: _, revoked_by: _, revoked_on: _ } =>
-      if !receipt_present_exact(receipts: state.live, receipt: exact_prior_receipt)
-        || receipt_present_exact(receipts: state.revoked, receipt: exact_prior_receipt) {
+      if !receipt_present_exact(receipts: state.live, receipt: exact_prior_receipt) {
         none
       } else {
         Present { value: AcceptanceHistoryReplayState {
