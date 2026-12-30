@@ -2333,7 +2333,7 @@ test fn a_refused_folder_removal_names_the_failed_folder_and_those_left_alone() 
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
       dirs: dirs,
     } => match dirs.outcome {
-      gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, subject: subject, reason: reason, found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } =>
+      gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, subject: subject, reason: reason, found: found } =>
         std.algebra.length(xs: files_removed) == 2
           && std.algebra.length(xs: files_not_tried) == 0
           && std.algebra.length(xs: dirs.removed) == 0
@@ -2344,6 +2344,7 @@ test fn a_refused_folder_removal_names_the_failed_folder_and_those_left_alone() 
           && std.algebra.length(xs: plan) == 3
           && subject == "emptied install folder"
           && std.algebra.string_contains(s: reason, pattern: "exit=1")
+          && found == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused
           && !serving_of(standing: standing).completion
           && serving_of(standing: standing).activation
           && serving_of(standing: standing).staging
