@@ -161,9 +161,9 @@ test fn witness_retract_owned_process_removes_serve_service() -> Bool {
 
 test fn witness_execstart_carries_exactly_the_admitted_revision() -> Bool {
   let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    spec: ingress_started_production_spec(),
     revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
-    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: ingress_started_production_spec()),
   )
   let expected = join([
     "ExecStart=/opt/gunbc/bin/gunbc run --source-root dag --source-root src/v2",
@@ -182,9 +182,9 @@ test fn witness_execstart_carries_exactly_the_admitted_revision() -> Bool {
 
 test fn witness_execstart_omitting_the_revision_is_not_the_emitted_line() -> Bool {
   let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    spec: ingress_started_production_spec(),
     revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
-    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: ingress_started_production_spec()),
   )
   !string_contains(s: unit, pattern: "listener=tcp:127.0.0.1:8080\nRestart=")
     && !string_contains(s: unit, pattern: "--arg release_revision= ")
@@ -193,22 +193,33 @@ test fn witness_execstart_omitting_the_revision_is_not_the_emitted_line() -> Boo
 
 test fn witness_execstart_at_another_candidate_differs() -> Bool {
   let a = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    spec: ingress_started_production_spec(),
     revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
-    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: ingress_started_production_spec()),
   )
   let b = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    spec: ingress_started_production_spec(),
     revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_other_release_revision },
-    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: ingress_started_production_spec()),
   )
   a != b
     && string_contains(s: b, pattern: test.claim.live_deploy.deploy_release_fixture.deploy_witness_other_release_revision as String)
     && !string_contains(s: b, pattern: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String)
 }
 
+fn ingress_started_production_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  let row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  gunbc.live_deploy.spec.deployment_spec_for(
+    realization: gunbc.live_deploy.desired.prod_role_actuated_realization(),
+    instance: row.instance,
+    target: row.target,
+    names: row.names,
+    pair_delivery: gunbc.live_deploy.spec.NotPairDelivered,
+  )
+}
+
 test fn witness_systemd_unit_emitted() -> Bool {
-  let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }, now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()))
+  let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(spec: ingress_started_production_spec(), revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }, now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: ingress_started_production_spec()))
   string_contains(s: unit, pattern: "ExecStart=/opt/gunbc/bin/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/roadmap_ingress.dag --function roadmap_ingress --arg handler=roadmap_serve_handle --arg listener=tcp:127.0.0.1:8080")
     && string_contains(s: unit, pattern: "User=briansrls")
     && string_contains(s: unit, pattern: "Group=briansrls")
@@ -695,7 +706,7 @@ test fn the_fixed_only_renderers_emit_no_unbound_marker_off_the_apply_route() ->
 }
 
 test fn the_fabric_storage_unit_is_composed_binds_its_door_socket_and_the_route_proxies_to_it() -> Bool {
-  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let spec = ingress_started_production_spec()
   let rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }
   let door = gunbc.fabric.fabric_storage_placement.fabric_storage_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
   let unit = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: rev, door_socket: door))

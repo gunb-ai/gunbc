@@ -720,6 +720,11 @@ data macbook_local_admitted_revision_source: gunbc.roadmap.roadmap_deployment_st
   ref_name: "refs/gunbc/local-admitted" as std.types.GitRef,
 }
 
+data srv1_prod_admitted_revision_source: gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource = gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource {
+  remote: ".",
+  ref_name: "refs/gunbc/srv1-prod-admitted" as std.types.GitRef,
+}
+
 fn srv1_live_dashboard_instance() -> HostDashboardInstance {
   HostDashboardInstance {
     deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment,
@@ -756,7 +761,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: "macbook" as std.types.NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
-    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: srv1_prod_admitted_revision_source },
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,

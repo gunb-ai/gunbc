@@ -64,7 +64,7 @@ const SOURCE_SUBJECT_AXIS: &[u8] = b"source-subject";
 pub enum CompilerIdentityCause {
     /// The compiler's READ SET (the declared seed build inputs narrowed to the crates the executable
     /// links, `cli_run::build_slice_identity`). This is the arm every existing key term reads: the
-    /// resolved-program store, the typed-module key, the symbol census, `carried_compiler_identity`.
+    /// resolved-program store, the typed-module key, `carried_compiler_identity`.
     ReadSet { read_set_identity: String },
     /// The WHOLE SOURCE SUBJECT the compiler builds from — a superset of any read set. The remote
     /// restricted-compile route observes the entire source subject plus the toolchain, so it derives
@@ -83,9 +83,7 @@ pub enum CompilerIdentityCause {
 /// cause's identity, the toolchain axis tag, the toolchain identity. The READ-SET arm emits the
 /// byte-for-byte field sequence it emitted before the source-subject arm existed, so its preimage and
 /// output are unchanged for the same observed inputs and `COMPILER_IDENTITY_TAG` is NOT bumped: no
-/// existing preimage moved, so this extension introduces no schema-induced rekeying. The framing is
-/// the one `symbol_census_key` below uses, so one reader can
-/// rely on both. The output is the `sha256_digest_wire_form` spelling
+/// existing preimage moved. The output is the `sha256_digest_wire_form` spelling
 /// (`std.content_hash` `Sha256Family`), which is what a receipt carries and what a control compares.
 ///
 /// NOTHING ELSE ENTERS. The checkout's commit, its absolute path, the working-tree dirtiness,
@@ -153,8 +151,7 @@ pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identit
 ///
 /// One authority for every key that must invalidate across a seed rebuild: the resolved-graph
 /// subject digest (below), the typed-module content key (`std.interface_summary typed_module_key`),
-/// the census-reuse key (`symbol_census_key`, below) and the multi-module fixture's compiler digest
-/// all consume this digest rather than re-deriving any input.
+/// and the multi-module fixture's compiler digest all consume this digest.
 ///
 /// It is a 16-hex `Hash`, the wire form every consumer's `hash_combine` and the typed-module key's
 /// `structural_from_wire` require; the causal identity's `sha256:` form is projected into it here, at
@@ -227,81 +224,9 @@ pub fn subject_digest_for_closure(sources: &[Rc<SourceFile>]) -> Hash {
     derive_subject_digest(&materials)
 }
 
-// --- census-reuse key (the v1 compiler reuse experiment) -------------------------------
-//
-// The existing `hash_combine` chain above is FNV-16-hex and is preserved byte-for-byte so the
-// keys already carried by receipts stay stable. A reusable `build_symbol_index_census` answer,
-// however, is addressed in `std.fabric_blob`, which requires a 64-hex lower-case SHA-256. This
-// is intended to be the single authority for that key, so the fixture and the production
-// serving path share one definition rather than each deriving a key. Today the only caller is
-// the fixture (`materialization_shadow_cache_key`); the production serving path is a separate,
-// not-yet-landed lane and does not call this yet. It is keying, not caching — it never supplies
-// an answer to the compiler.
-
-const CENSUS_KEY_SCHEMA: &[u8] = b"symbol-census-key-v2";
-const CENSUS_QUESTION: &[u8] = b"v1.symbol.index::build_symbol_index_census";
-
 fn census_key_field(hash: &mut sha2::Sha256, bytes: &[u8]) {
     hash.update((bytes.len() as u64).to_le_bytes());
     hash.update(bytes);
-}
-
-/// THE cache key for a reusable `v1.symbol.index::build_symbol_index_census` answer.
-///
-/// Preimage, length-framed (each field is its byte length then its bytes), in this order:
-///   schema tag, question tag, the compiler identity digest consumed from
-///   `transform_content_digest` (the single authority — this derives nothing itself: not the read
-///   set, not the toolchain, and not the executable), the pool entry count, the closure roster
-///   count, each closure module path (sorted), then for each pool source, its `(source file path,
-///   module path, source bytes)` triple (sorted by file path then module path).
-///
-/// Two inputs are load-bearing beyond content bytes:
-///   * The closure roster — the census is built over the ENTRY'S CLOSURE module set, not the
-///     whole pool; two different entries over the same pool but different closures produce a
-///     different `SymbolIndex`.
-///   * The source file path, bound JOINTLY with the module path and bytes. The `SymbolIndex`
-///     carries source-located nodes and is consumed through the per-file `NewlineIndex` map, so a
-///     rename of a source file (same bytes, same module declaration) changes the answer. Keying
-///     only on module path + bytes would then serve a stale answer under an unchanged key (the
-///     rename control in the fixture). Binding file path with the module and bytes — not as a
-///     separate set — is what prevents a swapped file↔module↔bytes assignment from colliding.
-///
-/// Guarantees required by the reuse contract:
-///   * returns a 64-hex lower-case SHA-256;
-///   * the pool triples and the closure roster are sorted, so the same tree keyed in separate
-///     processes is identical (never a `HashSet`/`HashMap` iteration order);
-///   * it is sensitive to a newly added provider module and to a source-file rename;
-///   * the preimage contains only repository-relative source paths, module paths and bytes — no
-///     absolute host path, mtime or locator.
-///
-/// Callers pass each source the producer actually read as a `(source file path, module path,
-/// source bytes)` triple, plus the sorted closure roster of authored module paths the census
-/// consumed. The per-file newline index and the resolved graph are derived from these inputs and
-/// must NOT enter the preimage.
-pub fn symbol_census_key(
-    modules: &[(String, String, String)],
-    closure_roster: &[String],
-) -> String {
-    let image = transform_content_digest();
-    let mut sorted: Vec<&(String, String, String)> = modules.iter().collect();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    let mut roster: Vec<&String> = closure_roster.iter().collect();
-    roster.sort();
-    let mut hash = sha2::Sha256::new();
-    census_key_field(&mut hash, CENSUS_KEY_SCHEMA);
-    census_key_field(&mut hash, CENSUS_QUESTION);
-    census_key_field(&mut hash, image.as_bytes());
-    census_key_field(&mut hash, &(sorted.len() as u64).to_le_bytes());
-    census_key_field(&mut hash, &(roster.len() as u64).to_le_bytes());
-    for module in roster {
-        census_key_field(&mut hash, module.as_bytes());
-    }
-    for (file_path, module_path, content) in sorted {
-        census_key_field(&mut hash, file_path.as_bytes());
-        census_key_field(&mut hash, module_path.as_bytes());
-        census_key_field(&mut hash, content.as_bytes());
-    }
-    hex::encode(hash.finalize())
 }
 
 // --- one shadow-record format (the v1 compiler reuse experiments) ---------------------

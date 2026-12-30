@@ -1,104 +1,104 @@
 module v2.test.claim.emit.type_alias_emit
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data type_alias_core_node_golden: String = "type CoreNode = Node;"
 data type_alias_generator_id_golden: String = "type GeneratorId = Symbol;"
 
-fn type_alias_interned_symbol(spelling: String) -> Symbol {
+fn type_alias_interned_symbol(spelling: String) -> v2.std.node.Symbol {
   spelling
 }
 
-fn type_alias_atom(spelling: String) -> Node {
-  rust_inhabitant_atom(id: type_alias_interned_symbol(spelling: spelling))
+fn type_alias_atom(spelling: String) -> v2.std.node.Node {
+  v2.extdeps.languages.rust.rust_inhabitant_atom(id: v2.test.claim.emit.type_alias_emit.type_alias_interned_symbol(spelling: spelling))
 }
 
-fn type_alias_qualified_name_emitted(type_name: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ Edge { label: Positional, target: type_alias_atom(spelling: type_name), declaration: v2.std.node.NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn type_alias_qualified_name_emitted(type_name: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_atom(spelling: type_name), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn type_alias_type_expr_emitted(type_name: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ Edge { label: Positional, target: type_alias_qualified_name_emitted(type_name: type_name), declaration: v2.std.node.NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn type_alias_type_expr_emitted(type_name: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_qualified_name_emitted(type_name: type_name), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn type_alias_decl_emitted(name: String, type_name: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn type_alias_decl_emitted(name: String, type_name: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: type_alias_atom(spelling: name), declaration: v2.std.node.NotADeclaration },
-      Edge { label: Positional, target: type_alias_type_expr_emitted(type_name: type_name), declaration: v2.std.node.NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_atom(spelling: name), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_type_expr_emitted(type_name: type_name), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn type_alias_core_node_emitted() -> Node {
+fn type_alias_core_node_emitted() -> v2.std.node.Node {
   type_alias_decl_emitted(name: "CoreNode", type_name: "Node")
 }
 
-fn type_alias_generator_id_emitted() -> Node {
+fn type_alias_generator_id_emitted() -> v2.std.node.Node {
   type_alias_decl_emitted(name: "GeneratorId", type_name: "Symbol")
 }
 
-fn type_alias_generic_qualified_name_emitted(head: String, arg: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn type_alias_generic_qualified_name_emitted(head: String, arg: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: type_alias_atom(spelling: head), declaration: v2.std.node.NotADeclaration },
-      Edge { label: Positional, target: type_alias_atom(spelling: arg), declaration: v2.std.node.NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_atom(spelling: head), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_atom(spelling: arg), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn type_alias_generic_type_expr_emitted(head: String, arg: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ Edge { label: Positional, target: type_alias_generic_qualified_name_emitted(head: head, arg: arg), declaration: v2.std.node.NotADeclaration } ],
-    occurrence_id: OccurrenceSynthetic
+fn type_alias_generic_type_expr_emitted(head: String, arg: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_generic_qualified_name_emitted(head: head, arg: arg), declaration: v2.std.node.NotADeclaration } ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn type_alias_generic_rhs_decl_emitted() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn type_alias_generic_rhs_decl_emitted() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Positional, target: type_alias_atom(spelling: "NodeList"), declaration: v2.std.node.NotADeclaration },
-      Edge { label: Positional, target: type_alias_generic_type_expr_emitted(head: "List", arg: "Node"), declaration: v2.std.node.NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_atom(spelling: "NodeList"), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.type_alias_emit.type_alias_generic_type_expr_emitted(head: "List", arg: "Node"), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn type_alias_target() -> TargetModel {
-  rust_type_alias_decl_structural_target_model()
+fn type_alias_target() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.rust_fixtures.rust_type_alias_decl_structural_target_model()
 }
 
-fn type_alias_emit_source_text(emitted: Node) -> Outcome<String> {
-  bind_outcome(
-    o: grammar_relation_row_for_emitted(
-      rules: rust_type_alias_decl_productions_only_translation_rules(),
+fn type_alias_emit_source_text(emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+      rules: v2.extdeps.languages.rust_fixtures.rust_type_alias_decl_productions_only_translation_rules(),
       emitted: emitted
     ),
     f: fn(row) {
-      bind_outcome(
-        o: grammar_relation_row_tokens_root(row: row),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.grammar_relation_row_tokens_root(row: row),
         f: fn(tokens_root) {
-          bind_outcome(
-            o: concrete_syntax_token_list_from_node(list_node: tokens_root),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.concrete_syntax_token_list_from_node(list_node: tokens_root),
             f: fn(tokens) {
-              bind_outcome(
-                o: serialize_concrete_syntax_tokens_to_source(target: type_alias_target(), tokens: tokens),
-                f: fn(medium) { outcome_accepted(value: medium.carried) }
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.translate.serialize_concrete_syntax_tokens_to_source(target: v2.test.claim.emit.type_alias_emit.type_alias_target(), tokens: tokens),
+                f: fn(medium) { v2.std.diagnostic.outcome_accepted(value: medium.carried) }
               )
             }
           )
@@ -108,22 +108,22 @@ fn type_alias_emit_source_text(emitted: Node) -> Outcome<String> {
   )
 }
 
-fn type_alias_emit_matches_golden(emitted: Node, golden: String) -> Bool {
+fn type_alias_emit_matches_golden(emitted: v2.std.node.Node, golden: String) -> Bool {
   match type_alias_emit_source_text(emitted: emitted) {
-    Accepted { value: text, diagnostics: _ } => text == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn type_alias_construct_refused(emitted: Node) -> Bool {
+fn type_alias_construct_refused(emitted: v2.std.node.Node) -> Bool {
   match type_alias_emit_source_text(emitted: emitted) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 type TypeAliasEmitConstructRow {
-  construct: Symbol
+  construct: v2.std.node.Symbol
   covered: Bool
 }
 
@@ -134,11 +134,11 @@ data type_alias_emit_construct_rows: List<TypeAliasEmitConstructRow> = [
 ]
 
 fn type_alias_covered_count() -> Int {
-  fold_list(xs: type_alias_emit_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc + 1 } else { acc } })
+  std.algebra.fold_list(xs: v2.test.claim.emit.type_alias_emit.type_alias_emit_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc + 1 } else { acc } })
 }
 
 fn type_alias_refused_count() -> Int {
-  fold_list(xs: type_alias_emit_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc } else { acc + 1 } })
+  std.algebra.fold_list(xs: v2.test.claim.emit.type_alias_emit.type_alias_emit_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc } else { acc + 1 } })
 }
 
 test fn type_alias_covered_holds() -> Bool {
