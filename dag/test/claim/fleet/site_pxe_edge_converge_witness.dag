@@ -2554,11 +2554,54 @@ test fn a_whitespace_only_property_reply_is_not_the_empty_negative_and_a_padded_
     && bare_path_satisfies && one_newline_satisfies && true_empty_still_refutes
 }
 
+fn chain_ancestor_user_owned(path: String) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePathStanding {
+  if path == "/srv/tftp" {
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired
+  } else {
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired
+  }
+}
+
+fn chain_ancestor_all_root_owned(_path: String) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePathStanding {
+  gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired
+}
+
+fn chain_walk_route(standing: fn(String) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePathStanding) -> std.types.List<String>? {
+  let segments: std.types.List<String> = ["srv", "tftp", "pxelinux.cfg"]
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: live_reads_frame(),
+    subject: fn(_scope) { gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_trusted_chain_of(standing: standing, segments: segments, n: 3) },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route } => Present { value: live_read_route(route: route) }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => Absent
+  }
+}
+
 test fn a_tftp_root_under_a_user_owned_ancestor_is_refused_before_any_write() -> Bool {
-  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_trusted_chain_on(host: gunbc.host_command_binding.LocalCommandHost, tftp_root: "/tmp/gunbc-chain-witness-nonexistent/tftp" as std.types.NonEmptyStr) {
+  let segments: std.types.List<String> = ["srv", "tftp", "pxelinux.cfg"]
+  let refused = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_trusted_chain_of(standing: chain_ancestor_user_owned, segments: segments, n: 3) {
     gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementRefused { step: _, reason: r } => string_contains(s: r, pattern: "ancestor")
     _ => false
   }
+  let no_write = match chain_walk_route(standing: chain_ancestor_user_owned) {
+    Present { value: route } => length(route) == 0
+    Absent => false
+  }
+  refused && no_write
+}
+
+test fn a_tftp_root_with_root_owned_ancestors_is_accepted() -> Bool {
+  let segments: std.types.List<String> = ["srv", "tftp", "pxelinux.cfg"]
+  let accepted = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_trusted_chain_of(standing: chain_ancestor_all_root_owned, segments: segments, n: 3) {
+    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementDone => true
+    _ => false
+  }
+  let no_write = match chain_walk_route(standing: chain_ancestor_all_root_owned) {
+    Present { value: route } => length(route) == 0
+    Absent => false
+  }
+  accepted && no_write
 }
 
 test fn a_refused_initrd_after_a_published_kernel_serves_no_client() -> Bool {

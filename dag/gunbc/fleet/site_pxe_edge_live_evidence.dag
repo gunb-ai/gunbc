@@ -324,14 +324,14 @@ fn site_pxe_edge_live_ancestor_prefix(segments: std.types.List<String>, n: Int) 
   if n <= 0 { "/" } else { concat("/", join(std.algebra.take_prefix(xs: segments, n: n), "/")) }
 }
 
-fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandHost, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_trusted_chain_of(standing: fn(String) -> SitePxeEdgeLivePathStanding, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
   if n < 0 {
     LivePlacementDone
   } else {
-    match site_pxe_edge_live_trusted_chain_to(host: host, segments: segments, n: n - 1) {
+    match site_pxe_edge_live_trusted_chain_of(standing: standing, segments: segments, n: n - 1) {
       LivePlacementDone => {
         let p = site_pxe_edge_live_ancestor_prefix(segments: segments, n: n)
-        match site_pxe_edge_live_path_standing_on(host: host, path: p, kind: "d") {
+        match standing(p) {
           PathAsRequired => LivePlacementDone
           PathAbsent => LivePlacementRefused { step: concat("find ", p), reason: "an ancestor of the TFTP root is absent; nothing was placed" }
           PathPresentButNotAsRequired => LivePlacementRefused { step: concat("find ", p), reason: "an ancestor of the TFTP root is not a real root-owned directory closed to group and other writes; nothing was placed" }
@@ -342,6 +342,14 @@ fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandH
       other => other
     }
   }
+}
+
+fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandHost, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
+  site_pxe_edge_live_trusted_chain_of(
+    standing: fn(path) { site_pxe_edge_live_path_standing_on(host: host, path: path as std.types.NonEmptyStr, kind: "d") },
+    segments: segments,
+    n: n,
+  )
 }
 
 fn site_pxe_edge_live_trusted_chain_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr) -> SitePxeEdgeLivePlacement {
