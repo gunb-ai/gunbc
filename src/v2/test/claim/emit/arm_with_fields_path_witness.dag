@@ -376,10 +376,33 @@ fn awfp_record(tag: v2.std.qualified_name.QualifiedName, field_name: v2.std.node
   }
 }
 
-fn awfp_arrow(body: v2.std.node.Node) -> v2.std.node.Node {
+fn awfp_param_edges(names: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Edge> {
+  match names {
+    std.algebra.Empty => std.algebra.Empty
+    std.algebra.Cons { head: name, tail: rest } => std.algebra.Cons {
+      head: v2.std.node.Edge {
+        label: v2.std.node.Authored { name: name },
+        target: awfp_atom(name: name),
+        declaration: v2.std.node.NotADeclaration
+      },
+      tail: awfp_param_edges(names: rest)
+    }
+  }
+}
+
+fn awfp_arrow(body: v2.std.node.Node, param_names: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+          children: awfp_param_edges(names: param_names),
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+        },
+        declaration: v2.std.node.NotADeclaration
+      },
       v2.std.node.Edge {
         label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge),
         target: body,
@@ -390,8 +413,8 @@ fn awfp_arrow(body: v2.std.node.Node) -> v2.std.node.Node {
   }
 }
 
-fn awfp_partition(body: v2.std.node.Node) -> v2.compiler.program_partition.ProgramPartition {
-  let arrow = awfp_arrow(body: body)
+fn awfp_partition(body: v2.std.node.Node, param_names: std.types.List<v2.std.node.Symbol>) -> v2.compiler.program_partition.ProgramPartition {
+  let arrow = awfp_arrow(body: body, param_names: param_names)
   v2.compiler.program_partition.ProgramPartition {
     ambient: v2.compiler.inferred_tree.InferredTree {
       root: arrow,
@@ -406,7 +429,7 @@ fn awfp_partition(body: v2.std.node.Node) -> v2.compiler.program_partition.Progr
 test fn a_fact_less_partition_body_keeps_its_record_holds() -> Bool {
   let body = awfp_record(tag: [ ^R ], field_name: ^k, value: awfp_atom(name: ^n))
   match v2.compiler.program_partition.emit_partition_arrow_body_behavior_source(
-    partition: awfp_partition(body: body),
+    partition: awfp_partition(body: body, param_names: [ ^n ]),
     target: v2.extdeps.languages.rust.rust_target_model(),
     resolved_declarations: std.optional.optional_absent()
   ) {
@@ -430,7 +453,7 @@ test fn a_fact_less_call_argument_keeps_its_record_holds() -> Bool {
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
   match v2.compiler.program_partition.emit_partition_arrow_body_behavior_source(
-    partition: awfp_partition(body: call),
+    partition: awfp_partition(body: call, param_names: [ ^n ]),
     target: v2.extdeps.languages.rust.rust_target_model(),
     resolved_declarations: std.optional.optional_absent()
   ) {
