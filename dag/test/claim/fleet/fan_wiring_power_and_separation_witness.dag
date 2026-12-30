@@ -1,0 +1,141 @@
+module test.claim.fleet.fan_wiring_power_and_separation_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data designed_source: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.fleet.fan_wiring_power_and_separation_witness", decl_name: "live_tree_disposition")
+
+fn through(pins: std.types.List<extdeps.fans.types.FanConnectorPin>, supply: gunbc.fleet.fleet_fan_wiring.FanSupply) -> gunbc.fleet.fleet_fan_wiring.FanLead {
+  gunbc.fleet.fleet_fan_wiring.LeadThroughAdapter { adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable { catalog: designed_source, conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsRead { carried: pins, supply: supply } } }
+}
+
+fn from_the_header(pins: std.types.List<extdeps.fans.types.FanConnectorPin>) -> gunbc.fleet.fleet_fan_wiring.FanLead { through(pins: pins, supply: gunbc.fleet.fleet_fan_wiring.SupplyThroughTheHeader) }
+
+data driven: gunbc.fleet.fleet_fan_wiring.FanLead = gunbc.fleet.fleet_fan_wiring.LeadObservedToCarryDuty { observation: designed_source }
+
+fn fixed() -> gunbc.fleet.fleet_fan_wiring.FanLead { from_the_header(pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V, extdeps.fans.types.FanTach]) }
+
+fn row(header: std.types.NonEmptyStr, lead: gunbc.fleet.fleet_fan_wiring.FanLead) -> gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
+  gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
+    header: header,
+    lead: lead,
+    driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountUnobserved,
+    model: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved,
+    tach_source: gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan { representation: gunbc.fleet.fleet_fan_wiring.TachRepresentationUnobserved },
+  }
+}
+
+fn power_is_missing(lead: gunbc.fleet.fleet_fan_wiring.FanLead, pins: std.types.List<extdeps.fans.types.FanConnectorPin>) -> Bool {
+  (match gunbc.fleet.fleet_fan_wiring.duty_at_fan(lead: lead, header_duty: std.measure.percent(count: 50)) {
+    gunbc.fleet.fleet_fan_wiring.FanWithoutProvenPower { missing } => missing == pins
+    _ => false
+  }) && (gunbc.fleet.fleet_fan_wiring.header_duty_reach(lead: lead) == gunbc.fleet.fleet_fan_wiring.FanPowerPathUnproven { missing: pins })
+}
+
+test fn w_an_adapter_with_only_the_tachometer_wire_gives_no_proven_power_and_no_tachometer() -> Bool {
+  let lead = from_the_header(pins: [extdeps.fans.types.FanTach])
+  power_is_missing(lead: lead, pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V])
+    && (gunbc.fleet.fleet_fan_wiring.tach_source_through_lead(binding: row(header: "FAN1", lead: lead)) == gunbc.fleet.fleet_fan_wiring.TachSourceUnobserved)
+}
+
+test fn w_an_adapter_with_only_the_pwm_wire_does_not_bring_the_duty_to_a_fan() -> Bool {
+  power_is_missing(lead: from_the_header(pins: [extdeps.fans.types.FanPwm]), pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V])
+    && power_is_missing(lead: from_the_header(pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.FanPwm]), pins: [extdeps.fans.types.Fan12V])
+}
+
+test fn w_a_powered_fan_follows_the_duty_with_pwm_and_runs_at_full_speed_without_it() -> Bool {
+  let half = std.measure.percent(count: 50)
+  (match gunbc.fleet.fleet_fan_wiring.duty_at_fan(lead: from_the_header(pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V, extdeps.fans.types.FanTach, extdeps.fans.types.FanPwm]), header_duty: half) {
+    gunbc.fleet.fleet_fan_wiring.FanFollowsHeaderDuty { duty } => std.measure.percent_count(p: duty) == 50
+    _ => false
+  }) && (match gunbc.fleet.fleet_fan_wiring.duty_at_fan(lead: fixed(), header_duty: half) {
+    gunbc.fleet.fleet_fan_wiring.FanAtFullSpeedWithoutSignal { standing: _ } => true
+    _ => false
+  })
+}
+
+test fn w_a_fan_on_the_machines_own_power_supply_needs_no_power_from_the_header() -> Bool {
+  let lead = through(pins: [extdeps.fans.types.FanTach, extdeps.fans.types.FanPwm], supply: gunbc.fleet.fleet_fan_wiring.SupplyFromTheMachinesPowerSupply { observation: designed_source })
+  (gunbc.fleet.fleet_fan_wiring.header_duty_reach(lead: lead) == gunbc.fleet.fleet_fan_wiring.DutyReachesFan)
+    && gunbc.fleet.fleet_fan_wiring.tach_carries_readback(standing: gunbc.fleet.fleet_fan_wiring.tach_source_through_lead(binding: row(header: "FAN1", lead: lead)))
+}
+
+fn group(name: std.types.NonEmptyStr, headers: std.types.List<std.types.NonEmptyStr>) -> gunbc.fleet.fleet_fan_wiring.FanGroup {
+  gunbc.fleet.fleet_fan_wiring.FanGroup { name: name, headers: headers, membership: gunbc.fleet.fleet_fan_wiring.EachCableTraced { observation: designed_source } }
+}
+
+data two_outputs: std.types.List<gunbc.fleet.fleet_fan_wiring.FanControlOutput> = [
+  gunbc.fleet.fleet_fan_wiring.FanControlOutput { output: "output 1", headers: ["FAN1"] },
+  gunbc.fleet.fleet_fan_wiring.FanControlOutput { output: "output 2", headers: ["FAN2"] },
+]
+
+fn separation(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>) -> gunbc.fleet.fleet_fan_wiring.FanGroupSeparation {
+  gunbc.fleet.fleet_fan_wiring.separation_of_listed_groups(wiring: wiring, outputs: two_outputs, processor: group(name: "processor", headers: ["FAN1"]), chassis: group(name: "case", headers: ["FAN2"]))
+}
+
+test fn w_two_groups_that_no_output_reaches_are_not_set_apart() -> Bool {
+  match separation(wiring: [row(header: "FAN1", lead: fixed()), row(header: "FAN2", lead: fixed())]) {
+    gunbc.fleet.fleet_fan_wiring.NoGroupHasAnOutput { groups } => map(groups, g => g.at_fixed_speed) == [["FAN1"], ["FAN2"]]
+    _ => false
+  }
+}
+
+test fn w_an_output_of_its_own_for_each_group_differs_from_a_group_at_a_fixed_speed() -> Bool {
+  (match separation(wiring: [row(header: "FAN1", lead: driven), row(header: "FAN2", lead: driven)]) {
+    gunbc.fleet.fleet_fan_wiring.EachGroupHasItsOwnOutput { groups } => map(groups, g => g.outputs) == [["output 1"], ["output 2"]]
+    _ => false
+  }) && (match separation(wiring: [row(header: "FAN1", lead: fixed()), row(header: "FAN2", lead: driven)]) {
+    gunbc.fleet.fleet_fan_wiring.OneGroupRunsAtAFixedSpeed { fixed: at_fixed, controlled } => (at_fixed.group == "processor") && (controlled.outputs == ["output 2"])
+    _ => false
+  })
+}
+
+fn refused_for(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>, header: std.types.NonEmptyStr) -> Bool {
+  match separation(wiring: wiring) {
+    gunbc.fleet.fleet_fan_wiring.HeaderRowsDisagree { headers } => headers == [header]
+    _ => false
+  }
+}
+
+test fn w_two_different_rows_for_one_header_are_refused_in_either_order_and_two_equal_ones_are_not() -> Bool {
+  let processor = row(header: "FAN1", lead: driven)
+  let one = row(header: "FAN2", lead: driven)
+  let other = row(header: "FAN2", lead: fixed())
+  refused_for(wiring: [processor, one, other], header: "FAN2")
+    && refused_for(wiring: [processor, other, one], header: "FAN2")
+    && (match separation(wiring: [processor, one, one]) {
+      gunbc.fleet.fleet_fan_wiring.EachGroupHasItsOwnOutput { groups: _ } => true
+      _ => false
+    })
+}
+
+test fn w_a_header_without_a_row_and_a_fan_without_power_leave_the_separation_open() -> Bool {
+  (match separation(wiring: [row(header: "FAN1", lead: driven)]) {
+    gunbc.fleet.fleet_fan_wiring.GroupSeparationUnread { headers } => headers == ["FAN2"]
+    _ => false
+  }) && (match separation(wiring: [row(header: "FAN1", lead: driven), row(header: "FAN2", lead: from_the_header(pins: [extdeps.fans.types.FanTach]))]) {
+    gunbc.fleet.fleet_fan_wiring.GroupFansWithoutProvenPower { headers } => headers == ["FAN2"]
+    _ => false
+  })
+}
+
+test fn w_a_group_nobody_named_a_header_for_is_unread_and_not_set_apart() -> Bool {
+  match gunbc.fleet.fleet_fan_wiring.separation_of_listed_groups(wiring: [row(header: "FAN1", lead: driven)], outputs: two_outputs, processor: group(name: "processor", headers: ["FAN1"]), chassis: group(name: "case", headers: [])) {
+    gunbc.fleet.fleet_fan_wiring.GroupHeadersUnread { groups } => groups == ["case"]
+    _ => false
+  }
+}
+
+test fn w_a_separation_counts_as_read_only_when_every_cable_was_traced() -> Bool {
+  let wiring = [row(header: "FAN1", lead: driven), row(header: "FAN2", lead: driven)]
+  let processor = group(name: "processor", headers: ["FAN1"])
+  let traced = group(name: "case", headers: ["FAN2"])
+  let drawn = gunbc.fleet.fleet_fan_wiring.FanGroup { name: "case", headers: ["FAN2"], membership: gunbc.fleet.fleet_fan_wiring.NamedOnTheBoardDrawing { drawing: designed_source, page: 1, read_obligation: "trace the cable" } }
+  (match gunbc.fleet.fleet_fan_wiring.fan_group_separation(wiring: wiring, outputs: two_outputs, processor: processor, chassis: traced) {
+    gunbc.fleet.fleet_fan_wiring.SeparationWithCablesTraced { separation: _ } => true
+    _ => false
+  }) && (match gunbc.fleet.fleet_fan_wiring.fan_group_separation(wiring: wiring, outputs: two_outputs, processor: processor, chassis: drawn) {
+    gunbc.fleet.fleet_fan_wiring.SeparationIfCablesFollowTheDrawing { separation: _, assumed } => map(assumed, g => g.name) == ["case"]
+    _ => false
+  })
+}

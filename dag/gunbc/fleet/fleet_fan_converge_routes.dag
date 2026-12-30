@@ -24,6 +24,13 @@ data supermicro_fan_converge_route: product.fan_policy_standing.FanDutyConvergeR
   read_obligation: "bind extdeps.bmc.supermicro_oem_fan SetFanMode/SetZoneDuty to a wet write/readback fold that echoes GetFanMode and GetZoneDuty per zone, after supermicro_unwritten_duty_standing is read",
 }
 
+data supermicro_h8dg6_fan_converge_route: product.fan_policy_standing.FanDutyConvergeRoute = product.fan_policy_standing.ConvergeRouteUnbound {
+  authority: product.fan_policy_standing.FanPolicyAuthority {
+    declaration: std.decl_ref.decl_ref("extdeps.linux.w83795", "w83795_register_address"),
+  },
+  read_obligation: "this board's fans answer to its W83795 fan chip, which was written and read back by hand through the management controller on 2026-12-26: write the fold that selects the chip's register page, writes extdeps.linux.w83795 registers over extdeps.bmc.ipmi_master_write_read and reads each one back, then select it and supermicro_h8dg6_fan_observation_authority by board, because fan_converge_route_for_family and fan_observation_authority_for_family see only the controller's family",
+}
+
 fn fan_converge_route_for_family(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> product.fan_policy_standing.FanDutyConvergeRoute {
   match family {
     extdeps.bmc.endpoint.OpenBmc => openbmc_fan_converge_route
@@ -42,6 +49,10 @@ data openbmc_fan_observation_authority: product.fan_policy_standing.FanPolicyAut
 
 data supermicro_fan_observation_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
   declaration: std.decl_ref.decl_ref("extdeps.bmc.supermicro_oem_fan", "SupermicroFanMode"),
+}
+
+data supermicro_h8dg6_fan_observation_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
+  declaration: std.decl_ref.decl_ref("extdeps.linux.w83795", "w83795_register_address"),
 }
 
 fn fan_observation_authority_for_family(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> product.fan_policy_standing.FanPolicyAuthority {
