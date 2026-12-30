@@ -50,11 +50,11 @@ fn fr_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.Res
 fn field_door(tag: String, src: String) -> std.process.ProcessExit {
   match fr_assemble(src: src) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      door(tag, "RESOLVE_REJECTED " ++ v2.std.node.symbol_lexeme(sym: d.head.reason))
+      door(tag, v2.std.text.string_join(fields: ["RESOLVE_REJECTED", v2.std.node.symbol_lexeme(sym: d.head.reason)], separator: " "))
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: resolved.root) {
         v2.std.diagnostic.Rejected { diagnostics: d } =>
-          door(tag, "MINT_REJECTED " ++ v2.std.node.symbol_lexeme(sym: d.head.reason))
+          door(tag, v2.std.text.string_join(fields: ["MINT_REJECTED", v2.std.node.symbol_lexeme(sym: d.head.reason)], separator: " "))
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => door(tag, "ADMITTED")
       }
   }
