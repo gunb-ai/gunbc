@@ -307,29 +307,60 @@ fn sol_is_held(pid_path: String) -> Bool {
   }
 }
 
+type SolDeactivateStanding
+  = SolDeactivateDispatched { exit_code: Int, stderr: String }
+  | SolDeactivateRefused { cause: std.types.NonEmptyStr }
+
+type SolReleaseStanding {
+  outcome: SolReleaseOutcome
+  deactivate: SolDeactivateStanding
+}
+
+fn sol_deactivate_standing_text(standing: SolDeactivateStanding) -> String {
+  match standing {
+    SolDeactivateDispatched { exit_code: 0, stderr: _ } => "session release answered with exit 0"
+    SolDeactivateDispatched { exit_code: c, stderr: e } => concat("session release answered with exit ", concat(to_string(c), concat(": ", std.algebra.trim(s: if e == "" { "no output" } else { e }))))
+    SolDeactivateRefused { cause: c } => concat("session release refused: ", c as String)
+  }
+}
+
+fn sol_release_text(outcome: SolReleaseOutcome, deactivate: SolDeactivateStanding) -> String {
+  concat(sol_release_outcome_text(outcome: outcome), concat("; ", sol_deactivate_standing_text(standing: deactivate)))
+}
+
+fn sol_record_deactivate_standing(subject: SolCaptureSubject, capture_path: String, standing: SolDeactivateStanding) -> Bool {
+  let client_path = sol_client_diagnostic_path(capture_path: capture_path)
+  let prior = extdeps.filesystem.filesystem_io.Filesystem.Read(path: client_path)
+  extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: client_path,
+    content: concat(if prior.success { prior.content } else { "" }, concat(subject.label, concat(": ", concat(sol_deactivate_standing_text(standing: standing), "\n")))),
+  ).success
+}
+
 fn sol_release(
   subject: SolCaptureSubject,
   proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
   username: std.types.NonEmptyStr,
   password_file: std.types.NonEmptyStr,
-) -> Bool
+) -> SolDeactivateStanding
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
   ]
 {
   match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: subject.host, label: subject.release_proof_label) {
-    std.optional.Present { value: _ } => return false
-    std.optional.Absent => {}
+    std.optional.Present { value: why } => SolDeactivateRefused { cause: why }
+    std.optional.Absent => {
+      let a = sol_deactivate_arguments(subject: subject, username: username, password_file: password_file)
+      let dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
+        bmc_host: a.bmc_host,
+        username: a.username,
+        password_file: a.password_file,
+        retry_bound_retries: a.retry_bound_retries, retry_bound_timeout: a.retry_bound_timeout, cipher_suite_argv: a.cipher_suite_argv,
+      )
+      SolDeactivateDispatched { exit_code: dropped.exit_code, stderr: dropped.transport_stderr }
+    }
   }
-  let a = sol_deactivate_arguments(subject: subject, username: username, password_file: password_file)
-  dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
-    bmc_host: a.bmc_host,
-    username: a.username,
-    password_file: a.password_file,
-    retry_bound_retries: a.retry_bound_retries, retry_bound_timeout: a.retry_bound_timeout, cipher_suite_argv: a.cipher_suite_argv,
-  )
-  dropped.success
 }
 
 fn bind_capture_to_attempt(capture_path: String) -> Bool {

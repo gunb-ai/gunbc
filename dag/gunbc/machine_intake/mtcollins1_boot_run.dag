@@ -118,8 +118,10 @@ fn mtcollins1_sol_acquire_under_unit_hold(
           }
           }
         gunbc.machine_intake.sol_capture.SolAcquireReleaseThenStart => {
-          let _cleared = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file)
-          mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
+          let cleared = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file)
+          let started = mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
+          let _recorded = gunbc.machine_intake.sol_capture.sol_record_deactivate_standing(subject: mtcollins1_sol_capture_subject, capture_path: capture_path, standing: cleared)
+          started
         }
         gunbc.machine_intake.sol_capture.SolAcquireStart =>
           mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
@@ -1398,8 +1400,8 @@ fn power_after_phase_result(p: gunbc.host.boot_attempt.HostPowerReading) -> gunb
   }
 }
 
-fn sol_release_phase_result(t: gunbc.machine_intake.sol_capture.SolReleaseOutcome) -> gunbc.host.managed_host_boot_phase_timing.BootPhaseRunResult {
-  if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: t) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: t) } }
+fn sol_release_phase_result(t: gunbc.machine_intake.sol_capture.SolReleaseStanding) -> gunbc.host.managed_host_boot_phase_timing.BootPhaseRunResult {
+  if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: t.outcome) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: gunbc.machine_intake.sol_capture.sol_release_text(outcome: t.outcome, deactivate: t.deactivate) } }
 }
 
 type ActuationWatch {
@@ -1562,17 +1564,18 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
   }
 }
 
-fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, password_file: String, pid_path: String, capture_path: String) -> gunbc.machine_intake.sol_capture.SolReleaseOutcome
+fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, password_file: String, pid_path: String, capture_path: String) -> gunbc.machine_intake.sol_capture.SolReleaseStanding
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
   match mtcollins1_bmc_username {
-    std.optional.Absent => gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
+    std.optional.Absent => gunbc.machine_intake.sol_capture.SolReleaseStanding { outcome: gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }, deactivate: gunbc.machine_intake.sol_capture.SolDeactivateRefused { cause: "the BMC is not BmcSecured, so no deactivate was issued" } }
     std.optional.Present { value: user } => {
       let _recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: mtcollins1_sol_teardown_act)
-      let _attempted = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
-      gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
+      let released = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
+      let _standing = gunbc.machine_intake.sol_capture.sol_record_deactivate_standing(subject: mtcollins1_sol_capture_subject, capture_path: capture_path, standing: released)
+      gunbc.machine_intake.sol_capture.SolReleaseStanding { outcome: gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path), deactivate: released }
     }
   }
 }
@@ -1706,7 +1709,7 @@ type MtCollins1BootEffects {
   await_capture_terminal: fn(Int, String, String, gunbc.host.managed_host_boot.AdmittedBootSubject, String, gunbc.host.smpro_platform_capability.SmproReading, String, gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, List<String>) -> TerminalWatch
   kvm_finish: fn(gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, String, Int) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord
   power_after_poll: fn(String, Bool, Int) -> gunbc.host.boot_attempt.HostPowerReading
-  release_sol: fn(String, String, String) -> gunbc.machine_intake.sol_capture.SolReleaseOutcome
+  release_sol: fn(String, String, String) -> gunbc.machine_intake.sol_capture.SolReleaseStanding
   observe_presentation: fn(std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, String, String, std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   release_session: fn(std.types.NonEmptyStr, std.algebra.FreeSemigroup<std.types.NonEmptyStr>, extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, String, String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   uptime: fn() -> extdeps.linux.proc_uptime.ProcUptimeRead
@@ -1934,7 +1937,7 @@ fn mtcollins1_boot_actuate(
         outcome: gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_with_end_release(
           outcome: match observed.outcome {
             std.process.ExitSuccess =>
-              if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: teardown) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: teardown))) }
+              if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: teardown.outcome) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_text(outcome: teardown.outcome, deactivate: teardown.deactivate))) }
             other => gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_attributing_media_loss(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: other, loss: gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_loss_after_handoff(handoff: gated.media, end: end_media))
           },
           end: end_media,

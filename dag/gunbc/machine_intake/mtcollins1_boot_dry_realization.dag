@@ -12,6 +12,7 @@ type MtCollins1BootWorld {
   console: ModeledHostConsole
   media: gunbc.megarac_media_model.MegaRacMediaWorld
   mktemp_refused: Bool
+  sol_deactivate_refused: Bool
 }
 
 type ModeledSshAgent {
@@ -56,23 +57,27 @@ type ModeledHostConsole {
 }
 
 fn with_bmc(w: MtCollins1BootWorld, bmc: gunbc.bmc_model.BmcWorld) -> MtCollins1BootWorld {
-  MtCollins1BootWorld { bmc: bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }
+  MtCollins1BootWorld { bmc: bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }
 }
 
 fn with_fs(w: MtCollins1BootWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> MtCollins1BootWorld {
-  MtCollins1BootWorld { bmc: w.bmc, fs: fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }
+  MtCollins1BootWorld { bmc: w.bmc, fs: fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }
+}
+
+fn with_sol_deactivate_refused(w: MtCollins1BootWorld) -> MtCollins1BootWorld {
+  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: true }
 }
 
 fn with_worker(w: MtCollins1BootWorld, worker: ModeledWorker) -> MtCollins1BootWorld {
-  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }
+  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }
 }
 
 fn with_console(w: MtCollins1BootWorld, console: ModeledHostConsole) -> MtCollins1BootWorld {
-  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: console, media: w.media, mktemp_refused: w.mktemp_refused }
+  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }
 }
 
 fn with_media(w: MtCollins1BootWorld, media: gunbc.megarac_media_model.MegaRacMediaWorld) -> MtCollins1BootWorld {
-  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: media, mktemp_refused: w.mktemp_refused }
+  MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }
 }
 
 fn appended(fs: gunbc.filesystem_model.ModeledFilesystem, path: String, text: String) -> gunbc.filesystem_model.ModeledFilesystem {
@@ -162,7 +167,7 @@ fn with_notice_watcher(w: MtCollins1BootWorld, capture_path: String, token: Stri
   let p = ModeledProcess { pid: w.worker.next_pid, start_time: start_ticks(w: w, now: std.measure.second(count: 0)), comm: "bash", cmdline: "bash -c gunbc-sol-notice-watch", capture_path: capture_path, diagnostic_path: "", alive: true }
   let fs = gunbc.filesystem_model.fs_with_file(fs: gunbc.filesystem_model.fs_with_file(fs: w.fs, path: concat(capture_path, gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_ready_suffix), content: concat(token, "\n")), path: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_notice_watcher_path(capture_path: capture_path), content: process_identity(p: p))
   let env = std.algebra.list_snoc_item(xs: w.environment, item: gunbc.process_environment_model.ModeledVariable { name: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_token_env as String, value: token })
-  started(w: MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: env, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }, p: p, fs: fs)
+  started(w: MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: env, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }, p: p, fs: fs)
 }
 
 fn exited_step<S>(state: S, stdout: String, exit_code: Int) -> v2.std.operation_realization.OperationStep<S> {
@@ -224,7 +229,15 @@ fn sol_activate_held_handler(w: MtCollins1BootWorld, call: v2.std.operation_real
 }
 
 fn sol_deactivate_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
-  exited_step(state: with_bmc(w: exit_processes(w: w, ending: is_collector), bmc: gunbc.bmc_model.bmc_with_sol_session(world: w.bmc, open: false)), stdout: "", exit_code: 0)
+  if w.sol_deactivate_refused {
+    v2.std.operation_realization.OperationObserved {
+      observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "Error: deactivating SOL: session held elsewhere\n" } },
+      state: w,
+      elapsed: std.measure.second(count: 1),
+    }
+  } else {
+    exited_step(state: with_bmc(w: exit_processes(w: w, ending: is_collector), bmc: gunbc.bmc_model.bmc_with_sol_session(world: w.bmc, open: false)), stdout: "", exit_code: 0)
+  }
 }
 
 fn sol_release_held_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {

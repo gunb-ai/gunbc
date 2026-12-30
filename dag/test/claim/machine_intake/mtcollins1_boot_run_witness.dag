@@ -1115,6 +1115,20 @@ test fn the_release_leg_carries_the_controllers_bare_host() -> Bool {
     && !string_contains(s: second.bmc_host as String, pattern: "ipmi lanplus")
 }
 
+test fn the_release_text_names_each_session_release_standing_and_keeps_the_record_verdict() -> Bool {
+  let outcome = gunbc.machine_intake.sol_capture.SolReleased { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone }
+  let answered = gunbc.machine_intake.sol_capture.sol_release_text(outcome: outcome, deactivate: gunbc.machine_intake.sol_capture.SolDeactivateDispatched { exit_code: 0, stderr: "" })
+  let refused = gunbc.machine_intake.sol_capture.sol_release_text(outcome: outcome, deactivate: gunbc.machine_intake.sol_capture.SolDeactivateDispatched { exit_code: 1, stderr: "session held elsewhere" })
+  let unissued = gunbc.machine_intake.sol_capture.sol_release_text(outcome: outcome, deactivate: gunbc.machine_intake.sol_capture.SolDeactivateRefused { cause: "unit hold proof refused" })
+  string_contains(s: answered, pattern: "session release answered with exit 0")
+    && string_contains(s: refused, pattern: "session release answered with exit 1: session held elsewhere")
+    && string_contains(s: unissued, pattern: "session release refused: unit hold proof refused")
+    && string_contains(s: answered, pattern: "released: our collector was observed gone and its record retired")
+    && string_contains(s: refused, pattern: "released: our collector was observed gone and its record retired")
+    && string_contains(s: unissued, pattern: "released: our collector was observed gone and its record retired")
+    && gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: outcome)
+}
+
 test fn a_live_foreign_sol_session_is_refused_under_either_subject_and_never_released() -> Bool {
   let pid = "/run/mtcollins1-sol.pid"
   let cap = "/run/mtcollins1-sol.out"

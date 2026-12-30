@@ -97,7 +97,7 @@ fn world_for_reset_route(observer_label: String, run_id: String) -> gunbc.machin
     agent: base.agent,
     remote_hosts: base.remote_hosts,
     worker: base.worker,
-    console: base.console, mktemp_refused: base.mktemp_refused
+    console: base.console, mktemp_refused: base.mktemp_refused, sol_deactivate_refused: base.sol_deactivate_refused
   }
 }
 
@@ -301,7 +301,7 @@ fn world_with_console(lines: std.types.List<gunbc.machine_intake.mtcollins1_boot
     clock: gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] },
     worker: gunbc.machine_intake.mtcollins1_boot_dry_realization.ModeledWorker { next_pid: 4000, processes: [], uptime_at_origin: 86400, principal: runner_principal },
     console: gunbc.machine_intake.mtcollins1_boot_dry_realization.ModeledHostConsole { lines: lines, emitted: 0, boot: none },
-    media: healthy_media(), mktemp_refused: false
+    media: healthy_media(), mktemp_refused: false, sol_deactivate_refused: false
   })
 }
 
@@ -406,6 +406,35 @@ test fn the_release_leg_dispatches_sol_deactivate_once_to_the_bare_host() -> Boo
     v2.std.witness_evaluation.WitnessReturned { value: _, route } =>
       count_named(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate") == 1
         && first_binding_text(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate", binding: "bmc_host") == gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host as String
+    _ => false
+  }
+}
+
+test fn the_release_records_the_answered_session_release_in_the_client() -> Bool {
+  match run_attempt(world: world_with_console(lines: console_of(capture: one_socket_census_capture, begin_after: 60, end_after: 240))) {
+    v2.std.witness_evaluation.WitnessReturned { value, route, state: Present { value: final } } =>
+      outcome_reason(a: value) == "ok"
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate") == 1
+        && (match gunbc.filesystem_model.fs_file(fs: final.fs, path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: sol_capture_path)) {
+             std.optional.Present { value: f } => std.algebra.string_contains(s: f.content, pattern: ": session release answered with exit 0")
+             std.optional.Absent => false
+           })
+    _ => false
+  }
+}
+
+test fn a_refused_session_release_is_recorded_and_leaves_the_verdict_alone() -> Bool {
+  let lines = console_of(capture: one_socket_census_capture, begin_after: 60, end_after: 240)
+  match run_attempt(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_sol_deactivate_refused(w: world_with_console(lines: lines))) {
+    v2.std.witness_evaluation.WitnessReturned { value, route, state: Present { value: final } } =>
+      outcome_reason(a: value) == "ok"
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate") == 1
+        && count_named(route: route, name: "gunbc.machine_intake.sol_hold.ReleaseHeld") == 1
+        && count_named(route: route, name: "Filesystem.Delete") == 2
+        && (match gunbc.filesystem_model.fs_file(fs: final.fs, path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: sol_capture_path)) {
+             std.optional.Present { value: f } => std.algebra.string_contains(s: f.content, pattern: ": session release answered with exit 1: Error: deactivating SOL")
+             std.optional.Absent => false
+           })
     _ => false
   }
 }
@@ -534,7 +563,7 @@ fn reached_no_power_action(route: std.types.List<v2.std.operation_realization.Di
 fn without_runner_temp(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
   gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
     bmc: w.bmc, fs: w.fs, environment: filter(w.environment, v => v.name != "RUNNER_TEMP"),
-    agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused
+    agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused
   }
 }
 
@@ -562,7 +591,7 @@ fn srv2_with_record(content: String?) -> gunbc.remote_host_model.ModeledRemoteHo
 fn with_srv2(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, srv2: gunbc.remote_host_model.ModeledRemoteHost) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
   gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
     bmc: w.bmc, fs: w.fs, environment: w.environment,
-    agent: w.agent, remote_hosts: [srv2], clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused
+    agent: w.agent, remote_hosts: [srv2], clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused
   }
 }
 
@@ -955,7 +984,7 @@ fn as_another_run(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtColl
 fn as_another_run_in(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, run_id: String, pid_namespace: String) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
   let env = map(w.environment, v => if v.name == "GITHUB_RUN_ID" { gunbc.process_environment_model.ModeledVariable { name: v.name, value: run_id } } else { v })
   let fs = gunbc.machine_intake.mtcollins1_boot_dry_realization.worker_process_started(fs: w.fs, boot_id: worker_boot_id, pid_namespace: pid_namespace, pid: first_worker_pid + 1, start_ticks: first_worker_start + 9000)
-  gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld { bmc: w.bmc, fs: fs, environment: env, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld { bmc: w.bmc, fs: fs, environment: env, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused }
 }
 
 fn resumed_after(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>, refuse_holder_stat: Bool) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.machine_intake.mtcollins1_boot_run.MtCollins1BootAttempt, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>? {
@@ -1147,7 +1176,7 @@ fn with_clock_jump(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCol
   gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
     bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts,
     clock: gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: w.clock.unix_at_origin, step: w.clock.step, jumps: std.algebra.list_snoc_item(xs: w.clock.jumps, item: gunbc.wall_clock_model.ModeledClockStep { at: at, by: std.measure.second_displacement(count: by) }) },
-    worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused
+    worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused
   }
 }
 
@@ -1291,7 +1320,7 @@ test fn a_pre_power_look_whose_session_leaked_stops_before_any_attach_session_or
 fn with_mktemp_refused(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
   gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
     bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts,
-    clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: true,
+    clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: true, sol_deactivate_refused: w.sol_deactivate_refused,
   }
 }
 
@@ -1378,7 +1407,7 @@ fn with_named_receipt(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.Mt
   gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
     bmc: w.bmc, fs: w.fs,
     environment: concat(w.environment, [gunbc.process_environment_model.ModeledVariable { name: "GUNBC_BOOT_ATTEMPT_RECEIPT", value: path }, gunbc.process_environment_model.ModeledVariable { name: "GUNBC_BOOT_ATTEMPT_NONCE", value: nonce }]),
-    agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused
+    agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused, sol_deactivate_refused: w.sol_deactivate_refused
   }
 }
 
