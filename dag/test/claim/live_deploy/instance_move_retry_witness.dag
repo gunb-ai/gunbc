@@ -121,7 +121,7 @@ test fn a_deferral_resumes_exactly_the_triggers_this_attempt_paused_and_exits_76
 
 test fn a_failure_before_the_first_restart_resumes_the_triggers_and_leaves_the_release_serving() -> Bool {
   let move = move_from(current: prior)
-  let converge = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "converge-fixed", as_found: false)
+  let converge = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "converge-fixed", as_found: true)
   let activate = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "activate", as_found: true)
   let ended = gunbc.live_deploy.instance_release_move.instance_move_switch_exit(move: move, run: converge)
   converge.end == (gunbc.live_deploy.instance_release_move.SwitchFailedBeforeRestart { step: gunbc.live_deploy.instance_release_move.SwitchConvergeFixed, why: "refused at converge-fixed", restore_failure: restored(units: "t-exit.path, t-belt.timer") })
@@ -134,10 +134,57 @@ test fn a_failure_after_the_restart_keeps_the_triggers_paused_and_names_them() -
   let move = move_from(current: prior)
   let run = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "activate", as_found: false)
   let ended = gunbc.live_deploy.instance_release_move.instance_move_switch_exit(move: move, run: run)
-  run.end == (gunbc.live_deploy.instance_release_move.SwitchFailedAfterRestart { why: "refused at activate" })
+  run.end == (gunbc.live_deploy.instance_release_move.SwitchFailedAfterChange { step: gunbc.live_deploy.instance_release_move.SwitchActivate, why: "refused at activate" })
     && run.state.record == ["t-exit.path", "t-belt.timer"]
     && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "these triggers are still paused: t-exit.path, t-belt.timer")
     && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "LeaveRefused")
+}
+
+test fn a_failure_once_the_fixed_release_moved_keeps_the_triggers_paused() -> Bool {
+  let ends = map(["converge-fixed", "prepare-fixed", "install-launchers"], at =>
+    attempt(pause: paused(prior_record: [], active: ["t-exit.path"]), safety: safe(), failing: at, as_found: false))
+  let earlier = attempt(pause: paused(prior_record: [], active: ["t-exit.path"]), safety: safe(), failing: "record-checkpoint", as_found: false)
+  !any(ends, run => match run.end {
+    gunbc.live_deploy.instance_release_move.SwitchFailedAfterChange { step: _, why: _ } => run.state.record != ["t-exit.path"]
+    _ => true
+  })
+    && match earlier.end {
+      gunbc.live_deploy.instance_release_move.SwitchFailedBeforeRestart { step: _, why: _, restore_failure: back } => back == restored(units: "t-exit.path")
+      _ => false
+    }
+}
+
+fn fixed_at(head: String, admitted: String, digest: String, clean: Bool) -> gunbc.live_deploy.instance_release_move.MoveFixedReading {
+  gunbc.live_deploy.instance_release_move.MoveFixedReading {
+    head: std.optional.Present { value: head }, admitted: std.optional.Present { value: admitted }, digest: std.optional.Present { value: digest }, clean: clean,
+  }
+}
+
+test fn the_fixed_release_is_as_found_only_when_checkout_ref_and_executable_all_stand() -> Bool {
+  let before = fixed_at(head: prior, admitted: prior, digest: held, clean: true)
+  let unread = gunbc.live_deploy.instance_release_move.MoveFixedReading { head: std.optional.Absent, admitted: std.optional.Absent, digest: std.optional.Absent, clean: true }
+  gunbc.live_deploy.instance_release_move.instance_move_fixed_unmoved(before: before, now: before)
+    && !any([
+      fixed_at(head: next, admitted: prior, digest: held, clean: true), fixed_at(head: prior, admitted: next, digest: held, clean: true),
+      fixed_at(head: prior, admitted: prior, digest: other, clean: true), fixed_at(head: prior, admitted: prior, digest: held, clean: false),
+    ], now => gunbc.live_deploy.instance_release_move.instance_move_fixed_unmoved(before: before, now: now))
+    && !gunbc.live_deploy.instance_release_move.instance_move_fixed_unmoved(before: unread, now: unread)
+}
+
+test fn an_unreadable_paused_record_refuses_and_an_absent_one_is_empty() -> Bool {
+  let absent = gunbc.live_deploy.instance_release_move.instance_move_paused_reading_of(path: "/r", entry: extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: "/r", cause: "none" }, content: std.optional.Absent)
+  let unread = gunbc.live_deploy.instance_release_move.instance_move_paused_reading_of(path: "/r", entry: extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: "/r" }, content: std.optional.Absent)
+  let kept = gunbc.live_deploy.instance_release_move.instance_move_paused_reading_of(path: "/r", entry: extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: "/r" }, content: std.optional.Present { value: "a.path\nb.timer\n" })
+  absent == (gunbc.live_deploy.instance_release_move.PausedRecorded { units: [] }) && kept == (gunbc.live_deploy.instance_release_move.PausedRecorded { units: ["a.path", "b.timer"] })
+    && !any(["switch", "confirm", "move"], a => gunbc.live_deploy.instance_release_move.instance_move_paused_refusal(action: a, reading: unread) == std.optional.Absent)
+    && !any(["switch", "confirm", "move"], a => gunbc.live_deploy.instance_release_move.instance_move_paused_refusal(action: a, reading: kept) != std.optional.Absent)
+}
+
+test fn a_restore_keeps_what_an_earlier_attempt_and_the_install_still_owe() -> Bool {
+  let state = gunbc.live_deploy.instance_release_move.MoveSwitchState {
+    prior: ["earlier.path"], record: ["earlier.path", "mine.timer", "installed.timer"], stopped: ["mine.timer"], safety: std.optional.Absent, executed: [],
+  }
+  gunbc.live_deploy.instance_release_move.instance_move_outstanding(state: state) == ["earlier.path", "installed.timer"]
 }
 
 test fn the_paused_record_and_the_checkpoint_stay_one_record_across_attempts() -> Bool {
