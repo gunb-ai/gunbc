@@ -2749,15 +2749,15 @@ fn run_ui_claim(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCo
   run_ui_claim_over(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: world)))
 }
 
-fn ui_ipmi_bindings_dropped(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+fn ui_frame_bindings_of_ui_calls(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
   v2.std.operation_realization.OperationRealization {
     identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
-    bindings: filter(realization.bindings, b => b.at.service != "diagnostic.ipmi.Tool"),
+    bindings: filter(realization.bindings, b => b.at.service == "megarac.Media" || b.at.service == "Filesystem" || b.at.service == "shell.Env" || b.at.service == "shell.Exec"),
   }
 }
 
 fn run_ui_claim_over(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
-  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: ui_ipmi_bindings_dropped(realization: realization)), subject: fn(_scope) { gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_status_asset_observation_wet() })
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: ui_frame_bindings_of_ui_calls(realization: realization)), subject: fn(_scope) { gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_status_asset_observation_wet() })
 }
 
 test fn all_ui_asset_reads_lie_inside_the_unit_hold_of_the_run_that_took_them() -> Bool {
