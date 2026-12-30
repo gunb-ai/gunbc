@@ -33,7 +33,10 @@ type DecodeFigure {
   generated: std.measure.TokenCount
   per_request_median: std.measure.MilliTokensPerSecond
   aggregate: std.measure.MilliTokensPerSecond
+  every_round: std.measure.MilliTokensPerSecond
   together_percent: std.nat.Nat
+  rounds_counted: std.nat.Nat
+  rounds: std.nat.Nat
 }
 
 type ComputeLevel {
@@ -181,12 +184,21 @@ fn rounds_together(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat) -
   if count(kept) == 0 { requests } else { kept }
 }
 
-fn decode_figure(requests: std.types.List<PhaseRequest>) -> DecodeFigure {
+fn decode_rate(requests: std.types.List<PhaseRequest>) -> std.measure.MilliTokensPerSecond {
+  milli_rate(tokens: total(xs: map(requests, q => after_first(q: q))), over: rounds_span(requests: requests, from: q => q.first_token, to: q => q.completed))
+}
+
+fn decode_figure(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat) -> DecodeFigure {
+  let counted = rounds_together(requests: requests, floor: floor)
+  let shared = together_percent(requests: counted)
   DecodeFigure {
-    generated: std.measure.token_count(count: total(xs: map(requests, q => q.generated))),
-    per_request_median: std.measure.milli_tokens_per_second(count: at_percent(values: map(requests, q => std.measure.milli_tokens_per_second_count(r: milli_rate(tokens: after_first(q: q), over: q.completed - q.first_token))), percent: 50)),
-    aggregate: milli_rate(tokens: total(xs: map(requests, q => after_first(q: q))), over: rounds_span(requests: requests, from: q => q.first_token, to: q => q.completed)),
-    together_percent: together_percent(requests: requests),
+    generated: std.measure.token_count(count: total(xs: map(counted, q => q.generated))),
+    per_request_median: std.measure.milli_tokens_per_second(count: at_percent(values: map(counted, q => std.measure.milli_tokens_per_second_count(r: milli_rate(tokens: after_first(q: q), over: q.completed - q.first_token))), percent: 50)),
+    aggregate: decode_rate(requests: counted),
+    every_round: decode_rate(requests: requests),
+    together_percent: shared,
+    rounds_counted: if shared >= floor { count(distinct(xs: map(counted, q => q.round))) } else { 0 },
+    rounds: count(distinct(xs: map(requests, q => q.round))),
   }
 }
 
@@ -224,7 +236,7 @@ fn admit_compute_run(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCe
       cold: cold_read(requests: measured(reads: reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime))),
       levels: map(distinct(xs: map(turns, q => q.active)), n => {
         let own = filter(turns, q => q.active == n)
-        ComputeLevel { active: n, resumed: resumed_read(requests: own), decode: decode_figure(requests: own) }
+        ComputeLevel { active: n, resumed: resumed_read(requests: own), decode: decode_figure(requests: own, floor: 0) }
       }),
     }
   }

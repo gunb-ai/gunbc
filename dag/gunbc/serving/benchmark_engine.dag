@@ -57,13 +57,13 @@ data strata_facts: String = "def facts():\n e=json.loads(get('/metrics'))['engin
 
 data q4_lite_facts: String = "def facts():\n e=json.loads(get('/metrics'))['engine']\n return [e['model'],e['version'],e['max_context'],e.get('parallel','unreported'),e.get('kv','unreported')]\n"
 
-data vllm_reads: String = "def ready():\n get('/health'); return True\ndef gauge(t,n): return sum(float(l.rsplit(' ',1)[1]) for l in t.splitlines() if l.startswith(n+'\{') or l.startswith(n+' '))\ndef busy():\n t=get('/metrics'); return gauge(t,'vllm:num_requests_running')+gauge(t,'vllm:num_requests_waiting')>0\n"
+data vllm_reads: String = "def ready():\n get('/health'); return True\ndef gauge(t,n):\n v=[float(l.rsplit(' ',1)[1]) for l in t.splitlines() if l.startswith(n+'\{') or l.startswith(n+' ')]\n if not v: sys.exit('no gauge '+n)\n return sum(v)\ndef busy():\n t=get('/metrics'); return gauge(t,'vllm:num_requests_running')+gauge(t,'vllm:num_requests_waiting')>0\n"
 
 data vllm_facts: String = "def facts():\n t=get('/metrics'); m=json.loads(get('/v1/models'))['data'][0]\n c=dict(re.findall('([a-z_]+)=.([^,]*).(?:,|$)',re.search('vllm:cache_config_info.(.*).  *[0-9.]+',t).group(1)))\n return [m['root'].split('models--')[-1].replace('/snapshots/','@'),json.loads(get('/version'))['version'],c['kv_cache_size_tokens'],'unreported',c['cache_dtype']]\n"
 
-fn wait_idle(kind: EngineKind) -> String { concat(match empty_cache(kind: kind) { FreshTextMissesCache => "need=12\n", RestartEmptiesCache => "need=3\n" }, idle_loop) }
+fn wait_idle(kind: EngineKind) -> String { concat(match empty_cache(kind: kind) { FreshTextMissesCache => "need=60\n", RestartEmptiesCache => "need=10\n" }, idle_loop) }
 
-data idle_loop: String = "q=0\nfor i in range(240):\n q=0 if busy() else q+1\n if q>=need: print('idle'); sys.exit(0)\n time.sleep(5)\nsys.exit('still busy after 20 minutes')\n"
+data idle_loop: String = "t=None\nfor i in range(240):\n n=time.monotonic()\n if busy(): t=None\n elif t is None: t=n\n elif n-t>=need: print('idle'); sys.exit(0)\n time.sleep(5)\nsys.exit('still busy after 20 minutes')\n"
 
 data wait_ready: String = "for i in range(120):\n try:\n  if ready(): print('loaded'); sys.exit(0)\n except OSError: pass\n time.sleep(5)\nsys.exit('not loaded after 10 minutes')\n"
 
@@ -95,4 +95,12 @@ fn disagreements(declared: EngineConfiguration, reported: String) -> std.types.L
     { at: acc.at + 1, wrong: if got == want || got == "unreported" { acc.wrong } else { concat(acc.wrong, [join([name, " declared ", want, " reported ", got], "")]) } }
   })
   pairs.wrong
+}
+
+fn unreported(reported: String) -> std.types.List<String> {
+  let seen = map(split(s: std.algebra.trim(s: reported), delimiter: "\n"), l => std.algebra.trim(s: l))
+  fold(line_names, init: { at: 0, names: [] as std.types.List<String> }, f: (acc, name) => {
+    let got = match get(xs: seen, index: acc.at) { std.optional.Present { value: v } => v, std.optional.Absent => "" }
+    { at: acc.at + 1, names: if got == "unreported" { concat(acc.names, [name]) } else { acc.names } }
+  }).names
 }
