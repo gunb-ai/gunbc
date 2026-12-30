@@ -5,10 +5,10 @@ fn w_placed(ops: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>
   match test.claim.compute.remote_build_client_witness.w_request() {
     std.optional.Absent => []
     std.optional.Present { value: r } => {
-      let bindings = map(ops, op => gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+      let requests = map(ops, op => gunbc.compute.remote_build.RemoteBuildRequest {
         snapshot: r.snapshot, source: r.source, requirements: r.requirements, operation: op,
-      }))
-      map(gunbc.compute.delivery_demands.placed_bindings(bindings: bindings, seats: seats), b => b.request.operation)
+      })
+      map(gunbc.compute.delivery_demands.placed_bindings(requests: requests, seats: seats), b => b.request.operation)
     }
   }
 }

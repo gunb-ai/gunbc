@@ -68,12 +68,13 @@ test fn three_ready_modules_share_one_source_and_refill_two_seats() -> Bool {
       let original = gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
         snapshot: r.snapshot, source: r.source, requirements: r.requirements, operation: packed,
       })
-      let placed = gunbc.compute.delivery_demands.placed_bindings(bindings: [original], seats: 2)
+      let placed = gunbc.compute.delivery_demands.placed_bindings(requests: [original.request], seats: 2)
       let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
       let plan = gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: placed)
       let ready = v2.std.demand_engine.demand_engine_settle(e: plan, id: original.source, state: v2.std.demand_engine.DemandAvailable { value: "bundle" })
-      gunbc.compute.delivery_demands.placed_bindings(bindings: [original], seats: 1) == [original]
-        && gunbc.compute.delivery_demands.placed_bindings(bindings: placed, seats: 4) == placed
+      count(gunbc.compute.delivery_demands.placed_bindings(requests: [original.request], seats: 0)) == 0
+        && gunbc.compute.delivery_demands.placed_bindings(requests: [original.request], seats: 1) == [original]
+        && gunbc.compute.delivery_demands.placed_bindings(requests: map(placed, b => b.request), seats: 4) == placed
         && map(placed, b => b.request.operation) == map(modules, m => gunbc.compute.remote_build.RemoteRunClaims { modules: [m] })
         && all(placed, b => b.source == original.source && b.request.requirements == r.requirements)
         && plan.ready == [original.source] && count(plan.entry_order) == 4 && count(ready.ready) == 3

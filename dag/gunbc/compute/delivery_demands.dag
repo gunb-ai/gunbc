@@ -29,21 +29,22 @@ fn bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest) -> Deli
   }
 }
 
-fn placed_bindings(bindings: std.types.List<DeliveryBinding>, seats: Int) -> std.types.List<DeliveryBinding> {
-  if seats <= count(bindings) {
-    bindings
+fn placed_bindings(requests: std.types.List<gunbc.compute.remote_build.RemoteBuildRequest>, seats: Int) -> std.types.List<DeliveryBinding> {
+  let placed = if seats <= 0 { [] } else if seats <= count(requests) {
+    requests
   } else {
-    flat_map(bindings, b => match b.request.operation {
+    flat_map(requests, r => match r.operation {
       gunbc.compute.remote_build.RemoteRunClaims { modules } =>
-        if count(modules) < 2 { [b] } else {
-          map(modules, m => bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
-            snapshot: b.request.snapshot, source: b.request.source, requirements: b.request.requirements,
+        if count(modules) < 2 { [r] } else {
+          map(modules, m => gunbc.compute.remote_build.RemoteBuildRequest {
+            snapshot: r.snapshot, source: r.source, requirements: r.requirements,
             operation: gunbc.compute.remote_build.RemoteRunClaims { modules: [m] },
-          }))
+          })
         }
-      _ => [b]
+      _ => [r]
     })
   }
+  map(placed, r => bind_delivery(request: r))
 }
 
 fn delivery_plan<V>(empty: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>) -> v2.std.demand_engine.DemandEngine<V> {
