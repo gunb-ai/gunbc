@@ -577,7 +577,7 @@ fn build_seat_watts_in(fleet: FleetPlan, host: product.host_identity.HostIdentit
       std.optional.Absent => BuildSeatWattsRefused { host: host, cause: "no approved limits of a build seat on this machine" as std.types.NonEmptyStr }
       std.optional.Present { value: l } => {
         let w = seat_watts_of(m: m, seat_threads: std.measure.hardware_thread_count_value(l.cpu))
-        BuildSeatWattsDerived { host: host, likely: w, at_most: w, estimates: concat(["every thread the seat may use is busy at the planned clock" as std.types.NonEmptyStr, gunbc.fleet.power_rule_figures.processor_flat_share.taken_from], processor_conditions(processor: m.processor.processor)) }
+        BuildSeatWattsDerived { host: host, likely: w, at_most: w, estimates: concat(["every thread the seat may use is busy at the planned clock" as std.types.NonEmptyStr, gunbc.fleet.power_rule_figures.processor_flat_share.taken_from], design_power_conditions(processor: m.processor.processor)) }
       }
     }
   }
