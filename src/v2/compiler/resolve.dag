@@ -3506,10 +3506,19 @@ fn resolve_construct_tag_dotted_miss(
 ) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
   match v2.std.symbol_index.symbol_index_absolute_candidates(index: ctx.namespace.symbol_index, qualified_path: path) {
     std.algebra.Empty => v2.compiler.resolve.resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
-    std.algebra.Cons { head: _, tail: _ } =>
-      match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: path) {
-        std.optional.Present { value: _ } => v2.compiler.resolve.resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
-        std.optional.Absent => v2.std.diagnostic.Rejected {
+    std.algebra.Cons { head: candidate, tail: rest } =>
+      if std.algebra.is_empty(xs: rest) {
+        match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: candidate.path) {
+          std.optional.Present { value: _ } => v2.compiler.resolve.resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
+          std.optional.Absent => v2.std.diagnostic.Rejected {
+            diagnostics: v2.std.diagnostic.rejected_with_pending(
+              pending: pending,
+              rejected: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+            )
+          }
+        }
+      } else {
+        v2.std.diagnostic.Rejected {
           diagnostics: v2.std.diagnostic.rejected_with_pending(
             pending: pending,
             rejected: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
