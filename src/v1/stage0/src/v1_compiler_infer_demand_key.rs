@@ -1097,36 +1097,13 @@ pub fn named_roots(scope: Rc<DeclarationScope>) -> Rc<Vec<Rc<SourceDemand>>> {
         crate::v1_compiler_infer::DeclarationScope::ReachableFrom {
             requested: requested,
             ..
-        } => {
-            let roots = Rc::new({
-                let mut __result = Vec::new();
-                for name in requested.iter().cloned() {
-                    __result.push(declaration_demand(
-                        crate::v1_compiler_infer_env::qualified_all_but_last(name.clone()),
-                        crate::v1_std_core::qualified_last_segment(name.clone()),
-                    ));
-                }
-                __result
-            });
-            if {
-                let mut __found = false;
-                for name in requested.iter().cloned() {
-                    if (((v1_rt::starts_with(name.clone(), ".".to_string())
-                        || v1_rt::ends_with(name.clone(), ".".to_string()))
-                        || v1_rt::contains(name.clone(), "..".to_string()))
-                        || !v1_rt::contains(name.clone(), ".".to_string()))
-                    {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
-                Rc::new(vec![])
-            } else {
-                roots
+        } => Rc::new({
+            let mut __result = Vec::new();
+            for declaration in requested.iter().cloned() {
+                __result.push(declared_demand(declaration.clone()));
             }
-        }
+            __result
+        }),
     }
 }
 
