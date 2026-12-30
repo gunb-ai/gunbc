@@ -429,18 +429,14 @@ fn attempt_system_unit_ordinal_field_decode(line: String?) -> AttemptSystemUnitO
   match line {
     std.optional.Absent => AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
     std.optional.Present { value: text } =>
-      if text == "" {
-        AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
-      } else {
-        match parse_int(text: text) {
-          std.optional.Absent => AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is not an integer" }
-          std.optional.Present { value: n } =>
-            if n < 0 {
-              AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is negative" }
-            } else {
-              AttemptSystemUnitOrdinalFieldOk { ordinal: n }
-            }
-        }
+      match parse_int(text: text) {
+        std.optional.Absent => gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is not an integer" }
+        std.optional.Present { value: n } =>
+          if n < 0 {
+            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is negative" }
+          } else {
+            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldOk { ordinal: n }
+          }
       }
   }
 }
@@ -478,20 +474,7 @@ fn attempt_system_unit_start_request_decode(lines: std.types.List<String>) -> At
     std.optional.Present { value: tag } =>
       match attempt_system_unit_start_verb_parse(tag: tag) {
         AttemptSystemUnitStartVerbUnrecognized { tag: unknown } => AttemptSystemUnitStartVerbUnknown { tag: unknown }
-        AttemptSystemUnitStartVerbParsed { verb } =>
-          match lines[6] {
-            std.optional.Present { value: carried_ordinal } =>
-              if carried_ordinal == "" {
-                gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal" }
-              } else {
-                match lines[7] {
-                  std.optional.Present { value: _ } =>
-                    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal" }
-                  std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
-                }
-              }
-            std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
-          }
+        gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbParsed { verb } => gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_fields(verb: verb, lines: lines)
       }
   }
 }
@@ -542,18 +525,26 @@ fn attempt_system_unit_start_request_fields_of(verb: AttemptSystemUnitStartVerb,
                                 match attempt_system_unit_ordinal_field_decode(line: lines[6]) {
                                   AttemptSystemUnitOrdinalFieldMalformed { reason: ord_reason } =>
                                     AttemptSystemUnitStartRequestMalformed { reason: ord_reason }
-                                  AttemptSystemUnitOrdinalFieldOk { ordinal: ordinal } =>
-                                    AttemptSystemUnitStartRequestDecoded {
-                                      verb: verb,
-                                      request: AttemptSystemUnitStartRequest {
-                                        node_id: node_id,
-                                        attempt_key: attempt_key,
-                                        ordinal: ordinal,
-                                        granted: std.measure.kibibyte(count: granted_n),
-                                        inner_argv: words,
-                                        slot_generation: generation_n,
-                                      },
+                                  gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldOk { ordinal: ordinal } => {
+                                    let request = gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
+                                      node_id: node_id,
+                                      attempt_key: attempt_key,
+                                      ordinal: ordinal,
+                                      granted: std.measure.kibibyte(count: granted_n),
+                                      inner_argv: words,
+                                      slot_generation: generation_n,
                                     }
+                                    match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: verb, request: request) {
+                                      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } =>
+                                        gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request isn't written the way the writer writes it" }
+                                      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } =>
+                                        if body == join(lines, "\n") {
+                                          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: verb, request: request }
+                                        } else {
+                                          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request isn't written the way the writer writes it" }
+                                        }
+                                    }
+                                  }
                                 }
                             }
                               }

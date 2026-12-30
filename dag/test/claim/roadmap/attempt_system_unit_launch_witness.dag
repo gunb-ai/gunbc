@@ -391,7 +391,7 @@ test fn a_wide_request_body_naming_a_root_exit_hook_is_malformed() -> Bool {
   ], "\n"), delimiter: "\n")
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: wide) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } =>
-      reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+      reason == "start request granted kibibyte is not an integer"
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
   }
@@ -400,7 +400,7 @@ test fn a_wide_request_body_naming_a_root_exit_hook_is_malformed() -> Bool {
 test fn an_eighth_line_of_text_beyond_the_writers_last_line_is_malformed() -> Bool {
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: ["start-checked", "rn_n1", "k1", "1", "[\"/bin/true\"]", "1", "2", "a stray eighth line"]) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } =>
-      reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+      reason == "start request isn't written the way the writer writes it"
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
   }
@@ -409,12 +409,12 @@ test fn an_eighth_line_of_text_beyond_the_writers_last_line_is_malformed() -> Bo
 test fn a_body_beyond_the_writers_last_line_is_malformed() -> Bool {
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: ["start-checked", "rn_n1", "k1", "1", "[\"/bin/true\"]", "1", "2", "", "echo planted"]) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } =>
-      reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+      reason == "start request isn't written the way the writer writes it"
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
   }
     && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: ["start-checked", "rn_n1", "k1", "1", "[\"/bin/true\"]", "1", "2", ""]) {
-      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } => reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } => reason == "start request isn't written the way the writer writes it"
       gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
       gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
     }
@@ -451,8 +451,63 @@ test fn an_empty_seventh_line_after_the_writers_six_is_malformed() -> Bool {
       let lines = concat(split(s: body, delimiter: "\n"), [""])
       lines.length() == 7
         && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: lines) {
-          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } => reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } => reason == "start request resume ordinal is not an integer"
           gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
+        }
+    }
+  }
+}
+
+test fn a_seventh_line_of_zero_after_the_writers_six_is_malformed() -> Bool {
+  let request = test.claim.roadmap.attempt_system_unit_launch_witness.request_with_argv(argv: ["/bin/true"])
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked, request: request) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } => {
+      let lines = concat(split(s: body, delimiter: "\n"), ["0"])
+      lines.length() == 7
+        && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: lines) {
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } => reason == "start request isn't written the way the writer writes it"
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
+        }
+    }
+  }
+}
+
+test fn a_seventh_line_of_leading_zero_after_the_writers_six_is_malformed() -> Bool {
+  let request = test.claim.roadmap.attempt_system_unit_launch_witness.request_with_argv(argv: ["/bin/true"])
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked, request: request) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } => {
+      let lines = concat(split(s: body, delimiter: "\n"), ["01"])
+      lines.length() == 7
+        && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: lines) {
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } => reason == "start request isn't written the way the writer writes it"
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
+        }
+    }
+  }
+}
+
+test fn a_seventh_line_of_one_after_the_writers_six_decodes_as_ordinal_one() -> Bool {
+  let request = test.claim.roadmap.attempt_system_unit_launch_witness.request_with_argv(argv: ["/bin/true"])
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked, request: request) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } => {
+      let lines = concat(split(s: body, delimiter: "\n"), ["1"])
+      lines.length() == 7
+        && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: lines) {
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: got_verb, request: got } =>
+            test.claim.roadmap.attempt_system_unit_launch_witness.start_verbs_equal(got: got_verb, expected: gunbc.roadmap.attempt_system_unit_launch.StartChecked)
+              && got.ordinal == 1
+              && got.node_id == request.node_id
+              && got.attempt_key == request.attempt_key
+              && std.measure.kibibyte_count(k: got.granted) == std.measure.kibibyte_count(k: request.granted)
+              && got.inner_argv == request.inner_argv
+              && got.slot_generation == request.slot_generation
+          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: _ } => false
           gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
         }
     }
