@@ -84,7 +84,20 @@ type CellStanding
 type SavedCell {
   prompt: std.measure.TokenCount
   width: std.nat.Nat
+  archive: String
   standing: CellStanding
+}
+
+type RawArchive {
+  name: String
+  sha256: String
+}
+
+type FigureSource = NoFigure | Unpublished | InArchive { name: String }
+
+type Figure {
+  standing: CellStanding
+  source: FigureSource
 }
 
 type SavedSetup {
@@ -95,8 +108,7 @@ type SavedSetup {
 
 type BenchmarkResults {
   date: String
-  raw_runs: String
-  raw_runs_sha256: String
+  archives: std.types.List<RawArchive>
   setups: std.types.List<SavedSetup>
 }
 
@@ -106,6 +118,7 @@ type CoverageCell {
   width: std.nat.Nat
   memory: gunbc.serving.setup_memory.MemoryFit
   standing: CellStanding
+  source: FigureSource
 }
 
 data speed_workload_v1: SpeedWorkload = SpeedWorkload {
@@ -305,19 +318,22 @@ fn is_measured(s: CellStanding) -> Bool {
   }
 }
 
-fn saved_standing(saved: std.types.List<SavedCell>, prompt: std.measure.TokenCount, width: std.nat.Nat, otherwise: CellStanding) -> CellStanding {
+fn figure_at(saved: std.types.List<SavedCell>, prompt: std.measure.TokenCount, width: std.nat.Nat, local: CellStanding) -> Figure {
+  let own = Figure { standing: local, source: if is_measured(s: local) { Unpublished } else { NoFigure } }
   match first(filter(saved, c => c.prompt == prompt && c.width == width)) {
-    std.optional.Present { value: c } => if otherwise == CellAwaitsRun { c.standing } else { otherwise }
-    std.optional.Absent => otherwise
+    std.optional.Present { value: c } => if local == CellAwaitsRun { Figure { standing: c.standing, source: InArchive { name: c.archive } } } else { own }
+    std.optional.Absent => own
   }
 }
 
 fn setup_coverage(setup: ServingSetup, workload: SpeedWorkload, saved: std.types.List<SavedCell>, runs: std.types.List<SpeedRun>) -> std.types.List<CoverageCell> {
-  let cells = flat_map(workload.prompts, p => map(workload.widths, w =>
-    CoverageCell { setup: setup, prompt: p, width: w, memory: gunbc.serving.setup_memory.memory_fit(memory: setup.memory, held_tokens: std.measure.token_count(count: context_needed(workload: workload, prompt: p, width: w))), standing: saved_standing(saved: saved, prompt: p, width: w, otherwise: cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: w)) }))
+  let cells = flat_map(workload.prompts, p => map(workload.widths, w => {
+    let figure = figure_at(saved: saved, prompt: p, width: w, local: cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: w))
+    CoverageCell { setup: setup, prompt: p, width: w, memory: gunbc.serving.setup_memory.memory_fit(memory: setup.memory, held_tokens: std.measure.token_count(count: context_needed(workload: workload, prompt: p, width: w))), standing: figure.standing, source: figure.source }
+  }))
   let plan = planned(cells: cells, setup: setup, workload: workload)
   map(cells, c => if c.standing == CellAwaitsRun && !any(plan, p => p.prompt == c.prompt && p.width == c.width) {
-    CoverageCell { setup: c.setup, prompt: c.prompt, width: c.width, memory: c.memory, standing: CellNotNeeded }
+    CoverageCell { setup: c.setup, prompt: c.prompt, width: c.width, memory: c.memory, standing: CellNotNeeded, source: c.source }
   } else { c })
 }
 
@@ -450,7 +466,17 @@ fn excluded_text(c: CoverageCell) -> String {
   join(map(filter(excluded_runs, x => x.setup == c.setup.name && x.prompt == c.prompt && x.width == c.width), x => join([x.reason, ": ", x.path], "")), "; ")
 }
 
-fn results_line(results: BenchmarkResults) -> String { join(["\n\nResults of ", results.date, ". Raw runs: ", results.raw_runs, ", sha256 ", results.raw_runs_sha256, "\n"], "") }
+fn source_text(s: FigureSource) -> String {
+  match s {
+    NoFigure => ""
+    Unpublished => "unpublished"
+    InArchive { name: n } => n
+  }
+}
+
+fn archives_text(results: BenchmarkResults) -> String {
+  join(concat(["\n\nPublished ", results.date, "\n"], map(results.archives, a => join([a.name, " sha256 ", a.sha256, "\n"], ""))), "")
+}
 
 fn standing_columns(s: CellStanding) -> std.types.List<String> {
   let blank = fn(why) { [why, "", "", "", "", "", "", "", "", ""] }
@@ -478,7 +504,7 @@ fn standing_columns(s: CellStanding) -> std.types.List<String> {
 data table_header: std.types.List<String> = [
   "Setup", "Model", "Weights", "KV cache", "Embeddings", "Draft model", "Engine", "Prompt", "Requests",
   "Card MiB", "Reserved", "Weights MiB", "Per-request state", "Draft model MiB", "Working memory", "Conversations need", "Spare", "Weights moved to system memory",
-  "Configuration", "Cold read tok/s", "Cached first token", "New text first token", "First token after another conversation", "Decode each tok/s", "Decode total tok/s", "Decode total over every round", "Rounds counted", "Reply limit", "Decode kept vs shortest prompt", "Drafting", "Watts reading", "Watts decoding", "kWh per 1M tokens read", "kWh per 1M tokens decoded", "Hottest C", "MHz, slowest card", "Power limited, worst card", "Heat limited, worst card", "Discarded attempts",
+  "Configuration", "Cold read tok/s", "Cached first token", "New text first token", "First token after another conversation", "Decode each tok/s", "Decode total tok/s", "Decode total over every round", "Rounds counted", "Reply limit", "Decode kept vs shortest prompt", "Drafting", "Watts reading", "Watts decoding", "kWh per 1M tokens read", "kWh per 1M tokens decoded", "Hottest C", "MHz, slowest card", "Power limited, worst card", "Heat limited, worst card", "Discarded attempts", "Raw data",
 ]
 
 fn table_line(columns: std.types.List<String>) -> String { join(["| ", join(columns, " | "), " |"], "") }
@@ -488,5 +514,5 @@ fn coverage_table(cells: std.types.List<CoverageCell>) -> String {
     c.setup.name as String, c.setup.model as String, precision_text(p: c.setup.precision.weights), precision_text(p: c.setup.precision.kv_cache), precision_text(p: c.setup.precision.embeddings),
     precision_text(p: c.setup.precision.drafter), gunbc.serving.benchmark_engine.engine_label(kind: c.setup.engine), to_string(tokens(t: c.prompt)), to_string(c.width),
   ], concat(memory_columns(s: c.setup, held: std.measure.token_count(count: context_needed(workload: speed_workload_v1, prompt: c.prompt, width: c.width)), fit: c.memory),
-    concat(standing_columns(s: c.standing), concat([kept_text(cells: cells, c: c), draft_text(d: c.setup.drafting, width: c.width)], concat(card_columns(s: c.standing), [excluded_text(c: c)])))))))), "\n")
+    concat(standing_columns(s: c.standing), concat([kept_text(cells: cells, c: c), draft_text(d: c.setup.drafting, width: c.width)], concat(card_columns(s: c.standing), [excluded_text(c: c), source_text(s: c.source)])))))))), "\n")
 }

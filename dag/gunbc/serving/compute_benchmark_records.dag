@@ -28,8 +28,12 @@ fn record_path(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, run
   join(["target/compute-run-", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), if run.output == gunbc.serving.compute_benchmark_coverage.speed_workload_v1.output { "" } else { concat("-o", number(t: run.output)) }, ".jsonl"], "")
 }
 
-fn setup_receipt(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String {
-  join(concat(gunbc.serving.benchmark_engine.configuration_lines(c: setup.configuration), [concat("watts ", join(map(setup.power_limits, w => to_string(w)), " ")), "workload speed-v1", ""]), "\n")
+fn workload_text(w: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
+  join(["workload new text ", number(t: w.new_text), ", replies ", number(t: w.output), " or ", number(t: w.long_output), ", rounds ", to_string(w.rounds_per_width), ", overlap floor ", to_string(w.together_floor), ", prompt band ", to_string(std.measure.permille_count(p: w.prompt_band))], "")
+}
+
+fn setup_receipt(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
+  join(concat(gunbc.serving.benchmark_engine.configuration_lines(c: setup.configuration), [concat("watts ", join(map(setup.power_limits, w => to_string(w)), " ")), workload_text(w: workload), ""]), "\n")
 }
 
 fn receipt_path(path: String) -> String { concat(path, ".setup.txt") }
@@ -161,11 +165,11 @@ data read_live: String = "evidence read live, declared only:"
 
 fn evidence_line(facts: String) -> String { join(concat([read_live], map(gunbc.serving.benchmark_engine.unreported(reported: facts), n => concat(" ", n))), "") }
 
-fn receipt_with(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, evidence: String) -> String { join([setup_receipt(setup: setup), evidence, "\n"], "") }
+fn receipt_with(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, evidence: String) -> String { join([setup_receipt(setup: setup, workload: workload), evidence, "\n"], "") }
 
-fn admitted_evidence(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, receipt: String) -> gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence? {
+fn admitted_evidence(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, receipt: String) -> gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence? {
   let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"]] as std.types.List<std.types.List<String>>, names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
-  first(filter(possible, e => receipt == receipt_with(setup: setup, evidence: match e {
+  first(filter(possible, e => receipt == receipt_with(setup: setup, workload: workload, evidence: match e {
     gunbc.serving.compute_benchmark_coverage.WrittenAfterwards => ""
     gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names } => join(concat([read_live], map(names, n => concat(" ", n))), "")
   })))
@@ -175,10 +179,10 @@ fn replies_match(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchR
   all(filter(requests, r => r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), r => r.max_tokens == output)
 }
 
-fn read_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, saved: SavedRun) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+fn read_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, saved: SavedRun) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path(path: saved.path))
   if !receipt.success { [] } else {
-    match admitted_evidence(setup: setup, receipt: receipt.content) {
+    match admitted_evidence(setup: setup, workload: workload, receipt: receipt.content) {
       std.optional.Absent => []
       std.optional.Present { value: evidence } => match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: saved.path).content) {
         extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
@@ -189,7 +193,7 @@ fn read_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, saved:
 }
 
 fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
-  flat_map(workload.prompts, p => flat_map(workload.widths, w => flat_map([workload.long_output, workload.output], o => read_run(setup: setup, saved: SavedRun { path: record_path(setup: setup, run: OwedRun { prompt: p, width: w, returns_after_another: false, output: o, why: NothingSaved }), output: o }))))
+  flat_map(workload.prompts, p => flat_map(workload.widths, w => flat_map([workload.long_output, workload.output], o => read_run(setup: setup, workload: workload, saved: SavedRun { path: record_path(setup: setup, run: OwedRun { prompt: p, width: w, returns_after_another: false, output: o, why: NothingSaved }), output: o }))))
 }
 
 fn needs_longer_replies(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, c: gunbc.serving.compute_benchmark_coverage.CoverageCell, decode: gunbc.serving.compute_benchmark.DecodeFigure, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> Bool {

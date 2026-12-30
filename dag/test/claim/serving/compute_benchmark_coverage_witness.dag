@@ -105,8 +105,7 @@ fn replied(prompt: std.nat.Nat, width: std.nat.Nat, rate: std.nat.Nat, output: s
       output: std.measure.token_count(count: output), evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards,
       cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: t, rate: r, first_token_median: m, first_token_p95: m }, cached: read, resumed: read,
       decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: t, per_request_median: r, aggregate: r, every_round: r, together_percent: 100, rounds_counted: 1, rounds: 1 }, returned: std.optional.Absent, card: std.optional.Absent,
-    },
-  }
+    }, source: gunbc.serving.compute_benchmark_coverage.NoFigure }
 }
 
 fn plans_middle(short: std.nat.Nat, long: std.nat.Nat) -> Bool {
@@ -128,28 +127,70 @@ fn srv4_at(limit: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.Servi
 }
 
 test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
-  let receipt = gunbc.serving.compute_benchmark_records.receipt_with(setup: srv4_at(limit: 30), evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: "m\nv\n1\nunreported\nk"))
-  gunbc.serving.compute_benchmark_records.admitted_evidence(setup: srv4_at(limit: 30), receipt: receipt) == std.optional.Present { value: gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: ["seats"] } }
-    && gunbc.serving.compute_benchmark_records.admitted_evidence(setup: srv4_at(limit: 40), receipt: receipt) == std.optional.Absent
-    && gunbc.serving.compute_benchmark_records.admitted_evidence(setup: srv4_at(limit: 30), receipt: "being replaced\n") == std.optional.Absent
+  let receipt = gunbc.serving.compute_benchmark_records.receipt_with(setup: srv4_at(limit: 30), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: "m\nv\n1\nunreported\nk"))
+  gunbc.serving.compute_benchmark_records.admitted_evidence(setup: srv4_at(limit: 30), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, receipt: receipt) == std.optional.Present { value: gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: ["seats"] } }
+    && gunbc.serving.compute_benchmark_records.admitted_evidence(setup: srv4_at(limit: 40), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, receipt: receipt) == std.optional.Absent
+    && gunbc.serving.compute_benchmark_records.admitted_evidence(setup: srv4_at(limit: 30), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, receipt: "being replaced\n") == std.optional.Absent
 }
 
 test fn a_changed_setup_no_longer_owns_its_published_results() -> Bool {
-  let owned = fn(limit) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261230.results, setup: srv4_at(limit: limit))) }
+  let owned = fn(limit) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261230.results, setup: srv4_at(limit: limit), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1)) }
   owned(30) > 0 && owned(40) == 0
 }
 
-test fn a_new_run_replaces_the_published_figure() -> Bool {
-  let old = gunbc.serving.compute_benchmark_results.cell(prompt: 6300, width: 1, reply_limit: 512, evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards, cold: gunbc.serving.compute_benchmark_results.cold_only_at(active: 4), cached: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), resumed: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), decode: gunbc.serving.compute_benchmark_results.decode(generated: 1, each: 1, together: 1, every_round: 1, overlap: 100, counted: 1, rounds: 1), returned: std.optional.Absent, card: std.optional.Absent)
-  let p = std.measure.token_count(count: 6300)
-  gunbc.serving.compute_benchmark_coverage.saved_standing(saved: [old], prompt: p, width: 1, otherwise: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun) == old.standing
-    && gunbc.serving.compute_benchmark_coverage.saved_standing(saved: [old], prompt: p, width: 1, otherwise: gunbc.serving.compute_benchmark_coverage.CellOutOfService) == gunbc.serving.compute_benchmark_coverage.CellOutOfService
+test fn a_changed_workload_no_longer_owns_its_published_results() -> Bool {
+  let w = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let changed = fn(new_text, floor) { gunbc.serving.compute_benchmark_coverage.SpeedWorkload { prompts: w.prompts, middle: w.middle, prompt_band: w.prompt_band, widths: w.widths, new_text: std.measure.token_count(count: new_text), output: w.output, long_output: w.long_output, together_floor: floor, rounds_per_width: w.rounds_per_width } }
+  let owned = fn(workload) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261230.results, setup: srv4_at(limit: 30), workload: workload)) }
+  owned(changed(2000, 50)) > 0 && owned(changed(4000, 50)) == 0 && owned(changed(2000, 60)) == 0
+}
+
+fn two_rates(archive: String, rate: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.SavedCell {
+  gunbc.serving.compute_benchmark_results.cell(archive: archive, prompt: 6300, width: 1, reply_limit: 512, evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards, cold: gunbc.serving.compute_benchmark_results.cold_only_at(active: 4), cached: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), resumed: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), decode: gunbc.serving.compute_benchmark_results.decode(generated: 1, each: rate, together: rate, every_round: rate, overlap: 100, counted: 1, rounds: 1), returned: std.optional.Absent, card: std.optional.Absent)
+}
+
+test fn a_new_run_replaces_the_published_figure_and_says_it_is_unpublished() -> Bool {
+  let old = two_rates(archive: "old.tgz", rate: 1000)
+  let new = two_rates(archive: "none", rate: 2000)
+  let at = fn(local) { gunbc.serving.compute_benchmark_coverage.figure_at(saved: [old], prompt: std.measure.token_count(count: 6300), width: 1, local: local) }
+  old.standing != new.standing
+    && at(new.standing) == gunbc.serving.compute_benchmark_coverage.Figure { standing: new.standing, source: gunbc.serving.compute_benchmark_coverage.Unpublished }
+    && at(gunbc.serving.compute_benchmark_coverage.CellAwaitsRun) == gunbc.serving.compute_benchmark_coverage.Figure { standing: old.standing, source: gunbc.serving.compute_benchmark_coverage.InArchive { name: "old.tgz" } }
+    && at(gunbc.serving.compute_benchmark_coverage.CellOutOfService) == gunbc.serving.compute_benchmark_coverage.Figure { standing: gunbc.serving.compute_benchmark_coverage.CellOutOfService, source: gunbc.serving.compute_benchmark_coverage.NoFigure }
+}
+
+fn sourced(prompt: std.nat.Nat, source: gunbc.serving.compute_benchmark_coverage.FigureSource) -> gunbc.serving.compute_benchmark_coverage.CoverageCell {
+  let c = cell(prompt: prompt, width: 1, rate: 1000)
+  gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: c.setup, prompt: c.prompt, width: c.width, memory: c.memory, standing: c.standing, source: source }
+}
+
+fn published_next(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, name: String) -> String {
+  let previous = gunbc.serving.compute_benchmark_coverage.BenchmarkResults { date: "1", archives: [gunbc.serving.compute_benchmark_coverage.RawArchive { name: "old.tgz", sha256: "aa" }], setups: [] }
+  match gunbc.serving.compute_benchmark_results.next_results(previous: previous, date: "2", setups: [gunbc.serving.compute_benchmark_coverage.srv3_ada], workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, cells: cells, added: gunbc.serving.compute_benchmark_coverage.RawArchive { name: name, sha256: "bb" }) {
+    std.optional.Present { value: text } => text
+    std.optional.Absent => "refused"
+  }
+}
+
+test fn publishing_keeps_each_figure_with_its_own_archive() -> Bool {
+  let kept = sourced(prompt: 6300, source: gunbc.serving.compute_benchmark_coverage.InArchive { name: "old.tgz" })
+  let new = sourced(prompt: 47000, source: gunbc.serving.compute_benchmark_coverage.Unpublished)
+  let both = published_next(cells: [kept, new], name: "new.tgz")
+  let only_old = published_next(cells: [kept], name: "new.tgz")
+  all(["name: \"old.tgz\", sha256: \"aa\"", "name: \"new.tgz\", sha256: \"bb\"", "archive: \"old.tgz\", prompt: 6300", "archive: \"new.tgz\", prompt: 47000"], w => string_contains(s: both, pattern: w))
+    && string_contains(s: only_old, pattern: "old.tgz") && !string_contains(s: only_old, pattern: "new.tgz")
+    && published_next(cells: [kept, new], name: "old.tgz") == "refused"
+}
+
+test fn every_published_figure_names_a_listed_archive() -> Bool {
+  let r = gunbc.serving.compute_benchmark_20261230.results
+  count(r.setups) > 0 && all(r.setups, s => all(s.cells, c => any(r.archives, a => a.name == c.archive)))
 }
 
 test fn a_published_cell_is_written_with_every_figure() -> Bool {
   let runs = saved_run(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, limit: 512, requests: rows(prompt: 6300, cold: 1, active: 1, limit: 512))
-  let c = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: std.measure.token_count(count: 6300), width: 1, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: standing(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, runs: runs, prompt: 6300, width: 1) }
-  let text = join(gunbc.serving.compute_benchmark_results.cell_source(c: c), "")
+  let c = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: std.measure.token_count(count: 6300), width: 1, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: standing(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, runs: runs, prompt: 6300, width: 1), source: gunbc.serving.compute_benchmark_coverage.NoFigure }
+  let text = join(gunbc.serving.compute_benchmark_results.cell_source(c: c, added: "a.tgz"), "")
   all(["prompt: 6300, width: 1, reply_limit: 512", "cold(requests: 1, prompt: 6300, rate: 630000, first_token: 10000000, slowest: 10000000)", "decode(generated: 1024, each: 63875, together: 63875, every_round: 63875, overlap: 100, counted: 2, rounds: 2)", "returned: std.optional.Absent"], w => string_contains(s: text, pattern: w))
 }
 
@@ -194,7 +235,7 @@ test fn decode_kept_reads_every_round() -> Bool {
   let long = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: base.setup, prompt: std.measure.token_count(count: 100400), width: 4, memory: base.memory, standing: match base.standing {
     gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: s, decode: _, returned: b, card: x } => gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: s, decode: d, returned: b, card: x }
     _ => base.standing
-  } }
+  }, source: gunbc.serving.compute_benchmark_coverage.NoFigure }
   gunbc.serving.compute_benchmark_coverage.kept_text(cells: [base, long], c: long) == "50%"
 }
 
@@ -206,8 +247,7 @@ test fn a_short_prompt_is_repeated_at_the_reply_limit_of_its_long_one() -> Bool 
 test fn a_discarded_attempt_is_kept_and_named_in_its_row() -> Bool {
   let x = gunbc.serving.compute_benchmark_coverage.excluded_runs
   count(x) > 0 && all(x, r => r.reason != "") && gunbc.serving.compute_benchmark_coverage.excluded_text(c: gunbc.serving.compute_benchmark_coverage.CoverageCell {
-    setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, prompt: std.measure.token_count(count: 6300), width: 4, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun,
-  }) != ""
+    setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, prompt: std.measure.token_count(count: 6300), width: 4, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun, source: gunbc.serving.compute_benchmark_coverage.NoFigure }) != ""
 }
 
 test fn a_saved_run_must_have_asked_for_its_declared_reply_limit() -> Bool {
@@ -223,13 +263,13 @@ test fn a_run_that_lost_a_request_is_owed_again() -> Bool {
   let short = filter(whole, r => !(r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm && r.round == 1 && r.session == 0))
   let runs = gunbc.serving.compute_benchmark_records.split_run(setup: setup, path: "none", output: workload.long_output, evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards, requests: short)
   let p = std.measure.token_count(count: 6300)
-  let c = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: setup, prompt: p, width: 4, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: gunbc.serving.compute_benchmark_coverage.cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: 4) }
+  let c = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: setup, prompt: p, width: 4, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: gunbc.serving.compute_benchmark_coverage.cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: 4), source: gunbc.serving.compute_benchmark_coverage.NoFigure }
   count(short) + 1 == count(whole) && map(gunbc.serving.compute_benchmark_records.owed_runs(cells: [c], workload: workload), r => join([gunbc.serving.compute_benchmark_records.reason_text(why: r.why), " ", gunbc.serving.compute_benchmark_records.number(t: r.output)], "")) == ["saved run refused 2048"]
 }
 
 test fn a_missing_long_run_is_not_a_missing_resume_probe() -> Bool {
   let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
   let measured = cell(prompt: 100400, width: 1, rate: 100000)
-  let gone = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: measured.setup, prompt: measured.prompt, width: 1, memory: measured.memory, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun }
+  let gone = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: measured.setup, prompt: measured.prompt, width: 1, memory: measured.memory, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun, source: gunbc.serving.compute_benchmark_coverage.NoFigure }
   map([measured, gone], c => map(gunbc.serving.compute_benchmark_records.owed_runs(cells: [c], workload: workload), r => r.why)) == [[gunbc.serving.compute_benchmark_records.ResumeProbeMissing], [gunbc.serving.compute_benchmark_records.NothingSaved]]
 }

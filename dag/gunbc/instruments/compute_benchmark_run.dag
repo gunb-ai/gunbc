@@ -300,7 +300,7 @@ fn measure(act: fn(Step) -> Outcome, b: Bench, workload: gunbc.serving.compute_b
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
         Done { output: facts } => match fetch_all(act: act, b: b, remote: remote, local: local) {
           FetchStopped { step: s, reason: r } => Stopped { step: s, reason: r }
-          AllFetched { files: files } => publish(files: publication(files: files, local: local, receipt: gunbc.serving.compute_benchmark_records.receipt_with(setup: b.setup, evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: facts))))
+          AllFetched { files: files } => publish(files: publication(files: files, local: local, receipt: gunbc.serving.compute_benchmark_records.receipt_with(setup: b.setup, workload: workload, evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: facts))))
         }
       }
     }
@@ -465,11 +465,23 @@ fn check_setup(setup: String) -> std.process.ProcessExit {
 
 fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: act => restore(act: act, b: b))) }
 
-fn table() -> std.process.ProcessExit {
-  exit_of(o: save(path: "target/compute-benchmark.md", content: concat(gunbc.serving.compute_benchmark_coverage.coverage_table(cells: flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => cells_of(setup: s))), gunbc.serving.compute_benchmark_coverage.results_line(results: latest))))
+fn published_cells() -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
+  flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.compute_benchmark_results.covered(results: latest, setup: s, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: []))
 }
 
+fn working_cells() -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> { flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => cells_of(setup: s)) }
+
+fn save_table(path: String, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.process.ProcessExit {
+  exit_of(o: save(path: path, content: concat(gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells), gunbc.serving.compute_benchmark_coverage.archives_text(results: latest))))
+}
+
+fn table() -> std.process.ProcessExit { save_table(path: "target/compute-benchmark.md", cells: published_cells()) }
+
+fn working_table() -> std.process.ProcessExit { save_table(path: "target/compute-benchmark-working.md", cells: working_cells()) }
+
 fn publish_results(date: String, raw_runs: String, sha256: String) -> std.process.ProcessExit {
-  let setups = map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.compute_benchmark_results.setup_source(setup: s, cells: cells_of(setup: s)))
-  exit_of(o: save(path: join(["dag/gunbc/serving/compute_benchmark_", date, ".dag"], ""), content: gunbc.serving.compute_benchmark_results.results_source(date: date, raw_runs: raw_runs, sha256: sha256, setups: setups)))
+  match gunbc.serving.compute_benchmark_results.next_results(previous: latest, date: date, setups: gunbc.serving.compute_benchmark_coverage.fleet_setups, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, cells: working_cells(), added: gunbc.serving.compute_benchmark_coverage.RawArchive { name: raw_runs, sha256: sha256 }) {
+    std.optional.Absent => std.process.exit_failure(reason: "new runs need their own archive; this one is already published")
+    std.optional.Present { value: text } => exit_of(o: save(path: join(["dag/gunbc/serving/compute_benchmark_", date, ".dag"], ""), content: text))
+  }
 }
