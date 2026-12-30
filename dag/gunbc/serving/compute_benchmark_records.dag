@@ -25,7 +25,7 @@ fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String 
 fn number(t: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: t)) }
 
 fn record_path(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, run: OwedRun) -> String {
-  join(["target/compute-run-", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), if run.output == gunbc.serving.compute_benchmark_coverage.speed_workload_v1.output { "" } else { concat("-o", number(t: run.output)) }, ".jsonl"], "")
+  join(["target/compute-run-", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), "-o", number(t: run.output), ".jsonl"], "")
 }
 
 fn workload_text(w: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
@@ -130,26 +130,26 @@ fn card_readings(dmon: String, heat: String, cards_expected: std.nat.Nat, readin
   }
 }
 
-fn counted_rounds(requests: std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest> {
+fn counted_rounds(requests: std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, floor: std.nat.Nat) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest> {
   if count(gunbc.serving.compute_benchmark.distinct(xs: map(requests, q => q.active))) == 1 {
-    gunbc.serving.compute_benchmark.rounds_together(requests: requests, floor: gunbc.serving.compute_benchmark_coverage.speed_workload_v1.together_floor)
+    gunbc.serving.compute_benchmark.rounds_together(requests: requests, floor: floor)
   } else { [] }
 }
 
-fn read_card(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, path: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
+fn read_card(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
   let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".gpu.txt"))
   let heat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".heat.txt"))
   if file.success { card_readings(dmon: file.content, heat: if heat.success { heat.content } else { "" }, cards_expected: count(setup.power_limits),
     reading_windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, keep: qs => qs, from: q => q.started, to: q => q.first_token),
-    decoding_windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => counted_rounds(requests: qs), from: q => q.first_token, to: q => q.completed)) } else { std.optional.Absent }
+    decoding_windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => counted_rounds(requests: qs, floor: workload.together_floor), from: q => q.first_token, to: q => q.completed)) } else { std.optional.Absent }
 }
 
-fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
   let is_prime = fn(r) { r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhasePrime }
   let second = map(filter(requests, r => is_prime(r) && r.round > 0), r => r.round)
   let last = gunbc.serving.compute_benchmark.total(xs: map(requests, r => r.round)) + 1
   let cut = gunbc.serving.compute_benchmark.at_percent(values: concat(second, [last]), percent: 0)
-  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, card: read_card(setup: setup, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
+  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
   let before = filter(requests, r => r.round < cut)
   let deltas = gunbc.serving.compute_benchmark.distinct(xs: map(filter(before, r => !is_prime(r)), r => std.measure.token_count_value(t: r.delta_tokens)))
   let main = map(deltas, d => own(filter(before, r => is_prime(r) || std.measure.token_count_value(t: r.delta_tokens) == d), false))
@@ -186,7 +186,7 @@ fn read_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, worklo
       std.optional.Absent => []
       std.optional.Present { value: evidence } => match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: saved.path).content) {
         extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
-        extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => if !replies_match(requests: rs, output: saved.output) { [] } else { split_run(setup: setup, path: saved.path, output: saved.output, evidence: evidence, requests: rs) }
+        extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => if !replies_match(requests: rs, output: saved.output) { [] } else { split_run(setup: setup, workload: workload, path: saved.path, output: saved.output, evidence: evidence, requests: rs) }
       }
     }
   }

@@ -321,7 +321,7 @@ fn is_measured(s: CellStanding) -> Bool {
 fn figure_at(saved: std.types.List<SavedCell>, prompt: std.measure.TokenCount, width: std.nat.Nat, local: CellStanding) -> Figure {
   let own = Figure { standing: local, source: if is_measured(s: local) { Unpublished } else { NoFigure } }
   match first(filter(saved, c => c.prompt == prompt && c.width == width)) {
-    std.optional.Present { value: c } => if local == CellAwaitsRun { Figure { standing: c.standing, source: InArchive { name: c.archive } } } else { own }
+    std.optional.Present { value: c } => if local == CellAwaitsRun || local == c.standing { Figure { standing: c.standing, source: InArchive { name: c.archive } } } else { own }
     std.optional.Absent => own
   }
 }
@@ -509,10 +509,10 @@ data table_header: std.types.List<String> = [
 
 fn table_line(columns: std.types.List<String>) -> String { join(["| ", join(columns, " | "), " |"], "") }
 
-fn coverage_table(cells: std.types.List<CoverageCell>) -> String {
+fn coverage_table(cells: std.types.List<CoverageCell>, workload: SpeedWorkload) -> String {
   join(concat([table_line(columns: table_header), table_line(columns: map(table_header, h => "---"))], map(cells, c => table_line(columns: concat([
     c.setup.name as String, c.setup.model as String, precision_text(p: c.setup.precision.weights), precision_text(p: c.setup.precision.kv_cache), precision_text(p: c.setup.precision.embeddings),
     precision_text(p: c.setup.precision.drafter), gunbc.serving.benchmark_engine.engine_label(kind: c.setup.engine), to_string(tokens(t: c.prompt)), to_string(c.width),
-  ], concat(memory_columns(s: c.setup, held: std.measure.token_count(count: context_needed(workload: speed_workload_v1, prompt: c.prompt, width: c.width)), fit: c.memory),
+  ], concat(memory_columns(s: c.setup, held: std.measure.token_count(count: context_needed(workload: workload, prompt: c.prompt, width: c.width)), fit: c.memory),
     concat(standing_columns(s: c.standing), concat([kept_text(cells: cells, c: c), draft_text(d: c.setup.drafting, width: c.width)], concat(card_columns(s: c.standing), [excluded_text(c: c), source_text(s: c.source)])))))))), "\n")
 }
