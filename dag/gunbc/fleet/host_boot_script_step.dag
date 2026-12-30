@@ -5,7 +5,13 @@ type FileStanding
   = FileAsWanted { written: Bool }
   | FileNotSettled { cause: String }
 
+type BootFilesStanding
+  = BootFilesInPlace
+  | BootFilesDiffer { what: String }
+  | BootFilesNotRead { cause: String }
+
 type BootScriptLegs {
+  standing: fn() -> BootFilesStanding
   write_script: fn() -> FileStanding
   write_unit: fn() -> FileStanding
   reload_manager: fn() -> gunbc.host_command_binding.HostLeg
@@ -20,7 +26,7 @@ fn leg_stop(stage: String, leg: gunbc.host_command_binding.HostLeg) -> StepStop?
     gunbc.host_command_binding.LegNotDispatched { reason: r } => std.optional.Present { value: StepStop { stage: stage, cause: concat("never sent: ", r), may_have_run: false, script_written: true } }
     gunbc.host_command_binding.LegUnanswered { cause: c } => std.optional.Present { value: StepStop { stage: stage, cause: concat("sent, but no answer came back, so it may have run: ", c), may_have_run: true, script_written: true } }
     gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
-      if x == 0 { none } else { std.optional.Present { value: StepStop { stage: stage, cause: join(["exited ", to_string(x), ": ", o, " ", e], ""), may_have_run: false, script_written: true } } }
+      if x == 0 { none } else { std.optional.Present { value: StepStop { stage: stage, cause: join(["exited ", to_string(x), ", so it ran and may have changed something: ", o, " ", e], ""), may_have_run: true, script_written: true } } }
   }
 }
 
@@ -80,6 +86,31 @@ fn boot_unit_file(subject: std.types.NonEmptyStr, path: std.types.NonEmptyStr, u
   }
 }
 
+fn planned_file_standing(planned: gunbc.runner.runner_host_file_converge.FleetHostFilePlanned) -> BootFilesStanding {
+  match planned.action {
+    gunbc.runner.runner_host_file_converge.HostFileLeaveInPlace => BootFilesInPlace
+    gunbc.runner.runner_host_file_converge.HostFileWrite => BootFilesDiffer { what: concat(planned.file.path as String, " differs") }
+    gunbc.runner.runner_host_file_converge.HostFileActionRefused { reason: r } => BootFilesNotRead { cause: join([planned.file.path as String, ": ", r], "") }
+  }
+}
+
+fn enabled_standing(unit: std.types.NonEmptyStr, leg: gunbc.host_command_binding.HostLeg) -> BootFilesStanding {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => BootFilesNotRead { cause: join([unit as String, ": never sent: ", r], "") }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => BootFilesNotRead { cause: join([unit as String, ": no answer: ", c], "") }
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: _ } =>
+      if x == 0 && std.algebra.trim(s: o) == "enabled" { BootFilesInPlace } else { BootFilesDiffer { what: concat(unit as String, " is not enabled") } }
+  }
+}
+
+fn standing_together(standings: std.types.List<BootFilesStanding>) -> BootFilesStanding {
+  let unread = flat_map(standings, s => match s { BootFilesNotRead { cause: c } => [c]  _ => [] as std.types.List<String> })
+  let differing = flat_map(standings, s => match s { BootFilesDiffer { what: w } => [w]  _ => [] as std.types.List<String> })
+  if unread.length() > 0 { BootFilesNotRead { cause: join(unread, "; ") } }
+  else if differing.length() > 0 { BootFilesDiffer { what: join(differing, "; ") } }
+  else { BootFilesInPlace }
+}
+
 type HostReach
   = HostReached { subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext }
   | HostNotReached { stage: String, cause: String }
@@ -121,6 +152,11 @@ fn install(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject,
 
 fn boot_script_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, files: BootScriptFiles) -> BootScriptLegs {
   BootScriptLegs {
+    standing: fn() { standing_together(standings: [
+      planned_file_standing(planned: gunbc.runner.runner_host_file_converge.plan_fleet_host_file(subject: subject, context: context, file: files.script)),
+      planned_file_standing(planned: gunbc.runner.runner_host_file_converge.plan_fleet_host_file(subject: subject, context: context, file: files.unit)),
+      enabled_standing(unit: files.unit_name, leg: elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: files.unit_name))),
+    ]) },
     write_script: fn() { install(subject: subject, context: context, file: files.script) },
     write_unit: fn() { install(subject: subject, context: context, file: files.unit) },
     reload_manager: fn() { elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()) },
@@ -131,19 +167,24 @@ fn boot_script_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFil
 
 type HostStepReport { holds: Bool, text: String }
 
+fn dispatched_subject() -> String {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => v
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => ""
+  }
+}
+
 fn step_exit(name: String, receipt_path: String, run: fn(product.host_identity.HostIdentity) -> HostStepReport) -> std.process.ProcessExit {
-  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read() {
-    gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => std.process.exit_failure(reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why))
-    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: raw } => match gunbc.hostname_allocation.registered_host_handle(raw: raw) {
-      std.optional.Absent => std.process.exit_failure(reason: concat(name, ": the dispatch must name a registered machine"))
-      std.optional.Present { value: host } => {
-        let report = run(host)
-        let body = join([name, " host=", raw, " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n", report.text, "\n"], "")
-        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: body)
-        if !w.success { std.process.exit_failure(reason: join([name, ": the receipt could not be written: ", w.error, "\n", body], "")) }
-        else if report.holds { std.process.ExitSuccess }
-        else { std.process.exit_failure(reason: body) }
-      }
+  let raw = dispatched_subject()
+  match gunbc.hostname_allocation.registered_host_handle(raw: raw) {
+    std.optional.Absent => std.process.exit_failure(reason: concat(name, ": subject_host must name a registered machine"))
+    std.optional.Present { value: host } => {
+      let report = run(host)
+      let body = join([name, " host=", raw, " probed_at=", gunbc.clock_read.probed_at_word(reading: gunbc.clock_read.clock_now_probed_at()) as String, "\n", report.text, "\n"], "")
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: body)
+      if !w.success { std.process.exit_failure(reason: join([name, ": the receipt could not be written: ", w.error, "\n", body], "")) }
+      else if report.holds { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: body) }
     }
   }
 }

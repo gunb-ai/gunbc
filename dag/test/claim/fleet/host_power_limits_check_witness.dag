@@ -51,7 +51,7 @@ fn red_card() -> gunbc.fleet.card_limit_reading.ExpectedCard {
 
 fn expecting(cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>) -> gunbc.fleet.host_power_limits_check.ExpectedLimits {
   gunbc.fleet.host_power_limits_check.ExpectedLimits {
-    clock: gunbc.fleet.host_power_limits_check.ClockShouldBe { clock: std.measure.hertz(count: 1500000000), boost: gunbc.fleet.power_rule_parts.BoostSwitchedOff, notes: [] },
+    clock: gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: std.measure.hertz(count: 1500000000), boost: gunbc.fleet.power_rule_parts.BoostSwitchedOff, notes: [] },
     cards: cards,
     plan: ["what the plan says" as String],
     clock_unit: clock_unit,
@@ -101,7 +101,7 @@ test fn a_card_that_does_not_answer_fails() -> Bool {
   fails_saying(c: checked(nvidia_rows: concat("GPU-green, 00000000:C1:00.0, [Unknown Error]\n", slot_row), amd: red_line), words: "NOT READ: card green: the card did not answer; nvidia-smi printed [Unknown Error]")
     && fails_saying(
       c: gunbc.fleet.host_power_limits_check.check_limits(expected: expecting(cards: all_cards()), legs: legs(nvidia: broken, amd: red_line, khz: "1500000", last_boot: first_boot)),
-      words: "NOT READ: card green: the card did not answer; the read exited 15: GPU is lost",
+      words: "NOT READ: card green: the read did not end well, so none of its answers counts: the read exited 15: GPU is lost",
     )
 }
 
@@ -221,4 +221,22 @@ test fn the_check_prints_what_the_plan_says_of_the_machine() -> Bool {
 
 test fn peaks_nobody_read_stop_nothing() -> Bool {
   gunbc.fleet.peak_text.peaks_line(peaks: product.peak_power.MachinePeaks { moments: [], estimated: ["a", "b"], standing: product.peak_power.PeakNotKnown { cards: ["a", "b"] } }) == "short peaks not known for a, b; no processor clock goes up; nothing is stopped"
+}
+
+test fn the_check_and_the_step_aim_at_the_same_clock() -> Bool {
+  let point = test.fixture.power_machine.point_of(parts: test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [], supply: 1000))
+  let record = std.optional.Present { value: std.measure.hertz(count: 2400000000) }
+  let expected = gunbc.fleet.host_power_limits_check.ExpectedLimits { clock: gunbc.fleet.cpu_clock_cap_converge.effective_clock(point: point, on_record: record), cards: [], plan: [], clock_unit: clock_unit, card_units: [] }
+  let at = khz => gunbc.fleet.host_power_limits_check.check_limits(expected: expected, legs: legs(nvidia: answered(stdout: ""), amd: "", khz: khz, last_boot: first_boot))
+  gunbc.fleet.host_power_limits_check.check_passes(c: at("2000000"))
+    && fails_saying(c: at("2400000"), words: "WRONG: CPU clock: stands at 2 policies at 2400 MHz, boost off, should be 2000 MHz")
+}
+
+test fn two_answers_for_one_card_or_an_answer_from_a_failed_read_are_not_a_reading() -> Bool {
+  let twice = join([green_row, "GPU-green, 00000000:C1:00.0, 300.00\n", slot_row], "")
+  let failed = gunbc.host_command_binding.LegAnswered { exit_code: 15, stdout: green_row, stderr: "GPU is lost" }
+  let two_files = concat(red_line, "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon5/power1_cap:300000000\n")
+  fails_saying(c: checked(nvidia_rows: twice, amd: red_line), words: "NOT READ: card green: the card answered 2 times, and one answer is needed")
+    && fails_saying(c: checked(nvidia_rows: concat(green_row, slot_row), amd: two_files), words: "NOT READ: card red: the card answered 2 times, and one answer is needed")
+    && gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: [green_card(approved: std.optional.Present { value: std.measure.watt(count: 150) })], nvidia: failed, amd: answered(stdout: "")) == ["the limit of card green was not read: the read did not end well, so none of its answers counts: the read exited 15: GPU is lost"]
 }

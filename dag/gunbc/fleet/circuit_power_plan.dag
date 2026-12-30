@@ -502,3 +502,11 @@ fn point_in(fleet: FleetPlan, host: product.host_identity.HostIdentity) -> HostP
 }
 
 fn host_point(host: product.host_identity.HostIdentity) -> HostPoint { point_in(fleet: fleet_plan(), host: host) }
+
+fn plan_against_a_raise(point: HostPoint) -> std.types.List<String> {
+  match point {
+    PointPlanned { machine: _, circuits_against_a_raise: against } => against
+    HostNotInThePlan => ["there is no plan for this machine"]
+    PointRefused { cause: c } => [concat("there is no plan for this machine: ", c)]
+  }
+}

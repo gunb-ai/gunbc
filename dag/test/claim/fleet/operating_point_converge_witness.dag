@@ -43,6 +43,7 @@ fn clock_at(khz: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs {
 fn writes() -> gunbc.fleet.host_boot_script_step.BootScriptLegs {
   let file = gunbc.fleet.host_boot_script_step.FileAsWanted { written: true }
   gunbc.fleet.host_boot_script_step.BootScriptLegs {
+    standing: fn() { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the script differs" } },
     write_script: fn() { file },
     write_unit: fn() { file },
     reload_manager: fn() { ok(stdout: "") },
@@ -58,6 +59,7 @@ fn legs(before_khz: String, red_microwatts: String, blue_watts: String) -> gunbc
       amd: ok(stdout: join(["/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:", red_microwatts, "\n"], "")),
     } },
     read_clock: fn() { clock_at(khz: before_khz) },
+    approve: fn(change) { gunbc.fleet.cpu_clock_cap_converge.ClockChangeApproved { escalation: "ask-1" as std.types.NonEmptyStr, decided_by: "the operator" as std.types.NonEmptyStr } },
     clock_script: fn(clock) { writes() },
     read_clock_again: fn() { clock_at(khz: "2000000") },
   }
@@ -102,6 +104,12 @@ test fn a_circuit_over_its_goal_keeps_the_clock_from_going_up_and_not_from_going
     }
     _ => false
   }
+}
+
+test fn a_machine_outside_the_plan_can_only_go_down_to_the_clock_on_record() -> Bool {
+  let outside = gunbc.fleet.circuit_power_plan.HostNotInThePlan
+  has_all(text: said(point: outside, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: [refused_a_raise, "there is no plan for this machine"])
+    && starts_with(s: said(point: outside, legs: legs(before_khz: "2400000", red_microwatts: "200000000", blue_watts: "200.00")), prefix: applied)
 }
 
 test fn a_machine_without_a_plan_gets_no_change() -> Bool {

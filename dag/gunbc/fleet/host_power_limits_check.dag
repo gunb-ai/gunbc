@@ -1,13 +1,8 @@
 module gunbc.fleet.host_power_limits_check
 
 
-type ExpectedClock
-  = ClockShouldBe { clock: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
-  | NoApprovedClock
-  | ExpectedClockRefused { cause: String }
-
 type ExpectedLimits {
-  clock: ExpectedClock
+  clock: gunbc.fleet.cpu_clock_cap_converge.EffectiveClock
   cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>
   plan: std.types.List<String>
   clock_unit: std.types.NonEmptyStr
@@ -31,21 +26,10 @@ type LimitsCheck
   = LimitsRead { boot: gunbc.host.host_boot_id.HostBootId, findings: std.types.List<LimitFinding>, notes: std.types.List<String> }
   | LimitsUnread { stage: std.types.NonEmptyStr, cause: String }
 
-fn expected_clock_of(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record: std.measure.Hertz?) -> ExpectedClock {
-  match on_record {
-    std.optional.Absent => NoApprovedClock
-    std.optional.Present { value: held } => match point {
-      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: _ } => ClockShouldBe { clock: held, boost: m.processor.processor.boost, notes: [gunbc.fleet.power_rule_figures.processor_flat_share.taken_from] }
-      gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => ExpectedClockRefused { cause: c }
-      gunbc.fleet.circuit_power_plan.HostNotInThePlan => ClockShouldBe { clock: held, boost: gunbc.fleet.power_rule_parts.NoBoostSwitch, notes: [] }
-    }
-  }
-}
-
 fn expected_limits_of(host: product.host_identity.HostIdentity, point: gunbc.fleet.circuit_power_plan.HostPoint) -> ExpectedLimits {
   let cards = gunbc.fleet.card_limit_reading.expected_cards(host: host)
   ExpectedLimits {
-    clock: expected_clock_of(point: point, on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host)),
+    clock: gunbc.fleet.cpu_clock_cap_converge.effective_clock(point: point, on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host)),
     cards: cards,
     plan: match point {
       gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: against } => concat([gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)], against)
@@ -104,37 +88,34 @@ fn listing_findings(leg: gunbc.host_command_binding.HostLeg, limits: extdeps.nvi
 }
 
 fn clock_finding(
-  expected: ExpectedClock,
+  expected: gunbc.fleet.cpu_clock_cap_converge.EffectiveClock,
   maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>,
-  steps: std.types.List<std.measure.Hertz>,
+  steps: extdeps.linux.cpufreq.CpufreqSteps,
   boost: extdeps.linux.cpufreq.CpufreqBoost,
   active: std.types.List<String>,
 ) -> LimitFinding {
   let device = "CPU clock"
   let standing = gunbc.fleet.cpu_clock_cap_converge.maxima_text(maxima: maxima, boost: boost)
   match expected {
-    NoApprovedClock => NoApprovedLimit { device: device, reading: standing }
-    ExpectedClockRefused { cause: c } => NoApprovedLimit { device: device, reading: join([standing, "; there is no clock to compare with: ", c], "") }
-    ClockShouldBe { clock: asked, boost: wanted, notes: _ } => {
-      let step = match extdeps.linux.cpufreq.step_at_or_below(steps: steps, asked: asked) {
-        extdeps.linux.cpufreq.StepAsAsked { clock: c } => c
-        extdeps.linux.cpufreq.StepBelowAsked { clock: c, asked: _ } => c
-        extdeps.linux.cpufreq.NoStepAtOrBelow { asked: a } => a
-      }
-      if gunbc.fleet.cpu_clock_cap_converge.holds(maxima: maxima, boost: boost, clock: step, wanted: wanted) {
-        LimitHolds { device: device, reading: standing }
-      } else {
-        LimitWrong { device: device, cause: join(["stands at ", standing, ", should be ", gunbc.fleet.cpu_clock_cap_converge.mhz_text(h: step), " with ", gunbc.fleet.cpu_clock_cap_converge.wanted_boost_text(b: wanted), although_active(units: active)], "") }
-      }
+    gunbc.fleet.cpu_clock_cap_converge.NoClockAnswer => NoApprovedLimit { device: device, reading: standing }
+    gunbc.fleet.cpu_clock_cap_converge.NoClockOnRecord { cause: c } => NoApprovedLimit { device: device, reading: join([standing, "; ", c], "") }
+    gunbc.fleet.cpu_clock_cap_converge.NoPlanForHost { cause: c } => NoApprovedLimit { device: device, reading: join([standing, "; there is no clock to compare with: ", c], "") }
+    gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: asked, boost: wanted, notes: _ } => match gunbc.fleet.cpu_clock_cap_converge.clock_to_set(steps: steps, asked: asked) {
+      gunbc.fleet.cpu_clock_cap_converge.NoClockToSet { cause: c } => LimitWrong { device: device, cause: join(["stands at ", standing, "; ", c], "") }
+      gunbc.fleet.cpu_clock_cap_converge.SetClock { clock: step, notes: _ } =>
+        if gunbc.fleet.cpu_clock_cap_converge.holds(maxima: maxima, boost: boost, clock: step, wanted: wanted) {
+          LimitHolds { device: device, reading: standing }
+        } else {
+          LimitWrong { device: device, cause: join(["stands at ", standing, ", should be ", gunbc.fleet.cpu_clock_cap_converge.mhz_text(h: step), " with ", gunbc.fleet.cpu_clock_cap_converge.wanted_boost_text(b: wanted), although_active(units: active)], "") }
+        }
     }
   }
 }
 
-fn clock_notes(expected: ExpectedClock) -> std.types.List<String> {
+fn clock_notes(expected: gunbc.fleet.cpu_clock_cap_converge.EffectiveClock) -> std.types.List<String> {
   match expected {
-    ClockShouldBe { clock: _, boost: _, notes: ns } => map(ns, n => n as String)
-    NoApprovedClock => [] as std.types.List<String>
-    ExpectedClockRefused { cause: _ } => [] as std.types.List<String>
+    gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: _, boost: _, notes: ns } => map(ns, n => n as String)
+    _ => [] as std.types.List<String>
   }
 }
 
@@ -234,15 +215,8 @@ fn check_host(host: product.host_identity.HostIdentity, fleet: gunbc.fleet.circu
   }
 }
 
-fn dispatched_subject() -> String {
-  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) {
-    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => v
-    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => ""
-  }
-}
-
 fn host_power_limits_check_ci_wet() -> std.process.ProcessExit {
-  let raw = dispatched_subject()
+  let raw = gunbc.fleet.host_boot_script_step.dispatched_subject()
   match gunbc.hostname_allocation.registered_host_handle(raw: raw) {
     std.optional.Absent => std.process.exit_failure(reason: "host_power_limits_check: subject_host must name a registered machine")
     std.optional.Present { value: host } => {

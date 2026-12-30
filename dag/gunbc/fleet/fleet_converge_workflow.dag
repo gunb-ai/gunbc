@@ -195,7 +195,7 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
     HostPrimaryNetworkObserve => FleetConvergeModeFacts { wire: "host_primary_network_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     HostPrimaryNetworkConverge => FleetConvergeModeFacts { wire: "host_primary_network_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     BoardFunctionConverge => FleetConvergeModeFacts { wire: "board_function_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    OperatingPointConverge => FleetConvergeModeFacts { wire: "operating_point_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    OperatingPointConverge => FleetConvergeModeFacts { wire: "operating_point_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     RunnerHostWithdraw => FleetConvergeModeFacts { wire: "runner_host_withdraw", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     RunnerHostRestore => FleetConvergeModeFacts { wire: "runner_host_restore", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     SitePxeEdgeObserve => FleetConvergeModeFacts { wire: "site_pxe_edge_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
@@ -2513,12 +2513,26 @@ fn fleet_converge_board_function_converge_receipt_upload_step() -> extdeps.githu
 }
 
 fn fleet_converge_operating_point_converge_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
-  fleet_converge_host_primary_network_step(
-    id: "operating_point_converge",
-    name: "Operating point converge: set the processor clock of the subject's power plan; it goes up only when every card's power limit is read back as planned and the short peaks are known to fit; restarts nothing",
-    invoke: gunbc.fleet.operating_point_step.gunbc_ci_operating_point_converge_invoke(),
-    if_condition: fleet_converge_operating_point_converge_step_if,
-    timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes,
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.fleet.operating_point_step.gunbc_ci_operating_point_converge_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Operating point converge: read the subject's processor clock and boot files; if the power plan wants another clock, file one approval, write it only once approved, read it back. A higher clock also needs every card limit in place and every circuit above it to allow a raise. Restarts nothing" },
+    id: std.optional.Present { value: "operating_point_converge" },
+    run: zesty_run,
+    shell: none,
+    env: std.optional.Present { value: [
+      extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: OperatingPointConverge))),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+      fleet_converge_subject_rule_env_pair(mode: OperatingPointConverge),
+    ] },
+    working_directory: none,
+    if_condition: std.optional.Present { value: fleet_converge_operating_point_converge_step_if },
+    continue_on_error: none,
+    timeout_minutes: std.optional.Present { value: std.measure.minute_count(gunbc.fleet.operating_point_approval.operating_point_step_timeout_minutes()) }
+  })
+    }
   )
 }
 

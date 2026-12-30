@@ -97,26 +97,46 @@ fn is_nvidia_row(row: extdeps.nvidia.system_management_interface.NvidiaPowerLimi
   }
 }
 
+fn several_answers(n: std.nat.Nat) -> CardReading {
+  CardSilent { cause: join(["the card answered ", std.nat.nat_to_decimal_string(value: n), " times, and one answer is needed"], "") }
+}
+
+fn nvidia_reading(rows: std.types.List<extdeps.nvidia.system_management_interface.NvidiaPowerLimitRow>, readings: CardReadings) -> CardReading {
+  match rows {
+    std.algebra.Empty => silent(problems: readings.nvidia.other_lines)
+    std.algebra.Cons { head: r, tail: std.algebra.Empty } => match r.limit {
+      extdeps.nvidia.system_management_interface.SmiReported { value: l } => CardStandsAt { limit: l }
+      extdeps.nvidia.system_management_interface.SmiWithheld { marker: m } => silent(problems: [concat("nvidia-smi printed ", m as String)])
+    }
+    _ => several_answers(n: rows.length())
+  }
+}
+
+fn amd_reading(lines: std.types.List<String>) -> CardReading {
+  match lines {
+    std.algebra.Empty => silent(problems: [])
+    std.algebra.Cons { head: line, tail: std.algebra.Empty } => match extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_milliwatts(text: fold(split(line, separator: ":"), init: "", f: fn(_, part) { part })) {
+      std.optional.Present { value: l } => CardStandsAt { limit: l }
+      std.optional.Absent => silent(problems: [concat("its limit file reads ", line)])
+    }
+    _ => several_answers(n: lines.length())
+  }
+}
+
+fn part_of_a_failed_read(problem: String) -> CardReading { CardSilent { cause: concat("the read did not end well, so none of its answers counts: ", problem) } }
+
 fn reading_of(card: ExpectedCard, readings: CardReadings) -> CardReading {
   match card.address {
     CardWithoutAddress { cause: c } => CardSilent { cause: c }
-    NvidiaCard { uuid: u, pci: p } => match filter(readings.nvidia.rows, r => is_nvidia_row(row: r, uuid: u, pci: p)).first() {
-      std.optional.Absent => silent(problems: concat([readings.nvidia_problem], readings.nvidia.other_lines))
-      std.optional.Present { value: r } => match r.limit {
-        extdeps.nvidia.system_management_interface.SmiReported { value: l } => CardStandsAt { limit: l }
-        extdeps.nvidia.system_management_interface.SmiWithheld { marker: m } => silent(problems: [concat("nvidia-smi printed ", m as String)])
+    NvidiaCard { uuid: u, pci: p } =>
+      if readings.nvidia_problem != "" { part_of_a_failed_read(problem: readings.nvidia_problem) }
+      else { nvidia_reading(rows: filter(readings.nvidia.rows, r => is_nvidia_row(row: r, uuid: u, pci: p)), readings: readings) }
+    AmdCard { pci: p, limit_file: f } =>
+      if readings.amd_problem != "" { part_of_a_failed_read(problem: readings.amd_problem) }
+      else {
+        let root = concat(extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_directory(pci: p) as String, "/")
+        amd_reading(lines: filter(readings.amd_lines, l => starts_with(s: l, prefix: root) && contains(l, join(["/", f as String, ":"], ""))))
       }
-    }
-    AmdCard { pci: p, limit_file: f } => {
-      let root = concat(extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_directory(pci: p) as String, "/")
-      match filter(readings.amd_lines, l => starts_with(s: l, prefix: root) && contains(l, join(["/", f as String, ":"], ""))).first() {
-        std.optional.Absent => silent(problems: [readings.amd_problem])
-        std.optional.Present { value: line } => match extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_milliwatts(text: fold(split(line, separator: ":"), init: "", f: fn(_, part) { part })) {
-          std.optional.Present { value: l } => CardStandsAt { limit: l }
-          std.optional.Absent => silent(problems: [concat("its limit file reads ", line)])
-        }
-      }
-    }
   }
 }
 
@@ -188,7 +208,10 @@ fn against_a_raise(card: ExpectedCard, readings: CardReadings) -> std.types.List
 fn cards_against_a_raise(cards: std.types.List<ExpectedCard>, nvidia: gunbc.host_command_binding.HostLeg, amd: gunbc.host_command_binding.HostLeg) -> std.types.List<String> {
   let readings = card_readings(nvidia: nvidia, amd: amd)
   concat(
-    flat_map(cards, c => against_a_raise(card: c, readings: readings)),
+    concat(
+      flat_map(cards, c => against_a_raise(card: c, readings: readings)),
+      if readings.nvidia_problem == "" { map(readings.nvidia.other_lines, l => concat("nvidia-smi printed a line that is no card row: ", l)) } else { [] as std.types.List<String> },
+    ),
     map(cards_not_on_record(cards: cards, readings: readings), r => join(["card ", r.uuid as String, " answers and is not on record for this machine"], "")),
   )
 }

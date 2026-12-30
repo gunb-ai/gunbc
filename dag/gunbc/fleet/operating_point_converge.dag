@@ -4,6 +4,7 @@ module gunbc.fleet.operating_point_converge
 type PointLegs {
   read_card_limits: fn() -> gunbc.fleet.card_limit_reading.CardLimitLegs
   read_clock: fn() -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs
+  approve: fn(gunbc.fleet.cpu_clock_cap_converge.ClockChange) -> gunbc.fleet.cpu_clock_cap_converge.ClockChangeAnswer
   clock_script: fn(std.measure.Hertz) -> gunbc.fleet.host_boot_script_step.BootScriptLegs
   read_clock_again: fn() -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs
 }
@@ -23,22 +24,23 @@ fn limits_the_plan_counts_on(m: gunbc.fleet.circuit_power_plan.PlannedMachine, a
 }
 
 fn against_a_raise(point: gunbc.fleet.circuit_power_plan.HostPoint, addressed: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, limits: gunbc.fleet.card_limit_reading.CardLimitLegs) -> std.types.List<String> {
+  let against = gunbc.fleet.circuit_power_plan.plan_against_a_raise(point: point)
   match point {
-    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: against } => concat(
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: _ } => concat(
       concat(against, if product.peak_power.a_clock_may_go_up(peaks: m.peaks) { [] as std.types.List<String> } else { [gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)] }),
       gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: limits_the_plan_counts_on(m: m, addressed: addressed), nvidia: limits.nvidia, amd: limits.amd),
     )
-    gunbc.fleet.circuit_power_plan.HostNotInThePlan => ["there is no plan for this machine"]
-    gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => [concat("there is no plan for this machine: ", c)]
+    _ => against
   }
 }
 
 fn converge_point(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record: std.measure.Hertz?, addressed: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, legs: PointLegs) -> gunbc.fleet.cpu_clock_cap_converge.ClockCapRun {
   gunbc.fleet.cpu_clock_cap_converge.converge_clock_cap(
-    wanted: gunbc.fleet.cpu_clock_cap_converge.desired_clock_of(point: point, on_record: on_record),
+    wanted: gunbc.fleet.cpu_clock_cap_converge.effective_clock(point: point, on_record: on_record),
     legs: gunbc.fleet.cpu_clock_cap_converge.ClockCapLegs {
       read_before: legs.read_clock,
       read_after: legs.read_clock_again,
+      approve: legs.approve,
       boot_script: legs.clock_script,
       against_a_raise: fn() {
         let read_card_limits = legs.read_card_limits
@@ -48,10 +50,11 @@ fn converge_point(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record: st
   )
 }
 
-fn point_legs(addressed: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> PointLegs {
+fn point_legs(host: product.host_identity.HostIdentity, addressed: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> PointLegs {
   PointLegs {
     read_card_limits: fn() { gunbc.fleet.card_limit_reading.read_card_limits(cards: addressed, run: fn(argv) { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: argv) }) },
     read_clock: fn() { clock_on(subject: subject, context: context) },
+    approve: fn(change) { gunbc.fleet.operating_point_approval.clock_change_answer(host: host, change: change, run: gunbc.auth.approval_run_identity.run_identity(), route: gunbc.fleet.operating_point_approval.broker_route()) },
     clock_script: fn(clock) { gunbc.fleet.host_boot_script_step.boot_script_legs(subject: subject, context: context, files: gunbc.fleet.cpu_clock_cap_converge.clock_cap_files(clock: clock)) },
     read_clock_again: fn() { clock_on(subject: subject, context: context) },
   }
@@ -68,7 +71,7 @@ fn converge_host(host: product.host_identity.HostIdentity) -> gunbc.fleet.host_b
     gunbc.fleet.host_boot_script_step.HostNotReached { stage: s, cause: c } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: join(["NOT REACHED at ", s, ": ", c], "") }
     gunbc.fleet.host_boot_script_step.HostReached { subject: subject, context: context } => {
       let addressed = gunbc.fleet.card_limit_reading.expected_cards(host: host)
-      let done = converge_point(point: gunbc.fleet.circuit_power_plan.host_point(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host), addressed: addressed, legs: point_legs(addressed: addressed, subject: subject, context: context))
+      let done = converge_point(point: gunbc.fleet.circuit_power_plan.host_point(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host), addressed: addressed, legs: point_legs(host: host, addressed: addressed, subject: subject, context: context))
       gunbc.fleet.host_boot_script_step.HostStepReport { holds: gunbc.fleet.cpu_clock_cap_converge.outcome_holds(o: done.outcome), text: gunbc.fleet.cpu_clock_cap_converge.run_text(r: done) }
     }
   }
