@@ -119,10 +119,6 @@ pub(crate) use census_heads::*;
 mod declared_refs;
 #[cfg(any(test, feature = "test_hooks"))]
 pub use declared_refs::declared_import_closure_binding_observation_from_resolved;
-#[cfg(test)]
-mod complexity_gates;
-#[cfg(test)]
-pub(crate) use complexity_gates::*;
 mod emit_host;
 pub(crate) use emit_host::*;
 pub use emit_host::{compile_dag_multi_module_fixture, FixtureBlockingRow};
@@ -3649,9 +3645,6 @@ const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
 /// representation is what made the old reconciliation weaker than its name.
 #[cfg(test)]
 const EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL: &str = "dag/gunbc/explicit_witness_admission.dag";
-const WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL: &str = "dag/gunbc/witness/witness_deferral_freeze.dag";
-#[cfg(test)]
-const COMMIT_WORKFLOW_AUTHORITY_REL: &str = "dag/gunbc/commit_workflow.dag";
 const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
 #[cfg(test)]
 const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
@@ -12041,590 +12034,6 @@ fn peak_rss_getrusage_bytes() -> Option<u64> {
 pub(crate) const CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER: &str =
     "cli_run_witness_admission_source_scan";
 
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_witness_deferral_freeze`): the seed realization of the
-// frozen path-deferral wall. Registered disposition, dissolution sequence and measured LOC delta:
-// `gunbc.cli_run_witness_deferral_freeze_scaffold` (authority `gunbc.witness.witness_deferral_freeze`).
-// The .dag side being the authority does NOT exempt this realization — cli_run.rs is the largest
-// hand-maintained Rust wall in the program and is growing against its own hollowing plan, so this
-// block is accounted for rather than admitted quietly. DELETE WHEN: the frozen-deferral projection
-// is emitted or natively realized (then the source-scan helpers go), the classification path
-// follows it (then the rest goes), or the frozen population reaches zero (then all of it goes with
-// the freeze itself). Not a compiler_frontier `.dag` row: seed-Rust, counted here.
-
-/// The enrollment surfaces that execute a witness. Hand-listed here only because the seed reads
-/// `commit_workflow.dag` by text scan; the authority is
-/// `gunbc.commit_workflow enrollment_is_scheduled`, and the unit test
-/// `executing_surfaces_mirror_enrollment_is_scheduled` pins this list to that predicate's body.
-/// `FalsifierCadenceJob` is deliberately absent: its executor (falsifier.yml) was deleted at
-/// 611fd02770 (#8283), so a row enrolled only there executes nowhere.
-#[cfg(test)]
-const EXECUTING_COMMIT_SURFACES: [&str; 1] = ["GithubActionsCiJob"];
-
-#[cfg(test)]
-fn commit_roster_witness_claim_keys_from_source(content: &str) -> Vec<String> {
-    // The ROW head, not the bare constructor name: `CommitWitnessClaim {` also opens the coproduct
-    // declaration and every pattern-match arm over it, and one such arm's window happens to reach a
-    // prose `entry:` literal in a neighbouring note. A row is always a `check:` field of a
-    // `CommitCheckEnrollment`, so that prefix is the identity of a row rather than a guess about it.
-    const HEAD: &str = "check: CommitWitnessClaim {";
-    let mut keys: Vec<String> = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(offset) = content[cursor..].find(HEAD) {
-        let at = cursor + offset;
-        cursor = at + HEAD.len();
-        let rest = &content[cursor..];
-        let Some(entry) = quoted_after_field(rest, "entry:") else {
-            panic!(
-                "witness admission: CommitWitnessClaim row at byte {at} of \
-                 {COMMIT_WORKFLOW_AUTHORITY_REL} has no parseable `entry:` literal"
-            );
-        };
-        let Some(list) = bracket_list_after_field(rest, "check_fns:") else {
-            panic!(
-                "witness admission: CommitWitnessClaim row `{entry}` in \
-                 {COMMIT_WORKFLOW_AUTHORITY_REL} has no parseable `check_fns:` list"
-            );
-        };
-        let Some(surfaces) = bracket_list_after_field(rest, "surfaces:") else {
-            panic!(
-                "witness admission: CommitWitnessClaim row `{entry}` in \
-                 {COMMIT_WORKFLOW_AUTHORITY_REL} has no parseable enrollment `surfaces:` list"
-            );
-        };
-        if !EXECUTING_COMMIT_SURFACES
-            .iter()
-            .any(|s| surfaces.contains(s))
-        {
-            continue;
-        }
-        for function in quoted_literals(&list) {
-            let key = witness_admission_manifest_key(&entry, &function);
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-    }
-    keys
-}
-
-#[cfg(test)]
-/// The contradictory-intersection wall's pure decision: which frozen (entry, qualified-name)
-/// rows also name an identity enrolled in an executing witness roster. Pure and side-effect-free
-/// so the intersection can be tested without a checkout.
-fn executing_roster_freeze_intersection(
-    frozen_qualified: &[(String, String)],
-    executing_roster: &HashSet<String>,
-) -> Vec<(String, String)> {
-    let mut colliding: Vec<(String, String)> = frozen_qualified
-        .iter()
-        .filter(|(_, qualified)| executing_roster.contains(qualified))
-        .cloned()
-        .collect();
-    colliding.sort();
-    colliding.dedup();
-    colliding
-}
-
-#[cfg(test)]
-fn expected_red_freeze_intersection(
-    frozen_qualified: &[(String, String)],
-    expected_red_roster: &HashSet<String>,
-) -> Vec<(String, String)> {
-    executing_roster_freeze_intersection(frozen_qualified, expected_red_roster)
-}
-
-#[cfg(test)]
-fn route_gap_freeze_intersection(
-    frozen_qualified: &[(String, String)],
-    route_gap_roster: &HashSet<String>,
-) -> Vec<(String, String)> {
-    executing_roster_freeze_intersection(frozen_qualified, route_gap_roster)
-}
-
-#[cfg(test)]
-fn format_expected_red_freeze_intersection_refusal(
-    colliding: &[(String, String)],
-    head: &str,
-) -> String {
-    let mut detail = String::new();
-    for (entry, qualified) in colliding {
-        detail.push_str(&format!("\n  - {qualified} (frozen via entry \"{entry}\")"));
-    }
-    format!(
-        "REQUIRED-FLOOR REFUSAL cause=ExpectedRedFreezeIntersection count={} head={head} — {} \
-         identity(ies) are simultaneously enrolled in \
-         v2.workflow.floor_expected_red.floor_expected_red_roster (known-red, removable only by \
-         an observed pass) AND path-deferred in dag/gunbc/witness/witness_deferral_freeze.dag \
-         frozen_path_deferrals (LegacyFrozenPathDeferral, admitted as never-executed). Both \
-         claims cannot hold of one identity: this roster's own did-not-execute check below \
-         proves every enrolled row here DOES execute, so the freeze row is stale evidence, not a \
-         live exemption. This count is bound to the head above — measure again at merge time, \
-         never cite it bare. Disposition: retire the frozen_path_deferrals row (it already has \
-         an executing consumer — this required floor) with a receipt in \
-         witness_deferral_freeze.dag's shrink log, or if the identity is not genuinely \
-         executing, fix floor_expected_red_roster/required_floor's admission instead of leaving \
-         the contradiction standing. Colliding identities:{detail}",
-        colliding.len(),
-        colliding.len()
-    )
-}
-
-#[cfg(test)]
-fn format_route_gap_freeze_intersection_refusal(
-    colliding: &[(String, String)],
-    head: &str,
-) -> String {
-    let mut detail = String::new();
-    for (entry, qualified) in colliding {
-        detail.push_str(&format!("\n  - {qualified} (frozen via entry \"{entry}\")"));
-    }
-    format!(
-        "REQUIRED-FLOOR REFUSAL cause=RouteGapFreezeIntersection count={} head={head} — {} \
-         identity(ies) are simultaneously enrolled in \
-         v2.workflow.floor_route_gap.floor_route_gap_roster (a typed witness that this required \
-         floor attempts to execute but cannot route to its subject) AND path-deferred in \
-         dag/gunbc/witness/witness_deferral_freeze.dag frozen_path_deferrals \
-         (LegacyFrozenPathDeferral, admitted as having no executing consumer). Both claims cannot \
-         hold of one identity: the typed route-gap receipt exists only because this required \
-         floor consumed the row, so the freeze classification is stale evidence, not a live \
-         exemption. This count is bound to the head above — measure again at merge time, never \
-         cite it bare. Disposition: retire the frozen_path_deferrals row with a receipt in \
-         witness_deferral_freeze.dag's shrink log, or if the floor does not genuinely consume \
-         the identity, remove it from floor_route_gap_roster instead of leaving the contradiction \
-         standing. Colliding identities:{detail}",
-        colliding.len(),
-        colliding.len()
-    )
-}
-
-#[cfg(test)]
-fn quoted_after_field(text: &str, field: &str) -> Option<String> {
-    let at = text.find(field)? + field.len();
-    let open = text[at..].find('"')? + at + 1;
-    let close = text[open..].find('"')? + open;
-    Some(text[open..close].to_string())
-}
-
-#[cfg(test)]
-fn bracket_list_after_field(text: &str, field: &str) -> Option<String> {
-    let at = text.find(field)? + field.len();
-    let open = text[at..].find('[')? + at;
-    let close = text[open..].find(']')? + open;
-    Some(text[open + 1..close].to_string())
-}
-
-#[cfg(test)]
-fn quoted_literals(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let bytes: Vec<char> = text.chars().collect();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == '"' {
-            let mut j = i + 1;
-            let mut buf = String::new();
-            while j < bytes.len() && bytes[j] != '"' {
-                buf.push(bytes[j]);
-                j += 1;
-            }
-            if !buf.is_empty() {
-                out.push(buf);
-            }
-            i = j + 1;
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-/// Phase 0(b): every deferred witness row must name an executing consumer (explicit roster, or a
-/// fixture roster), and — since 2026-08-04 — a broad `OfflineLocalRecipe` path policy is no longer
-/// an answer on its own. A row that policy claims is admitted only while it sits in the frozen
-/// legacy population (`gunbc.witness.witness_deferral_freeze`); anything new refuses.
-/// The freeze is a MONOTONE debt contract, and this is what makes that a wall rather than a
-/// convention. The forward and backward identity joins keep the roster honest about the tree, but
-/// neither stops an author appending a row in the same change that adds the witness — which is the
-/// original escape hatch one level up, now with a typed carrier. So the roster's identity set may
-/// only SHRINK relative to the diff baseline.
-///
-/// Fail-closed on the baseline itself: an unresolvable base ref REFUSES rather than proceeding
-/// unchecked, because "I could not read the baseline" and "the baseline permits this" are different
-/// states. The one non-refusing arm is the base ref resolving while the roster file is ABSENT from
-/// it — that is the change introducing the freeze, where "may only shrink" has nothing to shrink
-/// from; it is decidable, it is reachable exactly once, and every later PR sees the file at base.
-///
-/// WHAT THIS GATE CONSUMES, and the two forks it took to get here. `gunbc.diff_baseline` is the
-/// single authority for what a run compares against — it exists as "the de-fork of the origin/main
-/// policy-as-literal". This gate originally hardcoded `origin/main`, which is that fork at the
-/// SOURCE. The first repair deleted the literal but then imposed `merge-base(base, HEAD)` on every
-/// arm, which is the same fork one member over — at the RELATION. Both are the same underlying
-/// defect: consuming an untyped baseline STRING where the authority resolves a comparison WINDOW.
-/// So the carrier that crosses the seam is `FloorDiffComparisonReadout`: resolved base, resolved
-/// head, and the relation between them, with the mode as the discriminator so no consumer can pick
-/// a relation for itself.
-pub fn collect_frozen_path_deferral_additions() -> Result<Vec<String>, String> {
-    let comparison = floor_diff_comparison_readout().map_err(|reason| {
-        format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeBaselineUnresolved — the frozen path-deferral \
-             roster is a monotone debt contract and gunbc.diff_baseline could not resolve the \
-             comparison window this run is taken over, so growth cannot be ruled out. \
-             Could-not-resolve and permits-this are different states and this arm refuses rather \
-             than conflating them (it does NOT fall back to a constant ref — that fork is what \
-             this gate was repaired to delete). Resolver reason: {reason}"
-        )
-    })?;
-    collect_frozen_path_deferral_additions_for(&workspace_root(), &comparison)
-}
-
-/// THE BASE-TREE COMMIT AS A TYPE ONLY THE RESOLVER CAN BUILD
-/// (`gunbc.recurring_failure_mode` `a_roster_edit_judged_against_the_base_tip_not_the_merge_base`).
-/// A base-side reader takes `&BaseTreeCommit`, never a `&str`, and the field is private to this
-/// module, so the only constructor is `resolve`, which applies the comparison's relation: the base
-/// ref under two-dot, the departure point under merge-base. The tip string `base_ref()` returns does
-/// not type-check at a reader. The limit is explicit: a consumer may still hand any ref to git
-/// directly, outside these readers, which is why this is a ceiling-3 guarantee and not ceiling 4.
-pub mod comparison_window {
-    use super::FreezeBaselineComparison;
-
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct BaseTreeCommit(String);
-
-    impl BaseTreeCommit {
-        pub fn as_str(&self) -> &str {
-            &self.0
-        }
-    }
-
-    impl std::fmt::Display for BaseTreeCommit {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str(&self.0)
-        }
-    }
-
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct ResolvedComparisonWindow {
-        base_tree: BaseTreeCommit,
-        head: String,
-    }
-
-    impl ResolvedComparisonWindow {
-        pub fn base_tree(&self) -> &BaseTreeCommit {
-            &self.base_tree
-        }
-
-        pub fn head(&self) -> &str {
-            &self.head
-        }
-    }
-
-    /// Two-dot compares the exact base; merge-base compares the commit the head departed from.
-    /// The match may never grow a default: imposing merge-base on a two-dot arm passes growth on a
-    /// rewritten push, and reading the tip on a merge-base arm attributes the base's own later
-    /// edits to the change. Each refusal carries a typed cause and never degrades to a ref.
-    pub(crate) fn resolve(
-        comparison: &FreezeBaselineComparison,
-        root: &std::path::Path,
-    ) -> Result<ResolvedComparisonWindow, String> {
-        let run = |args: &[&str]| -> Result<std::process::Output, String> {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(root)
-                .output()
-                .map_err(|e| format!("git {args:?}: {e}"))
-        };
-        let resolve = |rev: &str, role: &str| -> Result<String, String> {
-            let out = run(&[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{rev}^{{commit}}"),
-            ])?;
-            if !out.status.success() {
-                return Err(format!(
-                    "cause=FreezeBaselineUnobservable {role}={rev} — one endpoint of the \
-                     comparison could not be read, so the base side is unobservable. \
-                     Could-not-read and permits-this are different states and this refuses \
-                     rather than conflating them. Fetch the ref, or set GUNBC_CI_DIFF_BASE to a \
-                     resolvable rev."
-                ));
-            }
-            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-        };
-        let base = comparison.base_ref();
-        let base_commit = resolve(base, "base")?;
-        let head = resolve(comparison.head(), "head")?;
-        let base_tree = match comparison {
-            FreezeBaselineComparison::Direct { .. } => base_commit,
-            FreezeBaselineComparison::MergeBase { .. } => {
-                let merge_base = run(&["merge-base", &base_commit, &head])?;
-                let fork_point = String::from_utf8_lossy(&merge_base.stdout)
-                    .trim()
-                    .to_string();
-                if !merge_base.status.success() || fork_point.is_empty() {
-                    return Err(format!(
-                        "cause=FreezeBaselineUnrelatedHistory base={base} — this comparison is \
-                         merge-base mode, so the base side is the commit the head DEPARTED from, \
-                         and git merge-base named no common ancestor. No-common-ancestor and \
-                         permits-this are different states and this refuses rather than \
-                         conflating them. (Under two-dot mode the same history is directly \
-                         comparable and does NOT reach here.)"
-                    ));
-                }
-                fork_point
-            }
-        };
-        Ok(ResolvedComparisonWindow {
-            base_tree: BaseTreeCommit(base_tree),
-            head,
-        })
-    }
-}
-
-/// THE COMPARISON WINDOW, as the seed sees it. Mirrors `FloorDiffComparisonReadout` arm for arm;
-/// the mode is a variant rather than a flag because it selects which commit the base side is read
-/// at, and a bool would let a caller forget to ask.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FreezeBaselineComparison {
-    /// Two-dot: the endpoints are compared directly. `PushBefore` and `ExactReplayBoundary` are
-    /// this, and for them the base is EXACT — imposing a merge base here is what passes real
-    /// growth on a rewritten push.
-    Direct {
-        base: String,
-        head: String,
-        kind: String,
-    },
-    /// Three-dot: the comparison is against the point the head departed the base from, so a base
-    /// that moves after the subject is fixed does not change the verdict.
-    MergeBase {
-        base: String,
-        head: String,
-        kind: String,
-    },
-}
-
-impl FreezeBaselineComparison {
-    /// The base REF as the authority named it. For printing and locating only: it is not a tree.
-    /// A reader that needs base-side content takes `resolve_window`'s `base_tree`, because under
-    /// merge-base mode this ref's tree carries every change the base made after the head departed.
-    pub(crate) fn base_ref(&self) -> &str {
-        match self {
-            Self::Direct { base, .. } | Self::MergeBase { base, .. } => base,
-        }
-    }
-
-    #[cfg(test)]
-    /// THE BASE COMMIT, with the relation applied: the one place the arm is read for a tree
-    /// (`comparison_window::resolve`).
-    pub(crate) fn resolve_window(
-        &self,
-        root: &std::path::Path,
-    ) -> Result<comparison_window::ResolvedComparisonWindow, String> {
-        comparison_window::resolve(self, root)
-    }
-
-    fn head(&self) -> &str {
-        match self {
-            Self::Direct { head, .. } | Self::MergeBase { head, .. } => head,
-        }
-    }
-
-    fn kind(&self) -> &str {
-        match self {
-            Self::Direct { kind, .. } | Self::MergeBase { kind, .. } => kind,
-        }
-    }
-}
-
-#[cfg(test)]
-/// The gate against an explicit repository root and an explicit comparison — the grain the controls
-/// execute, so every arm can be proven against a hermetic git history instead of being asserted
-/// about the live tree, whose history no test may author.
-pub fn collect_frozen_path_deferral_additions_for(
-    root: &std::path::Path,
-    comparison: &FreezeBaselineComparison,
-) -> Result<Vec<String>, String> {
-    let run = |args: &[&str]| -> Result<std::process::Output, String> {
-        std::process::Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .output()
-            .map_err(|e| format!("git {args:?}: {e}"))
-    };
-    let located = |msg: String| -> String {
-        format!(
-            "{msg} (comparison base={} head={} kind={} mode={})",
-            comparison.base_ref(),
-            comparison.head(),
-            comparison.kind(),
-            match comparison {
-                FreezeBaselineComparison::Direct { .. } => "two-dot",
-                FreezeBaselineComparison::MergeBase { .. } => "merge-base",
-            }
-        )
-    };
-    let base = comparison.base_ref();
-    // THE BASELINE COMMIT is the window's base tree: the relation is applied once, by the
-    // comparison itself, for this gate and every floor base-tree reader alike.
-    let window = comparison
-        .resolve_window(root)
-        .map_err(|cause| located(format!("WITNESS ADMISSION REFUSAL {cause} (frozen path-deferral roster: a monotone debt contract, so growth cannot be ruled out)")))?;
-    let baseline_commit = window.base_tree().as_str().to_string();
-    let head_commit = window.head().to_string();
-
-    // THE CURRENT SIDE IS THE SELECTED HEAD, not an ambient one, and this runs BEFORE any arm that
-    // can permit. Reading the live filesystem keeps an uncommitted local roster edit in scope (the
-    // check must catch a row added but not yet committed), so the coherence is established rather
-    // than assumed: the workspace must BE at the resolved head. An exact replay whose head is some
-    // other commit therefore refuses instead of silently answering about whatever is checked out.
-    //
-    // ORDER IS LOAD-BEARING, and it was wrong when this wall first landed. The confirmed-absence
-    // arm below returns `Ok` — a PERMIT — and it sat above this check, so a comparison whose
-    // baseline predates the freeze file was blessed without ever establishing which tree was being
-    // adjudicated. Discriminating history: base B has no roster, selected head H introduces {X},
-    // the actual checkout C is some later commit carrying {X, Y}; the gate saw B lacking the roster
-    // and permitted, never noticing it had answered about C rather than H. Bounded in practice
-    // (today's push and PR baselines all carry the roster) but reachable through an exact replay or
-    // an operator-selected historical baseline — and it contradicted the very law this check
-    // states. A validation that any permitting arm can jump over is not a wall, so it is hoisted
-    // above every one of them.
-    let checkout = run(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
-    let checkout_commit = String::from_utf8_lossy(&checkout.stdout).trim().to_string();
-    if !checkout.status.success() || checkout_commit != head_commit {
-        return Err(located(format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeHeadEndpointMismatch resolved_head={head_commit} \
-             checkout={checkout_commit} — the current side of this comparison is read from the \
-             working tree, and the working tree is not at the head the authority selected, so the \
-             roster it reports is not the roster of the subject under check. Answering about the \
-             checkout anyway would substitute one endpoint for another."
-        )));
-    }
-
-    let base_keys = match read_frozen_roster_at_commit(&run, &baseline_commit).map_err(located)? {
-        Some(source) => frozen_path_deferral_keys_from_source(&source),
-        None => {
-            // CONFIRMED absent at a valid commit — not a failed read. This is the change that
-            // introduces the freeze, the one arm with no baseline to shrink from. Counted, never
-            // silent, and unreachable once the roster is on the base branch.
-            eprintln!(
-                "{} [freeze-monotonicity] {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} is confirmed \
-                 absent at baseline_commit={baseline_commit} (base={base}) — treating this change \
-                 as the freeze point",
-                floor_ts()
-            );
-            return Ok(Vec::new());
-        }
-    };
-    let current_source = std::fs::read_to_string(root.join(WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL))
-        .map_err(|e| {
-            located(format!(
-                "WITNESS ADMISSION REFUSAL cause=FreezeRosterUnreadable — the frozen path-deferral \
-                 roster {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} could not be read from the \
-                 repository under check, so growth cannot be ruled out: {e}"
-            ))
-        })?;
-    Ok(frozen_path_deferral_additions_in(
-        &frozen_path_deferral_keys_from_source(&current_source),
-        &base_keys,
-    ))
-}
-
-#[cfg(test)]
-/// Read the roster at a commit, distinguishing CONFIRMED ABSENCE from FAILURE TO OBSERVE.
-///
-/// `git show <commit>:<path>` cannot tell those apart — it exits nonzero for a path that is not in
-/// the tree AND for an unreadable object, a broken repository, or an I/O failure — so treating its
-/// nonzero exit as "absent, therefore the introducing change" converts ignorance into permission
-/// and admits the entire current roster. `ls-tree` separates them: the command either succeeds (and
-/// its emptiness is a positive fact about the tree) or it does not (and that is ignorance).
-///
-/// `Ok(None)` therefore means "this commit is valid and does not contain the path". Every other
-/// unhappy path is an `Err`.
-fn read_frozen_roster_at_commit(
-    run: &dyn Fn(&[&str]) -> Result<std::process::Output, String>,
-    commit: &str,
-) -> Result<Option<String>, String> {
-    let listed = run(&[
-        "ls-tree",
-        "-z",
-        commit,
-        "--",
-        WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL,
-    ])?;
-    if !listed.status.success() {
-        return Err(format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeBaselineUnobservable commit={commit} — \
-             `git ls-tree` could not observe whether {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} \
-             exists at the baseline, so neither its presence nor its absence is established and \
-             growth cannot be ruled out: {}",
-            String::from_utf8_lossy(&listed.stderr).trim()
-        ));
-    }
-    if String::from_utf8_lossy(&listed.stdout).trim().is_empty() {
-        return Ok(None);
-    }
-    let spec = format!("{commit}:{WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL}");
-    let shown = run(&["show", &spec])?;
-    if !shown.status.success() {
-        // ls-tree says the path IS there, so a failed blob read is a real failure, never absence.
-        return Err(format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeBaselineUnobservable commit={commit} — \
-             {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} is present at the baseline per ls-tree but \
-             its blob could not be read, so the baseline population is unknown: {}",
-            String::from_utf8_lossy(&shown.stderr).trim()
-        ));
-    }
-    Ok(Some(String::from_utf8_lossy(&shown.stdout).into_owned()))
-}
-
-#[cfg(test)]
-fn refuse_frozen_path_deferral_additions(additions: &[String]) -> Result<(), String> {
-    if additions.is_empty() {
-        return Ok(());
-    }
-    let mut lines: Vec<String> = additions.iter().take(8).cloned().collect();
-    if additions.len() > 8 {
-        lines.push(format!("… and {} more added row(s)", additions.len() - 8));
-    }
-    Err(format!(
-        "WITNESS ADMISSION REFUSAL cause=FrozenPathDeferralGrew count={} — \
-         gunbc.witness.witness_deferral_freeze gained identities relative to the diff baseline. The roster \
-         is the FROZEN legacy population, so it may only shrink: adding a row is re-opening the \
-         escape hatch it exists to close, because it admits a witness that executes nowhere. If \
-         this is a new or relocated witness, give it an exact row in gunbc.explicit_witness_admission \
-         naming the cadence that executes it; if it is genuinely a pre-existing identity the freeze \
-         missed, that is a bug in the freeze and the fix belongs in a change that says so. Added: {}",
-        additions.len(),
-        lines.join("; ")
-    ))
-}
-
-#[cfg(test)]
-fn refuse_stale_frozen_path_deferrals(
-    stale: &[(String, String, &'static str)],
-) -> Result<(), String> {
-    if stale.is_empty() {
-        return Ok(());
-    }
-    let mut lines: Vec<String> = stale
-        .iter()
-        .take(8)
-        .map(|(entry, function, why)| format!("{function} ({entry}) — {why}"))
-        .collect();
-    if stale.len() > 8 {
-        lines.push(format!("… and {} more stale row(s)", stale.len() - 8));
-    }
-    Err(format!(
-        "WITNESS ADMISSION REFUSAL cause=StaleFrozenPathDeferral count={} — \
-         gunbc.witness.witness_deferral_freeze row(s) name witnesses the tree no longer carries. A freeze \
-         row is a debt marker for one exact (entry, function); left behind it becomes a standing \
-         exemption the next witness to take that name inherits. Delete the listed row(s) in the \
-         change that removed or renamed the witness: {}",
-        stale.len(),
-        lines.join("; ")
-    ))
-}
-
 /// Does this tree hold at least one `.dag` file? EXISTENCE, not inventory.
 ///
 /// `collect_dag_files_tolerant` answers "which files" and costs the whole subtree; this answers
@@ -13424,766 +12833,7 @@ const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
 // migrates off the v1 host layer (gunbc.design_argument::how_to_work dissolution trigger)
 #[cfg(test)]
 mod node_frontier_plumbing_controls {
-    use crate::v1_interpreter::ExecutionMode;
-    use std::path::PathBuf;
-
-    fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root")
-            .to_path_buf()
-    }
-
-    const FIXTURE: &str = "src/v2/test/fixture/floor_skip/node_precise_discriminator_test.dag";
-    // File outside FIXTURE's import closure — precondition asserted at runtime in green control.
-    // If a future import edge adds this file to FIXTURE's closure, the precondition assertion
-    // fails loudly rather than letting the control silently degrade (gunbc.design_argument::single_authority anti-drift).
-    const OUTSIDE_FILE: &str = "src/v2/lens/affected_set.dag";
-    // A known data-declaration line in OUTSIDE_FILE.
-    // If this line shifts the test may fail seed collection — a loud failure, not a silent pass.
-    const OUTSIDE_DATA_LINE: i64 = 1295;
-
-    fn abs(ws: &PathBuf, rel: &str) -> String {
-        ws.join(rel).to_string_lossy().into_owned()
-    }
-
-    fn setup_roots(ws: &PathBuf) -> Vec<String> {
-        vec![
-            ws.join("src/v2").to_string_lossy().into_owned(),
-            ws.join("dag").to_string_lossy().into_owned(),
-        ]
-    }
-
-    // Discriminating RED control (gunbc.design_argument::fail_closed never-skip tooth): a `ReadsLiveTree` entry must NEVER
-    // qualify for skip-before-resolve, even in the exact unaffected-diff case that WOULD skip
-    // a substrate-only entry. If the `reads_live_tree` guard in
-    // `entry_qualifies_for_skip_without_resolve` is removed/bypassed, this goes red — the
-    // fail-open (a live-tree witness predicted-skipped → never runs → false green) is caught.
-    // gunbc.design_argument::fail_closed deferred-discovery receipt: long-lane witnesses (s1_closure class) are excluded
-    // from per-PR discovery but must be COUNTED in the floor log — never a silent skip.
-    // The live floor gate, and the claim is deliberately NOT "every deferred row has a consumer" —
-    // that is what the first shape of this test asserted, and it was false the moment the freeze
-    // started tolerating rows. What holds is: no row REFUSES, and the tolerated population is
-    // counted as UNCOVERED rather than folded into the green.
-    // THE WALL, and its discriminator. The row, the offline path policy and the rosters are held
-    // identical across both halves; only freeze membership moves. Before 2026-08-04 the offline
-    // pattern alone admitted this row, so the refusing half could not have been written.
-    // A sibling function under the same frozen ENTRY is a different identity: the freeze is a
-    // join over (entry, function), so adding a test decl to an already-frozen file still refuses.
-    // An exact admission is total for the row it covers and needs no freeze row — the precedence
-    // witness_row_excluded_two_kinds_note states, exercised at the grain the wall reads.
-    // Scope control: FixtureExplicitRoster patterns are deliberately untouched by this wall.
-    #[test]
-    fn frozen_path_deferral_source_scan_parses_inline_and_wrapped_rows() {
-        let source = concat!(
-            "type FrozenPathDeferral {\n  entry: NonEmptyStr\n  functions: List<String>\n}\n\n",
-            "data frozen_path_deferrals: List<FrozenPathDeferral> = [\n",
-            "  FrozenPathDeferral { entry: \"a/one_test.dag\", functions: [\"x_holds\"] },\n",
-            "  FrozenPathDeferral {\n    entry: \"b/two_test.dag\",\n    functions: [\n",
-            "      \"y_holds\", \"z_holds\"\n    ]\n  }\n]\n"
-        );
-        let keys = super::frozen_path_deferral_keys_from_source(source);
-        assert_eq!(
-            keys,
-            vec![
-                "a/one_test.dag::x_holds".to_string(),
-                "b/two_test.dag::y_holds".to_string(),
-                "b/two_test.dag::z_holds".to_string(),
-            ],
-            "the `type` declaration is not a row, and both row shapes parse"
-        );
-    }
-
-    // DISCRIMINATING RED: a frozen row whose qualified identity is also enrolled in
-    // floor_expected_red_roster must be caught, by identity, not by count — planting one
-    // colliding row beside one non-colliding row proves the join is selective rather than
-    // vacuously "any freeze row plus any roster makes a hit."
-    #[test]
-    fn expected_red_freeze_intersection_catches_the_planted_collision() {
-        let frozen = vec![
-            (
-                "test/claim/known_red_test.dag".to_string(),
-                "test.claim.known_red.stays_red_holds".to_string(),
-            ),
-            (
-                "test/claim/other_test.dag".to_string(),
-                "test.claim.other.unrelated_holds".to_string(),
-            ),
-        ];
-        let mut roster: std::collections::HashSet<String> = std::collections::HashSet::new();
-        roster.insert("test.claim.known_red.stays_red_holds".to_string());
-        roster.insert("test.claim.some_third_thing.holds".to_string());
-
-        let colliding = super::expected_red_freeze_intersection(&frozen, &roster);
-        assert_eq!(
-            colliding,
-            vec![(
-                "test/claim/known_red_test.dag".to_string(),
-                "test.claim.known_red.stays_red_holds".to_string()
-            )],
-            "only the row present in BOTH rosters collides — the unrelated frozen row and the \
-             unrelated roster entry must not appear"
-        );
-
-        let refusal =
-            super::format_expected_red_freeze_intersection_refusal(&colliding, "deadbeef");
-        assert!(refusal.contains("cause=ExpectedRedFreezeIntersection"));
-        assert!(refusal.contains("count=1"));
-        assert!(refusal.contains("head=deadbeef"));
-        assert!(refusal.contains("test.claim.known_red.stays_red_holds"));
-        assert!(
-            !refusal.contains("test.claim.other.unrelated_holds"),
-            "the refusal must name exactly the colliding identities, not the whole frozen roster"
-        );
-    }
-
-    // POSITIVE CONTROL: disjoint rosters must produce no collision and no refusal text — the
-    // wall's ordinary, contradiction-free path stays silent rather than firing on every run.
-    #[test]
-    fn expected_red_freeze_intersection_is_empty_when_rosters_are_disjoint() {
-        let frozen = vec![(
-            "test/claim/other_test.dag".to_string(),
-            "test.claim.other.unrelated_holds".to_string(),
-        )];
-        let mut roster: std::collections::HashSet<String> = std::collections::HashSet::new();
-        roster.insert("test.claim.some_third_thing.holds".to_string());
-
-        let colliding = super::expected_red_freeze_intersection(&frozen, &roster);
-        assert!(colliding.is_empty(), "{colliding:?}");
-    }
-
-    // The third pair in the pairwise-disjoint roster contract. A typed route gap proves the
-    // required floor consumed the identity far enough to produce a route receipt; it therefore
-    // cannot simultaneously be frozen as a witness with no executing consumer.
-    #[test]
-    fn route_gap_freeze_intersection_catches_only_the_planted_collision() {
-        let frozen = vec![
-            (
-                "test/claim/route_gap_test.dag".to_string(),
-                "test.claim.route_gap.host_refused_holds".to_string(),
-            ),
-            (
-                "test/claim/other_test.dag".to_string(),
-                "test.claim.other.unrelated_holds".to_string(),
-            ),
-        ];
-        let route_gap_roster = std::collections::HashSet::from([
-            "test.claim.route_gap.host_refused_holds".to_string(),
-            "test.claim.third.unrelated_holds".to_string(),
-        ]);
-
-        let colliding = super::route_gap_freeze_intersection(&frozen, &route_gap_roster);
-        assert_eq!(colliding, vec![frozen[0].clone()]);
-
-        let refusal = super::format_route_gap_freeze_intersection_refusal(&colliding, "deadbeef");
-        assert!(refusal.contains("cause=RouteGapFreezeIntersection"));
-        assert!(refusal.contains("count=1"));
-        assert!(refusal.contains("head=deadbeef"));
-        assert!(refusal.contains("test.claim.route_gap.host_refused_holds"));
-        assert!(!refusal.contains("test.claim.other.unrelated_holds"));
-    }
-
-    #[test]
-    fn route_gap_freeze_intersection_is_empty_when_rosters_are_disjoint() {
-        let frozen = vec![(
-            "test/claim/other_test.dag".to_string(),
-            "test.claim.other.unrelated_holds".to_string(),
-        )];
-        let route_gap_roster =
-            std::collections::HashSet::from(
-                ["test.claim.route_gap.host_refused_holds".to_string()],
-            );
-
-        let colliding = super::route_gap_freeze_intersection(&frozen, &route_gap_roster);
-        assert!(colliding.is_empty(), "{colliding:?}");
-    }
-
-    // The monotone half. Held fixed: the baseline. Moved: one identity, in each direction.
-    // A REMOVAL is the whole point of the contract and must never refuse; an ADDITION is the
-    // escape hatch reappearing inside the mechanism that closed it, and must.
-    #[test]
-    fn frozen_roster_may_shrink_but_never_grow_against_its_baseline() {
-        let base = vec![
-            "a/one_test.dag::x_holds".to_string(),
-            "a/one_test.dag::y_holds".to_string(),
-        ];
-        let unchanged = super::frozen_path_deferral_additions_in(&base, &base);
-        assert!(unchanged.is_empty(), "{unchanged:?}");
-
-        let shrunk = super::frozen_path_deferral_additions_in(&base[..1], &base);
-        assert!(
-            shrunk.is_empty(),
-            "removing a frozen row is the contract working: {shrunk:?}"
-        );
-
-        let mut grown = base.clone();
-        grown.push("src/v2/test/claim/long/relocated_test.dag::relocated_holds".to_string());
-        let added = super::frozen_path_deferral_additions_in(&grown, &base);
-        assert_eq!(
-            added,
-            vec!["src/v2/test/claim/long/relocated_test.dag::relocated_holds".to_string()]
-        );
-        let err =
-            super::refuse_frozen_path_deferral_additions(&added).expect_err("growth must refuse");
-        assert!(err.contains("FrozenPathDeferralGrew"));
-        assert!(err.contains("relocated_holds"));
-    }
-
-    // The git read path, executed rather than mocked: comparing the roster against a baseline that
-    // IS this commit must find no additions. It exercises rev-parse, `git show` and the parse of
-    // the base blob — the arms a pure fixture cannot reach.
-    #[test]
-    fn frozen_roster_monotonicity_reads_a_real_baseline() {
-        let ws = workspace_root();
-        let additions = super::collect_frozen_path_deferral_additions_for(
-            &ws,
-            &super::FreezeBaselineComparison::Direct {
-                base: "HEAD".to_string(),
-                head: "HEAD".to_string(),
-                kind: "PushBeforeBaseline".to_string(),
-            },
-        )
-        .expect("HEAD baseline is readable");
-        assert!(
-            additions.is_empty(),
-            "the roster cannot have grown against itself: {additions:?}"
-        );
-    }
-
-    // THE DISCRIMINATING CASE, over the REAL roster rather than a hand-made pair: perturb the
-    // live authority's source by exactly the edit the escape hatch requires — one appended freeze
-    // row for a relocated witness — and the gate must name it. Perturbing the SOURCE rather than
-    // the file keeps the control hermetic; the git read path is proven separately.
-    #[test]
-    fn appending_a_row_to_the_live_roster_source_refuses() {
-        let ws = workspace_root();
-        let content =
-            std::fs::read_to_string(ws.join(super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL))
-                .expect("read the live freeze authority");
-        let base = super::frozen_path_deferral_keys_from_source(&content);
-        assert!(
-            !base.is_empty(),
-            "the live roster must parse to a non-empty population, else this control is vacuous"
-        );
-        const ANCHOR: &str = "data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [";
-        let planted = content.replacen(
-            ANCHOR,
-            &format!(
-                "{ANCHOR}\n  FrozenPathDeferral {{ entry: \
-                 \"src/v2/test/claim/long/relocated_matrix_test.dag\", functions: \
-                 [\"relocated_matrix_holds\"] }},"
-            ),
-            1,
-        );
-        assert_ne!(
-            planted, content,
-            "the plant must actually change the source"
-        );
-        let current = super::frozen_path_deferral_keys_from_source(&planted);
-        let added = super::frozen_path_deferral_additions_in(&current, &base);
-        assert_eq!(
-            added,
-            vec![
-                "src/v2/test/claim/long/relocated_matrix_test.dag::relocated_matrix_holds"
-                    .to_string()
-            ],
-            "exactly the planted identity is reported, and nothing else moved"
-        );
-        let err =
-            super::refuse_frozen_path_deferral_additions(&added).expect_err("growth must refuse");
-        assert!(err.contains("FrozenPathDeferralGrew"));
-        assert!(err.contains("relocated_matrix_holds"));
-
-        // The green control on the same pair: unperturbed, the live roster reports no growth.
-        assert!(super::frozen_path_deferral_additions_in(&base, &base).is_empty());
-    }
-
-    // The third consumer source, and the surface filter that keeps it honest. `GitPrePushHook` is
-    // fmt-only since 2026-07-25 and runs no witness, so an enrollment naming only that surface is
-    // not a consumer and must not admit — otherwise the wall would be satisfied by an enrollment
-    // on a surface that executes nothing, which is the coverage-by-illusion tier one enum apart.
-    #[test]
-    fn commit_roster_claim_keys_parse_and_ignore_non_executing_surfaces() {
-        let source = concat!(
-            "  | CommitWitnessClaim { entry: String, check_fns: List<String>, kind: WitnessKind }\n",
-            "    CommitWitnessClaim { entry: _, check_fns: _, kind: _ } => false\n",
-            "  CommitCheckEnrollment {\n    check: CommitWitnessClaim {\n",
-            "      entry: \"src/v2/test/claim/long/a_test.dag\",\n",
-            "      check_fns: [\"ci_holds\"],\n      kind: CorpusWitnessKind\n    },\n",
-            "    surfaces: [GithubActionsCiJob]\n  },\n",
-            "  CommitCheckEnrollment {\n    check: CommitWitnessClaim {\n",
-            "      entry: \"src/v2/test/claim/long/b_test.dag\",\n",
-            "      check_fns: [\"falsifier_holds\"],\n      kind: CorpusWitnessKind\n    },\n",
-            "    surfaces: [FalsifierCadenceJob]\n  },\n",
-            "  CommitCheckEnrollment {\n    check: CommitWitnessClaim {\n",
-            "      entry: \"src/v2/test/claim/long/c_test.dag\",\n",
-            "      check_fns: [\"prepush_only_holds\"],\n      kind: CorpusWitnessKind\n    },\n",
-            "    surfaces: [GitPrePushHook]\n  }\n"
-        );
-        let keys = super::commit_roster_witness_claim_keys_from_source(source);
-        assert_eq!(
-            keys,
-            vec![
-                "src/v2/test/claim/long/a_test.dag::ci_holds".to_string(),
-            ],
-            "only an executing surface admits; the coproduct declaration, a FalsifierCadenceJob-only \
-             row (dead executor) and a pre-push-only row do not"
-        );
-    }
-
-    // THE DIFFERENTIAL PIN. The seed cannot call the .dag fact, so it mirrors it; this reads the
-    // authority's own body and refuses if the two surface sets ever differ. A mirror with no pin is
-    // a second authority that drifts silently (the fail-open this list once carried: it credited
-    // FalsifierCadenceJob after the predicate's executor was deleted).
-    #[test]
-    fn executing_surfaces_mirror_enrollment_is_scheduled() {
-        let content =
-            std::fs::read_to_string(workspace_root().join(super::COMMIT_WORKFLOW_AUTHORITY_REL))
-                .expect("read commit_workflow authority");
-        let head = content
-            .find("fn enrollment_is_scheduled(")
-            .expect("enrollment_is_scheduled is declared in the authority");
-        let body = &content[head..];
-        let body = &body[..body
-            .find("\n}\n")
-            .expect("enrollment_is_scheduled body closes")];
-        let mut authored: Vec<&str> = body
-            .split("surface: ")
-            .skip(1)
-            .map(|rest| {
-                rest.split(|c: char| !c.is_alphanumeric())
-                    .next()
-                    .unwrap_or("")
-            })
-            .collect();
-        authored.sort_unstable();
-        let mut mirrored: Vec<&str> = super::EXECUTING_COMMIT_SURFACES.to_vec();
-        mirrored.sort_unstable();
-        assert_eq!(
-            authored, mirrored,
-            "EXECUTING_COMMIT_SURFACES drifted from enrollment_is_scheduled"
-        );
-        assert!(!mirrored.contains(&"FalsifierCadenceJob"));
-    }
-
-    // The live half of the same fact: an enrolled witness under an offline path is admitted, and
-    // it is admitted by its ENROLLMENT rather than by the freeze — proven by its absence from the
-    // frozen population. Without the enrollment reader this row would refuse.
-    // Fail-closed on the baseline: unreadable is a refusal, never an unchecked pass.
-    #[test]
-    fn frozen_roster_monotonicity_refuses_an_unresolvable_baseline() {
-        let ws = workspace_root();
-        let err = super::collect_frozen_path_deferral_additions_for(
-            &ws,
-            &super::FreezeBaselineComparison::Direct {
-                base: "refs/heads/no-such-baseline-for-freeze".to_string(),
-                head: "HEAD".to_string(),
-                kind: "PushBeforeBaseline".to_string(),
-            },
-        )
-        .expect_err("an unresolvable baseline must refuse");
-        assert!(err.contains("FreezeBaselineUnobservable"), "{err}");
-    }
-
-    // ONE HISTORY BUILDER for every comparison-window control below. Each case needs a real git
-    // history — the defects being walled are about WHICH COMMIT gets read, which no pure fixture
-    // can reach — so the shape is authored once and each test plants its own topology into it.
-    struct FreezeRepo {
-        dir: std::path::PathBuf,
-    }
-
-    impl Drop for FreezeRepo {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.dir).ok();
-        }
-    }
-
-    impl FreezeRepo {
-        fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "gunbc-freeze-{tag}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .expect("clock")
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(
-                dir.join(super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL)
-                    .parent()
-                    .expect("roster parent"),
-            )
-            .expect("mkdir fixture");
-            let repo = FreezeRepo { dir };
-            repo.git(&["init", "--quiet", "--initial-branch", "main", "."]);
-            repo.git(&["config", "user.email", "fixture@gunbc.invalid"]);
-            repo.git(&["config", "user.name", "fixture"]);
-            repo
-        }
-
-        fn git(&self, args: &[&str]) -> String {
-            let out = std::process::Command::new("git")
-                .args(args)
-                .current_dir(&self.dir)
-                .output()
-                .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8_lossy(&out.stdout).trim().to_string()
-        }
-
-        /// Write the roster carrying exactly these identities. Absent-roster states are modelled by
-        /// deleting the file, never by writing an empty one — the gate distinguishes them.
-        fn write_roster(&self, rows: &[&str]) {
-            let body: String = rows
-                .iter()
-                .map(|r| {
-                    format!(
-                        "  FrozenPathDeferral {{ entry: \"{r}_test.dag\", functions: \
-                         [\"{r}_holds\"] }},\n"
-                    )
-                })
-                .collect();
-            std::fs::write(
-                self.dir.join(super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL),
-                format!(
-                    "module gunbc.witness.witness_deferral_freeze\n\n\
-                     data frozen_path_deferrals: List<FrozenPathDeferral> = [\n{body}]\n"
-                ),
-            )
-            .expect("write roster");
-        }
-
-        fn commit(&self, message: &str) -> String {
-            self.git(&["add", "-A"]);
-            self.git(&["commit", "--quiet", "--allow-empty", "-m", message]);
-            self.git(&["rev-parse", "HEAD"])
-        }
-
-        fn direct(&self, base: &str, head: &str) -> super::FreezeBaselineComparison {
-            super::FreezeBaselineComparison::Direct {
-                base: base.to_string(),
-                head: head.to_string(),
-                kind: "PushBeforeBaseline".to_string(),
-            }
-        }
-
-        fn merge_base(&self, base: &str, head: &str) -> super::FreezeBaselineComparison {
-            super::FreezeBaselineComparison::MergeBase {
-                base: base.to_string(),
-                head: head.to_string(),
-                kind: "MergeTargetBaseline".to_string(),
-            }
-        }
-
-        fn collect(
-            &self,
-            comparison: &super::FreezeBaselineComparison,
-        ) -> Result<Vec<String>, String> {
-            super::collect_frozen_path_deferral_additions_for(&self.dir, comparison)
-        }
-    }
-
-    // CONTROL 2 — THE BLOCKING FALSE NEGATIVE the first cut of this repair shipped. A rewritten
-    // (non-fast-forward) push: `before` is NOT an ancestor of the pushed head, and the push
-    // REINTRODUCES a frozen row that `before` had removed.
-    //
-    //   A: roster = {X}
-    //   ├── B: push.before, roster = {}
-    //   └── H: pushed head, roster = {X}
-    //
-    // The repository's push-baseline law is `before .. head`, two-dot, and it explicitly holds for
-    // non-ancestor force pushes: the endpoint trees stay directly comparable. So the true answer is
-    // roster(H) - roster(B) = {X} and this must REFUSE. Imposing merge-base computes
-    // roster(H) - roster(A) = {} and passes real growth — a fail-open strictly worse than the
-    // false refusal the repair set out to fix. Both are asserted, so a regression in either
-    // direction is red.
-    #[test]
-    fn frozen_roster_non_fast_forward_push_refuses_reintroduced_row() {
-        let repo = FreezeRepo::new("force-push");
-        repo.write_roster(&["reintroduced"]);
-        let ancestor = repo.commit("A: row present");
-
-        repo.write_roster(&[]);
-        let before = repo.commit("B: push before — row removed");
-
-        repo.git(&["checkout", "--quiet", "-b", "rewritten", &ancestor]);
-        repo.write_roster(&["reintroduced"]);
-        let head = repo.commit("H: rewritten push reintroduces the row");
-
-        assert_eq!(
-            repo.git(&["merge-base", &before, &head]),
-            ancestor,
-            "the fixture must actually be non-fast-forward: before is not an ancestor of head"
-        );
-
-        let additions = repo
-            .collect(&repo.direct(&before, "HEAD"))
-            .expect("readable");
-        assert_eq!(
-            additions,
-            vec!["reintroduced_test.dag::reintroduced_holds".to_string()],
-            "a two-dot push comparison must read the EXACT before SHA; reading the common ancestor \
-             instead passes a genuinely reintroduced frozen row"
-        );
-        super::refuse_frozen_path_deferral_additions(&additions)
-            .expect_err("reintroduced growth must refuse");
-
-        // The merge-base reading of the same history is the fail-open, asserted so the contrast is
-        // executed rather than argued: it reports nothing added.
-        assert!(
-            repo.collect(&repo.merge_base(&before, "HEAD"))
-                .expect("readable")
-                .is_empty(),
-            "this is the state the blanket merge-base rule produced — kept as the executed contrast"
-        );
-    }
-
-    // CONTROL 5/6 — unrelated histories are ignorance under MERGE-BASE mode (no departure point
-    // exists, so refuse) and are perfectly comparable under DIRECT mode (two trees, two rosters, a
-    // set difference). One history, both modes, opposite verdicts — which is the whole content of
-    // "the rule is per comparison mode, not universal".
-    #[test]
-    fn frozen_roster_unrelated_history_refuses_only_under_merge_base_mode() {
-        let repo = FreezeRepo::new("unrelated");
-        // `main` must carry a commit before an orphan branch is cut, or there is no branch to
-        // return to — a fresh repository has no `main` until something lands on it.
-        repo.write_roster(&["only_on_main"]);
-        repo.commit("main root");
-
-        repo.git(&["checkout", "--quiet", "--orphan", "orphan"]);
-        repo.write_roster(&["only_on_the_orphan"]);
-        let orphan_root = repo.commit("orphan root");
-        repo.git(&["checkout", "--quiet", "main"]);
-        assert!(
-            std::process::Command::new("git")
-                .args(["merge-base", &orphan_root, "HEAD"])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git merge-base")
-                .stdout
-                .is_empty(),
-            "the fixture must actually be two unrelated histories"
-        );
-
-        let err = repo
-            .collect(&repo.merge_base(&orphan_root, "HEAD"))
-            .expect_err("merge-base mode has no departure point here and must refuse");
-        assert!(err.contains("FreezeBaselineUnrelatedHistory"), "{err}");
-
-        let additions = repo
-            .collect(&repo.direct(&orphan_root, "HEAD"))
-            .expect("direct mode compares the endpoint trees and needs no common ancestor");
-        assert_eq!(
-            additions,
-            vec!["only_on_main_test.dag::only_on_main_holds".to_string()],
-            "direct mode must compare the exact endpoints rather than refusing"
-        );
-    }
-
-    // CONTROL 7 — the freeze-introduction arm. CONFIRMED absence of the roster at a valid commit is
-    // the one permitting arm, because a change that introduces the freeze has nothing to shrink
-    // from. Paired with control 7b below, which holds the permitting arm fixed and moves only the
-    // reason the roster could not be read.
-    #[test]
-    fn frozen_roster_confirmed_absence_is_the_freeze_introduction_arm() {
-        let repo = FreezeRepo::new("introduction");
-        std::fs::write(repo.dir.join("unrelated.txt"), "no roster yet\n").expect("write");
-        let before_the_freeze = repo.commit("a commit with no roster at all");
-
-        repo.write_roster(&["first_frozen_row"]);
-        repo.commit("the change that introduces the freeze");
-
-        assert!(
-            repo.collect(&repo.direct(&before_the_freeze, "HEAD"))
-                .expect("confirmed absence is readable")
-                .is_empty(),
-            "the introducing change has no baseline to shrink from and must pass"
-        );
-
-        // A baseline that does not resolve at all is ignorance, not the introducing change. This
-        // arm is caught by the endpoint resolve, one guard earlier than the roster read — stated
-        // so the two are not confused for each other.
-        let err = repo
-            .collect(&repo.direct("0000000000000000000000000000000000000000", "HEAD"))
-            .expect_err("an unresolvable baseline must refuse, never read as absence");
-        assert!(err.contains("FreezeBaselineUnobservable"), "{err}");
-    }
-
-    // CONTROL 7c — THE CROSS-PRODUCT, and the fail-open it closes. Each of these two facts is
-    // individually handled: an absent baseline roster PERMITS (the freeze-introduction arm) and a
-    // checkout that is not the selected head REFUSES. Their conjunction was the hole, because the
-    // permitting arm returned first and the endpoint check never ran — so a comparison naming head
-    // H was silently answered from checkout C.
-    //
-    // This is the shape review found after #7953 merged. It is bounded in practice, since today's
-    // push and PR baselines all carry the roster, and reachable through an exact replay or an
-    // operator-selected historical baseline. Reordering the endpoint check back below the absence
-    // arm must make this control red; that mutation is the proof it is load-bearing.
-    #[test]
-    fn frozen_roster_absent_baseline_still_refuses_a_mismatched_checkout() {
-        let repo = FreezeRepo::new("absent-baseline-mismatched-head");
-        std::fs::write(repo.dir.join("unrelated.txt"), "no roster yet\n").expect("write");
-        let base_without_roster = repo.commit("B: baseline predating the freeze");
-
-        repo.write_roster(&["introduced_here"]);
-        let selected_head = repo.commit("H: the selected head introduces the roster");
-
-        repo.write_roster(&["introduced_here", "added_later"]);
-        repo.commit("C: the actual checkout, a different subject");
-
-        // The permitting arm is genuinely reachable: this baseline really has no roster.
-        assert!(
-            !std::process::Command::new("git")
-                .args([
-                    "ls-tree",
-                    "-z",
-                    &base_without_roster,
-                    "--",
-                    super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL,
-                ])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git ls-tree")
-                .stdout
-                .iter()
-                .any(|b| *b != 0),
-            "the fixture's baseline must genuinely lack the roster, else the permitting arm is \
-             never reached and this control proves nothing"
-        );
-
-        let err = repo
-            .collect(&repo.direct(&base_without_roster, &selected_head))
-            .expect_err(
-                "an absent baseline must not permit while the checkout is a different subject",
-            );
-        assert!(err.contains("FreezeHeadEndpointMismatch"), "{err}");
-
-        // The same absent baseline, with the checkout AT the selected head, still permits — the
-        // repair tightened the order, it did not delete the freeze-introduction arm.
-        repo.git(&["checkout", "--quiet", &selected_head]);
-        assert!(
-            repo.collect(&repo.direct(&base_without_roster, &selected_head))
-                .expect("confirmed absence at a coherent endpoint is readable")
-                .is_empty(),
-            "the introducing change must still pass when the checkout IS the selected head"
-        );
-    }
-
-    // CONTROL 7b — THE ABSENCE/IGNORANCE SPLIT, at the only grain that actually discriminates it.
-    //
-    // This control exists because its first version did not. That version asked the question with
-    // an all-zero SHA, which `rev-parse` rejects one guard earlier, so it proved the endpoint
-    // resolve while its name claimed it proved the roster read: reverting the `ls-tree` split left
-    // it GREEN. A control whose name outruns its evidence is the same defect as a status row
-    // claiming a rung it does not occupy, and the sweep that reverts each wall in turn is what
-    // caught it.
-    //
-    // The discriminating state is a commit that RESOLVES, whose tree LISTS the roster, and whose
-    // blob cannot be read. `git show` exits nonzero there — identically to a path that is genuinely
-    // absent — so deciding absence from that exit code permits, and permitting means admitting the
-    // ENTIRE current roster on an unreadable repository. `ls-tree` separates them: it answers about
-    // the tree, so its success plus an empty result is a positive fact, and a failed blob read
-    // afterwards is unambiguously a failure rather than an absence.
-    #[test]
-    fn frozen_roster_unreadable_baseline_blob_refuses_instead_of_reading_as_absence() {
-        let repo = FreezeRepo::new("unreadable-blob");
-        repo.write_roster(&["already_frozen"]);
-        let baseline = repo.commit("baseline carrying the roster");
-        repo.write_roster(&["already_frozen", "added_here"]);
-        repo.commit("head adds a row");
-
-        // Destroy only the baseline's roster BLOB. The commit and tree objects survive, so the
-        // repository still resolves the endpoint and still lists the path.
-        let blob = repo.git(&[
-            "rev-parse",
-            &format!(
-                "{baseline}:{}",
-                super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL
-            ),
-        ]);
-        let object = repo
-            .dir
-            .join(".git/objects")
-            .join(&blob[..2])
-            .join(&blob[2..]);
-        std::fs::remove_file(&object).expect("remove the baseline roster blob");
-
-        // The fixture must actually reach the wall: endpoint resolves, tree lists the path, blob
-        // read fails. Asserted, so this cannot quietly degrade into testing an earlier guard the
-        // way its predecessor did.
-        assert!(
-            std::process::Command::new("git")
-                .args([
-                    "ls-tree",
-                    "-z",
-                    &baseline,
-                    "--",
-                    super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL
-                ])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git ls-tree")
-                .status
-                .success(),
-            "the fixture must still LIST the path at the baseline"
-        );
-        assert!(
-            !std::process::Command::new("git")
-                .args([
-                    "show",
-                    &format!(
-                        "{baseline}:{}",
-                        super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL
-                    )
-                ])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git show")
-                .status
-                .success(),
-            "the fixture must make the blob unreadable, else this control proves nothing"
-        );
-
-        let err = repo
-            .collect(&repo.direct(&baseline, "HEAD"))
-            .expect_err("an unreadable baseline roster is ignorance and must refuse");
-        assert!(err.contains("FreezeBaselineUnobservable"), "{err}");
-    }
-
-    // The current side is the SELECTED head, not whatever is checked out. An exact replay whose
-    // head is a different commit cannot be answered from this working tree, so it refuses rather
-    // than silently substituting one endpoint for another.
-    #[test]
-    fn frozen_roster_refuses_when_the_checkout_is_not_the_selected_head() {
-        let repo = FreezeRepo::new("endpoint-mismatch");
-        repo.write_roster(&["row"]);
-        let first = repo.commit("first");
-        repo.write_roster(&["row"]);
-        repo.commit("second — the checkout");
-
-        let err = repo
-            .collect(&repo.direct(&first, &first))
-            .expect_err("a head that is not the checkout must refuse");
-        assert!(err.contains("FreezeHeadEndpointMismatch"), "{err}");
-    }
-
-    #[test]
-    fn stale_frozen_row_refusal_names_the_row_and_the_reason() {
-        let err = super::refuse_stale_frozen_path_deferrals(&[(
-            "src/v2/test/claim/long/departed_test.dag".to_string(),
-            "departed_holds".to_string(),
-            "entry file is absent",
-        )])
-        .expect_err("a stale freeze row must refuse");
-        assert!(err.contains("StaleFrozenPathDeferral"));
-        assert!(err.contains("departed_holds"));
-        assert!(err.contains("entry file is absent"));
-    }
+    use super::workspace_root;
 
     /// THE DERIVATION'S CEILING, MADE EXECUTABLE. `v2.std.effect_reach` classifies a closure as
     /// host-reading only when TWO INDEPENDENT EXISTENTIALS both hold somewhere in it: some module
@@ -14229,12 +12879,6 @@ mod node_frontier_plumbing_controls {
              control for the repair rather than being deleted (gunbc.design_argument::guarantee_ladder (dissolution on climb))"
         );
     }
-
-    // Control 5 (structural-∅, not fail-closed): an exclusively non-.dag diff is a nominal
-    // empty .dag frontier, NOT a refusal (#6269 dropped the saw_non_dag arm). This behavior is
-    // asserted, CWD-safely, by `non_dag_only_diff_is_structural_empty_frontier_not_refusal`
-    // above; the former `fail_closed_non_dag_file_forces_run_all` here tested the pre-#6269
-    // fail-closed semantics and was deleted as a stale, contradictory twin (2026-07-07).
 }
 
 #[cfg(test)]
@@ -16059,65 +14703,95 @@ mod witness_layer_roots_compile_clean_tests {
 
     static ENV_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    // THE PUBLIC ENTRY POINT, which every planted-history control deliberately bypasses in order
-    // to reach a topology it authored. This one enters through
-    // `collect_frozen_path_deferral_additions()` so the modeled seam — resolve
-    // `floor_observe_diff_comparison_readout_for_ci`, project base/head/mode/kind, cross into the
-    // seed — is proven to execute end to end, which is the half no fixture can establish. It lives
-    // in this module because it mutates the environment the resolver reads, and this is where that
-    // mutation is serialized against other tests.
-    //
-    // `GUNBC_CI_DIFF_BASE` selects the OperatorOverride arm whatever the ambient CI event is, so the
-    // control is deterministic on a runner and on a laptop alike; pointed at HEAD, the live roster
-    // is compared against itself and cannot have grown.
+    // Evaluate the actual workflow after each environment change. Keep the typed
+    // answer here so an unexpected variant cannot satisfy a refusal assertion.
+    fn assert_floor_readout(
+        function: &str,
+        expected: &str,
+        text: &[(&str, &str)],
+        kind: Option<&str>,
+    ) {
+        use v1_interpreter::Value;
+        let roots = default_source_roots();
+        let (_, ctx, _) = load_entry_for_functions(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path("src/v2/workflow/floor_diff_observe.dag"),
+            &[function],
+            v1_interpreter::ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .expect("resolve floor_diff_observe");
+        let result = v1_interpreter::evaluate_entry(&ctx, function, &[]).expect("evaluate readout");
+        let Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } = &result
+        else {
+            panic!("unexpected {function} result {}", ctx.format_value(&result));
+        };
+        assert!(
+            ctx.sym_eq(*variant_name, expected),
+            "expected {expected}, got {}",
+            ctx.format_value(&result)
+        );
+        for &(field, want) in text {
+            let Some(Value::Str(actual)) = ctx.field(fields, field) else {
+                panic!("missing {field} in {}", ctx.format_value(&result));
+            };
+            if field == "reason" {
+                assert!(actual.contains(want), "{actual}");
+            } else {
+                assert_eq!(&**actual, want, "{field}");
+            }
+        }
+        if let Some(name) = kind {
+            assert!(
+                matches!(ctx.field(fields, "kind"), Some(Value::Variant { variant_name, .. })
+                if ctx.sym_eq(*variant_name, name)),
+                "expected {name}, got {}",
+                ctx.format_value(&result)
+            );
+        }
+    }
+
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn frozen_roster_public_entry_resolves_the_modeled_comparison() {
-        with_env_test_lock(|| {
-            with_workspace_cwd(|| {
-                let _base = EnvGuard::set("GUNBC_CI_DIFF_BASE", "HEAD");
-                let _window = EnvGuard::remove("GUNBC_DIFF_WINDOW_PATH");
-                let additions = crate::cli_run::collect_frozen_path_deferral_additions()
-                    .expect("the modeled comparison readout must resolve and the gate must run");
-                assert!(
-                    additions.is_empty(),
-                    "the live roster cannot have grown against itself through the public entry: \
-                     {additions:?}"
-                );
-            });
+    #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
+    fn override_selects_the_policy_comparison_even_during_a_push() {
+        with_floor_push_event(|_| {
+            let _base = EnvGuard::set("GUNBC_CI_DIFF_BASE", "chosen-base");
+            let _head = EnvGuard::set("GUNBC_CI_DIFF_HEAD", "chosen-head");
+            assert_floor_readout(
+                "floor_observe_diff_comparison_readout_for_ci",
+                "MergeBaseComparison",
+                &[("base", "chosen-base"), ("head", "chosen-head")],
+                Some("OperatorOverrideBaseline"),
+            );
         });
     }
 
-    // THE PAYLOAD ROUTE, end to end, which the OperatorOverride control beside it deliberately does
-    // not cover. The repository already proves `GITHUB_EVENT_PATH` parses into a before SHA, and the
-    // recut proves a resolved comparison decides correctly once it reaches Rust; nothing joined the
-    // two. This composes the whole chain on the production route:
-    //
-    //   GITHUB_EVENT_NAME=push + real payload file + GITHUB_SHA
-    //     -> resolve_diff_baseline -> PushBeforeBaseline -> DirectComparison -> the Rust bridge
-    //
-    // Direct mode is the load-bearing assertion. A push resolving to merge-base is exactly the
-    // fail-open that shipped in gunbc#7953's first cut, and this is the only control that reaches
-    // that conclusion through the real payload rather than through a hand-built comparison.
+    // A push uses the before commit directly, even when the CI policy for an
+    // override would use the merge base.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
+    #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
     fn push_payload_resolves_through_the_public_route_to_a_direct_comparison() {
+        const READOUT: &str = "floor_observe_diff_comparison_readout_for_ci";
         with_floor_push_event(|before| {
-            let comparison = super::floor_diff_comparison_readout()
-                .expect("a real push payload must resolve to a comparison");
-            assert_eq!(
-                comparison,
-                FreezeBaselineComparison::Direct {
-                    base: before.to_owned(),
-                    head: "HEAD".to_owned(),
-                    kind: "PushBeforeBaseline".to_owned(),
-                }
+            assert_floor_readout(
+                READOUT,
+                "DirectComparison",
+                &[("base", before), ("head", "HEAD")],
+                Some("PushBeforeBaseline"),
             );
 
             let _same_commit = EnvGuard::set("GITHUB_SHA", before);
-            let refusal = super::floor_diff_comparison_readout()
-                .expect_err("a push with identical endpoints must refuse");
-            assert!(refusal.contains("self-compare refused"), "{refusal}");
+            assert_floor_readout(
+                READOUT,
+                "ComparisonReadoutRefused",
+                &[("reason", "self-compare refused")],
+                None,
+            );
         });
     }
 
@@ -16189,26 +14863,26 @@ mod witness_layer_roots_compile_clean_tests {
         }
     }
 
-    /// The baseline read-back is a live consumer of the modeled projection
-    /// (`v2.workflow.floor_diff_observe.floor_observe_diff_baseline_readout_for_ci`),
-    /// executed here rather than asserted: it must ANSWER for a push-shaped event and
-    /// must REFUSE — carrying the model's reason — when the event names a merge target
-    /// it cannot derive. The refusal arm is the discriminating one: a readout that
-    /// fabricated a base would answer both times.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
+    #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
     fn diff_baseline_readout_answers_or_refuses_but_never_fabricates() {
+        const READOUT: &str = "floor_observe_diff_baseline_readout_for_ci";
         with_floor_push_event(|before| {
-            let (base, event) =
-                super::floor_diff_baseline_readout().expect("a push event resolves to a baseline");
-            assert_eq!(base, before);
-            assert_eq!(event, "push");
+            assert_floor_readout(
+                READOUT,
+                "BaselineReadout",
+                &[("ref", before), ("event_name", "push")],
+                None,
+            );
 
             let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
             let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
-            let refusal = super::floor_diff_baseline_readout()
-                .expect_err("a pull_request with no base ref must refuse");
-            assert!(refusal.contains("GITHUB_BASE_REF"), "{refusal}");
+            assert_floor_readout(
+                READOUT,
+                "BaselineReadoutRefused",
+                &[("reason", "GITHUB_BASE_REF")],
+                None,
+            );
         });
     }
 
