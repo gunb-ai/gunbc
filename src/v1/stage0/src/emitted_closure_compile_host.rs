@@ -57,7 +57,7 @@
 //! receipt (`v2.workflow.v2_native_route` `NativeRouteEmittedBuild`) and admission compares
 //! the flags against that same row.
 
-// CLIPPY ROSTER -- 7 finding(s) this module trips today, listed one lint per line with
+// CLIPPY ROSTER -- 6 finding(s) this module trips today, listed one lint per line with
 // its count. Until this commit the generated crate root allowed `clippy::all` plus six
 // rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
 // warnings` decided nothing here; the root now excuses only the generated modules it
@@ -66,17 +66,13 @@
 // site is repaired, and a lint not named below reds the build, which is the whole point.
 #![allow(
     clippy::disallowed_macros,  // 6
-    unused_imports,  // 1
 )]
 
 use std::path::{Path, PathBuf};
 
 use sha2::Digest;
 
-use super::{
-    ci_layer_roots_authority_content, compile_entry_emission, process_workspace_root,
-    string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
-};
+use super::{process_workspace_root, CompileRun};
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
 use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 

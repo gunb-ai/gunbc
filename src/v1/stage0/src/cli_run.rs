@@ -122,14 +122,6 @@ pub use declared_refs::declared_import_closure_binding_observation_from_resolved
 mod emit_host;
 pub(crate) use emit_host::*;
 pub use emit_host::{compile_dag_multi_module_fixture, FixtureBlockingRow};
-mod witness_gates;
-pub use witness_gates::witness_layer_roots;
-#[cfg(test)]
-use witness_gates::{
-    witness_admission_entry_function_keys_from_source, witness_admission_manifest_key,
-    witness_exclusion_rows_from_module_source, witness_execution_outcome_label,
-    witness_layer_roots_from_source,
-};
 #[cfg(any(test, feature = "test_hooks"))]
 mod class_b_census;
 mod transport_word;
@@ -2683,14 +2675,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn witness_admission_source_scan_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER,
-            "cli_run_witness_admission_source_scan"
-        );
-    }
-
-    #[test]
     fn affected_set_stop_line_bridge_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER,
@@ -3639,50 +3623,33 @@ pub fn shared_artifact_fill_wall_nanos() -> u128 {
 }
 
 const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
-/// The function-grain exact witness admission authority (`gunbc.explicit_witness_admission`).
-/// Separate from the path-policy carrier above on purpose: an admission names one witness and
-/// its executing cadence, a path policy names a place, and fusing them into one substring
-/// representation is what made the old reconciliation weaker than its name.
-#[cfg(test)]
-const EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL: &str = "dag/gunbc/explicit_witness_admission.dag";
-const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
-#[cfg(test)]
-const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
-/// The `WitnessConsumerCadence` variant names a `witness_exclusion_frontier` row may carry
-/// (`std.witness_admission` authority). `DiscoverySelection` is deliberately absent — an
-/// exclusion row claiming discovery is a contradiction and the reader refuses it.
-// 🟡 dissolve-on: this array is a hand-copied projection of the closed `.dag` coproduct
-// `std.witness_admission.WitnessConsumerCadence` (drift is loud — an unknown name panics
-// the reader — but the representation is still dual). Dissolves with
-// `witness_exclusion_rows_from_module_source` below when the host consumes an emitted
-// manifest of the frontier rows instead of parsing the authority source (the same
-// module-binding supply-carrier pattern as `witness_admission_explicit_consumer_manifest`;
-// same marker family as `non_fold_residue_units_from_module_source`).
-#[cfg(test)]
-const WITNESS_EXCLUSION_CLASSIFICATIONS: [&str; 9] = [
-    "LocalRepoWetLane",
-    "OfflineLocalRecipe",
-    "FixtureExplicitRoster",
-    "BinWitnessWet",
-    "QuarantineProbeExpectRed",
-    "FalsifierSelfHostWet",
-    "FalsifierRehomedBinWet",
-    "FalsifierSubstrateLongLane",
-    "NoConsumer",
-];
-fn ci_layer_roots_authority_content() -> &'static str {
-    static CONTENT: OnceLock<String> = OnceLock::new();
-    CONTENT
+
+/// Read the checkout once and retain only the roots. The binary and the claim
+/// runner share the same projection of the candidate's declared layers.
+pub fn witness_layer_roots() -> Vec<String> {
+    static ROOTS: OnceLock<Vec<String>> = OnceLock::new();
+    ROOTS
         .get_or_init(|| {
             let path = process_workspace_root().join(CI_LAYER_ROOTS_AUTHORITY_REL);
-            std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            let content = std::fs::read_to_string(&path).unwrap_or_else(|e| {
                 panic!(
                     "ci_layer_roots authority: failed to read {}: {e}",
                     path.display()
                 )
-            })
+            });
+            witness_layer_roots_from_source(&content)
         })
-        .as_str()
+        .clone()
+}
+
+fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
+    string_list_data_from_module_source(
+        CI_LAYER_ROOTS_AUTHORITY_REL,
+        content,
+        "witness_layer_roots",
+        false,
+    )
+    .unwrap_or_else(|message| panic!("{message}"))
 }
 
 /// The data readers share a parse and diagnostic format. Each reader decides
@@ -3742,25 +3709,6 @@ pub(crate) fn string_list_data_from_module_source(
         return Err(error("empty list"));
     }
     Ok(values)
-}
-
-/// Project a `List<String>` data literal out of the ci_layer_roots authority's SOURCE TEXT via the
-/// real front-end (`tokenize` + `parse`) — no second hand-rolled scanner.
-pub(crate) fn string_list_data_from_ci_layer_roots_source(
-    content: &str,
-    data_name: &str,
-) -> Vec<String> {
-    string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
-        .unwrap_or_else(|message| panic!("{message}"))
-}
-
-/// One `witness_exclusion_frontier` row as the host reads it: the discovery-exclusion
-/// pattern plus its consumer classification (a `WitnessConsumerCadence` variant name).
-/// `reason` / `dissolve_on` are `.dag`-side facts the host does not consume.
-#[cfg(test)]
-pub(crate) struct WitnessExclusionRowRaw {
-    pub pattern: String,
-    pub classification: String,
 }
 
 pub(crate) fn default_source_roots() -> Vec<String> {
@@ -9022,8 +8970,8 @@ mod budget_completion_tests {
 
         // Execution labels stay distinct — `outcome=timed_out` was the conflation this pair refuses.
         assert_ne!(
-            witness_execution_outcome_label(&interrupted),
-            witness_execution_outcome_label(&completed)
+            claim_outcome_kind(&interrupted),
+            claim_outcome_kind(&completed)
         );
     }
 
@@ -12028,11 +11976,6 @@ fn peak_rss_getrusage_bytes() -> Option<u64> {
     // Darwin reports bytes (extdeps.darwin.rusage).
     Some(ru.ru_maxrss as u64)
 }
-
-// The legacy text reader survives only in tests for roster syntax and admission grain.
-#[cfg(test)]
-pub(crate) const CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER: &str =
-    "cli_run_witness_admission_source_scan";
 
 /// Does this tree hold at least one `.dag` file? EXISTENCE, not inventory.
 ///
@@ -15222,254 +15165,6 @@ mod module_path_index_tests {
                 ws.join("dag").to_string_lossy().into_owned(),
                 ws.join("src/v2").to_string_lossy().into_owned(),
             ]
-        );
-    }
-
-    #[test]
-    fn exclusion_frontier_reader_follows_synthetic_authority() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             data witness_exclusion_frontier: List<WitnessExclusionRow> = [\n\
-               WitnessExclusionRow {\n\
-                 pattern: \"synthetic/offline_test.dag\",\n\
-                 classification: OfflineLocalRecipe,\n\
-                 reason: shared_reason,\n\
-                 dissolve_on: \"synthetic trigger\"\n\
-               },\n\
-               WitnessExclusionRow {\n\
-                 pattern: \"synthetic/bin_test.dag\",\n\
-                 classification: BinWitnessWet,\n\
-                 reason: \"inline reason\",\n\
-                 dissolve_on: shared_trigger\n\
-               }\n\
-             ]\n";
-        let rows = super::witness_exclusion_rows_from_module_source("synthetic.dag", synthetic);
-        assert_eq!(
-            rows.iter().map(|r| r.pattern.as_str()).collect::<Vec<_>>(),
-            vec!["synthetic/offline_test.dag", "synthetic/bin_test.dag"],
-            "the frontier reader must FOLLOW the authority, not a hardcoded copy"
-        );
-        assert_eq!(
-            rows.iter()
-                .map(|r| r.classification.as_str())
-                .collect::<Vec<_>>(),
-            vec!["OfflineLocalRecipe", "BinWitnessWet"],
-            "classification variant names must project from the row fields"
-        );
-    }
-
-    #[test]
-    fn row_scan_survives_a_multibyte_char_straddling_the_window_edge() {
-        // The 400-byte scan window is a BYTE budget over UTF-8 prose. This fixture puts an
-        // em dash so that the window edge falls strictly INSIDE it, which is what made the
-        // slice panic and kill the floor worker (exit 101, no terminal receipt). The pad is
-        // computed rather than eyeballed so the straddle is a property of the fixture, not
-        // of anyone's byte counting: the em dash starts one byte before the edge, so bytes
-        // 399..402 span it and 400 is not a boundary.
-        // `entry:` and `function:` come FIRST, mirroring the real rows: the scanner
-        // deliberately panics when it cannot find `entry:` within the window, and that
-        // refusal is correct behaviour, not the bug under test. Keeping them early isolates
-        // this test to the slice.
-        //
-        // The prose that follows is a long run of em dashes, so every byte in the window's
-        // neighbourhood belongs to a 3-byte char. The exact window edge depends on where the
-        // scanner sets `search_from`, an internal this test deliberately does NOT model —
-        // pinning it would make the fixture fail for the wrong reason the moment the scanner
-        // moves. Shifting the run by 0/1/2 ASCII bytes covers every residue class mod 3, so
-        // at least one iteration is guaranteed to put the edge strictly inside a character.
-        // That is what makes the sweep discriminating rather than merely likely.
-        for shift in 0..3 {
-            let synthetic = format!(
-                "module gunbc.ci.ci_layer_roots\n\n  SubstrateLongLaneRow {{\n    \
-                 entry: \"dag/test/claim/long/x_test.dag\",\n    \
-                 function: \"w_x\",\n    \
-                 reason: \"{pad}{dashes} tail\",\n  }}\n",
-                pad = "x".repeat(shift),
-                dashes = "\u{2014}".repeat(200),
-            );
-            // Must not panic for any shift. The prose is truncated mid-run by design, so the
-            // claim is survival plus correct extraction of the keys that precede it.
-            let keys = super::witness_admission_entry_function_keys_from_source(
-                "synthetic.dag",
-                &synthetic,
-            );
-            assert!(
-                keys.iter().any(|k| k.contains("w_x")),
-                "shift {shift}: the row's keys precede the prose and must still extract; got {keys:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn head_scan_ignores_longer_identifiers_containing_a_head() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             fn witness_exclusion_row_is_rehomed_bin_wet(row: WitnessExclusionRow) -> Bool {\n\
-               true\n\
-             }\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.is_empty(),
-            "a head substring inside a longer identifier must not scan as a roster row; got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn rehomed_bin_wet_rows_parse_as_explicit_consumer_keys() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             type RehomedBinWetRow {\n\
-               entry: String\n\
-               function: String\n\
-             }\n\n\
-             data falsifier_rehomed_bin_wet_rows: List<RehomedBinWetRow> = [\n\
-               RehomedBinWetRow {\n\
-                 entry: \"dag/test/claim/x_test.dag\",\n\
-                 function: \"x_holds\",\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               }\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(&"dag/test/claim/x_test.dag::x_holds".to_string()),
-            "a RehomedBinWetRow must register as an executing consumer key (Phase 0(b)); got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn known_red_admission_rows_parse_as_executing_consumer_keys() {
-        // Both known-red cadences author the same row shape on the one admission authority,
-        // so one head reads the hermetic (CorpusWitnessKind) and wet (ExecutionWitnessKind)
-        // rows alike — the former `probe_red(` / `seed_emitter_behavioral_wet_known_red_entry(`
-        // pair of heads is gone with the pair of rosters.
-        let synthetic = "module gunbc.explicit_witness_admission\n\n\
-             data explicit_witness_admissions: List<ExplicitWitnessAdmission> = [\n\
-               known_red_probe(\n\
-                 entry: \"dag/test/claim/self_host_body_producer_behavioral_witness.dag\",\n\
-                 f: \"self_host_body_producer_behavioral_receipt_holds\",\n\
-                 kind: ExecutionWitnessKind,\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               ),\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(
-                &"dag/test/claim/self_host_body_producer_behavioral_witness.dag::self_host_body_producer_behavioral_receipt_holds"
-                    .to_string()
-            ),
-            "exact admission rows must register as executing consumer keys; got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn explicit_witness_admission_is_exact_not_file_grain() {
-        // THE DISCRIMINATING RED on the host side, run against SYNTHETIC source rather than
-        // the live authority. Under the representation this lane replaced, the admission's
-        // FILE carried the exclusion, so a green sibling was hidden with it and executed
-        // nowhere while the reconciliation still passed. Exact grain must produce a key for
-        // the admitted function and none for its sibling.
-        //
-        // Anchoring this to a live admission was tried and rejected in review: it binds the
-        // evidence to the defect's continued existence, which is the one thing the wall
-        // exists to end, so the assertion loses its subject the moment a quarantine climbs
-        // out (gunbc#7688 dissolves one tonight). The `.dag` witness carries the same
-        // reasoning at its own grain.
-        let synthetic = "module gunbc.explicit_witness_admission\n\n\
-             data explicit_witness_admissions: List<ExplicitWitnessAdmission> = [\n\
-               known_red_probe(\n\
-                 entry: \"dag/test/claim/synthetic_admission_witness_test.dag\",\n\
-                 f: \"fixture_expected_red_holds\",\n\
-                 kind: CorpusWitnessKind,\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               ),\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(
-                &"dag/test/claim/synthetic_admission_witness_test.dag::fixture_expected_red_holds"
-                    .to_string()
-            ),
-            "the admitted function must produce a consumer key; got {keys:?}"
-        );
-        assert!(
-            !keys
-                .iter()
-                .any(|k| k.ends_with("::fixture_ordinary_green_holds")),
-            "a sibling of an admitted witness must NOT be admitted by it — that is the \
-             file-grain absorption this authority removed; got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn explicit_witness_admission_live_rows_are_all_function_grain() {
-        let path = super::EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL;
-        let content = std::fs::read_to_string(super::workspace_root().join(path)).unwrap();
-        for key in super::witness_admission_entry_function_keys_from_source(path, &content) {
-            let (_, function) = key.split_once("::").expect("entry and function");
-            assert!(!function.is_empty(), "empty admission function in {key}");
-        }
-    }
-
-    #[test]
-    fn file_grain_bin_wet_expands_admission_consumer_keys() {
-        let entry = "dag/test/claim/cli_run_witness_admission_hand_rust_witness.dag";
-        let source = format!(r#"bin_wet(entry: "{entry}", f: "")"#);
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", &source);
-        for name in [
-            "witness_admission_source_scan_is_declared_scaffold",
-            "witness_admission_discriminating_tests_named",
-        ] {
-            assert!(keys.contains(&format!("{entry}::{name}")));
-        }
-        assert!(!keys.contains(&format!("{entry}::")));
-    }
-
-    #[test]
-    fn substrate_long_lane_rows_parse_as_explicit_consumer_keys() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             type SubstrateLongLaneRow {\n\
-               entry: String\n\
-               function: String\n\
-             }\n\n\
-             data falsifier_substrate_long_lane_rows: List<SubstrateLongLaneRow> = [\n\
-               SubstrateLongLaneRow {\n\
-                 entry: \"dag/test/claim/y_test.dag\",\n\
-                 function: \"y_holds\",\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               }\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(&"dag/test/claim/y_test.dag::y_holds".to_string()),
-            "a SubstrateLongLaneRow must register as an executing consumer key (Phase 0(b)); got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn exclusion_frontier_reader_refuses_unrecognized_classification() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             data witness_exclusion_frontier: List<WitnessExclusionRow> = [\n\
-               WitnessExclusionRow {\n\
-                 pattern: \"synthetic/x_test.dag\",\n\
-                 classification: DiscoverySelection,\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               }\n\
-             ]\n";
-        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            super::witness_exclusion_rows_from_module_source("synthetic.dag", synthetic)
-        }))
-        .is_err();
-        assert!(
-            refused,
-            "an exclusion row claiming DiscoverySelection must refuse loudly (fail-closed)"
         );
     }
 

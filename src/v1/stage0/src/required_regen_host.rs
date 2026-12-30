@@ -320,13 +320,8 @@ fn compile_stage0_admitted(
 /// entry this read resolves is under `dag`, and nothing in its closure is under `src/v1`, so no
 /// binding is lost by leaving `src/v1` out.
 ///
-/// WHY THE PAIR IS READ AND NOT WRITTEN. `super::witness_layer_roots` projects the list out of
-/// `dag/gunbc/ci/ci_layer_roots.dag` at runtime, and its own note in `cli_run/witness_gates.rs`
-/// rules out the alternative: spelling `["dag", "src/v2"]` here "forks a live authority that is READ
-/// FROM `.dag` at runtime into a hand-written constant that cannot track it" -- a second place that
-/// independently decides it is a fork (gunbc.design_argument::single_authority). The reader is the
-/// one the claim executor already uses, so the two cannot disagree, and it is fail-closed: an
-/// authority it cannot read is a loud failure, not a fallback.
+/// Read the same layer roots as the claim runner. Failure to read the
+/// candidate's declaration is fatal on both routes.
 fn declared_partition_corpus_roots(workspace: &Path) -> Vec<String> {
     super::witness_layer_roots()
         .iter()
