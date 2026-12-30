@@ -193,9 +193,9 @@ test fn non_git_passes_gate() -> Bool {
   )
 }
 
-test fn bare_mutating_git_yields_the_single_not_spawned_arm() -> Bool {
-  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command_observe_outcome(command: argv_bare_add(), transport: extdeps.exec.command.LocalExec) }) {
-    WallRan { value: o, dispatched: d } => outcome_is_wall_not_spawned(o: o, dispatched: d, program: "git" as std.types.NonEmptyStr)
+test fn bare_add_over_run_shell_command_yields_the_single_not_spawned_arm() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command(command: argv_bare_add(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: r, dispatched: d } => exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
     WallFrameRefused => false
     WallFrameInterrupted => false
   }
