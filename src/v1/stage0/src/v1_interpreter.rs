@@ -2763,9 +2763,6 @@ struct AllocationKeyedMemo {
     /// by-spelling binder) and their fn-node addresses compared against the call's RESOLVED
     /// node. A foreign homonym of an admitted callee is therefore not memoized, and the one
     /// real declaration keeps one answer under both the bare and the qualified spelling.
-    /// The precedent for this admission shape is the cross-claim tier
-    /// (`install_cross_claim_pure_share_roster`; review 57446 F1: "two modules may declare the
-    /// same bare name, and merging them would report one producer that does not exist").
     roster_ptrs: Option<std::collections::HashSet<usize>>,
     /// The roster's fn-node Rcs, held so the identity set is never compared against a recycled
     /// address. Bounded by the roster: one Rc per admitted declaration, AST nodes owned by the
@@ -3508,199 +3505,19 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
 
 #[derive(Default)]
 struct CrossClaimPureMemo {
-    /// Hash-bucketed like the eval-frame memo, served ONLY after the stored argument row
-    /// verifies structurally equal in portable (interner-free) form — a collision degrades to
-    /// recompute, never a wrong value. Served-on-hash-alone, main's floor produced six emit
-    /// failures whose values belonged to OTHER calls of the same producer (no field
-    /// 'produced_decl_support' on type 'TargetModel', run 33269961629).
-    /// THE RETAINED VALUE IS THE REIFIED `Value`, NOT THE PORTABLE FORM, AND THAT IS WHAT
-    /// MAKES A SERVE ZERO-WALK. Publication still reifies to `PortableValue` first — that walk
-    /// is the TOTAL portability check and the byte-budget measurement — but the portable form
-    /// is then converted ONCE, here, and every later claim is handed an `Rc` clone. `Value`'s
-    /// containers are all `Rc`-backed and `Symbol` is a process-canonical `&'static str`, so a
-    /// value reconstructed from a portable form carries nothing frame-bound: field order sorts
-    /// on process-global pointer identity, and equality no longer depends on which frame
-    /// interned a spelling. Serving the stored `Value` is therefore the SAME value the walk
-    /// used to rebuild per consuming frame, at O(1) instead of O(size).
     map: std::collections::HashMap<(usize, u64), Vec<CrossClaimEntry>>,
-    /// THE SERVED-INSTANCE REGISTRY: the root of every value this tier serves, mapped to the
-    /// content digest computed once, at publication, from its portable form. A served value is
-    /// handed out by `Rc` clone and retained here for the tier's lifetime, so its root pointer
-    /// names it for as long as the entry stands. It lets a caller that passes a served value as
-    /// an ARGUMENT be verified by digest instead of by reifying the whole argument again.
-    served_instances: std::collections::HashMap<ServedInstanceKey, Rc<str>>,
-    /// Argument rows totally reified on the lookup path. A served instance passed as an argument
-    /// adds nothing here; everything else adds one per composite argument per call.
-    lookup_arg_reifies: u64,
-    /// Stores refused at `CROSS_CLAIM_PURE_MEMO_ENTRY_CAP` or because the entry would push
-    /// `bytes` past `CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET`. Counted, never silent: the producer
-    /// recomputes, and the receipt reads the count so saturation is visible, not inferred
-    /// from missing hits.
     overflow: u64,
-    /// Estimated retained bytes over every stored entry (argument rows AND values, collision
-    /// buckets included), measured on the `PortableValue` at publication — reification is
-    /// total, so the size is known before the store lands. It is measured on the portable form
-    /// and CHARGED for the `Value` retained in its place: the two carry the same reachable
-    /// content (the same `Rc<str>` spellings, the same numbers, the same field count), so the
-    /// portable walk is a sound estimator of what the retained value holds. The ACTUAL byte bound review
-    /// 57446's F2 demanded: the entry cap bounded bucket count while each value was unbounded.
     bytes: usize,
-    /// Derived-share fills declined below the declared cost floor (recomputed, not retained).
-    below_cost_floor: u64,
     #[cfg(test)]
     serves: u64,
 }
 
-/// One retained call: its argument row in portable form, each composite argument's content digest
-/// (`None` for a scalar, which is compared directly), the served-instance identity each argument
-/// WAS when stored (`None` unless the caller passed a value this tier served), and the value
-/// served. The digest is a 64-bit hash and so only a PRE-FILTER: a match is established by
-/// instance identity or by the portable row, never by digest equality alone.
 struct CrossClaimEntry {
+    producer: Rc<Node>,
     args: Vec<(Option<String>, PortableValue)>,
-    arg_digests: Vec<Option<Rc<str>>>,
-    arg_instances: Vec<Option<ServedInstanceKey>>,
     served: Value,
 }
 
-/// The identity of a served value's root: its container pointer, with the kind and the type and
-/// variant symbols beside it, because a record and a re-branded record may share one field vector.
-type ServedInstanceKey = (usize, u8, Option<Symbol>, Option<Symbol>);
-
-fn served_instance_key(v: &Value) -> Option<ServedInstanceKey> {
-    match v {
-        Value::List(xs) => Some((Rc::as_ptr(xs) as usize, 0, None, None)),
-        Value::Map(m) => Some((Rc::as_ptr(m) as usize, 1, None, None)),
-        Value::Set(s) => Some((Rc::as_ptr(s) as usize, 2, None, None)),
-        Value::Record { type_name, fields } => {
-            Some((Rc::as_ptr(fields) as usize, 3, Some(*type_name), None))
-        }
-        Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-        } => Some((
-            Rc::as_ptr(fields) as usize,
-            4,
-            Some(*type_name),
-            Some(*variant_name),
-        )),
-        _ => None,
-    }
-}
-
-fn portable_is_composite(v: &PortableValue) -> bool {
-    matches!(
-        v,
-        PortableValue::List(_)
-            | PortableValue::Map(_)
-            | PortableValue::Set(_)
-            | PortableValue::Record { .. }
-            | PortableValue::Variant { .. }
-    )
-}
-
-/// What the lookup holds for one caller argument: a served instance's identity and digest (no
-/// walk unless an entry needs the structural fallback), or the argument reified in full.
-enum CrossClaimArgProbe {
-    Served {
-        key: ServedInstanceKey,
-        digest: Rc<str>,
-    },
-    Reified(PortableValue),
-}
-
-/// One probe per caller argument. AN ARGUMENT THAT IS ITSELF A VALUE THIS TIER SERVED IS NAMED BY
-/// ITS INSTANCE, with the digest computed once when it was published as a pre-filter; reifying it again on every call re-walked the
-/// whole value each time (a derived site whose argument is a served grammar or target model paid
-/// that per call). Any other argument is reified as before, and refuses the lookup when it is not
-/// portable.
-fn cross_claim_arg_probes(
-    ctx: &InterpContext,
-    args: &[(Option<String>, Value)],
-) -> Option<Vec<CrossClaimArgProbe>> {
-    let mut out = Vec::with_capacity(args.len());
-    for (_, value) in args {
-        let served = served_instance_key(value).and_then(|key| {
-            CROSS_CLAIM_PURE_MEMO.with(|m| {
-                m.borrow()
-                    .served_instances
-                    .get(&key)
-                    .map(|digest| (key, digest.clone()))
-            })
-        });
-        match served {
-            Some((key, digest)) => out.push(CrossClaimArgProbe::Served { key, digest }),
-            None => {
-                let portable = portable_value_from_ctx(ctx, value)?;
-                if portable_is_composite(&portable) {
-                    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().lookup_arg_reifies += 1);
-                }
-                out.push(CrossClaimArgProbe::Reified(portable));
-            }
-        }
-    }
-    Some(out)
-}
-
-/// Whether a retained entry's argument row is the caller's. A served probe matches an entry that
-/// stored the SAME instance (exact: a registered instance is retained for the tier's lifetime, so
-/// its root pointer cannot be reused while the entry stands). A served probe whose instance the
-/// entry did not store falls back to the structural comparison, reifying the caller's argument at
-/// most once per lookup into `fallback` (counted in `reifies`); the digest only rules a candidate
-/// OUT, because a 64-bit FNV digest is not injective and equality of digests proves nothing.
-/// A reified probe matches structurally, as it always has. Returns `None` when a fallback
-/// reification refuses (the argument is not portable), which refuses the lookup.
-fn cross_claim_entry_matches(
-    ctx: &InterpContext,
-    entry: &CrossClaimEntry,
-    args: &[(Option<String>, Value)],
-    probes: &[CrossClaimArgProbe],
-    fallback: &mut [Option<PortableValue>],
-    reifies: &mut u64,
-) -> Option<bool> {
-    if entry.args.len() != args.len() {
-        return Some(false);
-    }
-    for (i, ((sn, sv), (an, value))) in entry.args.iter().zip(args.iter()).enumerate() {
-        if sn != an {
-            return Some(false);
-        }
-        let matched = match &probes[i] {
-            CrossClaimArgProbe::Reified(p) => portable_value_eq(sv, p),
-            CrossClaimArgProbe::Served { key, digest } => {
-                if entry.arg_digests[i].as_ref() != Some(digest) {
-                    false
-                } else if entry.arg_instances[i].as_ref() == Some(key) {
-                    true
-                } else {
-                    if fallback[i].is_none() {
-                        fallback[i] = Some(portable_value_from_ctx(ctx, value)?);
-                        *reifies += 1;
-                    }
-                    fallback[i]
-                        .as_ref()
-                        .is_some_and(|p| portable_value_eq(sv, p))
-                }
-            }
-        };
-        if !matched {
-            return Some(false);
-        }
-    }
-    Some(true)
-}
-
-#[cfg(test)]
-/// Composite-argument reifications performed by lookups so far (see `lookup_arg_reifies`).
-pub fn cross_claim_lookup_arg_reify_count() -> u64 {
-    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().lookup_arg_reifies)
-}
-
-/// Entry-count admission for the cross-claim tier: distinct (fn, args) keys stop being STORED
-/// past this. Enrolled producers are roster-declared and mostly nullary (tens of keys); the cap
-/// guards a mis-enrolled parametric producer with a claim-shaped argument space. Bounds
-/// POPULATION, not RETENTION — the byte budget below bounds retention.
 const CROSS_CLAIM_PURE_MEMO_ENTRY_CAP: usize = 4096;
 
 /// Byte budget on the tier's RETAINED representation, enforced at publication against the
@@ -3771,260 +3588,12 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
 thread_local! {
     static CROSS_CLAIM_PURE_MEMO: RefCell<CrossClaimPureMemo> =
         RefCell::new(CrossClaimPureMemo::default());
-    static CROSS_CLAIM_FN_KEEPALIVE: RefCell<Vec<Rc<Node>>> = RefCell::new(Vec::new());
-    /// Fn-NODE identities admitted to the cross-claim tier beyond the built-in
-    /// `prepare_grammar` arm. Admission is by RESOLVED DECLARATION IDENTITY: qualified roster
-    /// spellings resolve to fn nodes at install, so a bare-name homonym in a non-rostered
-    /// module is never eligible — review 57446's F1 (name-set admission cached any same-named
-    /// fn in the subject). Nodes are kept alive by `CROSS_CLAIM_FN_KEEPALIVE` at install.
-    static CROSS_CLAIM_PURE_ROSTER: RefCell<std::collections::HashSet<usize>> =
-        RefCell::new(std::collections::HashSet::new());
-    /// Producers admitted by the DERIVED share (`v2.workflow.floor_pure_producer_share`
-    /// `derive_cross_claim_share`): fn nodes whose admission is not the producer but specific
-    /// call sites of it, so a call from any other site -- whose argument row the derivation never
-    /// judged closed -- stays outside the tier.
-    static CROSS_CLAIM_SITE_GATED: RefCell<std::collections::HashSet<usize>> =
-        RefCell::new(std::collections::HashSet::new());
-    /// The admitted sites whose fill is NETTED BUT NOT RETAINED: single-claim fill debt. Exactly
-    /// one declared claim demands the identity, so no later claim will ever ask for the value;
-    /// retaining it would spend the tier's byte budget on values nobody reads (floor probe
-    /// 37142207751: 638 stores declined at the byte budget, each leaving its fill on the claim).
-    /// The fill is measured and netted from the claim exactly as a retained one is.
-    static CROSS_CLAIM_NET_ONLY_SITES: RefCell<CrossClaimSiteSet> =
-        RefCell::new(CrossClaimSiteSet::default());
-    /// The admitted call sites of site-gated producers, as `(file, start, end)` byte spans.
-    static CROSS_CLAIM_ADMITTED_SITES: RefCell<CrossClaimSiteSet> =
-        RefCell::new(CrossClaimSiteSet::default());
-}
-
-/// A set of call sites, indexed so that MEMBERSHIP COSTS NO ALLOCATION. The check runs on every
-/// call of every site-gated producer, admitted site or not; keyed on `(String, i64, i64)` it
-/// allocated and hashed the file path each time, which same-revision floor pairs showed as about
-/// 30% more native time per evaluator step across the whole claim fold. The byte span is hashed
-/// first (two integers), and the file is compared as a borrowed string only on a span match.
-#[derive(Default)]
-struct CrossClaimSiteSet {
-    by_span: std::collections::HashMap<(i64, i64), Vec<String>>,
-}
-
-impl CrossClaimSiteSet {
-    #[cfg(test)]
-    fn from_sites(sites: std::collections::HashSet<(String, i64, i64)>) -> CrossClaimSiteSet {
-        let mut by_span: std::collections::HashMap<(i64, i64), Vec<String>> =
-            std::collections::HashMap::new();
-        for (file, start, end) in sites {
-            by_span.entry((start, end)).or_default().push(file);
-        }
-        CrossClaimSiteSet { by_span }
-    }
-
-    fn contains(&self, file: &str, start: i64, end: i64) -> bool {
-        self.by_span
-            .get(&(start, end))
-            .is_some_and(|files| files.iter().any(|f| f == file))
-    }
-
-    fn remove(&mut self, file: &str, start: i64, end: i64) {
-        if let Some(files) = self.by_span.get_mut(&(start, end)) {
-            files.retain(|f| f != file);
-            if files.is_empty() {
-                self.by_span.remove(&(start, end));
-            }
-        }
-    }
-
-    fn clear(&mut self) {
-        self.by_span.clear();
-    }
 }
 
 #[cfg(test)]
-/// Clears stored values, roster and observer together: the tier's lifetime is ONE prepared
-/// execution frame (called from register/clear of the floor's prepared authority), and a
-/// roster outliving its subject would let a later, differently-prepared evaluation store
-/// under it.
 pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_PURE_MEMO.with(|m| *m.borrow_mut() = CrossClaimPureMemo::default());
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow_mut().clear());
-    CROSS_CLAIM_FN_KEEPALIVE.with(|k| k.borrow_mut().clear());
-    CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow_mut().clear());
-    CROSS_CLAIM_SITE_GATED.with(|g| g.borrow_mut().clear());
-    CROSS_CLAIM_ADMITTED_SITES.with(|a| a.borrow_mut().clear());
-    CROSS_CLAIM_NET_ONLY_SITES.with(|n| n.borrow_mut().clear());
-    CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(0));
-    CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(0));
-    CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(0));
-    CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(0));
-}
-
-#[cfg(test)]
-/// Install the declared producer roster as RESOLVED fn nodes (the caller resolves each
-/// qualified spelling in a frame over the prepared subject). Replaces any previous roster and
-/// keeps the nodes alive for the tier's lifetime; the grammar-preparation declaration of the
-/// caller's index stays admitted, so roster-less surfaces (`gunbc run`) are unchanged.
-pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(nodes: I) {
-    let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
-    CROSS_CLAIM_PURE_ROSTER.with(|r| {
-        *r.borrow_mut() = nodes.iter().map(|n| Rc::as_ptr(n) as usize).collect();
-    });
-    for node in &nodes {
-        keep_cross_claim_fn(node);
-    }
-}
-
-#[cfg(test)]
-/// Install the DERIVED share: each producer node is admitted at the listed call sites only.
-/// Roster admissions survive replacement of the derived site set.
-pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
-    nodes: I,
-    sites: std::collections::HashSet<(String, i64, i64)>,
-    ctx: &InterpContext,
-) {
-    install_cross_claim_derived_share_with_net_only(
-        nodes,
-        sites,
-        std::collections::HashSet::new(),
-        ctx,
-    )
-}
-
-#[cfg(test)]
-/// As `install_cross_claim_derived_share`, with the subset of `sites` that are net-only (see
-/// `CROSS_CLAIM_NET_ONLY_SITES`). A net-only site must also be in `sites`.
-pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc<Node>>>(
-    nodes: I,
-    sites: std::collections::HashSet<(String, i64, i64)>,
-    net_only_sites: std::collections::HashSet<(String, i64, i64)>,
-    ctx: &InterpContext,
-) {
-    let prepared_grammar = ctx.indexes.prepare_grammar_declaration.as_ref();
-    CROSS_CLAIM_NET_ONLY_SITES
-        .with(|n| *n.borrow_mut() = CrossClaimSiteSet::from_sites(net_only_sites));
-    let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
-    // REPLACES the previous derivation rather than adding to it: a producer dropped from the
-    // derived set must leave the roster too, or it would remain admitted with no site gate --
-    // admitted everywhere, the widening this gate exists to prevent.
-    let previous: Vec<usize> =
-        CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().iter().copied().collect());
-    // A SITE GATE MAY ONLY NARROW WHAT THE DERIVATION ALONE ADMITS. A producer already admitted
-    // without a gate -- a producer on the roster, or the grammar-preparation declaration of the
-    // caller's index (`prepared_grammar`, compared by node identity) -- keeps every call site:
-    // gating it would withdraw an admission the derivation never granted, which is how floor
-    // probe 37114012751 made 59 claims each re-prepare the grammar.
-    let gated: Vec<usize> = CROSS_CLAIM_PURE_ROSTER.with(|r| {
-        let mut r = r.borrow_mut();
-        for ptr in &previous {
-            r.remove(ptr);
-        }
-        let mut gated = Vec::new();
-        for node in &nodes {
-            let ptr = Rc::as_ptr(node) as usize;
-            if prepared_grammar.is_some_and(|decl| Rc::ptr_eq(decl, node)) || r.contains(&ptr) {
-                continue;
-            }
-            r.insert(ptr);
-            gated.push(ptr);
-        }
-        gated
-    });
-    CROSS_CLAIM_SITE_GATED.with(|g| *g.borrow_mut() = gated.into_iter().collect());
-    CROSS_CLAIM_ADMITTED_SITES.with(|a| *a.borrow_mut() = CrossClaimSiteSet::from_sites(sites));
-    for node in &nodes {
-        keep_cross_claim_fn(node);
-    }
-}
-
-/// Whether THIS call site may use the cross-claim tier for `fn_node`. True for every producer
-/// admitted without a site gate; for a derived producer, only at a site the derivation admitted.
-fn cross_claim_site_admitted(fn_node: &Rc<Node>, call_node: &Node) -> bool {
-    let gated =
-        CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().contains(&(Rc::as_ptr(fn_node) as usize)));
-    !gated
-        || CROSS_CLAIM_ADMITTED_SITES.with(|a| {
-            a.borrow().contains(
-                &call_node.span.file,
-                call_node.span.start,
-                call_node.span.end,
-            )
-        })
-}
-
-/// Whether this call site is a net-only (single-claim fill debt) site.
-fn cross_claim_site_is_net_only(call_node: &Node) -> bool {
-    CROSS_CLAIM_NET_ONLY_SITES.with(|n| {
-        n.borrow().contains(
-            &call_node.span.file,
-            call_node.span.start,
-            call_node.span.end,
-        )
-    })
-}
-
-/// Retire a derived producer's call site for the rest of the run after its fill came in below the
-/// cost floor. A site carries one closed argument row, so one identity, so the same small work on
-/// every later call; leaving it admitted would make every such call pay the tier's key (argument
-/// hash and total reification), open a fill and be declined again -- several hundred thousand
-/// declined publications on a planning probe. A producer admitted without a site gate is untouched.
-fn retire_cross_claim_site_below_cost_floor(fn_node: &Rc<Node>, call_node: &Node) {
-    let gated =
-        CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().contains(&(Rc::as_ptr(fn_node) as usize)));
-    if !gated {
-        return;
-    }
-    let (start, end) = (call_node.span.start, call_node.span.end);
-    CROSS_CLAIM_ADMITTED_SITES.with(|a| a.borrow_mut().remove(&call_node.span.file, start, end));
-    CROSS_CLAIM_NET_ONLY_SITES.with(|n| n.borrow_mut().remove(&call_node.span.file, start, end));
-}
-
-/// Whether a fill is BELOW the cost floor: it performed fewer evaluator steps than the step floor
-/// AND spent less thread CPU than the CPU floor. STEPS ALONE UNDERCOUNT A FILL WHOSE COST IS
-/// NATIVE: a nullary wrapper around an already-served producer performs a handful of steps and
-/// still pays the content hash and total reification of that producer's argument row to key the
-/// lookup (`dag_prepared_grammar` over `prepare_grammar(grammar:)`: 466 ms and 1140 ms on two
-/// measured fills). Judged on steps it was declined, so every claim re-paid that keying natively
-/// and outside its step budget. A CPU floor of zero (nothing installed) judges on steps alone.
-fn cross_claim_fill_below_cost_floor(guard: &CrossClaimFillGuard) -> bool {
-    let steps = evaluator_steps().wrapping_sub(guard.steps_started);
-    if steps >= CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.get()) {
-        return false;
-    }
-    let cpu_floor = CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.get());
-    cpu_floor == 0 || thread_cpu_nanos().saturating_sub(guard.cpu_started) < cpu_floor
-}
-
-/// Publish one completed admitted fill: retain it in the tier, or -- at a net-only site -- net its
-/// cost from the paying claim without retaining the value. The cost floor applies to both: a fill
-/// below it is neither retained nor netted.
-fn publish_cross_claim_fill(
-    ctx: &InterpContext,
-    call_node: &Node,
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-    value: &Value,
-    fill_guard: Option<&CrossClaimFillGuard>,
-    net_only: bool,
-) {
-    if net_only {
-        if let Some(guard) = fill_guard {
-            if cross_claim_fill_below_cost_floor(guard) {
-                CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().below_cost_floor += 1);
-                retire_cross_claim_site_below_cost_floor(fn_node, call_node);
-            } else {
-                guard.mark_stored();
-            }
-        }
-        return;
-    }
-    let outcome = store_cross_claim_pure_memo(ctx, fn_node, args, value, fill_guard);
-    if outcome == CrossClaimStoreOutcome::RefusedBelowCostFloor {
-        retire_cross_claim_site_below_cost_floor(fn_node, call_node);
-    }
-}
-
-#[cfg(test)]
-/// Derived-share fills declined below the cost floor on this thread — receipt fodder only.
-pub fn cross_claim_below_cost_floor_count() -> u64 {
-    CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow().below_cost_floor)
 }
 
 #[cfg(test)]
@@ -4067,14 +3636,9 @@ fn cross_claim_pure_admitted(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
         .prepare_grammar_declaration
         .as_ref()
         .is_some_and(|decl| Rc::ptr_eq(decl, fn_node))
-        || CROSS_CLAIM_PURE_ROSTER.with(|r| r.borrow().contains(&(Rc::as_ptr(fn_node) as usize)))
 }
 
 thread_local! {
-    /// One accumulator per admitted fill in flight, innermost last, holding the inclusive CPU
-    /// of STORED fills completed inside it. Enrolled producers compose (a full target model
-    /// reads its staging core), and netting outer and inner inclusive CPU from the paying claim
-    /// would net the inner twice — the shared-fill ledger's child stack, at this tier's grain.
     static CROSS_CLAIM_FILL_FRAMES: RefCell<Vec<CrossClaimFillFrame>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -4091,10 +3655,6 @@ struct CrossClaimFillFrame {
 /// RAII scope for one admitted call that missed the cross-claim memo. Every path out of the
 /// call runs Drop to keep the child stack balanced.
 struct CrossClaimFillGuard {
-    func_name: String,
-    cpu_started: u128,
-    steps_started: u64,
-    wall_started: Instant,
     stored: std::cell::Cell<bool>,
 }
 
@@ -4114,10 +3674,6 @@ impl CrossClaimFillGuard {
             })
         });
         CrossClaimFillGuard {
-            func_name: func_name.to_string(),
-            cpu_started,
-            steps_started,
-            wall_started: Instant::now(),
             stored: std::cell::Cell::new(false),
         }
     }
@@ -4129,62 +3685,35 @@ impl CrossClaimFillGuard {
 
 impl Drop for CrossClaimFillGuard {
     fn drop(&mut self) {
-        let inclusive_cpu = thread_cpu_nanos().saturating_sub(self.cpu_started);
-        let inclusive_wall = self.wall_started.elapsed().as_nanos();
-        let inclusive_steps = evaluator_steps().wrapping_sub(self.steps_started);
         let frame = CROSS_CLAIM_FILL_FRAMES
-            .with(|s| s.borrow_mut().pop())
-            .unwrap_or(CrossClaimFillFrame {
-                producer: self.func_name.clone(),
-                cpu_started: self.cpu_started,
-                wall_started: self.wall_started,
-                steps_started: self.steps_started,
-                stored_children_cpu: 0,
-                stored_children_wall: 0,
-                stored_children_steps: 0,
-            });
-        let children_cpu = frame.stored_children_cpu;
-        let children_wall = frame.stored_children_wall;
-        let children_steps = frame.stored_children_steps;
-        if self.stored.get() {
-            // Net SELF time only: stored descendants already netted their own inclusive time.
-            record_shared_artifact_fill_cpu_nanos(inclusive_cpu.saturating_sub(children_cpu));
-            record_shared_artifact_fill_eval_steps(inclusive_steps.saturating_sub(children_steps));
-            CROSS_CLAIM_FILL_FRAMES.with(|s| {
-                if let Some(parent) = s.borrow_mut().last_mut() {
-                    parent.stored_children_cpu =
-                        parent.stored_children_cpu.saturating_add(inclusive_cpu);
-                    parent.stored_children_wall =
-                        parent.stored_children_wall.saturating_add(inclusive_wall);
-                    parent.stored_children_steps =
-                        parent.stored_children_steps.saturating_add(inclusive_steps);
-                }
-            });
+            .with(|frames| frames.borrow_mut().pop())
+            .expect("a fill guard owns its active frame");
+        let inclusive_cpu = thread_cpu_nanos().saturating_sub(frame.cpu_started);
+        let inclusive_wall = frame.wall_started.elapsed().as_nanos();
+        let inclusive_steps = evaluator_steps().wrapping_sub(frame.steps_started);
+        let (cpu, wall, steps) = if self.stored.get() {
+            record_shared_artifact_fill_cpu_nanos(
+                inclusive_cpu.saturating_sub(frame.stored_children_cpu),
+            );
+            record_shared_artifact_fill_eval_steps(
+                inclusive_steps.saturating_sub(frame.stored_children_steps),
+            );
+            (inclusive_cpu, inclusive_wall, inclusive_steps)
         } else {
-            // Not stored: this frame's own cost stays the caller's, but its STORED
-            // descendants were netted, so their total rolls up for the parent to subtract.
-            CROSS_CLAIM_FILL_FRAMES.with(|s| {
-                if let Some(parent) = s.borrow_mut().last_mut() {
-                    parent.stored_children_cpu =
-                        parent.stored_children_cpu.saturating_add(children_cpu);
-                    parent.stored_children_wall =
-                        parent.stored_children_wall.saturating_add(children_wall);
-                    parent.stored_children_steps =
-                        parent.stored_children_steps.saturating_add(children_steps);
-                }
-            });
-        }
+            (
+                frame.stored_children_cpu,
+                frame.stored_children_wall,
+                frame.stored_children_steps,
+            )
+        };
+        CROSS_CLAIM_FILL_FRAMES.with(|frames| {
+            if let Some(parent) = frames.borrow_mut().last_mut() {
+                parent.stored_children_cpu = parent.stored_children_cpu.saturating_add(cpu);
+                parent.stored_children_wall = parent.stored_children_wall.saturating_add(wall);
+                parent.stored_children_steps = parent.stored_children_steps.saturating_add(steps);
+            }
+        });
     }
-}
-
-fn keep_cross_claim_fn(fn_node: &Rc<Node>) {
-    CROSS_CLAIM_FN_KEEPALIVE.with(|k| {
-        let mut keepalive = k.borrow_mut();
-        let ptr = Rc::as_ptr(fn_node) as usize;
-        if !keepalive.iter().any(|n| Rc::as_ptr(n) as usize == ptr) {
-            keepalive.push(fn_node.clone());
-        }
-    });
 }
 
 /// One content hash over ALL of a call's arguments (names and values). `None` when any
@@ -4205,11 +3734,6 @@ fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) 
     Some(hasher.finish())
 }
 
-// This tier is the generic cross-claim pure memo, keyed on fn-node identity +
-// content-hashed args, admission held to a DECLARED
-// roster (`v2.workflow.floor_pure_producer_share`) plus the caller's index grammar-preparation
-// declaration, not every pure call: cross-claim retention is byte-unbounded by construction (the
-// 2026-07-10 20GiB ctx-lifetime regression), so admission stays a bounded row.
 fn try_cross_claim_pure_memo(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -4220,59 +3744,25 @@ fn try_cross_claim_pure_memo(
     }
     let args_hash = cross_claim_args_hash(ctx, args)?;
     let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
-    // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
-    // is verified by the digest of the served instance it is, or by its full portable form.
-    let probes = cross_claim_arg_probes(ctx, args)?;
-    // A SERVE IS AN `Rc` CLONE. There is no per-frame reconstruction left to amortize, so the
-    // per-context hit cache this path used to maintain is gone with the walk it existed to
-    // avoid — the gunbc.design_argument::guarantee_ladder (dissolution on climb) dissolution: a climb deletes the lower-rung production
-    // machinery it obsoletes.
-    let mut fallback: Vec<Option<PortableValue>> = vec![None; args.len()];
-    let mut reifies = 0u64;
+    let value = CROSS_CLAIM_PURE_MEMO.with(|memo| {
+        let memo = memo.borrow();
+        let bucket = memo.map.get(&memo_key)?;
+        let portable_args = portable_args_from_ctx(ctx, args)?;
+        bucket
+            .iter()
+            .find(|entry| {
+                Rc::ptr_eq(&entry.producer, fn_node)
+                    && cross_claim_portable_args_match(&entry.args, &portable_args)
+            })
+            .map(|entry| entry.served.clone())
+    });
     #[cfg(test)]
-    let mut hit = false;
-    let value = CROSS_CLAIM_PURE_MEMO.with(|m| {
-        let m = m.borrow();
-        let bucket = m.map.get(&memo_key)?;
-        for entry in bucket {
-            match cross_claim_entry_matches(ctx, entry, args, &probes, &mut fallback, &mut reifies)
-            {
-                Some(true) => {
-                    #[cfg(test)]
-                    {
-                        hit = true;
-                    }
-                    return Some(Some(entry.served.clone()));
-                }
-                Some(false) => {}
-                None => return None,
-            }
-        }
-        Some(None)
-    });
-    CROSS_CLAIM_PURE_MEMO.with(|m| {
-        let mut m = m.borrow_mut();
-        m.lookup_arg_reifies += reifies;
-        #[cfg(test)]
-        if hit {
-            m.serves += 1;
-        }
-    });
-    value.flatten()
+    if value.is_some() {
+        CROSS_CLAIM_PURE_MEMO.with(|memo| memo.borrow_mut().serves += 1);
+    }
+    value
 }
 
-/// Store a just-computed admitted call. Fill cost is recorded (netted from the paying claim,
-/// reported to the ledger) by the guard's `Drop`, only when the store lands — an
-/// overflow-refused store leaves the cost the caller's, since every later caller recomputes.
-/// What one cross-claim publication attempt did. A BOOLEAN CONFLATED TWO DIFFERENT FACTS
-/// (#9721): `AlreadyPresent` — the value is in the tier under this exact key with a
-/// structurally equal argument row — SATISFIES the warm's obligation ("later claims can serve
-/// this", not "this call put it there"); a rostered producer reachable from an earlier one is
-/// stored by that traversal, so its own warm finds its work done. The `Refused*` arms are the
-/// opposite: nothing is servable, a warm hitting one would relocate its fill onto the first
-/// toucher and must stop the line. Reporting both as `stored=false` made the floor refuse a
-/// correctly populated tier and print "duplicate key, entry cap, or byte budget" for the cause
-/// — the `diagnostic_name_mechanism_silent` failure mode, named in DESIGN.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CrossClaimStoreOutcome {
     /// This call published the entry.
@@ -4280,7 +3770,6 @@ pub enum CrossClaimStoreOutcome {
     /// An entry for this key with a structurally equal argument row was already retained.
     /// Servable, and therefore not a refusal.
     AlreadyPresent,
-    /// The producer is not on the installed roster (or its identity does not match).
     NotAdmitted,
     /// The argument row is not content-hashable, so no key exists to store under.
     RefusedArgsNotHashable,
@@ -4292,46 +3781,6 @@ pub enum CrossClaimStoreOutcome {
     RefusedEntryCap,
     /// Landing the entry would push retention past `CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET`.
     RefusedByteBudget,
-    /// A derived share's fill performed fewer evaluator steps than the declared cost floor, so the
-    /// value is recomputed rather than retained (gunbc.design_argument::demand_before_materialization's economic realization).
-    RefusedBelowCostFloor,
-}
-
-impl CrossClaimStoreOutcome {
-    #[cfg(test)]
-    /// Whether the value is retained and servable to later claims after this attempt —
-    /// true for a fresh store AND for one that found its entry already present.
-    pub fn is_servable(&self) -> bool {
-        matches!(
-            self,
-            CrossClaimStoreOutcome::Stored | CrossClaimStoreOutcome::AlreadyPresent
-        )
-    }
-
-    #[cfg(test)]
-    /// The located detail for the ONE arm that has any, so a caller cannot pair a cause with
-    /// another cause's evidence.
-    pub fn not_portable_detail(&self) -> Option<&ServeCacheValueNotPortable> {
-        match self {
-            CrossClaimStoreOutcome::RefusedValueNotPortable(refusal) => Some(refusal),
-            _ => None,
-        }
-    }
-
-    /// The cause, for a refusal's located line-stop message.
-    pub fn cause(&self) -> &'static str {
-        match self {
-            CrossClaimStoreOutcome::Stored => "Stored",
-            CrossClaimStoreOutcome::AlreadyPresent => "AlreadyPresent",
-            CrossClaimStoreOutcome::NotAdmitted => "NotAdmitted",
-            CrossClaimStoreOutcome::RefusedArgsNotHashable => "ArgumentRowNotHashable",
-            CrossClaimStoreOutcome::RefusedArgsNotPortable => "ArgumentRowNotPortable",
-            CrossClaimStoreOutcome::RefusedValueNotPortable(_) => "ServeCacheValueNotPortable",
-            CrossClaimStoreOutcome::RefusedEntryCap => "EntryCapReached",
-            CrossClaimStoreOutcome::RefusedByteBudget => "ByteBudgetExceeded",
-            CrossClaimStoreOutcome::RefusedBelowCostFloor => "BelowCostFloor",
-        }
-    }
 }
 
 fn store_cross_claim_pure_memo(
@@ -4344,17 +3793,6 @@ fn store_cross_claim_pure_memo(
     if !cross_claim_pure_admitted(ctx, fn_node) {
         return CrossClaimStoreOutcome::NotAdmitted;
     }
-    // THE COST FLOOR, applied to a derived producer's fill at the moment it would be retained: the
-    // guard measured the fill's evaluator steps AND its thread CPU, so the decision rests on this
-    // fill's own work, native work included (`cross_claim_fill_below_cost_floor`).
-    if let Some(guard) = fill_guard {
-        let gated =
-            CROSS_CLAIM_SITE_GATED.with(|g| g.borrow().contains(&(Rc::as_ptr(fn_node) as usize)));
-        if gated && cross_claim_fill_below_cost_floor(guard) {
-            CROSS_CLAIM_PURE_MEMO.with(|m| m.borrow_mut().below_cost_floor += 1);
-            return CrossClaimStoreOutcome::RefusedBelowCostFloor;
-        }
-    }
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
@@ -4366,7 +3804,6 @@ fn store_cross_claim_pure_memo(
         Ok(p) => p,
         Err(refusal) => return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal),
     };
-    let value_digest = portable_value_digest(&portable);
     let outcome = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(bucket) = m.map.get(&memo_key) {
@@ -4399,27 +3836,9 @@ fn store_cross_claim_pure_memo(
         let served = value_from_portable_ctx(ctx, &portable);
         // Its content hash, once, for every fresh context that will key a call on it.
         carry_cross_claim_served_hash(ctx, &served);
-        // The served value's root is registered under its digest, so a later call that passes
-        // this value as an argument is verified without walking it; and each composite argument
-        // of THIS entry carries its digest for the same comparison from the other side.
-        if let Some(key) = served_instance_key(&served) {
-            m.served_instances
-                .insert(key, Rc::from(value_digest.as_str()));
-        }
-        let arg_digests = portable_args
-            .iter()
-            .map(|(_, v)| {
-                portable_is_composite(v).then(|| Rc::from(portable_value_digest(v).as_str()))
-            })
-            .collect();
-        let arg_instances = args
-            .iter()
-            .map(|(_, v)| served_instance_key(v).filter(|k| m.served_instances.contains_key(k)))
-            .collect();
         m.map.entry(memo_key).or_default().push(CrossClaimEntry {
+            producer: fn_node.clone(),
             args: portable_args,
-            arg_digests,
-            arg_instances,
             served,
         });
         CrossClaimStoreOutcome::Stored
@@ -4427,376 +3846,11 @@ fn store_cross_claim_pure_memo(
     // Only a FRESH store bills a fill: an already-present entry did no work to charge, and
     // marking the guard would double-count the fill that actually landed the value.
     if outcome == CrossClaimStoreOutcome::Stored {
-        keep_cross_claim_fn(fn_node);
         if let Some(guard) = fill_guard {
             guard.mark_stored();
         }
     }
     outcome
-}
-
-/// A structural digest over the portable form — total, like the reification it walks, so no
-/// child can be silently excluded from the identity. Field and element ORDER is part of the
-/// digest because the portable form's order is canonical (fields sort on process-global symbol
-/// identity), so two equal values digest equally and two different ones do not collide by
-/// construction of the fold rather than by luck.
-/// A symbol's spelling without a context: `Symbol` is a process-canonical `&'static str`, so a
-/// portable value's symbols are already interner-free and the digest can be taken without a
-/// frame. That is the same property that lets a stored value be served to a later claim by `Rc`
-/// clone rather than rebuilt per frame.
-fn ctx_free_symbol_text(s: &Symbol) -> String {
-    s.0.to_string()
-}
-
-fn portable_value_digest(v: &PortableValue) -> String {
-    value_depth_guarded(|| {
-        use crate::v1_rt::{atom_identity_hash, hash_combine};
-        let tagged =
-            |tag: &str, payload: String| hash_combine(atom_identity_hash(tag.to_string()), payload);
-        match v {
-            PortableValue::Null => atom_identity_hash("null".to_string()),
-            PortableValue::Unit => atom_identity_hash("unit".to_string()),
-            PortableValue::Bool(b) => tagged("bool", atom_identity_hash(b.to_string())),
-            PortableValue::Int(i) => tagged("int", atom_identity_hash(i.to_string())),
-            PortableValue::Float(f) => tagged("float", atom_identity_hash(format!("{f:?}"))),
-            PortableValue::Str(s) => tagged("str", atom_identity_hash(s.to_string())),
-            PortableValue::List(items) => tagged(
-                "list",
-                items
-                    .iter()
-                    .fold(atom_identity_hash("[]".to_string()), |acc, item| {
-                        hash_combine(acc, portable_value_digest(item))
-                    }),
-            ),
-            PortableValue::Map(pairs) => tagged(
-                "map",
-                pairs
-                    .iter()
-                    .fold(atom_identity_hash("{}".to_string()), |acc, (k, val)| {
-                        hash_combine(
-                            acc,
-                            hash_combine(portable_value_digest(k), portable_value_digest(val)),
-                        )
-                    }),
-            ),
-            PortableValue::Set(items) => tagged(
-                "set",
-                items
-                    .iter()
-                    .fold(atom_identity_hash("set".to_string()), |acc, item| {
-                        hash_combine(acc, atom_identity_hash(item.clone()))
-                    }),
-            ),
-            PortableValue::Record { type_name, fields } => tagged(
-                "record",
-                fields.iter().fold(
-                    atom_identity_hash(ctx_free_symbol_text(type_name)),
-                    |acc, (name, field)| {
-                        hash_combine(
-                            acc,
-                            hash_combine(
-                                atom_identity_hash(ctx_free_symbol_text(name)),
-                                portable_value_digest(field),
-                            ),
-                        )
-                    },
-                ),
-            ),
-            PortableValue::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } => tagged(
-                "variant",
-                fields.iter().fold(
-                    hash_combine(
-                        atom_identity_hash(ctx_free_symbol_text(type_name)),
-                        atom_identity_hash(ctx_free_symbol_text(variant_name)),
-                    ),
-                    |acc, (name, field)| {
-                        hash_combine(
-                            acc,
-                            hash_combine(
-                                atom_identity_hash(ctx_free_symbol_text(name)),
-                                portable_value_digest(field),
-                            ),
-                        )
-                    },
-                ),
-            ),
-        }
-    })
-}
-
-#[cfg(test)]
-mod cross_claim_demand_census_tests {
-    //! THE CENSUS'S OWN EVIDENCE. The discriminating fact is not that a fold aggregates — it is
-    //! that the aggregate SEES a demand shape the per-frame ledger cannot represent, so each
-    //! test below asserts the frame ledger's blindness beside the census's answer. Re-scope the
-    //! census back to one frame and the first test reds; that is what makes it a wall rather
-    //! than a decoration.
-    use std::rc::Rc;
-
-    use im::vector as im_vec;
-
-    use crate::v1_std_core::{make_expr_node, ExprData, SourceSpan};
-
-    use super::{
-        absorb_claim_recompute_demand, clear_cross_claim_demand_census, cross_claim_demand_rows,
-        eval_recompute_key, eval_recompute_partial_key, eval_recompute_record,
-        eval_recompute_record_unkeyed, fresh_ctx, trace_totals, Env, Value,
-    };
-
-    fn node_at(file: &str, start: i64) -> Rc<crate::v1_std_core::Node> {
-        make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            Rc::new(SourceSpan {
-                file: file.to_string(),
-                start,
-                end: start,
-            }),
-        )
-    }
-
-    /// Evaluate `producer` once inside one claim's frame, at the given cost, and fold that frame
-    /// into the census exactly as the floor's claim loop does.
-    fn one_claim(
-        producer: &str,
-        fn_node: &Rc<crate::v1_std_core::Node>,
-        arg: i64,
-        ns: u128,
-        claim: &str,
-        module: &str,
-    ) -> super::EvalRecomputeTotals {
-        let ctx = fresh_ctx();
-        let call_site = node_at("caller.dag", 1);
-        let args = [(None, Value::Int(arg))];
-        let key = eval_recompute_key(&ctx, fn_node, &args).expect("Int args key soundly");
-        eval_recompute_record(&ctx, &call_site, fn_node, producer, key, ns);
-        absorb_claim_recompute_demand(&ctx, claim, module);
-        let totals = trace_totals(&ctx.eval_recompute_trace.borrow());
-        totals
-    }
-
-    /// One claim's demand through the PARTIAL path: an argument list carrying a closure, which has
-    /// no sound identity, beside an `Int` that does.
-    fn one_partial_claim(
-        producer: &str,
-        fn_node: &Rc<crate::v1_std_core::Node>,
-        keyable_arg: i64,
-        ns: u128,
-        claim: &str,
-        module: &str,
-    ) -> super::EvalRecomputeTotals {
-        let ctx = fresh_ctx();
-        let closure = Value::Closure {
-            params: vec![],
-            body: node_at("lambda.dag", 1),
-            env: Env::empty(),
-        };
-        let args = [(None, Value::Int(keyable_arg)), (None, closure)];
-        let key = eval_recompute_partial_key(&ctx, fn_node, &args);
-        eval_recompute_record_unkeyed(&ctx, fn_node, producer, key, ns);
-        absorb_claim_recompute_demand(&ctx, claim, module);
-        let totals = trace_totals(&ctx.eval_recompute_trace.borrow());
-        totals
-    }
-
-    /// THE RED FOR THE PARTIAL KEY, which is the whole subject of gunbc#11275. Two claims call ONE
-    /// declaration with DIFFERENT keyable arguments and an unkeyable position in both. They must
-    /// produce TWO rows.
-    ///
-    /// IT GOES RED IF PARTIAL KEYING COLLAPSES BACK, which is the failure this guards: keying on
-    /// the function name alone, or dropping the keyable positions and sending an empty `args`,
-    /// merges these two into ONE row — and that merged row is precisely the artifact this change
-    /// exists to refute. In the measured run it was one `bind_outcome` row standing for 3,792
-    /// distinct argument shapes, 2,040 of which were single-claim and never cross-claim demand.
-    ///
-    /// THE CONTROL IS THE SECOND HALF AND IT IS NOT DECORATION. Two claims agreeing on the keyable
-    /// argument must land in the SAME row, because that is what makes the first assertion mean
-    /// "split by argument identity" rather than "split by anything at all" — a key that separated
-    /// every call would also pass the first assertion while measuring nothing.
-    #[test]
-    fn two_claims_differing_in_a_keyable_arg_beside_an_unkeyable_one_are_two_partial_rows() {
-        super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        if !super::eval_recompute_trace_enabled() {
-            std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-            super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        }
-        clear_cross_claim_demand_census();
-        let producer_node = node_at("producer.dag", 400);
-        one_partial_claim("bind_outcome", &producer_node, 1, 250_000_000, "m1.a", "m1");
-        one_partial_claim("bind_outcome", &producer_node, 2, 250_000_000, "m2.b", "m2");
-
-        let rows = cross_claim_demand_rows();
-        let partial: Vec<_> = rows
-            .iter()
-            .filter(|r| r.producer == "bind_outcome" && r.arg_shape == "partial")
-            .collect();
-        assert_eq!(
-            partial.len(),
-            2,
-            "different keyable arguments must not merge: a name-only or empty-args key would              report ONE row here, which is the collapse this test exists to catch"
-        );
-        assert!(
-            partial.iter().all(|r| r.claims == 1),
-            "each row is one claim's demand; a row claiming 2 would mean the two calls merged"
-        );
-
-        clear_cross_claim_demand_census();
-        one_partial_claim("bind_outcome", &producer_node, 7, 250_000_000, "m1.a", "m1");
-        one_partial_claim("bind_outcome", &producer_node, 7, 250_000_000, "m2.b", "m2");
-        let same = cross_claim_demand_rows();
-        let same_partial: Vec<_> = same
-            .iter()
-            .filter(|r| r.producer == "bind_outcome" && r.arg_shape == "partial")
-            .collect();
-        assert_eq!(
-            same_partial.len(),
-            1,
-            "the SAME keyable argument must share one row — otherwise the split above is not              keyed on argument identity and the first assertion proves nothing"
-        );
-        assert_eq!(
-            same_partial[0].claims, 2,
-            "and that shared row carries both claims, which is what cross-claim demand means"
-        );
-    }
-
-    /// THE RED THIS INSTRUMENT EXISTS FOR. One producer, evaluated ONCE in each of two claims —
-    /// the shape that dominates the required floor's tail cost — is invisible to every frame's
-    /// own ledger (`duplicated_keys = 0`, because `count = 1` in each), and the census reports
-    /// it as one identity demanded by two claims across two modules.
-    #[test]
-    fn a_producer_demanded_once_per_claim_is_invisible_per_frame_and_visible_across_claims() {
-        super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        if !super::eval_recompute_trace_enabled() {
-            std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-            super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        }
-        clear_cross_claim_demand_census();
-        let producer_node = node_at("producer.dag", 100);
-        let first = one_claim(
-            "tm_target_model",
-            &producer_node,
-            7,
-            250_000_000,
-            "m1.claim_a",
-            "m1",
-        );
-        let second = one_claim(
-            "tm_target_model",
-            &producer_node,
-            7,
-            250_000_000,
-            "m2.claim_b",
-            "m2",
-        );
-        assert_eq!(
-            (first.duplicated_keys, second.duplicated_keys),
-            (0, 0),
-            "the per-frame ledger must report NO duplication — this is the blindness under test, \
-             and if it ever reports some, this test is measuring something else"
-        );
-        let rows = cross_claim_demand_rows();
-        let row = rows
-            .iter()
-            .find(|r| r.producer == "tm_target_model")
-            .expect("the census must carry the producer both claims demanded");
-        assert_eq!(row.claims, 2, "one demand per claim, two claims");
-        assert_eq!(row.modules, 2, "two consumer modules");
-        assert_eq!(
-            row.cross_claim_wasted_ns(),
-            250_000_000,
-            "a second claim re-deriving the same identity wastes exactly one derivation"
-        );
-        clear_cross_claim_demand_census();
-    }
-
-    /// THE CONTROL THAT KEEPS `claims > 1` MEANINGFUL: a producer demanded by ONE claim is
-    /// retained and ranks at zero. Its cost is that claim's own work and belongs to the cost
-    /// receipt; a census that scored it would be reporting every expensive call as shareable.
-    #[test]
-    fn a_single_claim_producer_ranks_at_zero_cross_claim_waste() {
-        super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        if !super::eval_recompute_trace_enabled() {
-            std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-            super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        }
-        clear_cross_claim_demand_census();
-        let only = node_at("producer.dag", 200);
-        one_claim("tm_only_once", &only, 1, 400_000_000, "m1.claim_a", "m1");
-        let rows = cross_claim_demand_rows();
-        let row = rows
-            .iter()
-            .find(|r| r.producer == "tm_only_once")
-            .expect("retained, so the shared population has a control to be measured against");
-        assert_eq!(row.claims, 1);
-        assert_eq!(row.cross_claim_wasted_ns(), 0);
-        clear_cross_claim_demand_census();
-    }
-
-    /// TWO DECLARATIONS SPELLED THE SAME ARE TWO PRODUCERS. Keying on the name alone would merge
-    /// them into one row reporting a producer that does not exist — and it would do so in the
-    /// direction that manufactures cross-claim sharing out of two unrelated single-claim costs.
-    #[test]
-    fn same_named_producers_at_distinct_declaration_sites_do_not_merge() {
-        super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        if !super::eval_recompute_trace_enabled() {
-            std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-            super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        }
-        clear_cross_claim_demand_census();
-        let here = node_at("alpha.dag", 10);
-        let there = node_at("beta.dag", 10);
-        one_claim("tm_homonym", &here, 1, 200_000_000, "m1.claim_a", "m1");
-        one_claim("tm_homonym", &there, 1, 200_000_000, "m2.claim_b", "m2");
-        let rows: Vec<_> = cross_claim_demand_rows()
-            .into_iter()
-            .filter(|r| r.producer == "tm_homonym")
-            .collect();
-        assert_eq!(rows.len(), 2, "two declarations, two rows");
-        assert!(
-            rows.iter().all(|r| r.claims == 1),
-            "neither is shared: merging them would invent cross-claim demand"
-        );
-        clear_cross_claim_demand_census();
-    }
-
-    /// THE RETENTION FLOOR DISCLOSES WHAT IT DROPS. A sub-millisecond first sighting is not
-    /// retained at identity grain, and the omitted count and its summed cost are reported — an
-    /// artifact that truncated silently would be read as the population.
-    #[test]
-    fn the_retention_floor_omits_loudly_rather_than_silently() {
-        super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        if !super::eval_recompute_trace_enabled() {
-            std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
-            super::refresh_eval_recompute_trace_enabled_cache_for_tests();
-        }
-        clear_cross_claim_demand_census();
-        let tiny = node_at("producer.dag", 300);
-        one_claim("tm_tiny", &tiny, 1, 1_000, "m1.claim_a", "m1");
-        let d = super::cross_claim_demand_disclosure();
-        assert_eq!(d.claims_absorbed, 1);
-        assert_eq!(d.overflow_keys, 0);
-        assert_eq!(
-            d.omitted_keys, 1,
-            "the sub-floor key is counted, not forgotten"
-        );
-        assert_eq!(
-            d.omitted_ns, 1_000,
-            "and its cost is carried in the disclosure"
-        );
-        assert!(
-            !cross_claim_demand_rows()
-                .iter()
-                .any(|r| r.producer == "tm_tiny"),
-            "it is genuinely not retained — the disclosure is the only place it exists"
-        );
-        clear_cross_claim_demand_census();
-    }
 }
 
 // THE DISCRIMINATING RED FOR THE AUTHORED-PATH MODULE INDEX.
@@ -6102,199 +5156,6 @@ service pc.Probe {
         }
     }
 
-    // THE GATE NEVER NARROWS AN EXISTING ADMISSION: a producer admitted ungated before the derived
-    // share is installed (here, by the roster) keeps every call site even when the derivation also
-    // admits it at one site.
-    #[test]
-    fn a_derived_admission_never_gates_a_producer_already_admitted_ungated() {
-        use super::{
-            cross_claim_site_admitted, install_cross_claim_derived_share,
-            install_cross_claim_pure_share_roster,
-        };
-        super::clear_cross_claim_pure_memos();
-        let node_at = |start: i64, end: i64| {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                Rc::new(crate::std_types::SourceSpan {
-                    file: "workspace/src/g.dag".to_string(),
-                    start,
-                    end,
-                }),
-            )
-        };
-        let carried = node_at(0, 1);
-        install_cross_claim_pure_share_roster([carried.clone()]);
-        let mut sites = std::collections::HashSet::new();
-        sites.insert(("workspace/src/g.dag".to_string(), 10, 20));
-        install_cross_claim_derived_share([carried.clone()], sites, &fresh_ctx());
-        assert!(
-            cross_claim_site_admitted(&carried, &node_at(50, 60)),
-            "an already-admitted producer keeps a site the derivation did not list"
-        );
-        super::clear_cross_claim_pure_memos();
-    }
-
-    // A NET-ONLY FILL IS NETTED AND NOT RETAINED. The pair varies only whether the site is
-    // net-only: the same fill at a net-only site marks the guard (so the claim is netted) and
-    // leaves the tier empty; at a retained site it lands in the tier.
-    #[test]
-    fn a_net_only_fill_is_netted_without_retaining_its_value() {
-        use super::{
-            cross_claim_pure_memo_counts, install_cross_claim_derived_share,
-            publish_cross_claim_fill, CrossClaimFillGuard,
-        };
-        super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
-        let derived = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
-        install_cross_claim_derived_share(
-            [derived.clone()],
-            std::collections::HashSet::new(),
-            &ctx,
-        );
-        let guard = CrossClaimFillGuard::enter("tm_debt");
-        publish_cross_claim_fill(
-            &ctx,
-            &derived,
-            &derived,
-            &[],
-            &Value::Int(1),
-            Some(&guard),
-            true,
-        );
-        assert!(
-            guard.stored.get(),
-            "a net-only fill is netted from its claim"
-        );
-        drop(guard);
-        assert_eq!(
-            cross_claim_pure_memo_counts().0,
-            0,
-            "and its value is not retained"
-        );
-        let guard = CrossClaimFillGuard::enter("tm_debt");
-        publish_cross_claim_fill(
-            &ctx,
-            &derived,
-            &derived,
-            &[],
-            &Value::Int(1),
-            Some(&guard),
-            false,
-        );
-        drop(guard);
-        assert_eq!(
-            cross_claim_pure_memo_counts().0,
-            1,
-            "control: a retained site stores"
-        );
-        super::clear_cross_claim_pure_memos();
-    }
-
-    // THE COST FLOOR IS APPLIED AT RETENTION, TO THE FILL'S OWN STEPS. The pair varies only the
-    // floor: the same derived producer's fill is declined below it and stored at zero.
-    #[test]
-    fn a_derived_fill_below_the_cost_floor_is_declined_and_one_above_is_stored() {
-        use super::{
-            install_cross_claim_cost_floor_steps, install_cross_claim_derived_share,
-            store_cross_claim_pure_memo, CrossClaimFillGuard, CrossClaimStoreOutcome,
-        };
-        super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
-        let derived = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
-        install_cross_claim_derived_share(
-            [derived.clone()],
-            std::collections::HashSet::new(),
-            &ctx,
-        );
-        install_cross_claim_cost_floor_steps(u64::MAX);
-        let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let below = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
-        drop(guard);
-        assert_eq!(below, CrossClaimStoreOutcome::RefusedBelowCostFloor);
-        assert_eq!(super::cross_claim_below_cost_floor_count(), 1);
-        install_cross_claim_cost_floor_steps(0);
-        let guard = CrossClaimFillGuard::enter("tm_cheap");
-        let stored = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
-        drop(guard);
-        assert_eq!(stored, CrossClaimStoreOutcome::Stored);
-        super::clear_cross_claim_pure_memos();
-    }
-
-    // A SERVED INSTANCE PASSED AS AN ARGUMENT IS VERIFIED BY ITS INSTANCE, WITH NO REIFY; anything
-    // else is still reified and still refuses on a mismatch. Producer A's value is published and
-    // served; producer B is published over that served value as its argument. Three lookups of B:
-    // with the served instance (hit, zero reifies), with an equal value built afresh (hit, one
-    // reify -- the old path, still sound), and with a different value (miss).
-    #[test]
-    fn a_served_instance_argument_is_verified_by_instance_and_others_still_reify() {
-        use super::{
-            cross_claim_lookup_arg_reify_count, install_cross_claim_pure_share_roster, list_value,
-            store_cross_claim_pure_memo, try_cross_claim_pure_memo, CrossClaimStoreOutcome,
-        };
-        super::clear_cross_claim_pure_memos();
-        let ctx = fresh_ctx();
-        let node = || {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                no_span(),
-            )
-        };
-        let (a, b) = (node(), node());
-        install_cross_claim_pure_share_roster([a.clone(), b.clone()]);
-        let built = || list_value(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
-        assert_eq!(
-            store_cross_claim_pure_memo(&ctx, &a, &[], &built(), None),
-            CrossClaimStoreOutcome::Stored
-        );
-        let served = try_cross_claim_pure_memo(&ctx, &a, &[]).expect("A is served");
-        let over = |v: Value| vec![(Some("x".to_string()), v)];
-        assert_eq!(
-            store_cross_claim_pure_memo(&ctx, &b, &over(served.clone()), &Value::Int(7), None),
-            CrossClaimStoreOutcome::Stored
-        );
-        let before = cross_claim_lookup_arg_reify_count();
-        assert!(try_cross_claim_pure_memo(&ctx, &b, &over(served.clone())).is_some());
-        assert_eq!(
-            cross_claim_lookup_arg_reify_count(),
-            before,
-            "a served instance is named by its instance: no reify"
-        );
-        assert!(try_cross_claim_pure_memo(&ctx, &b, &over(built())).is_some());
-        assert_eq!(
-            cross_claim_lookup_arg_reify_count(),
-            before + 1,
-            "an equal value that is not the served instance is reified, and still hits"
-        );
-        let other = list_value(vec![Value::Int(1), Value::Int(2), Value::Int(4)]);
-        assert!(
-            try_cross_claim_pure_memo(&ctx, &b, &over(other)).is_none(),
-            "a different argument is not served another call's value"
-        );
-        super::clear_cross_claim_pure_memos();
-    }
-
     // A FRESH CONTEXT KEYS A SERVED VALUE WITHOUT RE-HASHING IT. Producer A's value (a list of
     // lists) is published; a fresh context then keys a call on the served value AND on one list
     // INSIDE it (the `prepared_exprs` shape: a field of a served grammar). Neither walk lands in
@@ -6305,9 +5166,9 @@ service pc.Probe {
     #[test]
     fn a_fresh_context_keys_a_served_value_and_its_parts_without_rehashing() {
         use super::{
-            cross_claim_served_hash_count, eval_recompute_key,
-            install_cross_claim_pure_share_roster, list_value, store_cross_claim_pure_memo,
-            try_cross_claim_pure_memo, CrossClaimStoreOutcome, CROSS_CLAIM_SERVED_HASH_MEMO,
+            cross_claim_served_hash_count, eval_recompute_key, list_value,
+            store_cross_claim_pure_memo, try_cross_claim_pure_memo, CrossClaimStoreOutcome,
+            CROSS_CLAIM_SERVED_HASH_MEMO,
         };
         super::clear_cross_claim_pure_memos();
         let node = || {
@@ -6322,14 +5183,13 @@ service pc.Probe {
             )
         };
         let (a, consumer) = (node(), node());
-        install_cross_claim_pure_share_roster([a.clone()]);
         let built = || {
             list_value(vec![
                 list_value(vec![Value::Int(1), Value::Int(2)]),
                 list_value(vec![Value::Int(3), Value::Int(4)]),
             ])
         };
-        let publisher = fresh_ctx();
+        let publisher = ctx_admitting(&a);
         assert_eq!(
             store_cross_claim_pure_memo(&publisher, &a, &[], &built(), None),
             CrossClaimStoreOutcome::Stored
@@ -6339,7 +5199,7 @@ service pc.Probe {
             3,
             "the root and both inner lists"
         );
-        let claim = fresh_ctx();
+        let claim = ctx_admitting(&a);
         let served = try_cross_claim_pure_memo(&claim, &a, &[]).expect("A is served");
         let Value::List(items) = &served else {
             panic!("A serves a list")
@@ -6377,250 +5237,56 @@ service pc.Probe {
         assert_eq!(cross_claim_served_hash_count(), 0, "cleared with the tier");
     }
 
-    // A DIGEST IS NOT AN IDENTITY. `portable_value_digest` is a 64-bit FNV hash, so two distinct
-    // values can share one. An entry is forged whose argument digest EQUALS the served probe's but
-    // whose stored argument is a different value and a different instance: it must not match (the
-    // structural fallback refuses it). The positive control is the same entry carrying the probe's
-    // instance key, which matches with no reify; and an equal digest over an EQUAL value that is
-    // not the stored instance matches through the fallback, reifying once.
     #[test]
-    fn two_values_sharing_a_digest_are_not_served_as_one_another() {
-        use super::{
-            cross_claim_entry_matches, list_value, served_instance_key, CrossClaimArgProbe,
-            CrossClaimEntry, PortableValue,
-        };
-        let ctx = fresh_ctx();
-        let probe_value = list_value(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
-        let key = served_instance_key(&probe_value).expect("a list has an instance key");
-        let shared_digest: Rc<str> = Rc::from("forged-collision");
-        let args = vec![(Some("x".to_string()), probe_value.clone())];
-        let probes = vec![CrossClaimArgProbe::Served {
-            key,
-            digest: shared_digest.clone(),
-        }];
-        let stored_as = |stored: Vec<i64>, instance| CrossClaimEntry {
-            args: vec![(
-                Some("x".to_string()),
-                PortableValue::List(stored.into_iter().map(PortableValue::Int).collect()),
+    fn a_matching_hash_bucket_still_requires_equal_argument_names_and_values() {
+        super::clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let producer = ctx.indexes.prepare_grammar_declaration.as_ref().unwrap();
+        let args = || [(Some("grammar".to_string()), list_value(vec![Value::Int(1)]))];
+        let stored = store_cross_claim_pure_memo(&ctx, producer, &args(), &Value::Int(7), None);
+        assert_eq!(stored, super::CrossClaimStoreOutcome::Stored);
+        assert!(matches!(
+            try_cross_claim_pure_memo(&ctx, producer, &args()),
+            Some(Value::Int(7))
+        ));
+        for other in [
+            [(
+                Some("different".to_string()),
+                list_value(vec![Value::Int(1)]),
             )],
-            arg_digests: vec![Some(shared_digest.clone())],
-            arg_instances: vec![instance],
-            served: Value::Int(7),
-        };
-        let run = |entry: &CrossClaimEntry| {
-            let mut fallback = vec![None];
-            let mut reifies = 0u64;
-            let hit =
-                cross_claim_entry_matches(&ctx, entry, &args, &probes, &mut fallback, &mut reifies)
-                    .expect("the argument is portable");
-            (hit, reifies)
-        };
-        assert_eq!(
-            run(&stored_as(vec![1, 2, 4], None)),
-            (false, 1),
-            "a digest collision over a different value is refused by the structural fallback"
-        );
-        assert_eq!(
-            run(&stored_as(vec![1, 2, 3], Some(key))),
-            (true, 0),
-            "the same served instance matches by identity, with no reify"
-        );
-        assert_eq!(
-            run(&stored_as(vec![1, 2, 3], None)),
-            (true, 1),
-            "an equal value that is not the stored instance matches structurally"
-        );
-    }
-
-    // THE COST FLOOR COUNTS NATIVE WORK. The pair varies only the CPU rate: one fill that performs
-    // NO evaluator steps but burns thread CPU is declined when CPU is not counted (rate zero) and
-    // retained when it is. This is the `dag_prepared_grammar` shape -- a wrapper whose cost is the
-    // native keying of the producer beneath it -- which a steps-only floor declined on every claim.
-    #[test]
-    fn a_fill_with_native_cost_and_no_steps_is_retained_only_at_or_above_the_cpu_floor() {
-        use super::{
-            install_cross_claim_cost_floor_cpu_ms, install_cross_claim_cost_floor_steps,
-            install_cross_claim_derived_share, store_cross_claim_pure_memo, thread_cpu_nanos,
-            CrossClaimFillGuard, CrossClaimStoreOutcome,
-        };
-        fn burn_two_milliseconds_of_cpu() {
-            let started = thread_cpu_nanos();
-            let mut acc = 0u64;
-            while thread_cpu_nanos().saturating_sub(started) < 2_000_000 {
-                acc = std::hint::black_box(acc.wrapping_mul(31).wrapping_add(7));
-            }
-        }
-        // The fill burns 2 ms of CPU and performs no steps. With no CPU floor it is judged on
-        // steps and declined; under a 1 ms CPU floor it is retained; under a 1000 ms one it is not.
-        for (cpu_floor_ms, expected) in [
-            (0u64, CrossClaimStoreOutcome::RefusedBelowCostFloor),
-            (1u64, CrossClaimStoreOutcome::Stored),
-            (1_000u64, CrossClaimStoreOutcome::RefusedBelowCostFloor),
+            [(Some("grammar".to_string()), list_value(vec![Value::Int(2)]))],
         ] {
-            super::clear_cross_claim_pure_memos();
-            let ctx = fresh_ctx();
-            let derived = make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                no_span(),
-            );
-            install_cross_claim_derived_share(
-                [derived.clone()],
-                std::collections::HashSet::new(),
-                &ctx,
-            );
-            install_cross_claim_cost_floor_steps(1_000);
-            install_cross_claim_cost_floor_cpu_ms(cpu_floor_ms);
-            let guard = CrossClaimFillGuard::enter("tm_native");
-            burn_two_milliseconds_of_cpu();
-            let outcome =
-                store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
-            drop(guard);
-            assert_eq!(outcome, expected, "cpu floor {cpu_floor_ms} ms");
+            let row = super::portable_args_from_ctx(&ctx, &other).unwrap();
+            super::CROSS_CLAIM_PURE_MEMO.with(|memo| {
+                memo.borrow_mut().map.values_mut().next().unwrap()[0].args = row;
+            });
+            assert!(try_cross_claim_pure_memo(&ctx, producer, &args()).is_none());
         }
         super::clear_cross_claim_pure_memos();
     }
 
-    // THE EXCUSAL IS BOUNDED BY THE FILL'S OWN WORK. The stalled control is the point: a fill in
-    // flight that performs NO evaluator steps is excused nothing, however long it has run, so the
-    // claim's wall deadline fires on it. The same fill after doing work is excused in proportion
-    // to its steps, and never past the outer cap.
     #[test]
-    fn a_stalled_in_flight_fill_is_excused_nothing_and_a_working_one_by_its_steps() {
-        use super::{
-            in_flight_cross_claim_fill_wall_nanos, install_cross_claim_in_flight_wall_bound,
-            record_eval_step, CrossClaimFillGuard,
-        };
-        super::clear_cross_claim_pure_memos();
-        let guard = CrossClaimFillGuard::enter("tm_slow");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert_eq!(
-            in_flight_cross_claim_fill_wall_nanos(),
-            0,
-            "no bound installed: nothing excused"
-        );
-        install_cross_claim_in_flight_wall_bound(1_000, 1_000);
-        assert_eq!(
-            in_flight_cross_claim_fill_wall_nanos(),
-            0,
-            "STALLED: 5ms of wall and zero steps is excused nothing"
-        );
-        for _ in 0..1_000 {
-            record_eval_step();
-        }
-        assert_eq!(
-            in_flight_cross_claim_fill_wall_nanos(),
-            1_000_000,
-            "1000 steps at a 1000ns ceiling excuse exactly 1ms of the 5ms"
-        );
-        install_cross_claim_in_flight_wall_bound(0, 1_000);
-        assert_eq!(
-            in_flight_cross_claim_fill_wall_nanos(),
-            0,
-            "no outer cap: nothing excused"
-        );
-        drop(guard);
-        install_cross_claim_in_flight_wall_bound(1_000, 1_000);
-        assert_eq!(
-            in_flight_cross_claim_fill_wall_nanos(),
-            0,
-            "no fill in flight: nothing excused"
-        );
-        super::clear_cross_claim_pure_memos();
-    }
-
-    // THE SITE GATE OF THE DERIVED SHARE. A derived producer is admitted at the call sites the
-    // derivation judged closed and nowhere else: the same producer called from another site has an
-    // argument row nobody judged, so it must stay outside the tier. The discriminating pair varies
-    // only the call site. A producer admitted by roster is unaffected by the site set.
-    #[test]
-    fn a_derived_producer_is_admitted_only_at_its_admitted_sites() {
-        use super::{
-            cross_claim_site_admitted, install_cross_claim_derived_share,
-            install_cross_claim_pure_share_roster,
-        };
-        super::clear_cross_claim_pure_memos();
-        let node_at = |start: i64, end: i64| {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                Rc::new(crate::std_types::SourceSpan {
-                    file: "workspace/src/n7.dag".to_string(),
-                    start,
-                    end,
-                }),
-            )
-        };
-        let derived = node_at(0, 1);
-        let ungated = node_at(2, 3);
-        install_cross_claim_pure_share_roster([ungated.clone()]);
-        let mut sites = std::collections::HashSet::new();
-        sites.insert(("workspace/src/n7.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], sites, &fresh_ctx());
-        assert!(
-            cross_claim_site_admitted(&derived, &node_at(100, 140)),
-            "the admitted site uses the tier"
-        );
-        assert!(
-            !cross_claim_site_admitted(&derived, &node_at(200, 240)),
-            "another site of the same derived producer must not"
-        );
-        assert!(
-            cross_claim_site_admitted(&ungated, &node_at(200, 240)),
-            "control: a producer admitted without a site gate is unaffected"
-        );
-        // A SITE WHOSE FILL CAME IN BELOW THE COST FLOOR IS RETIRED, so its later calls skip the
-        // tier instead of keying and being declined again. Only the site named is retired, a
-        // same-span site in another file is a different site, and an ungated producer keeps all.
-        let mut two = std::collections::HashSet::new();
-        two.insert(("workspace/src/n7.dag".to_string(), 100, 140));
-        two.insert(("workspace/src/n7.dag".to_string(), 300, 340));
-        two.insert(("workspace/src/other.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], two, &fresh_ctx());
-        super::retire_cross_claim_site_below_cost_floor(&derived, &node_at(100, 140));
-        assert!(!cross_claim_site_admitted(&derived, &node_at(100, 140)));
-        assert!(cross_claim_site_admitted(&derived, &node_at(300, 340)));
-        let other_file = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            Rc::new(crate::std_types::SourceSpan {
-                file: "workspace/src/other.dag".to_string(),
-                start: 100,
-                end: 140,
-            }),
-        );
-        assert!(cross_claim_site_admitted(&derived, &other_file));
-        super::retire_cross_claim_site_below_cost_floor(&ungated, &node_at(200, 240));
-        assert!(cross_claim_site_admitted(&ungated, &node_at(200, 240)));
-        super::clear_cross_claim_pure_memos();
-        assert!(
-            cross_claim_site_admitted(&derived, &node_at(200, 240)),
-            "clearing the tier clears the gate with it"
-        );
-    }
-
-    // RED (review 57446 F1): admission is by RESOLVED DECLARATION IDENTITY, so a bare-name
-    // HOMONYM in a non-rostered module must NOT store — name-set admission cached any
-    // same-named fn in the subject. Fn-node identity in the key stopped cross-SERVING between
-    // homonyms but not CACHING the unintended fn; this red does.
-    #[test]
-    fn a_homonym_outside_the_roster_identity_does_not_store() {
-        use super::{
-            install_cross_claim_pure_share_roster, store_cross_claim_pure_memo,
-            try_cross_claim_pure_memo,
-        };
-        super::clear_cross_claim_pure_memos();
+    fn an_unpublished_grammar_fill_remains_subject_to_the_wall_deadline() {
         let ctx = fresh_ctx();
+        let _guard = super::CrossClaimFillGuard::enter("prepare_grammar");
+        ctx.witness_wall_deadline.set(Some((
+            std::time::Instant::now() - std::time::Duration::from_secs(1),
+            1,
+            crate::cli_run::shared_artifact_fill_wall_nanos(),
+        )));
+        super::record_eval_step();
+        assert!(matches!(
+            ctx.wall_deadline_exceeded_error(),
+            Some(InterpError::EvaluationBudgetExceeded {
+                clock: super::EvaluationClock::MonotonicWall,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_homonym_outside_the_resolved_grammar_declaration_does_not_store() {
+        super::clear_cross_claim_pure_memos();
         let mk = || {
             make_expr_node(
                 Rc::new(
@@ -6632,31 +5298,20 @@ service pc.Probe {
                 no_span(),
             )
         };
-        let rostered = mk();
+        let declaration = mk();
         let homonym = mk(); // same bare name, different declaration — a different module's fn
-        install_cross_claim_pure_share_roster([rostered.clone()]);
+        let ctx = ctx_admitting(&declaration);
         let args = [(None, list_value(vec![Value::Int(3)]))];
-        store_cross_claim_pure_memo(&ctx, &homonym, &args, &Value::Int(9), None);
-        assert!(
-            try_cross_claim_pure_memo(&ctx, &homonym, &args).is_none(),
-            "a homonym outside the rostered identity must never be cached"
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &homonym, &args, &Value::Int(9), None),
+            super::CrossClaimStoreOutcome::NotAdmitted,
         );
-        store_cross_claim_pure_memo(&ctx, &rostered, &args, &Value::Int(9), None);
-        assert!(
-            try_cross_claim_pure_memo(&ctx, &rostered, &args).is_some(),
-            "control: the resolved roster identity stores and serves"
-        );
+        assert!(try_cross_claim_pure_memo(&ctx, &homonym, &args).is_none());
+        store_cross_claim_pure_memo(&ctx, &declaration, &args, &Value::Int(9), None);
+        assert!(try_cross_claim_pure_memo(&ctx, &declaration, &args).is_some());
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED FOR THE ZERO-WALK SERVE. The re-enrol trigger `v2.workflow.floor_pure_producer_share`
-    // carries is "a serve that does not re-intern and re-sort per consuming frame — an
-    // interner-stable representation the tier can hand over without walking the whole value".
-    // This is the executed evidence that it holds, and it discriminates: under the previous
-    // serve every consuming frame ran `value_from_portable_ctx` over the whole value, so two
-    // frames received two DISTINCT allocations of an equal value and `Rc::ptr_eq` was false.
-    // Structural equality cannot see the difference — it was equal before and is equal now —
-    // so the assertion is on ALLOCATION IDENTITY, which is what "did not walk it" means.
     #[test]
     fn two_frames_are_served_the_same_allocation_rather_than_two_reconstructions() {
         use super::{
@@ -6703,16 +5358,6 @@ service pc.Probe {
         super::clear_cross_claim_pure_memos();
     }
 
-    // RED (#9721): AN ALREADY-PRESENT ENTRY IS SERVABLE AND IS NOT A REFUSAL, and each decline
-    // names its OWN cause. The replaced boolean reported a correctly populated tier as
-    // `stored=false`, which the floor printed as "PureProducerShareWarmNotStored ... duplicate
-    // key, entry cap, or byte budget" — one line for three causes, wrong verdict for the fourth.
-    // That refused #9721's floor run: `rust_target_model_staging` is reachable from
-    // `rust_target_model`, so warming the first stored it and its own warm found it present.
-    //
-    // The discriminating pair: AlreadyPresent and RefusedByteBudget both decline to write and
-    // the OLD boolean could not tell them apart; one is servable, one is not, so re-conflating
-    // them reds.
     #[test]
     fn an_already_present_entry_is_servable_while_a_declined_one_is_not() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
@@ -6730,7 +5375,10 @@ service pc.Probe {
         let ctx = ctx_admitting(&fn_node);
         let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, None);
         assert_eq!(first, CrossClaimStoreOutcome::Stored);
-        assert!(first.is_servable());
+        assert_eq!(
+            try_cross_claim_pure_memo(&ctx, &fn_node, &args),
+            Some(value.clone())
+        );
 
         // The SECOND publication of the same key with a structurally equal argument row.
         let second = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, None);
@@ -6739,9 +5387,9 @@ service pc.Probe {
             CrossClaimStoreOutcome::AlreadyPresent,
             "a duplicate must be named as already-present, not lumped with the refusals"
         );
-        assert!(
-            second.is_servable(),
-            "the value IS retained, so the warm's obligation is satisfied"
+        assert_eq!(
+            try_cross_claim_pure_memo(&ctx, &fn_node, &args),
+            Some(value)
         );
         let (_, overflow) = super::cross_claim_pure_memo_counts();
         assert_eq!(overflow, 0, "an already-present entry is not an overflow");
@@ -6752,16 +5400,7 @@ service pc.Probe {
         let big = Value::Str(RcStr::from("x".repeat(4096)));
         let refused = store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert_eq!(refused, CrossClaimStoreOutcome::RefusedByteBudget);
-        assert!(
-            !refused.is_servable(),
-            "nothing is retained, so a warm hitting this must stop the line"
-        );
-        assert_eq!(refused.cause(), "ByteBudgetExceeded");
-        assert_ne!(
-            refused.cause(),
-            second.cause(),
-            "the two declines must not report the same cause"
-        );
+        assert!(try_cross_claim_pure_memo(&ctx, &fn_node, &big_args).is_none());
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(None));
         super::clear_cross_claim_pure_memos();
     }
@@ -6782,7 +5421,6 @@ service pc.Probe {
         );
         let ctx = ctx_admitting(&fn_node);
 
-        // A fn-carrying record refuses reification and populates the retained slot.
         let unportable = Value::Record {
             type_name: ctx.sym("TargetModelish"),
             fields: Rc::new(vec![(
@@ -6793,26 +5431,18 @@ service pc.Probe {
             )]),
         };
         let first_args = [(None, list_value(vec![Value::Int(1)]))];
-        let ctx = ctx_admitting(&fn_node);
         let first = store_cross_claim_pure_memo(&ctx, &fn_node, &first_args, &unportable, None);
-        assert_eq!(first.cause(), "ServeCacheValueNotPortable");
-        let carried = first
-            .not_portable_detail()
-            .expect("the unportable arm carries its own located refusal");
+        let CrossClaimStoreOutcome::RefusedValueNotPortable(carried) = first else {
+            panic!("expected a located portability refusal, got {first:?}");
+        };
         assert_eq!(carried.path_into_value, ".transform");
         assert_eq!(carried.encountered_kind, "OriginBoundNode");
 
-        // Now a DIFFERENT refusal, with the slot still populated by the one above.
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
         let big_args = [(None, list_value(vec![Value::Int(2)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
         let second = store_cross_claim_pure_memo(&ctx, &fn_node, &big_args, &big, None);
         assert_eq!(second, CrossClaimStoreOutcome::RefusedByteBudget);
-        assert_eq!(second.cause(), "ByteBudgetExceeded");
-        assert!(
-            second.not_portable_detail().is_none(),
-            "a byte-budget refusal must not borrow the unportable arm's path and kind"
-        );
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(None));
         super::clear_cross_claim_pure_memos();
     }
@@ -6835,21 +5465,38 @@ service pc.Probe {
         let value = Value::Str(RcStr::from("once"));
 
         let ctx = ctx_admitting(&fn_node);
-        let first_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first_guard));
-        assert_eq!(first, CrossClaimStoreOutcome::Stored);
-        assert!(first_guard.stored.get(), "the fresh store bills its fill");
-        drop(first_guard);
-
-        let second_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&second_guard));
-        assert_eq!(second, CrossClaimStoreOutcome::AlreadyPresent);
-        assert!(
-            !second_guard.stored.get(),
-            "an already-present entry did no work, so it must not bill a fill"
+        let start = super::shared_artifact_fill_eval_steps();
+        let charged = || super::shared_artifact_fill_eval_steps() - start;
+        let outer = CrossClaimFillGuard::enter("prepare_grammar");
+        super::record_eval_step();
+        let duplicate = CrossClaimFillGuard::enter("prepare_grammar");
+        super::record_eval_step();
+        let first = CrossClaimFillGuard::enter("prepare_grammar");
+        super::record_eval_step();
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first)),
+            CrossClaimStoreOutcome::Stored
         );
-        drop(second_guard);
+        drop(first);
+        assert_eq!(charged(), 1);
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&duplicate)),
+            CrossClaimStoreOutcome::AlreadyPresent
+        );
+        drop(duplicate);
+        assert_eq!(charged(), 1);
+
+        let other_args = [(None, list_value(vec![Value::Int(10)]))];
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &fn_node, &other_args, &value, Some(&outer)),
+            CrossClaimStoreOutcome::Stored
+        );
+        drop(outer);
+        assert_eq!(
+            charged(),
+            3,
+            "the outer fill must count its stored descendant once"
+        );
         super::clear_cross_claim_pure_memos();
     }
 
@@ -7384,108 +6031,7 @@ service pc.Probe {
         );
         super::clear_cross_claim_pure_memos();
     }
-
-    #[test]
-    fn an_installed_derivation_spares_the_resolved_producer_and_gates_the_homonym() {
-        use super::{
-            clear_cross_claim_pure_memos, cross_claim_pure_memo_counts, cross_claim_site_admitted,
-            evaluate_entry, install_cross_claim_derived_share,
-        };
-        clear_cross_claim_pure_memos();
-        let (_graph, ctx) = share_fixture_ctx();
-        let producer = ctx
-            .indexes
-            .fn_nodes
-            .get("v2.compiler.parse.prepare_grammar")
-            .cloned()
-            .expect("the resolved producer is in the index");
-        let homonym = ctx
-            .indexes
-            .fn_nodes
-            .get("other.mod.prepare_grammar")
-            .cloned()
-            .expect("the homonym is in the index");
-        install_cross_claim_derived_share(
-            [producer.clone(), homonym.clone()],
-            std::collections::HashSet::new(),
-            &ctx,
-        );
-        let (stores0, _) = cross_claim_pure_memo_counts();
-        let depth = [(None, Value::Int(7))];
-        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
-        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
-        let (stores1, _) = cross_claim_pure_memo_counts();
-        assert_eq!(
-            stores1,
-            stores0 + 1,
-            "the resolved producer stays ungated: its fill is stored"
-        );
-        assert!(
-            cross_claim_site_admitted(&producer, &homonym),
-            "the resolved producer keeps every call site"
-        );
-        assert!(
-            !cross_claim_site_admitted(&homonym, &homonym),
-            "the installed homonym is gated at an unlisted site"
-        );
-        let hom = [(None, Value::Int(5))];
-        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
-        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
-        let (stores2, _) = cross_claim_pure_memo_counts();
-        assert_eq!(
-            stores2, stores1,
-            "the installed homonym is gated at an unlisted site: no store"
-        );
-        clear_cross_claim_pure_memos();
-    }
 }
-
-// Recompute-trace ledger (diagnostic READ mode: reports, never gates — gunbc.design_argument::fail_closed stopped-line
-// audit). Counts evaluations of pure named fns (empty `uses` row) per (fn identity, argument
-// identity). Keying is SOUND-ONLY: an argument without a cheap sound identity (composite
-// values) goes to the unkeyed bucket — the ledger never merges distinct work. Durations
-// include callees. Enabled via GUNBC_RECOMPUTE_TRACE=1.
-#[derive(Default)]
-struct EvalRecomputeTrace {
-    map: std::collections::HashMap<EvalRecomputeKey, EvalRecomputeEntry>,
-    // (calls, inclusive nanos, name, declaration site) per PARTIAL KEY. The nanos half is here
-    // for the CROSS-CLAIM census below: a producer whose arguments have no cheap sound identity is
-    // exactly as capable of costing a claim 300ms once as a nullary one, and a bucket that counted
-    // calls without duration could name it and never rank it.
-    //
-    // KEYED BY THE PARTIAL KEY, NOT BY `func_name`, AND THAT IS TWO REPAIRS IN ONE MAP.
-    //
-    // FIRST, THE ARGUMENTS. This bucket used to be keyed by function name alone, so every call of a
-    // declaration merged however different its arguments were. For a generic combinator that is the
-    // whole population: `v2.std.diagnostic` `bind_outcome<T,U>(o, f)` takes a FUNCTION argument, so
-    // every one of its calls has an unkeyable position and every one landed here -- 67,674 calls
-    // across 162 modules reported as ONE producer row. The partial key splits them by the arguments
-    // that DO have identity.
-    //
-    // SECOND, THE HOMONYM. The site used to live in the VALUE, filled by `or_insert_with`, so the
-    // first writer won and every later declaration of the same bare name inherited a site that is
-    // not its own. The keyed census deliberately keys on the declaration site because "two modules
-    // may declare the same bare name, and merging them would report one producer that does not
-    // exist" -- this bucket did not get that protection. `fn_ptr` is in the partial key and the site
-    // travels beside the name, so two declarations sharing a spelling are now two rows.
-    unkeyed_by_fn: std::collections::HashMap<EvalRecomputePartialKey, (u64, u128, Rc<str>, String)>,
-    // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (this ledger keeps its own keys by pinning; the allocation-keyed call memo validates
-    // its keys by liveness witnesses instead -- see AllocationKeyedMemoEntry).
-    keepalive_fns: Vec<Rc<Node>>,
-    // fn_ptr -> interned display name, so millions of ledger entries share
-    // one allocation per function instead of a String clone per key.
-    fn_names: std::collections::HashMap<usize, Rc<str>>,
-    keyed_calls: u64,
-    unkeyed_calls: u64,
-    // Calls refused a NEW ledger key once map hits EVAL_RECOMPUTE_KEY_CAP —
-    // disclosed, never silently dropped (existing keys keep counting).
-    overflow_calls: u64,
-}
-
-// Ceiling on distinct ledger keys so a diagnostic run cannot OOM the host;
-// overflow is counted and disclosed in the report.
-const EVAL_RECOMPUTE_KEY_CAP: usize = 4_000_000;
 
 #[derive(PartialEq, Eq, Hash, Clone)]
 struct EvalRecomputeKey {
@@ -7509,18 +6055,6 @@ enum EvalRecomputeArgKey {
     // memoized per allocation with Weak-liveness validation so a reused address never serves a
     // stale hash. Closures remain unkeyed (captured-env identity is not computed).
     ContentHash(u64),
-    /// ONE ARGUMENT POSITION THAT HAS NO SOUND IDENTITY, carried so the OTHER positions can still
-    /// key. It is deliberately NOT a hash and deliberately NOT distinguishing: two calls whose
-    /// keyable arguments agree and whose unkeyable arguments differ produce the SAME partial key.
-    ///
-    /// THAT IS WHY A ROW CONTAINING THIS MARKER IS AN UPPER BOUND AND NEVER A CARRY. The ledger's
-    /// standing discipline is sound-only -- it never merges distinct work -- and a marker that
-    /// merges is a violation of it unless the merge is declared at the point of reading. So the
-    /// census labels such a row `partial` rather than `keyed`, its cross-claim time is reported as
-    /// an upper bound on recoverable duplication, and `v2.workflow.floor_pure_producer_share` may
-    /// not carry a producer on it. What the marker buys is the SPLIT: before it, every call with
-    /// any unkeyable argument collapsed into one row per declaration.
-    Unkeyable,
 }
 
 #[derive(Clone)]
@@ -7606,53 +6140,6 @@ impl EvalRecomputeHashMemo {
     }
 }
 
-struct EvalRecomputeEntry {
-    fn_name: Rc<str>,
-    count: u64,
-    total_ns: u128,
-    // Distinct call-site node ptrs (capped) with "file:offset" labels. One site recomputing =
-    // the same call expression re-evaluated (loop-invariant hoist or value coincidence —
-    // Share/memoize territory, invisible to static analysis when value-coincident). Multiple
-    // sites = cross-site duplicate demand (static rewire candidate).
-    sites: Vec<(usize, String)>,
-}
-
-const EVAL_RECOMPUTE_SITE_CAP: usize = 4;
-
-static EVAL_RECOMPUTE_TRACE_CACHED: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(2);
-
-fn eval_recompute_trace_read_env() -> bool {
-    std::env::var("GUNBC_RECOMPUTE_TRACE").is_ok_and(|v| v != "0")
-}
-
-fn eval_recompute_trace_refresh_cache() {
-    EVAL_RECOMPUTE_TRACE_CACHED.store(
-        u8::from(eval_recompute_trace_read_env()),
-        std::sync::atomic::Ordering::SeqCst,
-    );
-}
-
-pub fn eval_recompute_trace_enabled() -> bool {
-    match EVAL_RECOMPUTE_TRACE_CACHED.load(std::sync::atomic::Ordering::SeqCst) {
-        1 => true,
-        0 => false,
-        _ => {
-            eval_recompute_trace_refresh_cache();
-            eval_recompute_trace_enabled()
-        }
-    }
-}
-
-#[cfg(test)]
-/// Test harness only: re-read `GUNBC_RECOMPUTE_TRACE` into the process-wide cache, which
-/// production initializes once per process; claim_executor's parallel tests set the env var
-/// after siblings may have latched tracing off (review 45756).
-#[doc(hidden)]
-pub fn refresh_eval_recompute_trace_enabled_cache_for_tests() {
-    eval_recompute_trace_refresh_cache();
-}
-
 // The eval-frame memo: the ladder's single-site discharge provider, realized in the seed.
 // Buckets by the ledger key (fn identity x argument identity), serves only after the stored
 // call's argument names AND values verify equal — a collision degrades to recompute, never a
@@ -7671,7 +6158,6 @@ struct EvalCallMemo {
     enabled: bool,
     map: std::collections::HashMap<EvalRecomputeKey, Vec<(Vec<(Option<String>, Value)>, Value)>>,
     // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (same discipline as EvalRecomputeTrace.keepalive_fns).
     keepalive_fns: Vec<Rc<Node>>,
     hits: u64,
     misses: u64,
@@ -8681,7 +7167,7 @@ pub struct InterpContext {
     // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
     // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
     // freed address can be reused and collide. keepalive_fns retains the `Rc<Node>` behind each
-    // key for the ctx's lifetime (as EvalRecomputeTrace.keepalive_fns / EvalCallMemo.keepalive_fns),
+    // key for the ctx's lifetime (as EvalCallMemo.keepalive_fns),
     // and the cache dies with the ctx (as data_cache).
     // Value = every per-parameter fact call_function reads (FnParamFacts): the declaration fixes
     // all of them, so none is re-derived per call.
@@ -8726,7 +7212,6 @@ pub struct InterpContext {
     cast_source_name_cache: std::cell::RefCell<HashMap<usize, String>>,
     cast_source_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     allocation_keyed_memo: std::cell::RefCell<AllocationKeyedMemo>,
-    eval_recompute_trace: std::cell::RefCell<EvalRecomputeTrace>,
     eval_call_memo: std::cell::RefCell<EvalCallMemo>,
     demand_share: std::cell::RefCell<DemandShare>,
     // World-observation odometer, incremented per service-operation dispatch and per reading of an
@@ -9135,7 +7620,6 @@ impl InterpContext {
             cast_source_name_cache: std::cell::RefCell::new(HashMap::new()),
             cast_source_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             allocation_keyed_memo: std::cell::RefCell::new(AllocationKeyedMemo::default()),
-            eval_recompute_trace: std::cell::RefCell::new(EvalRecomputeTrace::default()),
             eval_call_memo: std::cell::RefCell::new(EvalCallMemo::default()),
             demand_share: std::cell::RefCell::new(DemandShare::default()),
             effect_observation_count: std::cell::Cell::new(0),
@@ -9281,11 +7765,7 @@ impl InterpContext {
         let fill_since =
             crate::cli_run::shared_artifact_fill_wall_nanos().saturating_sub(fill_at_arm);
         Some((
-            start
-                .elapsed()
-                .as_nanos()
-                .saturating_sub(fill_since)
-                .saturating_sub(in_flight_cross_claim_fill_wall_nanos()),
+            start.elapsed().as_nanos().saturating_sub(fill_since),
             budget_ms,
         ))
     }
@@ -9302,20 +7782,11 @@ impl InterpContext {
         let (elapsed_nanos, budget_ms) = self.wall_deadline_marginal_nanos()?;
         let elapsed = std::time::Duration::from_nanos(elapsed_nanos as u64);
         if elapsed.as_millis() as u64 > budget_ms {
-            // WHEN A FILL IS IN FLIGHT, THE REFUSAL NAMES IT: the producer, the steps it has
-            // performed and its wall, beside what was excused. A fill that stopped advancing, or
-            // outran the outer cap, is then visible as such rather than as an unexplained
-            // interrupted claim.
             if let Some((producer, fill_steps, fill_wall)) = in_flight_cross_claim_fill_progress() {
                 eprintln!(
-                    "[cross-claim-fill-wall-deadline] entry={} producer={producer} \
-                     fill_steps={fill_steps} fill_wall_ms={} excused_wall_ms={} limit_ms={budget_ms} \
-                     ns_per_step_ceiling={} outer_cap_ms={}",
+                    "[cross-claim-fill-wall-deadline] entry={} producer={producer} fill_steps={fill_steps} fill_wall_ms={} limit_ms={budget_ms}",
                     self.budget_entry_or_unnamed(),
                     fill_wall / 1_000_000,
-                    in_flight_cross_claim_fill_wall_nanos() / 1_000_000,
-                    CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.get()),
-                    CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.get()) / 1_000_000,
                 );
             }
             Some(InterpError::EvaluationBudgetExceeded {
@@ -9570,7 +8041,7 @@ pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResul
     let Some(body) = node.body.as_ref() else {
         return Ok(None);
     };
-    Ok(Some(eval_expr(body, &Env::empty(), ctx)?))
+    Ok(Some(eval_declaration_expr(body, &Env::empty(), ctx)?))
 }
 
 thread_local! {
@@ -9699,6 +8170,7 @@ enum TailIdent {
     Fn(usize),
     /// A closure application, keyed by (body node, closure capture env) pointers.
     Clos(usize, usize),
+    DeclarationValue,
 }
 
 enum TailArgs {
@@ -9763,6 +8235,40 @@ fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Interp
     let r = eval_expr(node, env, ctx);
     TAIL_ARMED.with(|a| a.set(prev));
     r
+}
+
+fn eval_branch_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+    tail: bool,
+) -> InterpResult<Value> {
+    if tail {
+        eval_tail_expr(node, env, ctx)
+    } else {
+        eval_expr(node, env, ctx)
+    }
+}
+
+fn eval_declaration_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().push(TailCapture {
+            ident: TailIdent::DeclarationValue,
+            taken: std::cell::RefCell::new(None),
+        })
+    });
+    let evaluated = eval_expr(node, env, ctx);
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().pop();
+    });
+    match evaluated {
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
+        other => other,
+    }
 }
 
 fn call_function(
@@ -10203,7 +8709,7 @@ fn bind_call_arguments(
             if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                let default_val = eval_expr(default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(default_node, &default_env, ctx)?;
                 bindings.insert(psym, default_val);
             }
         }
@@ -10452,44 +8958,6 @@ pub fn shared_artifact_fill_cpu_nanos() -> u128 {
     SHARED_ARTIFACT_FILL_CPU_NANOS.with(|c| c.get())
 }
 
-thread_local! {
-    /// THE OUTER HARD CAP on the wall an in-flight admitted fill may be excused from a claim's
-    /// wall deadline, so a fill that advances forever still terminates. Zero (the default)
-    /// excuses nothing. The floor installs its preparation wall safety limit.
-    static CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
-    /// THE WORK BOUND: wall is excused only in proportion to the evaluator steps the fill has
-    /// performed, at this declared ceiling of nanoseconds per step
-    /// (`v2.workflow.floor_pure_producer_share`
-    /// `floor_cross_claim_fill_wall_per_step_ceiling`). A fill that is blocked or descheduled
-    /// accrues wall without steps and is therefore not excused. Zero excuses nothing.
-    static CROSS_CLAIM_FILL_NS_PER_STEP_CEILING: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
-    /// The declared cost floor (evaluator steps) below which a derived share's fill is not
-    /// retained. Zero (the default) retains every admitted fill.
-    static CROSS_CLAIM_COST_FLOOR_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The declared CPU floor (thread CPU nanoseconds): a fill at or above it is retained however
-    /// few evaluator steps it performed. Zero judges on steps alone.
-    static CROSS_CLAIM_COST_FLOOR_CPU_NANOS: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-/// Install the in-flight fill excusal: the outer hard cap and the nanoseconds-per-step ceiling.
-pub fn install_cross_claim_in_flight_wall_bound(cap_ms: u64, ns_per_step_ceiling: u64) {
-    CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.set(u128::from(cap_ms) * 1_000_000));
-    CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.set(u128::from(ns_per_step_ceiling)));
-}
-
-#[cfg(test)]
-/// Install the derived share's cost floor (see `CROSS_CLAIM_COST_FLOOR_STEPS`).
-pub fn install_cross_claim_cost_floor_steps(steps: u64) {
-    CROSS_CLAIM_COST_FLOOR_STEPS.with(|c| c.set(steps));
-}
-
-#[cfg(test)]
-/// Install the CPU arm of the cost floor, in milliseconds (see `CROSS_CLAIM_COST_FLOOR_CPU_NANOS`).
-pub fn install_cross_claim_cost_floor_cpu_ms(cpu_ms: u64) {
-    CROSS_CLAIM_COST_FLOOR_CPU_NANOS.with(|c| c.set(u128::from(cpu_ms) * 1_000_000));
-}
-
 /// The outermost in-flight admitted fill, as (producer, its own steps so far, its own wall so
 /// far), each less the stored children already netted when they completed.
 fn in_flight_cross_claim_fill_progress() -> Option<(String, u64, u128)> {
@@ -10507,22 +8975,6 @@ fn in_flight_cross_claim_fill_progress() -> Option<(String, u64, u128)> {
                     .saturating_sub(outermost.stored_children_wall),
             )
         })
-    })
-}
-
-/// Wall the outermost in-flight admitted fill is EXCUSED from a claim's wall deadline: its own
-/// wall so far, bounded by its own WORK (steps so far times the declared ceiling) and by the
-/// outer hard cap. This is the wall-clock sibling of `in_flight_cross_claim_fill`: a claim that
-/// first-touches a fill is not charged the fill's wall while the fill is doing work, and is
-/// charged all of it the moment the fill stops advancing.
-fn in_flight_cross_claim_fill_wall_nanos() -> u128 {
-    let cap = CROSS_CLAIM_IN_FLIGHT_WALL_CAP_NANOS.with(|c| c.get());
-    let ceiling = CROSS_CLAIM_FILL_NS_PER_STEP_CEILING.with(|c| c.get());
-    if cap == 0 || ceiling == 0 {
-        return 0;
-    }
-    in_flight_cross_claim_fill_progress().map_or(0, |(_, steps, wall)| {
-        wall.min(u128::from(steps).saturating_mul(ceiling)).min(cap)
     })
 }
 
@@ -10910,7 +9362,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         ExprData::ExprSlice => eval_slice(node, env, ctx),
 
         ExprData::ExprReturn => {
-            let val = eval_expr(&return_value(node.clone()), env, ctx)?;
+            let val = eval_tail_expr(&return_value(node.clone()), env, ctx)?;
             Err(InterpError::EarlyReturn {
                 value: ReturnedValue(val),
             })
@@ -11689,28 +10141,31 @@ mod eval_unaryop_overflow_tests {
 }
 
 fn eval_if(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let cond = eval_expr(&if_condition(node.clone()), env, ctx)?;
     if cond.is_truthy() {
-        eval_tail_expr(&if_then_branch(node.clone()), env, ctx)
+        eval_branch_expr(&if_then_branch(node.clone()), env, ctx, tail)
     } else {
         match if_else_branch(node.clone()) {
-            Some(else_branch) => eval_tail_expr(&else_branch, env, ctx),
+            Some(else_branch) => eval_branch_expr(&else_branch, env, ctx, tail),
             None => Ok(Value::Unit),
         }
     }
 }
 
 fn eval_let(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let name = let_binding_name_at(node.clone(), ctx.si());
     let val = eval_expr(&let_value(node.clone()), env, ctx)?;
     let new_env = Env::with_binding(env, ctx.sym(&name), val);
     match let_body(node.clone()) {
-        Some(body) => eval_tail_expr(&body, &new_env, ctx),
+        Some(body) => eval_branch_expr(&body, &new_env, ctx, tail),
         None => Ok(Value::Unit),
     }
 }
 
 fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let stmts = block_stmts(node.clone());
     let mut current_env = env.clone();
     let mut last_val = Value::Unit;
@@ -11729,7 +10184,7 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 // only it -- is a tail position. A trailing `let` keeps today's semantics (its
                 // value is not admitted here; the emitter's walk admits no more either).
                 last_val = if stmt_index + 1 == stmt_count {
-                    eval_tail_expr(stmt, &current_env, ctx)?
+                    eval_branch_expr(stmt, &current_env, ctx, tail)?
                 } else {
                     eval_expr(stmt, &current_env, ctx)?
                 };
@@ -11800,6 +10255,7 @@ fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
 }
 
 fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let scrutinee = match_scrutinee(node.clone());
     let scrutinee_val = eval_expr(&scrutinee, env, ctx)?;
     let facts = match_arm_facts(ctx, node);
@@ -11888,7 +10344,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     }
                 }
             }
-            return eval_tail_expr(&arm_body(arm.clone()), &arm_env, ctx);
+            return eval_branch_expr(&arm_body(arm.clone()), &arm_env, ctx, tail);
         }
     }
 
@@ -14511,7 +12967,7 @@ fn eval_data_declaration(
     if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
         return Ok(v);
     }
-    let v = eval_expr(body, &Env::empty(), ctx)?;
+    let v = eval_declaration_expr(body, &Env::empty(), ctx)?;
     if data_value_reach_is_pure(ctx, fn_node, body) {
         ctx.data_cache.borrow_mut().insert(key, v.clone());
     }
@@ -14816,155 +13272,48 @@ fn eval_call_unshared(
         return Ok(result);
     }
     if fn_node.uses.is_empty() {
-        return eval_pure_named_call(ctx, node, &fn_node, &func_name, &args, env);
+        return eval_pure_named_call(ctx, &fn_node, &func_name, &args, env);
     }
     call_function(ctx, &fn_node, &args, env)
 }
 
-/// Pure named-fn calls flow through here: the demand ledger records every keyed call, and the
-/// eval-frame memo (the ladder's single-site discharge provider) serves repeats from the first
-/// evaluation. A hit still records the DEMAND — the receipt counts plurality; the provider
-/// changes cost, never count. Soundness: hash-bucketed on the ledger key but served only after
-/// argument names AND values verify equal (Value::eq, the one equality authority) — a collision
-/// degrades to recompute, never a wrong value. Unkeyed calls (closure args) stay unmemoized
-/// and are counted.
 fn eval_pure_named_call(
     ctx: &InterpContext,
-    call_node: &Rc<Node>,
     fn_node: &Rc<Node>,
     func_name: &str,
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    // A derived producer is admitted at its admitted call sites only; from any other site the
-    // call neither serves nor stores, exactly as if the producer were not admitted at all.
-    let share_site = cross_claim_site_admitted(fn_node, call_node);
-    let net_only = share_site && cross_claim_site_is_net_only(call_node);
-    if share_site && !net_only {
-        if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, args) {
-            return Ok(v);
+    let fill = if cross_claim_pure_admitted(ctx, fn_node) {
+        if let Some(value) = try_cross_claim_pure_memo(ctx, fn_node, args) {
+            return Ok(value);
         }
-    }
-    // Guard runs only for admitted calls: a store that lands must carry what it cost, so the
-    // paying claim's receipt can net it and the shared-fill ledger can attribute it. Its
-    // `Drop` closes the fill on every path out of this function.
-    let fill_guard = if share_site && cross_claim_pure_admitted(ctx, fn_node) {
         Some(CrossClaimFillGuard::enter(func_name))
     } else {
         None
     };
-    let trace_on = eval_recompute_trace_enabled();
-    let memo_on = ctx.eval_call_memo.borrow().enabled;
-    if !trace_on && !memo_on {
-        let effects_before = ctx.effect_observation_count.get();
-        let result = call_function(ctx, fn_node, args, env);
-        if let Ok(v) = &result {
-            if share_site && ctx.effect_observation_count.get() == effects_before {
-                // The ordinary call path publishes opportunistically: every outcome,
-                // servable or refused, is already counted inside the store, and this
-                // call recomputes on a refusal exactly as if never enrolled.
-                publish_cross_claim_fill(
-                    ctx,
-                    call_node,
-                    fn_node,
-                    args,
-                    v,
-                    fill_guard.as_ref(),
-                    net_only,
-                );
-            }
+    let key = if ctx.eval_call_memo.borrow().enabled {
+        let Some(key) = eval_recompute_key(ctx, fn_node, args) else {
+            return call_function(ctx, fn_node, args, env);
+        };
+        if let Some(value) = eval_call_memo_get(ctx, &key, args) {
+            return Ok(value);
         }
-        return result;
-    }
-    let started = Instant::now();
-    let key = match eval_recompute_key(ctx, fn_node, args) {
-        Some(key) => key,
-        None => {
-            if !trace_on {
-                return call_function(ctx, fn_node, args, env);
-            }
-            // TIMED, not merely counted: the composite-argument bucket feeds the cross-claim
-            // census, which ranks by duration. Recording after the call is what makes the two
-            // buckets comparable; the earlier count-only form could name a producer it could
-            // never rank.
-            let partial = eval_recompute_partial_key(ctx, fn_node, args);
-            let effects_before = ctx.effect_observation_count.get();
-            let result = call_function(ctx, fn_node, args, env);
-            // THE RECOMPUTE LEDGER'S KEY IS NOT THE TIER'S. This branch is taken when the ledger
-            // cannot key the arguments; the tier keys them itself (or refuses, counted), and a
-            // net-only fill needs no key at all. Returning here without publishing left an
-            // admitted fill on the paying claim with nothing said (floor probe 37142207751).
-            if share_site {
-                if let Ok(v) = &result {
-                    if ctx.effect_observation_count.get() == effects_before {
-                        publish_cross_claim_fill(
-                            ctx,
-                            call_node,
-                            fn_node,
-                            args,
-                            v,
-                            fill_guard.as_ref(),
-                            net_only,
-                        );
-                    }
-                }
-            }
-            eval_recompute_record_unkeyed(
-                ctx,
-                fn_node,
-                func_name,
-                partial,
-                started.elapsed().as_nanos(),
-            );
-            return result;
-        }
+        Some(key)
+    } else {
+        None
     };
-    if memo_on {
-        if let Some(v) = eval_call_memo_get(ctx, &key, args) {
-            if trace_on {
-                eval_recompute_record(
-                    ctx,
-                    call_node,
-                    fn_node,
-                    func_name,
-                    key,
-                    started.elapsed().as_nanos(),
-                );
-            }
-            return Ok(v);
-        }
-    }
     let effects_before = ctx.effect_observation_count.get();
-    let result = call_function(ctx, fn_node, args, env);
-    if let Ok(v) = &result {
-        if share_site && ctx.effect_observation_count.get() == effects_before {
-            publish_cross_claim_fill(
-                ctx,
-                call_node,
-                fn_node,
-                args,
-                v,
-                fill_guard.as_ref(),
-                net_only,
-            );
+    let result = call_function(ctx, fn_node, args, env)?;
+    if ctx.effect_observation_count.get() == effects_before {
+        if let Some(guard) = fill.as_ref() {
+            store_cross_claim_pure_memo(ctx, fn_node, args, &result, Some(guard));
+        }
+        if let Some(key) = key {
+            eval_call_memo_put(ctx, fn_node, key, args, result.clone());
         }
     }
-    if memo_on && ctx.effect_observation_count.get() == effects_before {
-        if let Ok(v) = &result {
-            eval_call_memo_put(ctx, fn_node, key.clone(), args, v.clone());
-        }
-    }
-    if trace_on {
-        eval_recompute_record(
-            ctx,
-            call_node,
-            fn_node,
-            func_name,
-            key,
-            started.elapsed().as_nanos(),
-        );
-    }
-    result
+    Ok(result)
 }
 
 fn eval_fold_list_native(
@@ -16149,681 +14498,6 @@ mod eval_recompute_key_closure_first_tests {
         assert!(eval_recompute_key(&ctx, &node(), &[(None, tail)]).is_some());
         assert!(!ctx.eval_recompute_hash_memo.borrow().is_empty());
     }
-}
-
-/// THE SAME KEY, BUT TOLERATING UNKEYABLE POSITIONS. Where `eval_recompute_key` answers `None` if
-/// ANY argument lacks a sound identity, this keys every argument that has one and marks the rest.
-///
-/// IT IS A STRICT REFINEMENT OF THE OLD BUCKETING, WHICH IS THE ONLY WAY IT CAN BE SOUND. The
-/// previous absorb path keyed the whole unkeyable class as `args: Vec::new()`, so every call of a
-/// declaration collapsed to one row however different its arguments were; the partial key can only
-/// SPLIT that row further, never merge two rows that were previously apart. The ledger's
-/// never-merge-distinct-work rule is therefore preserved in the direction that matters, and the
-/// residual merge -- calls differing only in an unkeyable position -- is disclosed at the reading
-/// site rather than hidden in the key.
-fn eval_recompute_partial_key(
-    ctx: &InterpContext,
-    fn_node: &Rc<Node>,
-    args: &[(Option<String>, Value)],
-) -> EvalRecomputePartialKey {
-    let mut memo = ctx.eval_recompute_hash_memo.borrow_mut();
-    let interner = ctx.symbols.borrow();
-    let mut keys = Vec::with_capacity(args.len());
-    let mut unkeyable = 0usize;
-    for (_, v) in args {
-        match eval_recompute_arg_key(&mut memo, &interner, v) {
-            Some(k) => keys.push(k),
-            None => {
-                keys.push(EvalRecomputeArgKey::Unkeyable);
-                unkeyable += 1;
-            }
-        }
-    }
-    EvalRecomputePartialKey {
-        fn_ptr: Rc::as_ptr(fn_node) as usize,
-        args: keys,
-        unkeyable_positions: unkeyable,
-    }
-}
-
-#[derive(PartialEq, Eq, Hash, Clone)]
-struct EvalRecomputePartialKey {
-    fn_ptr: usize,
-    args: Vec<EvalRecomputeArgKey>,
-    unkeyable_positions: usize,
-}
-
-fn eval_recompute_record(
-    ctx: &InterpContext,
-    call_node: &Rc<Node>,
-    fn_node: &Rc<Node>,
-    func_name: &str,
-    key: EvalRecomputeKey,
-    elapsed_ns: u128,
-) {
-    let mut t = ctx.eval_recompute_trace.borrow_mut();
-    let tr = &mut *t;
-    tr.keyed_calls += 1;
-    if !tr.map.contains_key(&key) {
-        if tr.map.len() >= EVAL_RECOMPUTE_KEY_CAP {
-            tr.overflow_calls += 1;
-            return;
-        }
-        tr.keepalive_fns.push(fn_node.clone());
-    }
-    let fn_ptr = Rc::as_ptr(fn_node) as usize;
-    let interned_name = tr
-        .fn_names
-        .entry(fn_ptr)
-        .or_insert_with(|| Rc::from(func_name))
-        .clone();
-    let entry = tr.map.entry(key).or_insert_with(|| EvalRecomputeEntry {
-        fn_name: interned_name,
-        count: 0,
-        total_ns: 0,
-        sites: Vec::new(),
-    });
-    entry.count += 1;
-    entry.total_ns += elapsed_ns;
-    let site_ptr = Rc::as_ptr(call_node) as usize;
-    if entry.sites.len() < EVAL_RECOMPUTE_SITE_CAP
-        && !entry.sites.iter().any(|(p, _)| *p == site_ptr)
-    {
-        entry.sites.push((
-            site_ptr,
-            format!("{}:{}", call_node.span.file, call_node.span.start),
-        ));
-    }
-}
-
-fn eval_recompute_record_unkeyed(
-    ctx: &InterpContext,
-    fn_node: &Rc<Node>,
-    func_name: &str,
-    key: EvalRecomputePartialKey,
-    elapsed_ns: u128,
-) {
-    let mut t = ctx.eval_recompute_trace.borrow_mut();
-    t.unkeyed_calls += 1;
-    // THE SAME KEY CAP THE KEYED LEDGER HONOURS. The partial key splits a bucket that used to hold
-    // one row per declaration into one row per distinct argument prefix, which is exactly the point
-    // and is also exactly how a diagnostic run could grow without a ceiling. Overflow is counted and
-    // disclosed, never silently dropped; existing rows keep counting.
-    let is_new_key = !t.unkeyed_by_fn.contains_key(&key);
-    if t.unkeyed_by_fn.len() >= EVAL_RECOMPUTE_KEY_CAP && is_new_key {
-        t.overflow_calls += 1;
-        return;
-    }
-    // KEEP THE FN NODE ALIVE, because `fn_ptr` is part of the partial key and a reused address
-    // would otherwise let a freed declaration's key collide with a live one. Same discipline the
-    // keyed ledger applies for the same reason.
-    //
-    // ON A NEW KEY ONLY, WHICH IS THE GRAIN THE KEYED TWIN USES AND THE ONE ITS CONSUMER ASSUMES.
-    // An earlier revision of this function pushed on EVERY call (review 65464). One `Rc` clone per
-    // evaluation rather than per distinct key made the vector grow with call VOLUME, on exactly the
-    // population this change exists to split -- 82,918 partial evaluations over 6,528 distinct
-    // rows in the run this PR measures, so the vector would have been ~13x longer than it needs to
-    // be. `absorb_claim_recompute_demand` then walks it once per frame and its own comment states
-    // the invariant "the map holds one entry per (fn, argument row) and the vector one per fn",
-    // which the per-call push silently falsified. A cost-shape defect inside an instrument whose
-    // subject is cost is fixed regardless of realized n (gunbc.design_argument::how_to_work).
-    if is_new_key {
-        t.keepalive_fns.push(fn_node.clone());
-    }
-    let fn_ptr = Rc::as_ptr(fn_node) as usize;
-    let name = t
-        .fn_names
-        .entry(fn_ptr)
-        .or_insert_with(|| Rc::from(func_name))
-        .clone();
-    // THE SITE IS BUILT LAZILY, ON INSERT ONLY, because it is a `format!` and therefore a heap
-    // allocation. An earlier revision of this function hoisted it out of the closure -- only
-    // because `key` is moved into `entry` -- and so paid one allocation per EVALUATION rather than
-    // per distinct key: 82,918 of them over 6,528 rows in the run this change measures, while the
-    // keyed twin `eval_recompute_record` does no per-call site allocation at all.
-    //
-    // IT IS THE SAME DEFECT AS THE `keepalive_fns` GRAIN FIXED FOUR LINES ABOVE, which is the part
-    // worth recording: the neighbour was repaired and this one was walked past in the same commit
-    // (review 65488). The closure captures `fn_node` and `name` instead, which costs nothing and
-    // restores the grain the keyed path uses. A proven cost-shape defect is fixed regardless of
-    // realized n (gunbc.design_argument::how_to_work), and doubly so inside an instrument whose subject is cost.
-    let row = t
-        .unkeyed_by_fn
-        .entry(key)
-        .or_insert_with(|| (0, 0, name, eval_recompute_decl_site(fn_node)));
-    row.0 += 1;
-    row.1 += elapsed_ns;
-}
-
-/// A producer's DECLARATION site, `file:offset`. The cross-claim census below keys on it beside
-/// the name because `func_name` is the call's spelling: two modules may declare the same bare
-/// name, and merging them would report one producer that does not exist. Unlike `fn_ptr`, a span
-/// is derived from the source and is therefore equal across the fresh evaluation frame the floor
-/// builds per claim — which is the whole boundary this census has to cross.
-fn eval_recompute_decl_site(fn_node: &Rc<Node>) -> String {
-    format!("{}:{}", fn_node.span.file, fn_node.span.start)
-}
-
-#[cfg(test)]
-// Everything a re-evaluated key cost beyond one evaluation's amortized share.
-fn entry_wasted_ns(e: &EvalRecomputeEntry) -> u128 {
-    e.total_ns - e.total_ns / u128::from(e.count)
-}
-
-// ── THE CROSS-CLAIM DEMAND CENSUS ────────────────────────────────────────────────────────────
-//
-// WHAT IT IS FOR, stated first because the mechanism is small and the reason is the whole point:
-// it names, as a RUN PRODUCT, the pure producers the required floor re-derives once per claim
-// across many claims — the candidate population for `v2.workflow.floor_pure_producer_share`.
-//
-// THE BLINDNESS IT CLOSES. `EvalRecomputeTrace` is scoped to one `InterpContext` and reports
-// keys with `count >= 2`; the floor builds a FRESH FRAME PER CLAIM and prints and drops the
-// ledger at every claim boundary. So a producer evaluated EXACTLY ONCE per claim, in thousands
-// of claims, has `count = 1` in every ledger and appears in none of them — the instrument that
-// exists to rank redundant recompute cannot see the one recurrence shape that dominates the
-// floor's per-claim cost. Measured on main run 33615659836 (`required_floor_claim_cost.tsv`,
-// 3477 rows): a witness and its discriminating RED, which do materially different work, cost
-// within 2ms of each other at 294/296, 331/333 and 382/384 while p50 for the corpus is 2ms. A
-// cost that does not move when the assertion changes is not the assertion's cost; it is the
-// closure's fixed re-derivation, and gunbc.design_argument::minimize_redundancy prices it as authored duplication whose least
-// common ancestor is the RUN. This census is the demand side of that: it does not share, cache
-// or enrol anything — it reports which identity is being re-demanded across the frame boundary,
-// so roster candidacy stops being discovered by a red landing on an unrelated lane's PR.
-//
-// IT IS AN OBSERVATION AND NEVER A GATE. Nothing refuses on these figures. Durations are
-// wall-of-the-calling-thread inclusive of callees and are as environment-sensitive as every
-// other cost reading on a shared runner (`gunbc.rung_drop floor_cost_claim_qualification_unavailable`); the
-// CLAIM COUNT is the stable half, and it is a property of the corpus and the plan rather than
-// of the machine.
-//
-// THE COST COLUMN IS NOT ADDITIVE, AND THIS PARAGRAPH EXISTS BECAUSE THE ARTIFACT INVITES THE
-// ERROR. Durations are INCLUSIVE OF CALLEES — the ledger times a producer's whole subtree — so a
-// producer and everything it calls both appear, and their figures OVERLAP. Summing the column
-// therefore counts the same nanoseconds once per level of nesting. Measured on the first run that
-// produced the artifact: summing cross-claim over the shared rows gives ~1850s against a run
-// whose ENTIRE claim-side CPU was 130s — a 14x overcount, which is the nesting and nothing else.
-// So a per-row figure is a valid statement about THAT producer, and no sum of rows is a valid
-// statement about the run. The run's own total claim CPU travels in the summary line as the
-// ceiling any true total must sit under.
-//
-// SO THE DISPLACED-COST SENTENCE IS UNDERIVABLE TODAY, NOT MERELY UNSTATED, and the difference is
-// the whole reason this paragraph is a trigger rather than a caveat. "This floor recomputes N
-// seconds of pure producer work per run" is the sentence that makes the stake legible, and NO
-// arithmetic over this artifact produces it: the quantity it needs does not exist in the column.
-//
-// NEXT-RUNG TRIGGER, AS A CAPABILITY: SELF TIME — a producer's inclusive duration minus the
-// callees the same pass already counted. With it the column is ADDITIVE, the sum becomes a true
-// statement about the run, and the displaced-cost sentence is derivable. WHERE IT ALREADY LIVES,
-// so this is a tracked stall and not a wish: `CrossClaimFillGuard`'s `Drop` in this file computes
-// exactly that quantity one tier over — `inclusive_cpu.saturating_sub(children_cpu)` against the
-// `CROSS_CLAIM_FILL_FRAMES` child stack — for the shared-fill ledger. The mechanism exists; what
-// is missing is a child stack over the RECOMPUTE ledger's frames. Deliberately not built here:
-// this bridge is what stops the next four lanes paying, and a new measurement tier would put it
-// behind a fresh review cycle on the fleet condition it exists to explain.
-//
-// AN OUT-OF-SCOPE OBSERVATION THE CEILING COLUMN MADE, RECORDED HERE BECAUSE ITS ONLY OTHER HOME
-// IS TWO LOGS THAT AGE OUT. `claim_cpu_total_ms` — added purely as a bound against summing the
-// cost column — measured 130335 on run 33615659836 and 99943 on run 33631458679 (both
-// `run_attempt=1`), over the same corpus. A THIRTY PERCENT SWING IN A RUN'S TOTAL CLAIM CPU, and
-// a per-closure constant cannot produce it: the constant is by construction identical on two runs
-// of one tree. It is the same variance term measured independently as byte-identical evaluator
-// steps against 1.31-1.80x cpu, reached here from the opposite direction and at whole-run grain.
-// UNEXPLAINED AND DELIBERATELY NOT PURSUED HERE — this census's subject is the LEVEL — but it is
-// a property of the ENVIRONMENT measured from inside the run, which is what a fleet-variance
-// account has so far lacked. THE TWO FIGURES ARE TRANSCRIBED, as a declared exception to naming
-// the instrument instead of copying its output, for the reason the floor-cost carrier grants the
-// same exception: THE SUBJECT IS THE DIVERGENCE BETWEEN TWO RUNS, which no single producer on
-// this side of the boundary can re-derive once the logs expire.
-//
-// WHAT THIS CENSUS CANNOT SEE, DECLARED HERE RATHER THAN DISCOVERED BY A LATER READER. Two
-// boundaries, and neither is a defect in the aggregation — they are properties of the ledger it
-// folds, and a reader who does not know them will read absence as evidence.
-//
-// (1) IT EXPLAINS THE LEVEL, NOT THE VARIANCE. A per-closure constant is BY CONSTRUCTION the
-// same on two runs of the same tree, so it cannot produce a run-to-run delta — and one is
-// measured: 32 rows with byte-identical `eval_steps` and cpu up 1.31-1.80x between two runs over
-// a byte-identical payload module (gentle-wolf-793, 2026-09-02). The two compose into the shape
-// the floor keeps showing: the constant puts a family AT the line, and something run-to-run
-// decides WHICH of its rows cross it, and there are TWO INDEPENDENT RECEIPTS for that, neither of
-// which is a cross-run comparison. (i) ZERO MARGIN, single attempt: two rows of one module
-// COMPLETED over budget — so these are measured values, not preemption bounds — at 502ms and
-// EXACTLY 500ms against the 500ms budget. (ii) A ROW OBSERVED CROSSING THE
-// TWO POPULATIONS ON ONE TREE: run 33620893203, attempt 1, records
-// `test.claim.self_host_compile_phase_live_gate_witness.an_empty_receipt_series_leaves_the_live_tree_unmeasured_rather_than_held`
-// as INTERRUPTED-BEFORE-VERDICT with `cost=UNMEASURED`, and ATTEMPT 2 of the SAME RUN records it
-// as COMPLETED-OVER-COST-REQUIREMENT at cpu_ms=500 — reaching its verdict. Those are the two
-// populations the 2026-08-19 budget cut separated BECAUSE THEY ARE DIFFERENT FACTS WITH DIFFERENT
-// REMEDIES, and at this margin which one a row lands in is decided by whether the poll fired
-// before or after the work finished. A fact about the poll, not about the row.
-//
-// AND THE PAIR IS NOT TWO MEASUREMENTS OF ONE QUANTITY — one is a BOUND and one is a VALUE, which
-// is why no cost figure is written for attempt 1 here. The interrupted arm knows only that the
-// cost exceeded 500ms by an unknown amount; its `interrupt_point` names where the poll observed
-// the ceiling, so it is a property of the BUDGET and the diagnostic says so in three clauses.
-// Writing it as "502ms in attempt 1 against 500ms in attempt 2" would say the row got two
-// milliseconds cheaper and crossed a line — a story about the row, and the instrument-property-
-// as-subject-property misreading this very census exists to stop. What changed between the
-// attempts is what the OBSERVER could say.
-//
-// CITE THE ATTEMPT, NOT THE RUN. Both readings above are pinned to
-// `/actions/runs/<id>/attempts/<n>/logs`, because a bare run id and a bare job id BOTH resolve to
-// the latest attempt: a rerun silently changes what a stable citation serves, with no error and
-// nothing visible from the citing end. A near-disjointness reading was retracted and then
-// partially restored on exactly that discovery. This file's other figures come from run
-// 33615659836 and run 33622954427, both `run_attempt=1` at the time of writing — recorded so a
-// reader can tell whether the citation still points at what was read. Neither half alone predicts
-// the wandering — a constant alone gives
-// the same rows every run, and runner noise alone over a corpus with p50=2ms tips nobody. This
-// census addresses the charge; the tipping variable is separately open and is not this
-// instrument's subject.
-//
-// (2) A COST THAT LIVES INSIDE A NATIVE BUILTIN CALLED DIRECTLY IS NOT A ROW HERE. The ledger
-// keys PURE NAMED FN evaluations; a `free_call.*` arm dispatched straight to Rust from a claim
-// body is not one, so its cost is invisible to this census — while the same work reached THROUGH
-// a .dag producer is captured, because the producer's own timing spans it. `std.evaluation_budget`
-// `evaluation_budget_opaque_host_call_note` records the matching fact for the deadline: no poll
-// stride falls inside an opaque host call, so such a claim cannot be interrupted at all and
-// surfaces as completed-over-cost instead. So a producer missing from this ranking is not
-// evidence that nothing is re-derived under it.
-//
-// ADMISSION TO THIS CENSUS IS NOT ADMISSION TO THE SHARE ROSTER. A row here is a CANDIDATE.
-// `v2.workflow.floor_pure_producer_share` records the criterion that decides enrolment and the
-// measurement that refuted the obvious case: the two rust target models were enrolled and
-// REMOVED because SERVING them costs more than recomputing them. So this artifact ranks demand;
-// it does not price the serve, and reading a top row as an enrolment instruction would trade a
-// measured red for an unmeasured regression.
-
-/// One producer identity, aggregated across claim frames.
-#[derive(Clone)]
-pub struct CrossClaimDemandRow {
-    /// The call's spelling.
-    pub producer: String,
-    /// `file:offset` of the DECLARATION. Frame-independent, and the disambiguator that keeps two
-    /// same-named producers in different modules from merging into one row that does not exist.
-    pub decl_site: String,
-    /// `keyed` — one row per (declaration, argument row), every argument position carrying a sound
-    /// identity — or `partial`, one row per (declaration, argument PREFIX) where at least one
-    /// position has no sound identity.
-    ///
-    /// A `partial` ROW IS AN UPPER BOUND AND MAY NOT BE SERVED ON. `Unkeyable` is deliberately not
-    /// a hash and deliberately not distinguishing, so two calls agreeing on every keyable position
-    /// and differing in an unkeyable one land in the SAME row. Its claim and cost columns therefore
-    /// bound recoverable duplication from above rather than measuring it, and
-    /// `v2.workflow.floor_pure_producer_share` may not carry a producer on the figure.
-    ///
-    /// IT REPLACED `unkeyed`, WHICH WAS A STRICTLY COARSER SUBJECT: that bucket keyed on the
-    /// function NAME alone, so one row covered every argument row of a declaration AND merged two
-    /// modules declaring the same bare name. The split is the point — in the run gunbc#11275
-    /// measures, one `unkeyed` row for `bind_outcome` became 3,792 `partial` rows, of which 2,040
-    /// turned out to be single-claim and so were never cross-claim demand at all.
-    pub arg_shape: &'static str,
-    /// Distinct claims in which this identity was evaluated at least once.
-    pub claims: u64,
-    /// Evaluations across all of them.
-    pub evals: u64,
-    /// Inclusive nanos across all of them.
-    pub total_ns: u128,
-    /// Distinct consumer modules, and a bounded sample of their names.
-    pub modules: u64,
-    pub module_sample: Vec<String>,
-}
-
-impl CrossClaimDemandRow {
-    #[cfg(test)]
-    /// What a provider whose scope reached the RUN would have saved: everything beyond one
-    /// evaluation's amortized share across the claims that demanded it. Zero for a producer
-    /// demanded by exactly one claim, which is the point — a single-claim cost is a claim's own
-    /// work and belongs to the cost receipt, not to this census.
-    pub fn cross_claim_wasted_ns(&self) -> u128 {
-        if self.claims <= 1 {
-            return 0;
-        }
-        self.total_ns - self.total_ns / u128::from(self.claims)
-    }
-}
-
-#[derive(PartialEq, Eq, Hash, Clone)]
-struct CrossClaimDemandKey {
-    producer: String,
-    decl_site: String,
-    /// THE CANONICAL ARGUMENT ROW, NOT A DIGEST OF IT. A 64-bit hash stood here and it could
-    /// merge two distinct argument rows into one row reporting cross-claim demand that never
-    /// happened — a fabricated identity, which gunbc.design_argument::fail_closed forbids outright and which the header
-    /// above simultaneously promised not to do ("sound argument identity"). The ledger already
-    /// keys on this exact vector; carrying it costs the memory the retention floor and key cap
-    /// are here to bound, and it makes the collision unrepresentable rather than unlikely.
-    /// Found by review 58673.
-    args: Vec<EvalRecomputeArgKey>,
-    /// `keyed` and `partial` are DIFFERENT SUBJECTS and must not share a key: a nullary keyed call
-    /// and a partial row whose every position is unkeyable can both present an argument vector that
-    /// compares equal, and merging them would sum a sound identity's cost with an upper bound.
-    /// The discriminant stays in the key so the two cannot collide even when their `args` agree.
-    arg_shape: &'static str,
-}
-
-struct CrossClaimDemandCell {
-    claims: u64,
-    evals: u64,
-    total_ns: u128,
-    last_claim: String,
-    /// THE COMPLETE consumer-module set, interned so one name costs one allocation for the whole
-    /// census. It is complete because the reported count must be exact: the earlier form kept a
-    /// bounded SAMPLE and counted against it, so once the sample filled, every later claim from
-    /// an unsampled module incremented the count again and the column reported CLAIM OCCURRENCES
-    /// while promising distinct modules. Bounding and counting cannot share one container.
-    /// Found by review 58673.
-    modules: std::collections::BTreeSet<Rc<str>>,
-}
-
-/// Rows below this are not retained at identity grain. The census's subject is a producer whose
-/// per-claim cost is a visible share of a 500ms ceiling; a sub-millisecond frame cost cannot be
-/// one however often it recurs at this grain, and retaining every such key across thousands of
-/// claims is the memory the floor does not have. THE OMITTED MASS IS DISCLOSED — count and
-/// summed nanos — because an artifact that truncates silently is read as a population
-/// (`gunbc.recurring_failure_mode instrument_output_read_as_subject_content`).
-const CROSS_CLAIM_DEMAND_RETENTION_FLOOR_NS: u128 = 1_000_000;
-
-/// Distinct census keys retained. Overflow is counted and disclosed, never silent.
-const CROSS_CLAIM_DEMAND_KEY_CAP: usize = 200_000;
-
-/// Consumer-module names RENDERED per row. The count is exact and comes from the complete set;
-/// this bounds only how many names a row shows.
-const CROSS_CLAIM_DEMAND_MODULE_SAMPLE_CAP: usize = 8;
-
-#[derive(Default)]
-struct CrossClaimDemandCensus {
-    map: std::collections::HashMap<CrossClaimDemandKey, CrossClaimDemandCell>,
-    claims_absorbed: u64,
-    omitted_keys: u64,
-    omitted_ns: u128,
-    overflow_keys: u64,
-    /// One `Rc<str>` per distinct module name, shared by every row that names it.
-    module_names: std::collections::HashMap<String, Rc<str>>,
-    /// WHAT THE INSTRUMENT ITSELF COSTS, measured rather than argued. A discovery instrument that
-    /// materially raised every claim's cost would recreate the incident it explains, on a floor
-    /// that preempts on marginal cost. Two facts make that checkable rather than assumed: the
-    /// absorb runs AFTER `run_claim_measured` returns, so it is outside the measured window and
-    /// cannot enter any claim's charged clocks or trip the deadline — and its own total and worst
-    /// single claim are reported beside the census, so "outside the window" is not asked to stand
-    /// alone.
-    absorb_ns_total: u128,
-    absorb_ns_max: u128,
-}
-
-thread_local! {
-    /// Process-lifetime on the thread that runs the claim loop. The floor executes its claims
-    /// sequentially in one process over one prepared subject, which is exactly the scope this
-    /// census is about; a run whose claims were distributed would observe only its own share and
-    /// the artifact would say so by its claim count rather than by a silent partial answer.
-    static CROSS_CLAIM_DEMAND: RefCell<CrossClaimDemandCensus> =
-        RefCell::new(CrossClaimDemandCensus::default());
-}
-
-#[cfg(test)]
-fn cross_claim_demand_absorb_one(
-    census: &mut CrossClaimDemandCensus,
-    key: CrossClaimDemandKey,
-    evals: u64,
-    total_ns: u128,
-    claim: &str,
-    module_path: &str,
-) {
-    if total_ns < CROSS_CLAIM_DEMAND_RETENTION_FLOOR_NS && !census.map.contains_key(&key) {
-        census.omitted_keys += 1;
-        census.omitted_ns += total_ns;
-        return;
-    }
-    if !census.map.contains_key(&key) && census.map.len() >= CROSS_CLAIM_DEMAND_KEY_CAP {
-        census.overflow_keys += 1;
-        return;
-    }
-    let module = match census.module_names.get(module_path) {
-        Some(name) => name.clone(),
-        None => {
-            let name: Rc<str> = Rc::from(module_path);
-            census
-                .module_names
-                .insert(module_path.to_string(), name.clone());
-            name
-        }
-    };
-    let cell = census
-        .map
-        .entry(key)
-        .or_insert_with(|| CrossClaimDemandCell {
-            claims: 0,
-            evals: 0,
-            total_ns: 0,
-            last_claim: String::new(),
-            modules: std::collections::BTreeSet::new(),
-        });
-    // One claim contributes ONE to `claims` however many times it evaluated the identity —
-    // within-frame repetition is the existing ledger's subject and double-counting it here would
-    // make an intra-claim loop look like cross-claim recurrence.
-    if cell.last_claim != claim {
-        cell.claims += 1;
-        cell.last_claim = claim.to_string();
-        // A set insert, so a module already present is not counted twice however many of its
-        // claims arrive — the count is `len()` of the complete set and never an incremented
-        // tally that can drift from it.
-        cell.modules.insert(module);
-    }
-    cell.evals += evals;
-    cell.total_ns += total_ns;
-}
-
-#[cfg(test)]
-/// Fold ONE finished claim's recompute ledger into the cross-claim census, before the claim's
-/// frame is dropped. Call it after the claim has run and before the next frame is built; a
-/// no-op unless `GUNBC_RECOMPUTE_TRACE=1`, which the floor sets for itself.
-///
-/// THE CALLER MUST OWN A FRESH FRAME PER CLAIM, and that is a real precondition rather than a
-/// style note. The ledger accumulates for the lifetime of its `InterpContext` and is NOT
-/// cleared by `eval_call_memo_frame_exit`, so a surface that shares one context across several
-/// claims — the claim route shares one per ENTRY — would fold each claim's ledger again on the
-/// next call, inflating both `evals` and `total_ns` and, worse, reporting cross-claim demand
-/// where there is only one frame's. The required floor builds a frame per claim
-/// (`required_floor_runner`, "FRESH PER CLAIM"), which is exactly the boundary this census
-/// exists to measure across, so it is the only caller today. A shared-context surface wanting
-/// this census needs a per-claim ledger reset first; getting that wrong would commit the class
-/// this instrument was built to close, one grain up.
-pub fn absorb_claim_recompute_demand(ctx: &InterpContext, claim: &str, module_path: &str) {
-    if !eval_recompute_trace_enabled() {
-        return;
-    }
-    let started = Instant::now();
-    let t = ctx.eval_recompute_trace.borrow();
-    // One declaration-site lookup per fn pointer for this frame, rather than a linear scan of
-    // the keepalive vector per ledger key: the map holds one entry per (fn, argument row) and
-    // the vector one per fn, so the scan was quadratic in a frame's producer count -- the
-    // cost-shape defect gunbc.design_argument::how_to_work says is always fixed, inside an instrument whose whole
-    // subject is cost.
-    let mut decl_sites: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
-    for node in t.keepalive_fns.iter() {
-        decl_sites
-            .entry(Rc::as_ptr(node) as usize)
-            .or_insert_with(|| eval_recompute_decl_site(node));
-    }
-    CROSS_CLAIM_DEMAND.with(|c| {
-        let mut census = c.borrow_mut();
-        census.claims_absorbed += 1;
-        for (key, entry) in t.map.iter() {
-            cross_claim_demand_absorb_one(
-                &mut census,
-                CrossClaimDemandKey {
-                    producer: entry.fn_name.to_string(),
-                    decl_site: decl_sites.get(&key.fn_ptr).cloned().unwrap_or_default(),
-                    args: key.args.clone(),
-                    arg_shape: "keyed",
-                },
-                entry.count,
-                entry.total_ns,
-                claim,
-                module_path,
-            );
-        }
-        for (key, (calls, ns, name, site)) in t.unkeyed_by_fn.iter() {
-            cross_claim_demand_absorb_one(
-                &mut census,
-                CrossClaimDemandKey {
-                    producer: name.to_string(),
-                    decl_site: site.clone(),
-                    args: key.args.clone(),
-                    // `partial` AND `unkeyed` ARE DIFFERENT CLAIMS ABOUT A ROW, so the shape is
-                    // renamed rather than reused. `unkeyed` said "the arguments were not looked at";
-                    // `partial` says "these arguments are identified and these positions are not",
-                    // which is the distinction a reader needs before treating the row's cross-claim
-                    // time as recoverable. A fully-unkeyable call (every position a marker) still
-                    // lands here and still reads `partial` -- its argument row is all markers, which
-                    // is a true statement about it rather than a separate shape.
-                    arg_shape: "partial",
-                },
-                *calls,
-                *ns,
-                claim,
-                module_path,
-            );
-        }
-        let spent = started.elapsed().as_nanos();
-        census.absorb_ns_total += spent;
-        if spent > census.absorb_ns_max {
-            census.absorb_ns_max = spent;
-        }
-    });
-}
-
-#[cfg(test)]
-/// The census in deterministic identity order. EVERY retained row is returned,
-/// single-claim rows included — they rank at zero and they are the control population that makes
-/// `claims > 1` mean something, so filtering them here would leave an artifact in which every
-/// row looks shared. Selecting the shared ones is the READER's move and it is a view rather than
-/// the population: the runner applies it at the print site and the TSV keeps both.
-///
-/// (An earlier revision of this sentence said single-claim rows were dropped here. They never
-/// were, the tests and the writer both assert they are not, and the sentence pointed a reader at
-/// the wrong side of the census's one load-bearing claim. Found by review 58659.)
-pub fn cross_claim_demand_rows() -> Vec<CrossClaimDemandRow> {
-    CROSS_CLAIM_DEMAND.with(|c| {
-        let census = c.borrow();
-        let mut rows: Vec<CrossClaimDemandRow> = census
-            .map
-            .iter()
-            .map(|(key, cell)| CrossClaimDemandRow {
-                producer: key.producer.clone(),
-                decl_site: key.decl_site.clone(),
-                arg_shape: key.arg_shape,
-                claims: cell.claims,
-                evals: cell.evals,
-                total_ns: cell.total_ns,
-                // EXACT, read from the complete set. The bound below is on how many NAMES a
-                // reader is shown and it cannot reach the count.
-                modules: cell.modules.len() as u64,
-                module_sample: cell
-                    .modules
-                    .iter()
-                    .take(CROSS_CLAIM_DEMAND_MODULE_SAMPLE_CAP)
-                    .map(|m| m.to_string())
-                    .collect(),
-            })
-            .collect();
-        // IDENTITY ORDER, NOT COST ORDER, and that is a gunbc.design_argument::single_authority distinction rather than
-        // a taste. An ordering by cost is a RANKING, and a ranking is a judgment about which
-        // demands matter -- meaning, which belongs to .dag folding this artifact, not to the seed
-        // whose warrant here is carrying facts across a frame boundary only the seed can reach.
-        // So rows leave in a deterministic identity order with every cost column beside them, and
-        // the runner's log preview sorts a COPY and says in band that it is a preview.
-        rows.sort_by(|a, b| {
-            a.producer
-                .cmp(&b.producer)
-                .then_with(|| a.decl_site.cmp(&b.decl_site))
-                .then_with(|| a.arg_shape.cmp(b.arg_shape))
-                .then_with(|| b.total_ns.cmp(&a.total_ns))
-        });
-        rows
-    })
-}
-
-/// What the census did not retain, and what it cost to run. Both halves travel with the rows,
-/// because either one read alone invites a wrong conclusion: the omissions bound what the ranking
-/// cannot contain, and the overhead answers whether a discovery instrument on a cost-preempting
-/// floor is paying for itself.
-pub struct CrossClaimDemandDisclosure {
-    pub claims_absorbed: u64,
-    pub omitted_keys: u64,
-    pub omitted_ns: u128,
-    pub overflow_keys: u64,
-    pub absorb_ns_total: u128,
-    pub absorb_ns_max: u128,
-}
-
-#[cfg(test)]
-/// The census's own statement of what it did not retain and what it cost. Every consumer of the
-/// rows above must report this beside them.
-pub fn cross_claim_demand_disclosure() -> CrossClaimDemandDisclosure {
-    CROSS_CLAIM_DEMAND.with(|c| {
-        let census = c.borrow();
-        CrossClaimDemandDisclosure {
-            claims_absorbed: census.claims_absorbed,
-            omitted_keys: census.omitted_keys,
-            omitted_ns: census.omitted_ns,
-            overflow_keys: census.overflow_keys,
-            absorb_ns_total: census.absorb_ns_total,
-            absorb_ns_max: census.absorb_ns_max,
-        }
-    })
-}
-
-#[cfg(test)]
-/// Reset — for tests, and for any caller that runs two independent floors in one process.
-pub fn clear_cross_claim_demand_census() {
-    CROSS_CLAIM_DEMAND.with(|c| *c.borrow_mut() = CrossClaimDemandCensus::default());
-}
-
-/// Ledger totals for one InterpContext — the materialization demand receipt at
-/// the eval-frame grain. Key counts are deterministic for a fixed corpus and
-/// entry set; wasted_ns durations are observational and must never gate.
-#[derive(Default, Clone)]
-pub struct EvalRecomputeTotals {
-    pub keyed_calls: u64,
-    pub unkeyed_calls: u64,
-    pub overflow_calls: u64,
-    pub distinct_keys: u64,
-    pub duplicated_keys: u64,
-    pub single_site_keys: u64,
-    pub multi_site_keys: u64,
-    pub wasted_ns_total: u128,
-    pub wasted_ns_single_site: u128,
-    pub wasted_ns_multi_site: u128,
-    pub memo_hits: u64,
-    pub memo_misses: u64,
-    pub memo_overflow: u64,
-}
-
-#[cfg(test)]
-fn trace_totals(t: &EvalRecomputeTrace) -> EvalRecomputeTotals {
-    let mut out = EvalRecomputeTotals {
-        keyed_calls: t.keyed_calls,
-        unkeyed_calls: t.unkeyed_calls,
-        overflow_calls: t.overflow_calls,
-        distinct_keys: t.map.len() as u64,
-        ..EvalRecomputeTotals::default()
-    };
-    for e in t.map.values() {
-        if e.count < 2 {
-            continue;
-        }
-        let w = entry_wasted_ns(e);
-        out.duplicated_keys += 1;
-        out.wasted_ns_total += w;
-        if e.sites.len() == 1 {
-            out.single_site_keys += 1;
-            out.wasted_ns_single_site += w;
-        } else {
-            out.multi_site_keys += 1;
-            out.wasted_ns_multi_site += w;
-        }
-    }
-    out
 }
 
 fn value_rc_identity(v: &Value) -> Option<usize> {
@@ -19883,7 +17557,7 @@ fn build_service_param_env(
             if let Some(default_node) = param_node_default_value(param.clone()) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
-                let default_val = eval_expr(&default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(&name), default_val);
             }
         }
@@ -20515,10 +18189,6 @@ fn operation_ref_value(path: &str, service: &str, operation: &str, ctx: &InterpC
     }
 }
 
-/// Projects a host diagnostic census into the `gunbc.compile_diagnostic_census` coproduct.
-/// The two arms stay distinct to the substrate — `CensusNotRunnable` must never arrive as
-/// `CensusObserved` with an empty row list, byte-identical to a clean compile, letting
-/// could-not-measure read as the subject passing (gunbc.design_argument::fail_closed).
 /// Encode one `ReferenceDerivedClosureAdmission` as an interpreter value.
 ///
 /// Pure encoding. The judgement was made by
@@ -26417,7 +24087,7 @@ pub(crate) fn resolve_published_mock_keys(
         let Some(body) = node.body.as_ref() else {
             continue;
         };
-        let val = eval_expr(body, &Env::empty(), ctx)?;
+        let val = eval_declaration_expr(body, &Env::empty(), ctx)?;
         let Value::List(items) = &val else {
             continue;
         };
@@ -32931,7 +30601,7 @@ mod opaque_host_call_reach_tests {
     fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
         set_opaque_host_call_surface(Some(vec![
             "compile_dag_multi_module_fixture".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
+            "parse_stage0_cargo_manifest_bins".to_string(),
         ]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_ne!(
@@ -32991,17 +30661,17 @@ mod opaque_host_call_reach_tests {
     fn multiple_reached_operations_are_all_carried_and_deduplicated() {
         set_opaque_host_call_surface(Some(vec![
             "compile_dag_multi_module_fixture".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
+            "parse_stage0_cargo_manifest_bins".to_string(),
         ]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        note_opaque_host_call_reach("compile_dag_diagnostic_census");
+        note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
                 operations: vec![
                     "compile_dag_multi_module_fixture".to_string(),
-                    "compile_dag_diagnostic_census".to_string(),
+                    "parse_stage0_cargo_manifest_bins".to_string(),
                 ],
             },
             "both operations must appear, in first-reach order, without the repeat"
@@ -33569,9 +31239,8 @@ mod value_depth_walker_tests {
 
     use super::{
         cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
-        fresh_ctx, json_to_value, list_value, map_value, optional_absent, portable_value_digest,
-        portable_value_eq, portable_value_from_ctx_at, portable_value_size_bytes, value_fast_eq,
-        value_from_portable_ctx, value_hash, CanonKey, InterpContext, Value,
+        fresh_ctx, json_to_value, list_value, map_value, optional_absent, value_fast_eq,
+        value_hash, CanonKey, InterpContext, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -33811,7 +31480,7 @@ mod portable_canonical_order_tests {
 
     /// The value both processes build: a map whose HAMT iteration order follows the process's
     /// `RandomState`, with variant-bearing values.
-    fn subject_digest() -> String {
+    fn subject_order() -> String {
         let mut entries = HamtMap::new();
         for i in 0..64 {
             let key = CanonKey::new(str_value(format!("k{i:02}"))).expect("str key");
@@ -33832,37 +31501,38 @@ mod portable_canonical_order_tests {
         };
         let ctx = InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic);
         let portable = portable_value_from_ctx(&ctx, &map_value(entries)).expect("portable");
-        portable_value_digest(&portable)
+        format!("{portable:?}")
     }
 
     const CHILD: &str = "GUNBC_PORTABLE_ORDER_CHILD";
 
     #[test]
-    fn portable_map_digest_is_equal_across_two_processes() {
+    fn portable_map_order_is_equal_across_two_processes() {
         if std::env::var_os(CHILD).is_some() {
-            println!("DIGEST={}", subject_digest());
+            println!("ORDER={}", subject_order());
             return;
         }
         let run = || {
             let out = std::process::Command::new(std::env::current_exe().expect("test exe"))
                 .args([
                     "--exact",
-                    "v1_interpreter::portable_canonical_order_tests::portable_map_digest_is_equal_across_two_processes",
+                    "v1_interpreter::portable_canonical_order_tests::portable_map_order_is_equal_across_two_processes",
                     "--nocapture",
                     "--test-threads=1",
                 ])
                 .env(CHILD, "1")
                 .output()
                 .expect("child process");
+            assert!(out.status.success(), "{out:?}");
             let text = String::from_utf8_lossy(&out.stdout).to_string();
             text.lines()
-                .find_map(|l| l.split("DIGEST=").nth(1).map(|d| d.trim().to_string()))
-                .unwrap_or_else(|| panic!("child printed no digest: {text}"))
+                .find_map(|l| l.split("ORDER=").nth(1).map(|d| d.trim().to_string()))
+                .unwrap_or_else(|| panic!("child printed no order: {text}"))
         };
         let (first, second) = (run(), run());
         assert_eq!(
             first, second,
-            "two processes digested one map-bearing value differently"
+            "two processes ordered one map-bearing value differently"
         );
     }
 

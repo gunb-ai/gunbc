@@ -85,7 +85,7 @@ type AttemptSystemUnitStartRequest {
   ordinal: Int
   granted: std.measure.Kibibyte
   inner_argv: std.types.List<String>
-  nonce: String
+  slot_generation: Int
 }
 
 type AttemptSystemUnitStartDerivation
@@ -145,7 +145,7 @@ type AttemptSystemUnitStartRequestDerivation
   = AttemptSystemUnitStartRequestReady { request: AttemptSystemUnitStartRequest }
   | AttemptSystemUnitStartRequestForeignUnit { detail: String }
 
-fn attempt_system_unit_start_request_from_plan(plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, nonce: String) -> AttemptSystemUnitStartRequestDerivation {
+fn attempt_system_unit_start_request_from_plan(plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, slot_generation: Int) -> gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDerivation {
   match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: plan.unit as String, node_id: plan.node_id, attempt_key: plan.attempt_key) {
     std.optional.Absent =>
       AttemptSystemUnitStartRequestForeignUnit {
@@ -159,7 +159,7 @@ fn attempt_system_unit_start_request_from_plan(plan: gunbc.roadmap.dispatch_work
           ordinal: ordinal,
           granted: granted,
           inner_argv: plan.inner_argv,
-          nonce: nonce,
+          slot_generation: slot_generation,
         },
       }
   }
@@ -215,7 +215,10 @@ fn attempt_system_unit_properties(instance: gunbc.roadmap.roadmap_dashboard_inst
       attempt_system_unit_slice_property(),
       attempt_system_unit_memory_swap_max_property(),
     ],
-    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_unit_properties_for_plan(instance: instance, plan: plan, granted: granted, process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, launch_route: attempt_system_unit_launch_manager_route),
+    concat(
+      gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_unit_properties_for_plan(instance: instance, plan: plan, granted: granted, process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, launch_route: attempt_system_unit_launch_manager_route),
+      attempt_worker_job_root_property(instance: instance, plan: plan),
+    ),
   )
 }
 
@@ -251,6 +254,45 @@ fn attempt_worker_identity_file_binding(instance: gunbc.roadmap.roadmap_dashboar
   }
 }
 
+data attempt_worker_job_root_directory_prefix: String = "gunbc-job-"
+
+fn attempt_worker_uses_dedicated_account(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) == gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount
+}
+
+fn attempt_worker_job_root_entry(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: join([instance.instance_id as String, "/", unit as String], "") as std.types.NonEmptyStr))
+}
+
+fn attempt_worker_job_root_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> String? {
+  if !attempt_worker_uses_dedicated_account(instance: instance) {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: join([attempt_worker_job_root_directory_prefix, attempt_worker_job_root_entry(instance: instance, unit: unit) as String], "") }
+  }
+}
+
+fn attempt_worker_job_root_handed_value(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> String? {
+  match attempt_worker_job_root_directory(instance: instance, unit: unit) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } => std.optional.Present { value: join([extdeps.systemd.unit_file.systemd_runtime_directory_root as String, "/", d], "") }
+  }
+}
+
+fn attempt_worker_job_root_property(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
+  match attempt_worker_job_root_directory(instance: instance, unit: plan.unit) {
+    std.optional.Absent => []
+    std.optional.Present { value: d } => [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeDirectoryProperty, value: d as std.types.NonEmptyStr }]
+  }
+}
+
+fn attempt_worker_job_root_binding(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
+  match attempt_worker_job_root_handed_value(instance: instance, unit: plan.unit) {
+    std.optional.Absent => []
+    std.optional.Present { value: p } => [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr, value: p as std.types.NonEmptyStr }]
+  }
+}
+
 fn attempt_system_unit_worker_environment(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
   let session = attempt_system_unit_lab_worker_session_environment(instance: instance)
   let bindings = if gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: plan.working_directory) {
@@ -260,7 +302,7 @@ fn attempt_system_unit_worker_environment(instance: gunbc.roadmap.roadmap_dashbo
   }
   concat(
     map(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => extdeps.systemd.systemd_run.SystemdSetenvBinding { name: g.name, value: g.value }),
-    concat(bindings, attempt_worker_identity_file_binding(instance: instance, plan: plan)),
+    concat(bindings, concat(attempt_worker_identity_file_binding(instance: instance, plan: plan), attempt_worker_job_root_binding(instance: instance, plan: plan))),
   )
 }
 
@@ -293,16 +335,16 @@ fn attempt_system_unit_systemd_run_command_of(
 }
 
 type AttemptSystemUnitStartVerb
-  = StartDetached
-  | StartAndWait
+  = StartChecked
+  | StartCheckedAndWait
 
-data attempt_system_unit_start_detached_wire: String = "start"
-data attempt_system_unit_start_and_wait_wire: String = "start-wait"
+data attempt_system_unit_start_checked_wire: String = "start-checked"
+data attempt_system_unit_start_checked_and_wait_wire: String = "start-checked-wait"
 
 fn attempt_system_unit_start_verb_wire(verb: AttemptSystemUnitStartVerb) -> String {
   match verb {
-    StartDetached => attempt_system_unit_start_detached_wire
-    StartAndWait => attempt_system_unit_start_and_wait_wire
+    gunbc.roadmap.attempt_system_unit_launch.StartChecked => gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_checked_wire
+    gunbc.roadmap.attempt_system_unit_launch.StartCheckedAndWait => gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_checked_and_wait_wire
   }
 }
 
@@ -311,18 +353,17 @@ type AttemptSystemUnitStartVerbParse
   | AttemptSystemUnitStartVerbUnrecognized { tag: String }
 
 fn attempt_system_unit_start_verb_parse(tag: String) -> AttemptSystemUnitStartVerbParse {
-  if tag == attempt_system_unit_start_detached_wire {
-    AttemptSystemUnitStartVerbParsed { verb: StartDetached }
-  } else if tag == attempt_system_unit_start_and_wait_wire {
-    AttemptSystemUnitStartVerbParsed { verb: StartAndWait }
+  if tag == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_checked_wire {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbParsed { verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked }
+  } else if tag == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_checked_and_wait_wire {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbParsed { verb: gunbc.roadmap.attempt_system_unit_launch.StartCheckedAndWait }
   } else {
     AttemptSystemUnitStartVerbUnrecognized { tag: tag }
   }
 }
 
 type AttemptSystemUnitStartUnencodableCause
-  = AttemptSystemUnitArgvEmpty
-  | AttemptSystemUnitNonceUnsafe
+  = AttemptSystemUnitArgvEmpty {}
 
 type AttemptSystemUnitStartEncode
   = AttemptSystemUnitStartEncoded { body: String }
@@ -331,7 +372,6 @@ type AttemptSystemUnitStartEncode
 fn attempt_system_unit_start_unencodable_detail(cause: AttemptSystemUnitStartUnencodableCause) -> String {
   match cause {
     AttemptSystemUnitArgvEmpty => "start request argv is empty"
-    AttemptSystemUnitNonceUnsafe => "start request nonce is not one safe path segment"
   }
 }
 
@@ -389,18 +429,14 @@ fn attempt_system_unit_ordinal_field_decode(line: String?) -> AttemptSystemUnitO
   match line {
     std.optional.Absent => AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
     std.optional.Present { value: text } =>
-      if text == "" {
-        AttemptSystemUnitOrdinalFieldOk { ordinal: 0 }
-      } else {
-        match parse_int(text: text) {
-          std.optional.Absent => AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is not an integer" }
-          std.optional.Present { value: n } =>
-            if n < 0 {
-              AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is negative" }
-            } else {
-              AttemptSystemUnitOrdinalFieldOk { ordinal: n }
-            }
-        }
+      match parse_int(text: text) {
+        std.optional.Absent => gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is not an integer" }
+        std.optional.Present { value: n } =>
+          if n < 0 {
+            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldMalformed { reason: "start request resume ordinal is negative" }
+          } else {
+            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldOk { ordinal: n }
+          }
       }
   }
 }
@@ -408,17 +444,14 @@ fn attempt_system_unit_ordinal_field_decode(line: String?) -> AttemptSystemUnitO
 fn attempt_system_unit_encode_start(verb: AttemptSystemUnitStartVerb, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitStartEncode {
   match attempt_system_unit_argv_unencodable(argv: request.inner_argv) {
     std.optional.Present { value: cause } => AttemptSystemUnitStartUnencodable { cause: cause }
-    std.optional.Absent =>
-      if !std.types.path_segment_is_safe(raw: request.nonce) {
-        AttemptSystemUnitStartUnencodable { cause: AttemptSystemUnitNonceUnsafe }
-      } else {
+    std.optional.Absent => {
       let fields = [
         attempt_system_unit_start_verb_wire(verb: verb),
         request.node_id,
         request.attempt_key,
         to_string(value: std.measure.kibibyte_count(k: request.granted)),
         attempt_system_unit_argv_field_encode(argv: request.inner_argv),
-        request.nonce,
+        to_string(value: request.slot_generation),
       ]
       let body = if request.ordinal <= 0 {
         join(fields, "\n")
@@ -441,16 +474,7 @@ fn attempt_system_unit_start_request_decode(lines: std.types.List<String>) -> At
     std.optional.Present { value: tag } =>
       match attempt_system_unit_start_verb_parse(tag: tag) {
         AttemptSystemUnitStartVerbUnrecognized { tag: unknown } => AttemptSystemUnitStartVerbUnknown { tag: unknown }
-        AttemptSystemUnitStartVerbParsed { verb } =>
-          match lines[7] {
-            std.optional.Present { value: extra } =>
-              if extra != "" {
-                AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, nonce and ordinal" }
-              } else {
-                attempt_system_unit_start_request_fields(verb: verb, lines: lines)
-              }
-            std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
-          }
+        gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbParsed { verb } => gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_fields(verb: verb, lines: lines)
       }
   }
 }
@@ -484,30 +508,47 @@ fn attempt_system_unit_start_request_fields_of(verb: AttemptSystemUnitStartVerb,
                     std.optional.Present { value: inner_joined } =>
                       match lines[5] {
                         std.optional.Absent => AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
-                        std.optional.Present { value: nonce } =>
-                          if nonce == "" {
-                            AttemptSystemUnitStartRequestMalformed { reason: "start request nonce is empty" }
+                        std.optional.Present { value: generation_text } =>
+                          if generation_text == "" {
+                            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request is truncated" }
                           } else {
+                          match parse_int(text: generation_text) {
+                            std.optional.Absent =>
+                              gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request slot generation is not an integer" }
+                            std.optional.Present { value: generation_n } =>
+                              if generation_n < 1 {
+                                gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request slot generation is below the first generation" }
+                              } else {
                             match attempt_system_unit_argv_field_decode(field: inner_joined) {
                               AttemptSystemUnitArgvFieldMalformed { reason: why } => AttemptSystemUnitStartRequestMalformed { reason: why }
                               AttemptSystemUnitArgvFieldDecoded { argv: words } =>
                                 match attempt_system_unit_ordinal_field_decode(line: lines[6]) {
                                   AttemptSystemUnitOrdinalFieldMalformed { reason: ord_reason } =>
                                     AttemptSystemUnitStartRequestMalformed { reason: ord_reason }
-                                  AttemptSystemUnitOrdinalFieldOk { ordinal: ordinal } =>
-                                    AttemptSystemUnitStartRequestDecoded {
-                                      verb: verb,
-                                      request: AttemptSystemUnitStartRequest {
-                                        node_id: node_id,
-                                        attempt_key: attempt_key,
-                                        ordinal: ordinal,
-                                        granted: std.measure.kibibyte(count: granted_n),
-                                        inner_argv: words,
-                                        nonce: nonce,
-                                      },
+                                  gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitOrdinalFieldOk { ordinal: ordinal } => {
+                                    let request = gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
+                                      node_id: node_id,
+                                      attempt_key: attempt_key,
+                                      ordinal: ordinal,
+                                      granted: std.measure.kibibyte(count: granted_n),
+                                      inner_argv: words,
+                                      slot_generation: generation_n,
                                     }
+                                    match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: verb, request: request) {
+                                      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } =>
+                                        gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request isn't written the way the writer writes it" }
+                                      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } =>
+                                        if body == join(lines, "\n") {
+                                          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: verb, request: request }
+                                        } else {
+                                          gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request isn't written the way the writer writes it" }
+                                        }
+                                    }
+                                  }
                                 }
                             }
+                              }
+                          }
                           }
                       }
                   }
@@ -642,11 +683,11 @@ fn attempt_system_unit_enqueue_start_verb(
 }
 
 fn attempt_system_unit_enqueue_start(instance_root: String, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitEnqueue {
-  attempt_system_unit_enqueue_start_verb(instance_root: instance_root, verb: StartDetached, request: request)
+  gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_enqueue_start_verb(instance_root: instance_root, verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked, request: request)
 }
 
 fn attempt_system_unit_enqueue_start_wait(instance_root: String, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitEnqueue {
-  attempt_system_unit_enqueue_start_verb(instance_root: instance_root, verb: StartAndWait, request: request)
+  gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_enqueue_start_verb(instance_root: instance_root, verb: gunbc.roadmap.attempt_system_unit_launch.StartCheckedAndWait, request: request)
 }
 
 type AttemptSystemUnitBodyAdmission
@@ -903,12 +944,77 @@ fn attempt_system_unit_cli_start(
             gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } =>
               std.process.exit_failure(reason: "the attempt-worker slice byte bound filled between the drain's check and this start; the request is refused, not launched")
             gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } =>
-              attempt_system_unit_run_admitted_start(instance: instance, facts: admitted, unit: unit, verb: verb)
+              match gunbc.roadmap.attempt_system_unit_launch.attempt_start_lease_generation_check(instance: instance, request: request) {
+                gunbc.roadmap.attempt_system_unit_launch.AttemptStartAdmitted => gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_run_admitted_start(instance: instance, facts: admitted, unit: unit, verb: verb)
+                gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason } => std.process.exit_failure(reason: reason)
+              }
           }
       }
   }
 }
 
+type AttemptStartLeaseVerdict
+  = AttemptStartAdmitted
+  | AttemptStartRefused { reason: String }
+
+fn attempt_start_lease_generation_check(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, request: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest) -> gunbc.roadmap.attempt_system_unit_launch.AttemptStartLeaseVerdict {
+  match gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: request.node_id) {
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } =>
+      gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "start request names no minted node identity; the start is refused" }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } =>
+      gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "start request names no addressable node identity; the start is refused" }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: node_id } =>
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) {
+        std.optional.Absent => gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "start request names no well-formed session unit; the start is refused" }
+        std.optional.Present { value: unit } =>
+          match gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_store(instance: instance) {
+            gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreUnready { detail } =>
+              gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot store is not ready: ", detail, "; the start is refused"], "") }
+            gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreReady { store } =>
+              match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: store.slots, reference: unit) {
+                gunbc.compute.attempt_lifecycle.AttemptSlotAbsent =>
+                  gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot is absent; only an attempt the belt launched into the shared slot store may start" }
+                gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } =>
+                  gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot is unreadable: ", detail, "; the start is refused"], "") }
+                gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: slot, generation: g } => {
+                  let binding = gunbc.roadmap.session_unit_naming.session_slot_binding_mismatch(record: slot, node_id: node_id, attempt_key: request.attempt_key)
+                  if gunbc.compute.attempt_lifecycle.attempt_record_reference(r: slot) != (unit as String) {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot holds a record that references another unit: the record references ", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: slot), ", the request names ", unit as String, "; the start is refused"], "") }
+                  } else if binding != "" {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot is not bound to this attempt: ", binding, "; the start is refused"], "") }
+                  } else if !gunbc.roadmap.attempt_system_unit_launch.attempt_slot_owner_matches(slot: slot, node_id: node_id, attempt_key: request.attempt_key) {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot belongs to another dispatch owner; the start is refused" }
+                  } else if std.measure.kibibyte_count(k: slot.granted) != std.measure.kibibyte_count(k: request.granted) {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["the slot was granted ", to_string(value: std.measure.kibibyte_count(k: slot.granted)), " KiB and the start asks for ", to_string(value: std.measure.kibibyte_count(k: request.granted)), " KiB; the start is refused"], "") }
+                  } else {
+                    match slot.state {
+                      gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: _, detail: _ } =>
+                        gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot is ended; the start is refused" }
+                      gunbc.compute.attempt_lifecycle.AttemptReserved =>
+                        gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot was never launched; a start is admitted only under the generation a launch admitted" }
+                      gunbc.compute.attempt_lifecycle.AttemptLaunching =>
+                        if std.durable_compare_and_set.cas_generation_count(g: g) != request.slot_generation {
+                          gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: g)), " does not match the request's generation ", to_string(value: request.slot_generation), "; a start is admitted only under the generation the belt launched"], "") }
+                        } else {
+                          gunbc.roadmap.attempt_system_unit_launch.AttemptStartAdmitted
+                        }
+                    }
+                  }
+                }
+              }
+          }
+      }
+  }
+}
+
+fn attempt_slot_owner_matches(slot: gunbc.compute.attempt_lifecycle.AttemptRecord, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Bool {
+  match slot.owner {
+    gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: owner_node, attempt_key: owner_key } =>
+      (owner_node as String) == (node_id as String) && owner_key == attempt_key
+    gunbc.compute.attempt_lifecycle.DirectInvocation { why: _ } => false
+    gunbc.compute.attempt_lifecycle.OwnerUnrecorded { why: _ } => false
+  }
+}
 fn attempt_system_unit_plan_from_facts(facts: AttemptSystemUnitStartFacts, unit: std.types.NonEmptyStr) -> gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
   gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
     systemd_run_program: "/usr/bin/systemd-run" as std.types.FilePath,
@@ -1059,8 +1165,8 @@ fn attempt_system_unit_run_admitted_start(
   verb: AttemptSystemUnitStartVerb,
 ) -> std.process.ProcessExit {
   let wait = match verb {
-    StartDetached => false
-    StartAndWait => true
+    gunbc.roadmap.attempt_system_unit_launch.StartChecked => false
+    gunbc.roadmap.attempt_system_unit_launch.StartCheckedAndWait => true
   }
   match attempt_worker_program_handed_first(instance: instance, plan: attempt_system_unit_plan_from_facts(facts: facts, unit: unit)) {
     AttemptWorkerProgramRefused { reason } => std.process.exit_failure(reason: reason)
@@ -1104,8 +1210,8 @@ fn attempt_system_unit_process_claimed(instance: gunbc.roadmap.roadmap_dashboard
     let lines = split(s: content, delimiter: "\n")
     match attempt_system_unit_start_request_decode(lines: lines) {
       AttemptSystemUnitStartRequestMalformed { reason: why } => attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: "", why: why)
-      AttemptSystemUnitStartVerbUnknown { tag: _ } =>
-        attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: "pending request verb is not start or start-wait")
+      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: unknown } =>
+        gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: join(["pending request verb ", unknown, " is not one of this program's start words; belt and launch helper are updated together, and a request from before this change is refused by its word"], ""))
       AttemptSystemUnitStartRequestDecoded { verb: verb, request: request } =>
         if attempt_system_unit_request_entry_name(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) != entry {
           attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: "request body identity does not match the entry name")

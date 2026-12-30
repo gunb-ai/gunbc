@@ -94,18 +94,37 @@ type OctetResult =
     OctetOk { value: Octet }
   | OctetErr { error: Ipv4ParseError }
 
+fn digits_are_canonical(raw: String, max_digits: Int) -> Bool {
+  let length = string_length(s: raw)
+  if length < 1 || length > max_digits {
+    false
+  } else {
+    let chars = filter(split(s: raw, delimiter: ""), c => c != "")
+    let n = count(chars)
+    let all_digits = count(filter(chars, c => std.algebra.string_contains(s: "0123456789", pattern: c))) == n
+    match chars |> get(0) {
+      Absent => false
+      Present { value: first } => all_digits && (n == 1 || std.algebra.string_contains(s: "123456789", pattern: first))
+    }
+  }
+}
+
 fn parse_octet_at(parts: std.types.List<String>, position: Int) -> OctetResult {
   match parts |> get(position) {
     Absent => OctetErr { error: Ipv4WrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
     Present { value: raw } =>
-      match parse_int(s: raw) {
-        Absent => OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
-        Present { value: n } =>
-          if n < 0 || n > 255 {
-            OctetErr { error: Ipv4OctetOutOfRange { position: position, value: n } }
-          } else {
-            OctetOk { value: n }
-          }
+      if digits_are_canonical(raw: raw, max_digits: 3) == false {
+        OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
+      } else {
+        match parse_int(s: raw) {
+          Absent => OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
+          Present { value: n } =>
+            if n < 0 || n > 255 {
+              OctetErr { error: Ipv4OctetOutOfRange { position: position, value: n } }
+            } else {
+              OctetOk { value: n }
+            }
+        }
       }
   }
 }
@@ -158,15 +177,20 @@ fn parse_ipv4_interface_address(text: String) -> Ipv4CidrParseResult {
         Ipv4ParseFailed { error: e } => Ipv4CidrParseFailed { error: Ipv4CidrAddressRefused { error: e } }
         Ipv4Parsed { address: addr } => match parts |> get(1) {
           Absent => Ipv4CidrParseFailed { error: Ipv4CidrPrefixMissing { text: text } }
-          Present { value: raw } => match parse_int(s: raw) {
-            Absent => Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
-            Present { value: n } =>
-              if n < 0 || n > 32 {
-                Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
-              } else {
-                Ipv4CidrParsed { value: Ipv4InterfaceAddress { address: addr, prefix: n } }
+          Present { value: raw } =>
+            if digits_are_canonical(raw: raw, max_digits: 2) == false {
+              Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
+            } else {
+              match parse_int(s: raw) {
+                Absent => Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
+                Present { value: n } =>
+                  if n < 0 || n > 32 {
+                    Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
+                  } else {
+                    Ipv4CidrParsed { value: Ipv4InterfaceAddress { address: addr, prefix: n } }
+                  }
               }
-          }
+            }
         }
       }
     }
@@ -205,4 +229,53 @@ fn ipv4_interface_addresses_overlap(a: Ipv4InterfaceAddress, b: Ipv4InterfaceAdd
   let shorter = if a.prefix < b.prefix { a.prefix } else { b.prefix }
   (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: a.address, prefix: shorter })) as String)
     == (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: b.address, prefix: shorter })) as String)
+}
+
+type Ipv4Interval sole_constructor { start: Int, end: Int }
+
+fn ipv4_interval(start: Int, end: Int) -> std.optional.Optional<Ipv4Interval> {
+  if start < 0 || end < 0 || start > 4294967295 || end > 4294967295 || start > end { std.optional.Absent }
+  else { std.optional.Present { value: Ipv4Interval { start: start, end: end } } }
+}
+
+fn ipv4_int_to_address(n: Int) -> Ipv4Address {
+  Ipv4Address {
+    octet1: (n / 16777216),
+    octet2: ((n / 65536) - ((n / 16777216) * 256)),
+    octet3: ((n / 256) - ((n / 65536) * 256)),
+    octet4: (n - ((n / 256) * 256)),
+  }
+}
+
+fn ipv4_address_to_int(a: Ipv4Address) -> Int {
+  ((a.octet1 as Int) * 16777216) + ((a.octet2 as Int) * 65536) + ((a.octet3 as Int) * 256) + (a.octet4 as Int)
+}
+
+fn ipv4_first_address(a: Ipv4InterfaceAddress) -> Int {
+  ipv4_address_to_int(a: ipv4_network_of(a: a).network)
+}
+
+fn ipv4_last_address(a: Ipv4InterfaceAddress) -> Int {
+  let n = ipv4_network_of(a: a).network
+  let p = a.prefix as Int
+  (((n.octet1 as Int) + ipv4_octet_mask_divisor(kept: p) - 1) * 16777216)
+    + (((n.octet2 as Int) + ipv4_octet_mask_divisor(kept: p - 8) - 1) * 65536)
+    + (((n.octet3 as Int) + ipv4_octet_mask_divisor(kept: p - 16) - 1) * 256)
+    + ((n.octet4 as Int) + ipv4_octet_mask_divisor(kept: p - 24) - 1)
+}
+
+fn ipv4_interval_of(a: Ipv4InterfaceAddress) -> Ipv4Interval {
+  Ipv4Interval { start: ipv4_first_address(a: a), end: ipv4_last_address(a: a) }
+}
+
+fn ipv4_host_interval(a: Ipv4Address) -> Ipv4Interval {
+  Ipv4Interval { start: ipv4_address_to_int(a: a), end: ipv4_address_to_int(a: a) }
+}
+
+fn ipv4_intervals_overlap(a: Ipv4Interval, b: Ipv4Interval) -> Bool {
+  a.start <= b.end && b.start <= a.end
+}
+
+fn ipv4_interval_contains(outer: Ipv4Interval, inner: Ipv4Interval) -> Bool {
+  outer.start <= inner.start && inner.end <= outer.end
 }

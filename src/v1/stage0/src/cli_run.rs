@@ -53,7 +53,7 @@ use crate::std_types::kernel_type_set;
 use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_items::{item_kind, ItemKind, ResolvedGraph};
+use crate::v1_compiler_infer_items::ResolvedGraph;
 use crate::v1_compiler_infer_types::node_declaration_identity;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
@@ -124,15 +124,8 @@ mod complexity_gates;
 #[cfg(test)]
 pub(crate) use complexity_gates::*;
 mod emit_host;
-pub use emit_host::compile_dag_multi_module_fixture;
 pub(crate) use emit_host::*;
-pub use emit_host::{
-    compile_dag_diagnostic_census, compile_dag_diagnostic_census_cost_counts,
-    reset_compile_dag_diagnostic_census_cost_counts,
-};
-pub use emit_host::{
-    emit_resolved_for_target_counting, every_module_render_calls, non_empty_selected_render_calls,
-};
+pub use emit_host::{compile_dag_multi_module_fixture, FixtureBlockingRow};
 mod witness_gates;
 pub use witness_gates::witness_layer_roots;
 #[cfg(test)]
@@ -154,17 +147,12 @@ mod compile_clean;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
 pub(crate) use compile_clean::*;
 mod test_marker;
-// THE BASELINE RECONSTRUCTION RIDES THE SAME SWEEP the index above is built by, which is why it
-// is registered here rather than beside it: `run_dag_parse_sweep` is the one parse both consume,
-// and a second acquisition of the corpus to answer a second question is the cost-shape defect
-// gunbc.design_argument::how_to_work names.
+
 mod demand_acquire;
 #[cfg(test)]
 mod load_route_tests;
 use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
-#[path = "namespace_baseline.rs"]
-pub mod namespace_baseline;
 pub(crate) mod pool_acquire;
 mod provider_acquire;
 pub(crate) mod source_layout_lookup;
@@ -194,7 +182,6 @@ mod emitted_closure_compile_host;
 // TEST-ONLY, and wired the same #[path] way as the hosts above rather than through lib.rs: the
 // falsifier exists to be invoked by one #[ignore] test and has no production caller, so declaring
 // it unconditionally would put a module nothing calls into every release build.
-pub(crate) mod claim_call_site_demand;
 #[cfg(test)]
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;
@@ -2684,14 +2671,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn compile_clean_diagnostic_histogram_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER,
-            "cli_run_compile_clean_diagnostic_histogram"
-        );
-    }
-
-    #[test]
     fn compile_clean_unlisted_import_census_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_COMPILE_CLEAN_UNLISTED_IMPORT_CENSUS_SCAFFOLD_MARKER,
@@ -2721,16 +2700,6 @@ mod process_workspace_root_tests {
             super::CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER,
             "cli_run_affected_set_stop_line_bridge"
         );
-    }
-
-    #[test]
-    fn truncate_histogram_label_respects_utf8_boundaries() {
-        let max = 80;
-        let s = "é".repeat(50); // 2-byte chars; byte slice at 79 would straddle
-        let out = super::truncate_histogram_label(&s, max);
-        assert!(out.ends_with('…'));
-        assert!(out.is_char_boundary(out.len()));
-        assert!(out.len() <= max);
     }
 
     #[test]
@@ -3542,196 +3511,24 @@ mod fixture_demand_closure_tests {
     }
 }
 
-/// The rendered `(expected, got)` pair of a census group, projected from the host fold.
-/// The same exhaustive match supplies the class, subject and optional type pair.
-/// Equal rendered types still yield a pair. A class with no type pair yields None.
-/// `Uniform` is the group's single rendered pair; `Varied` counts the
-/// distinct pairs the group folded (`distinct_pair_count > 1`; a count below two never reaches
-/// this arm — the fold only opens `Varied` once a second distinct pair exists, so it is
-/// unreachable by construction rather than refused). The pair TEXT is the producer
-/// node_type_shape's output (authority src/v1/04_types.dag) as already carried by the diagnostic
-/// — a witness names the producer, it never transcribes its output (gunbc.design_argument::how_to_work).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RenderedPair {
-    Uniform { expected: String, got: String },
-    Varied { distinct_pair_count: i64 },
-}
+pub use crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnSignature;
 
-/// One aggregated row of the synthetic-source diagnostic census: a `(class, name, severity)`
-/// key and how many times the compile produced it. `diagnostic_class` and `subject_name` are
-/// exactly the first two outputs of [`compile_clean_diagnostic_histogram_key`], whose total match over
-/// `CompilerDiagnostic` is the single authority for naming a variant (gunbc.design_argument::single_authority — this is a projection,
-/// never a second diagnostic vocabulary).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompileDiagnosticCensusRow {
-    pub diagnostic_class: String,
-    pub subject_name: String,
-    pub blocking: bool,
-    pub count: i64,
-    /// The rendered pair the group folded to; `None` (model `Absent`) exactly when the
-    /// diagnostic class carries none (the extractor's total match decides).
-    pub rendered_pair: Option<RenderedPair>,
-}
+type ResolvedRustFunctions = Rc<im::Vector<Rc<ResolvedRustFnSignature>>>;
 
-/// Result of [`compile_dag_diagnostic_census`]. `NotRunnable` is a distinct arm rather than an
-/// empty row list because an empty census is byte-identical to a clean compile: could-not-measure
-/// must never be readable as the subject passing (gunbc.design_argument::fail_closed — ⊤-as-answer conflated with
-/// ⊤-as-ignorance). Preserving the split *here*, at the host seam, is what lets the probe layer
-/// map it to `ProbeObservation::ProbeNotRunnable` without guessing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompileDiagnosticCensus {
-    Observed(Vec<CompileDiagnosticCensusRow>),
-    NotRunnable(String),
-}
-
-pub static CENSUS_COST_INDEX_CLONES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-pub static CENSUS_COST_INDEX_CLONED_ENTRIES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-pub static CENSUS_COST_DISK_READS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-pub static CENSUS_COST_DISK_READ_BYTES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-/// One supplied module of a [`compile_dag_multi_module_fixture`] manifest: the path the compile
-/// sees and the exact bytes at it. Both are AUTHORED BY THE FIXTURE — nothing here is read from
-/// the checkout, which is the whole reason this instrument can answer a question about name
-/// resolution that a corpus-resolved compile cannot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MultiModuleFixtureSource {
-    pub path: String,
-    pub content: String,
-}
-
-/// Per-function **resolved-registry** projection for the Rust emit target: source identity plus
-/// the ordered parameter name list taken from `ItemInfo` with `emit_ident` /
-/// `service_var_name` transforms. See `gunbc.instruments.multi_module_compile_fixture`
-/// `ResolvedRustFnSignature`. Not a read of emitted file bytes — the type name admits the Rust
-/// target, not emit-path observation.
-///
-/// **Names only (permanent ceiling, no next-rung trigger):** no parameter or return types.
-///
-/// **Registry mirror, not emit join (below ceiling — order and membership):** gunbc.design_argument::conformance middle
-/// value — deliberate divergence with stated reason (see `gunbc.instruments.multi_module_compile_fixture`
-/// `ResolvedRustFnSignature`). Nothing refuses if `emit_func_params` / `emit_func_def` and this
-/// projection disagree (resource arm already reads `ItemInfo.resource_names` while emit folds
-/// `uses` via `resource_use_name_at`). **Next-rung trigger:** derive from the same source
-/// `emit_func_params` reads (or from its emit result). **Why unbuilt:** emit_rust seed
-/// regeneration would couple this instrument PR to #10688's live surface. gunbc.design_argument::fail_closed: an in-diff
-/// approval claim does not authorize the debt; the technical reason does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedRustFnSignature {
-    pub owner_module: String,
-    pub declaration_name: String,
-    pub ordered_parameter_names: Vec<String>,
-}
-
-/// Outcome of [`compile_dag_multi_module_fixture`]. THE THREE ARMS HAVE THREE DIFFERENT OWNERS:
-/// `InstrumentRefused` is the harness's own fault (malformed manifest, entry naming no supplied
-/// module, panic), `CompileRefused` is the SUBJECT's fault and carries the compiler's judgment,
-/// `CompileCompleted` is the subject passing. Collapsing the first two hands a broken harness the
-/// compiler's message — DESIGN's not-applicable-versus-malformed conflation, applied to the
-/// instrument itself.
-///
-/// EXECUTION PROVENANCE IS STRUCTURAL: `Completed` is constructed at exactly one place — after
-/// `emit_resolved_for_target` returned and the blocking population was counted — so an unreached
-/// or killed compile has no spelling that renders as zero diagnostics. The positive-artifact
-/// rule moved into the type.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MultiModuleCompileFixtureOutcome {
     InstrumentRefused {
         cause: String,
     },
     CompileRefused {
         module_count: i64,
-        diagnostics: Vec<CompileDiagnosticCensusRow>,
-        source_digest: String,
-        compiler_digest: String,
+        diagnostics: Vec<FixtureBlockingRow>,
     },
     CompileCompleted {
         module_count: i64,
-        emitted_files: Vec<String>,
-        /// The SAME emitted files as `emitted_files`, but paired with their rendered bytes
-        /// `(path, content)`, in emit order. The fold already holds these (`result.files`), so a
-        /// hermetic text/projection check reads them from THIS outcome with no second compile. Only
-        /// the route (`fixture_row_route`) consumes the contents; the `.dag` outcome type is unchanged
-        /// (its `.dag`-side consumers are the seed witnesses being deleted), so the interpreter
-        /// projection ignores this field.
         emitted_file_contents: Vec<(String, String)>,
-        resolved_rust_functions: Vec<ResolvedRustFnSignature>,
-        diagnostics: Vec<CompileDiagnosticCensusRow>,
-        source_digest: String,
-        compiler_digest: String,
+        resolved_rust_functions: ResolvedRustFunctions,
     },
-}
-
-/// Structural digest of the supplied manifest — path and content of every module, in the order
-/// the caller supplied them, so a reordering is a different subject and a whitespace edit is a
-/// different subject. Same fnv1a64 authority every other identity key in the seed consumes
-/// (`v1_rt::atom_identity_hash` / `hash_combine`; `std.content_hash` is the modeled surface).
-fn multi_module_fixture_source_digest(sources: &[MultiModuleFixtureSource], entry: &str) -> String {
-    use crate::v1_rt::{atom_identity_hash, hash_combine};
-    let mut h = atom_identity_hash("multi-module-compile-fixture-v1".to_string());
-    h = hash_combine(h, atom_identity_hash(entry.to_string()));
-    for s in sources {
-        h = hash_combine(h, atom_identity_hash(s.path.clone()));
-        h = hash_combine(h, atom_identity_hash(s.content.clone()));
-    }
-    h
-}
-
-/// Aggregate a compile's diagnostics on the full `(class, name, severity)` key. Severity stays in
-/// the key because one class can occur at both severities, and folding them would hide exactly
-/// the blocking→advisory demotion these surfaces exist to keep visible. ONE fold serves both the
-/// census and the multi-module fixture, so they cannot drift into two vocabularies (gunbc.design_argument::single_authority).
-fn compile_diagnostic_census_rows(
-    diagnostics: &im::Vector<Rc<ErrorNode>>,
-) -> Vec<CompileDiagnosticCensusRow> {
-    // Per-group distinct rendered pairs, first-seen order preserved. Whether a group carries a
-    // pair at all is a property of the diagnostic CLASS (the extractor's total match), so one
-    // group is never mixed: pairless and pair-carrying observations cannot share a key.
-    let mut order: Vec<(String, String, bool)> = Vec::new();
-    let mut counts: HashMap<(String, String, bool), i64> = HashMap::new();
-    let mut pairs: HashMap<(String, String, bool), Vec<(&str, &str)>> = HashMap::new();
-    for d in diagnostics.iter() {
-        let (class, name, pair) = compile_clean_diagnostic_histogram_key(d);
-        let blocking = compile_clean_diagnostic_is_hard(d);
-        let key = (class, name, blocking);
-        let entry = counts.entry(key.clone()).or_insert(0);
-        if *entry == 0 {
-            order.push(key.clone());
-        }
-        *entry += 1;
-        if let Some(pair) = pair {
-            let seen = pairs.entry(key).or_default();
-            if !seen.contains(&pair) {
-                seen.push(pair);
-            }
-        }
-    }
-    order
-        .into_iter()
-        .map(|key| {
-            let rendered_pair = match pairs.get(&key) {
-                None => None,
-                Some(seen) => match seen.as_slice() {
-                    [only] => Some(RenderedPair::Uniform {
-                        expected: only.0.to_owned(),
-                        got: only.1.to_owned(),
-                    }),
-                    many => Some(RenderedPair::Varied {
-                        distinct_pair_count: many.len() as i64,
-                    }),
-                },
-            };
-            CompileDiagnosticCensusRow {
-                diagnostic_class: key.0.clone(),
-                subject_name: key.1.clone(),
-                blocking: key.2,
-                count: counts.get(&key).copied().unwrap_or(0),
-                rendered_pair,
-            }
-        })
-        .collect()
 }
 
 #[cfg(any(test, feature = "test_hooks"))]
@@ -4462,14 +4259,6 @@ fn dag_module_index(
     Ok(index)
 }
 
-// DELETE WHEN dissolved: `compile_clean_diagnostic_histogram_key`, `truncate_histogram_label`,
-// `compile_clean_internal_error_histogram_name`, and the `compile_clean_diagnostic_histogram` bin
-// (~200 LOC).
-// Receipt: `rg cli_run_compile_clean_diagnostic_histogram src/v1/stage0` == 1 until deletion;
-// ROADMAP §1 namespace-only lane (docs/plans/namespace-resolution-design.md).
-pub(crate) const CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER: &str =
-    "cli_run_compile_clean_diagnostic_histogram";
-
 // DELETE WHEN dissolved: UnlistedImportBindingSource and its classifier support binding observations.
 // Receipt: the marker const below is itself the receipt -- present until deletion, gone with the
 // scaffold (a count receipt over the marker STRING counts this comment and the marker test too,
@@ -4511,22 +4300,6 @@ fn definer_module_for_name(
         .item_leaf_owner_modules
         .get(leaf)
         .map(|owner| (**owner).clone())
-}
-
-fn truncate_histogram_label(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
-    } else {
-        let ellipsis = '…';
-        let budget = max.saturating_sub(ellipsis.len_utf8());
-        let end = s
-            .char_indices()
-            .map(|(i, c)| i + c.len_utf8())
-            .take_while(|&end| end <= budget)
-            .last()
-            .unwrap_or(0);
-        format!("{s_prefix}{ellipsis}", s_prefix = &s[..end])
-    }
 }
 
 /// Workspace-relative path for module-graph closure queries (`v2.lens.module_graph`).
@@ -7480,11 +7253,6 @@ pub enum ClaimOutcome {
     /// and no terminal row, and the terminal ledger, the expected-red roster join and the
     /// disposition TSV — all written after the fold — were never written. The line stopped, so
     /// this was never a fail-open; what it was is a terminal the artifact could not describe.
-    ///
-    /// The control arm of the same measurement is why this is a NEW arm and not a widened one: a
-    /// panic injected INSIDE `compile_dag_diagnostic_census`'s `catch_unwind` was caught there,
-    /// returned `CompileDiagnosticCensus::NotRunnable`, mapped to `-1` by its `.dag` consumer and
-    /// FAILED the witness at exit 1. Could-not-measure already had a home; could-not-run did not.
     Panicked {
         payload: String,
         payload_kind: PanicPayloadKind,
@@ -7540,14 +7308,13 @@ pub enum FixtureCheckRefusal {
     /// THE ROW IS NOT A ROW. A `CompileFixtureRow` whose shape the route cannot read -- a field
     /// absent, a field of the wrong shape, an arm the route does not realize, or a row with no
     /// check at all (a claim with no subject). `detail` names the declaration and what is wrong.
-    RowMalformed { decl: String, detail: String },
-    /// THE MANIFEST HAS MORE THAN ONE MODULE. Layer 1 of
-    /// gunbc.plans.interpreter_back_doors compiles single-module fixtures; the row family already
-    /// carries a list because layer 2
-    /// (`diagnostic-census-fixtures-are-compiled-by-the-test-runner`) moves the multi-module
-    /// instruments onto these same rows. Refusing the wider shape by name is what keeps a partial
-    /// compile of a multi-module subject from being reported as a decision about it.
-    ManifestNotSingleModule { module_count: usize },
+    RowMalformed {
+        decl: String,
+        detail: String,
+    },
+    ManifestNotSingleModule {
+        module_count: usize,
+    },
     /// THE FIXTURE'S BYTES DO NOT ENTER THE COMPILE AT THE SURFACE'S PATH. The fixture module is
     /// identified to the render selection by that path (`emit_host::fixture_render_selection`), so
     /// a row naming another one compiles a module the selection cannot find -- the harness refusing
@@ -7560,7 +7327,10 @@ pub enum FixtureCheckRefusal {
     /// A TREE-FILE FIXTURE'S FILE COULD NOT BE READ. The row kept the path and the runner reads the
     /// file, so a missing or unreadable file is the runner's failure to obtain the subject, not a
     /// compile that refused.
-    FixtureFileUnreadable { read_from: String, cause: String },
+    FixtureFileUnreadable {
+        read_from: String,
+        cause: String,
+    },
     /// THE COMPILE WAS CLEAN AND DID NOT EMIT THE FILE THE EXPECTATION READS. The named path names
     /// no module of the compiled closure and no crate-level file, so there was nothing to compare;
     /// answering `false` would let a misspelled path pass as a discriminating red (the reasoning the
@@ -7572,41 +7342,17 @@ pub enum FixtureCheckRefusal {
     /// THE FIXTURE COMPILE'S OWN HARNESS REFUSAL, carried through from
     /// `cli_run/emit_host.rs`'s `FixtureRenderRefusal` (an unresolvable closure, no fixture module
     /// in it). Its text is the harness's own, quoted rather than re-derived.
-    CompileRefused { cause: String },
-    /// THE CENSUS COULD NOT BE TAKEN. `cli_run::compile_dag_diagnostic_census` answers
-    /// `CompileDiagnosticCensus::NotRunnable` when the nested compile could not run (its own harness
-    /// refusal, or a panic caught at the fold's boundary). A census row read as a clean histogram in
-    /// that state would be could-not-measure wearing the subject's verdict -- the fail-closed absorbing
-    /// fallback this whole route exists to refuse -- so the arm is the runner's, named apart from
-    /// `CompileRefused` (which is the measure-off render path's refusal) because it is a DIFFERENT
-    /// compile's failure and its text is the census fold's own.
-    CensusNotRunnable { cause: String },
-    /// ONE SIDE OF A CENSUS PAIR COULD NOT BE TAKEN. `run_census_pair_check` compiles both `source_a`
-    /// and `source_b` with the census fold; if either returns `NotRunnable`, the relation cannot be
-    /// decided -- there is no operand to compare the other against. `side` names which (`"a"` is the
-    /// row's own module, `"b"` the expectation's second source) so the reader knows which compile to
-    /// fix. A relation read as equal, or as differing by the named key, when one side never answered
-    /// would be could-not-measure wearing the subject's verdict -- the pair arm's red control.
-    CensusPairNotRunnable { side: String, cause: String },
-    /// A MULTI-MODULE CENSUS MANIFEST whose a module's bytes come from a tree file. The multi-module
-    /// census arm reads inline module bodies through the host realization; a tree-file-sourced module
-    /// in a multi-module manifest is not yet read, so the harness refuses by name rather than compile
-    /// a manifest with a missing member. Single-module tree-file fixtures are unaffected.
-    MultiModuleTreeFileUnsupported { read_from: String },
-    /// A HERMETIC MANIFEST ASKED FOR AN ARM THE HOST REALIZATION DOES NOT REALIZE. The host fold
-    /// carries the census, the emission facts, the emitted `(path, content)` list and the resolved
-    /// registry projection, so the census, positive-control, module-count, hermetic-text and
-    /// projection arms are all realized over it from the ONE compile. The arms the host realization
-    /// cannot answer — a rendered-path `Refusal`/`UnnamedRefusal` (which need the single-module render
-    /// selection) and a `CensusPair` (a second source compiled by the measure-armed fold) — are refused
-    /// by name, so a partial host compile is never reported as a decision about the wider subject.
-    /// `arm` names the expectation that cannot be realized over a manifest.
-    ManifestArmUnsupported { module_count: usize, arm: String },
-    /// A POSITIVE EMISSION CONTROL OVER THE MEASURE-ARMED SINGLE FOLD. That fold is armed for
-    /// measurement and renders NOTHING, so it has no emitted-file list and no module count to check:
-    /// a completed/emitted/module-count control over it could only be answered by rendering, which is
-    /// the hermetic fold's job. Refused by name rather than answered with the census's empty render,
-    /// which would make "emitted nothing" read as "emitted the expected nothing".
+    CompileRefused {
+        cause: String,
+    },
+    RetiredDiagnosticCensus,
+    MultiModuleTreeFileUnsupported {
+        read_from: String,
+    },
+    ManifestArmUnsupported {
+        module_count: usize,
+        arm: String,
+    },
     PositiveControlNotHermetic,
     /// THE PROJECTED DECLARATION THE CHECK NAMES DOES NOT EXIST in the compile's resolved registry.
     /// The named `(owner_module, declaration_name)` matched nothing, so there was no signature to
@@ -7633,8 +7379,7 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::FixtureFileUnreadable { .. } => "fixture_file_unreadable",
             FixtureCheckRefusal::ReadPathNotEmitted { .. } => "read_path_not_emitted",
             FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
-            FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
-            FixtureCheckRefusal::CensusPairNotRunnable { .. } => "census_pair_not_runnable",
+            FixtureCheckRefusal::RetiredDiagnosticCensus => "diagnostic_census_retired",
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
                 "multi_module_tree_file_unsupported"
             }
@@ -7655,9 +7400,7 @@ impl std::fmt::Display for FixtureCheckRefusal {
             }
             FixtureCheckRefusal::ManifestNotSingleModule { module_count } => write!(
                 f,
-                "the manifest names {module_count} modules and layer 1 of the fixture-row route \
-                 compiles single-module fixtures; the multi-module instruments are layer 2's \
-                 (diagnostic-census-fixtures-are-compiled-by-the-test-runner)"
+                "the single-source fixture requires one module, got {module_count}"
             ),
             FixtureCheckRefusal::EntryPathNotTheFixturePath {
                 entry,
@@ -7683,38 +7426,19 @@ impl std::fmt::Display for FixtureCheckRefusal {
             FixtureCheckRefusal::CompileRefused { cause } => {
                 write!(f, "the fixture compile refused: {cause}")
             }
-            FixtureCheckRefusal::CensusNotRunnable { cause } => write!(
-                f,
-                "the census could not be taken; the compile did not answer, so no histogram was \
-                 observed and none may be read as clean: {cause}"
-            ),
-            FixtureCheckRefusal::CensusPairNotRunnable { side, cause } => write!(
-                f,
-                "the census pair could not be decided: the '{side}' side's census could not be \
-                 taken, so there is no operand to relate the other to, and no equal-or-differing \
-                 verdict may be read from it: {cause}"
-            ),
+            FixtureCheckRefusal::RetiredDiagnosticCensus => {
+                f.write_str("the Rust fixture runner no longer evaluates diagnostic census expectations")
+            }
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
                 f,
-                "a module of a multi-module census manifest reads its bytes from the tree file \
-                 '{read_from}'; the multi-module census arm reads inline module bodies, so the \
-                 harness refuses rather than compile a manifest with an unread member"
+                "a hermetic fixture requires inline modules, but a module reads '{read_from}'"
             ),
-            FixtureCheckRefusal::ManifestArmUnsupported {
-                module_count,
-                arm,
-            } => write!(
+            FixtureCheckRefusal::ManifestArmUnsupported { module_count, arm } => write!(
                 f,
-                "a hermetic manifest of {module_count} module(s) asked for the '{arm}' arm, which \
-                 the host realization does not render (it lists emitted-file paths, not their \
-                 contents, and owns no render selection or second-source pair); the realized \
-                 hermetic arms are the census and the completed-emission control"
+                "a hermetic manifest of {module_count} module(s) cannot check '{arm}'"
             ),
-            FixtureCheckRefusal::PositiveControlNotHermetic => write!(
-                f,
-                "a completed/emitted/module-count positive control was asked of the measure-armed \
-                 single-source fold, which renders nothing and so reports no emitted files and no \
-                 module count; positive emission controls belong on a hermetic manifest"
+            FixtureCheckRefusal::PositiveControlNotHermetic => f.write_str(
+                "completed emission, module counts and resolved signatures require a hermetic fixture"
             ),
             FixtureCheckRefusal::ProjectionDeclarationAbsent {
                 owner_module,
@@ -10075,7 +9799,7 @@ fn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A { empt
             r#"module std.nat
 type Nat = Zero | Succ { prev: std.nat.Nat }
 type DecimalDigit = D0 | D1
-fn decimal_digit_value(d: DecimalDigit) -> Int { 0 }
+fn decimal_digit_value(d: DecimalDigit) -> v2.std.integer.Int { 0 }
 "#,
         ),
         (
@@ -13756,11 +13480,6 @@ fn normalize_repo_path(path: &str) -> String {
     path.strip_prefix("./").unwrap_or(path).replace('\\', "/")
 }
 
-fn span_file_matches(span_file: &str, target_norm: &str) -> bool {
-    let s = normalize_repo_path(span_file);
-    s == target_norm || s.ends_with(target_norm) || target_norm.ends_with(&s)
-}
-
 fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Value {
     v1_interpreter::list_value(items)
 }
@@ -13882,26 +13601,6 @@ pub(crate) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER: &str =
 
 const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
     "dag/test/claim/dag_compile_clean_shard_a_witness.dag";
-
-/// True when `name` is declared as a `data` item at `file_norm`, verified against the entry's
-/// own resolved import closure (`ctx.modules`) rather than by bare name — `item_registry` is
-/// flat-namespace-keyed (name only, no origin file), so a homonym declared in some unrelated
-/// file must not be mistaken for the diff-changed declaration. Because `ctx.modules` already
-/// contains only this entry's resolved import closure, a `file_norm` the entry does not import
-/// yields no match here regardless of name collisions elsewhere in the corpus.
-fn data_item_declared_in_file(
-    ctx: &v1_interpreter::InterpContext,
-    name: &str,
-    file_norm: &str,
-) -> bool {
-    ctx.modules.iter().any(|module| {
-        module.items.iter().any(|item| {
-            item_kind(item.clone()) == ItemKind::DataItem
-                && span_file_matches(&item.span.file, file_norm)
-                && authored_name_at(ctx.source_indices.clone(), item.clone()) == name
-        })
-    })
-}
 
 // SCAFFOLD: folds into a .dag execution witness when the discovery/diff seed plumbing
 // migrates off the v1 host layer (gunbc.design_argument::how_to_work dissolution trigger)
@@ -14149,7 +13848,7 @@ mod node_frontier_plumbing_controls {
             !base.is_empty(),
             "the live roster must parse to a non-empty population, else this control is vacuous"
         );
-        const ANCHOR: &str = "data frozen_path_deferrals: List<FrozenPathDeferral> = [";
+        const ANCHOR: &str = "data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [";
         let planted = content.replacen(
             ANCHOR,
             &format!(
