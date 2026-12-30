@@ -45,6 +45,20 @@ fn master_write_read_slave_byte(seven_bit_address: Int) -> Int? {
   if seven_bit_address < 0 || seven_bit_address > 127 { none } else { std.optional.Present { value: seven_bit_address * 2 } }
 }
 
+fn master_write_read_argv(bus: MasterWriteReadBus, seven_bit_address: Int, read_count: Int, sent: std.types.List<Int>) -> std.types.List<String>? {
+  match master_write_read_bus_byte(bus: bus) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: bus_byte } => match master_write_read_slave_byte(seven_bit_address: seven_bit_address) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: slave } => {
+        let request = concat([6, 82, bus_byte, slave, read_count], sent)
+        let words = flat_map(request, n => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: n) { std.optional.Absent => []  std.optional.Present { value: t } => [t] })
+        if count(words) == count(request) { std.optional.Present { value: concat(["ipmitool", "raw"], words) } } else { std.optional.Absent }
+      }
+    }
+  }
+}
+
 
 type MasterWriteReadCompletion
   = CompletionLostArbitration

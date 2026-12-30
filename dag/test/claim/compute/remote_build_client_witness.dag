@@ -688,7 +688,7 @@ fn w_stopped_waited(stop: gunbc.compute.remote_build_client.RemoteBuildWalkStop?
 }
 
 fn w_supplied_send(candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_client.RemoteBuildHostTry {
-  gunbc.compute.remote_build_client.RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostRefusedRequest { detail: "the supplied send answered without a network" }, delivery: std.optional.Present { value: gunbc.compute.remote_build_client.remote_build_direct_delivery(host: candidate.host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none, answer_by: none) } }
+  gunbc.compute.remote_build_client.RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostRefusedRequest { detail: "the supplied send answered without a network" }, delivery: std.optional.Present { value: gunbc.compute.remote_build_client.remote_build_direct_delivery(host: candidate.host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none, answer_by: none, setup: gunbc.compute.remote_build_wire.SetupStandingHolds) } }
 }
 
 fn w_drive_state() -> gunbc.compute.remote_build_client.RemoteBuildDriveState {
@@ -1335,7 +1335,7 @@ test fn no_refusal_but_a_moved_environment_is_sent_again() -> Bool {
 data w_first_cleanup_refusal: String = "rm: cannot remove '/var/lib/gunbc-compile/staging/first': Device or resource busy"
 
 fn w_driven_delivering(host: product.host_identity.HostIdentity, answer: gunbc.compute.remote_build.RemoteBuildHostAnswer, payload_bytes: Int, staging_cleanup: String?) -> gunbc.compute.remote_build_client.RemoteBuildDriven {
-  gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildAnswered { host: host, answer: answer }, passed: [], deliveries: [gunbc.compute.remote_build_client.remote_build_direct_delivery(host: host, commit: w_commit(), payload_bytes: payload_bytes, staging_cleanup: staging_cleanup, answer_by: none)], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() }
+  gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildAnswered { host: host, answer: answer }, passed: [], deliveries: [gunbc.compute.remote_build_client.remote_build_direct_delivery(host: host, commit: w_commit(), payload_bytes: payload_bytes, staging_cleanup: staging_cleanup, answer_by: none, setup: gunbc.compute.remote_build_wire.SetupStandingHolds)], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() }
 }
 
 fn w_retried_run(first_cleanup: String?) -> gunbc.compute.remote_build_client.RemoteBuildRun {
@@ -1399,14 +1399,14 @@ test fn the_leg_ceiling_the_client_waits_on_is_the_one_its_hosts_door_is_rendere
 }
 
 fn w_delivered(host: product.host_identity.HostIdentity, answer_by: std.types.EpochSecs?) -> gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
-  gunbc.compute.remote_build_client.remote_build_direct_delivery(host: host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none, answer_by: answer_by)
+  gunbc.compute.remote_build_client.remote_build_direct_delivery(host: host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none, answer_by: answer_by, setup: gunbc.compute.remote_build_wire.SetupStandingHolds)
 }
 
 test fn a_capacity_fallback_keeps_the_direct_leg_without_an_invented_interval() -> Bool {
   let direct = w_delivered(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer_by: std.optional.Present { value: 4000 })
   let initial = gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
     host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, commit: w_commit(),
-    payload_bytes: 12, staging_cleanup: none, answer_by: none,
+    payload_bytes: 12, staging_cleanup: none, answer_by: none, setup: gunbc.compute.remote_build_wire.SetupStandingHolds,
     interval: std.optional.Present { value: gunbc.compute.remote_build_client.DeliveryInterval {
       sent: 1000, observed: std.optional.Present { value: 1001 }, producer: "source",
     } },
@@ -1417,6 +1417,25 @@ test fn a_capacity_fallback_keeps_the_direct_leg_without_an_invented_interval() 
     && !fallback.contains("sent_epoch") && !fallback.contains("bundle_producer")
     && fallback.contains("payload_bytes") && fallback.contains(direct.host as String)
     && direct.answer_by == std.optional.Present { value: 4000 }
+}
+
+test fn a_parallel_delivery_receipt_carries_its_interval_beside_its_setup_standing() -> Bool {
+  let parallel = gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, commit: w_commit(),
+    payload_bytes: 12, staging_cleanup: none, answer_by: none, setup: gunbc.compute.remote_build_wire.SetupStandingUnreported,
+    interval: std.optional.Present { value: gunbc.compute.remote_build_client.DeliveryInterval {
+      sent: 1000, observed: std.optional.Present { value: 1001 }, producer: "source",
+    } },
+  }
+  let result = gunbc.compute.remote_build_client.remote_build_request_result_of_driven(
+    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath },
+    driven: gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildAnswered { host: parallel.host, answer: gunbc.compute.remote_build.HostServed { receipt: "{}" } }, passed: [], deliveries: [parallel], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() },
+  )
+  let cleaned = gunbc.compute.remote_build_client.delivery_cleanup_failure(result: result, error: "rm: cannot remove the staging")
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_request_result_json(x: cleaned))
+  receipt.contains("\"sent_epoch\": \"1000\"") && receipt.contains("\"bundle_producer\": \"source\"")
+    && receipt.contains("\"setup_standing\": \"unreported\"")
+    && receipt.contains("cannot remove the staging")
 }
 
 test fn a_reattach_after_an_accepted_leg_ends_at_that_legs_deadline_with_a_typed_bound() -> Bool {

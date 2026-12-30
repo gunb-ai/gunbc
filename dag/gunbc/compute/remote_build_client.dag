@@ -264,7 +264,7 @@ type RemoteBuildLeg
 
 type RemoteBuildCall
   = CallProbe { host: product.host_identity.HostIdentity, words: std.types.List<String> }
-  | CallSend { request: gunbc.compute.remote_build.RemoteBuildRequest, host: product.host_identity.HostIdentity, ceiling: std.measure.Second, deadline: RemoteBuildWaitDeadline? }
+  | CallSend { request: gunbc.compute.remote_build.RemoteBuildRequest, host: product.host_identity.HostIdentity, ceiling: std.measure.Second, deadline: RemoteBuildWaitDeadline?, setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding }
 
 type RemoteBuildCallAnswer {
   leg: RemoteBuildLeg
@@ -289,6 +289,7 @@ type RemoteBuildDeliveryRecord {
   payload_bytes: Int
   staging_cleanup: String?
   answer_by: std.types.EpochSecs?
+  setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding
 }
 
 fn remote_build_direct_delivery(
@@ -297,10 +298,11 @@ fn remote_build_direct_delivery(
   payload_bytes: Int,
   staging_cleanup: String?,
   answer_by: std.types.EpochSecs?,
+  setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding,
 ) -> RemoteBuildDeliveryRecord {
   RemoteBuildDeliveryRecord {
     interval: none, host: host, commit: commit, payload_bytes: payload_bytes,
-    staging_cleanup: staging_cleanup, answer_by: answer_by,
+    staging_cleanup: staging_cleanup, answer_by: answer_by, setup: setup,
   }
 }
 
@@ -345,18 +347,25 @@ fn remote_build_reattach_try_host(request: gunbc.compute.remote_build.RemoteBuil
 fn remote_build_reattach_probed(request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, bound: RemoteBuildWaitDeadline, surveyed: gunbc.compute.remote_build_placement.RemoteBuildSurveyed, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildReattachTry> {
   match surveyed {
     gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => v2.std.demand_walk.WalkDone { result: ReattachTried { tried: RemoteBuildHostTry { answer: attempt.answer, delivery: none } }, now: now }
-    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } =>
-      match now {
-        std.optional.Absent => v2.std.demand_walk.WalkDone { result: ReattachReadyUnclocked, now: now }
-        std.optional.Present { value: at } =>
-          if remote_build_resend_admitted(now: at, deadline: bound.at) {
-            v2.std.demand_walk.walk_then(
-              walk: remote_build_send_request(request: request, candidate: candidate, deadline: std.optional.optional_present(value: bound), now: now),
-              next: (tried, after) => v2.std.demand_walk.WalkDone { result: ReattachTried { tried: tried }, now: after },
-            )
-          } else {
-            v2.std.demand_walk.WalkDone { result: ReattachReadyWithoutResendTime { bound: bound }, now: now }
-          }
+    gunbc.compute.remote_build_placement.SurveyedReady { ready } =>
+      match gunbc.compute.remote_build_placement.remote_build_ready_setup_refusal(ready: ready) {
+        std.optional.Present { value: refused } => v2.std.demand_walk.WalkDone { result: ReattachTried { tried: RemoteBuildHostTry { answer: refused, delivery: none } }, now: now }
+        std.optional.Absent => remote_build_reattach_ready(request: request, candidate: candidate, bound: bound, setup: ready.setup, now: now)
+      }
+  }
+}
+
+fn remote_build_reattach_ready(request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, bound: RemoteBuildWaitDeadline, setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildReattachTry> {
+  match now {
+    std.optional.Absent => v2.std.demand_walk.WalkDone { result: ReattachReadyUnclocked, now: now }
+    std.optional.Present { value: at } =>
+      if remote_build_resend_admitted(now: at, deadline: bound.at) {
+        v2.std.demand_walk.walk_then(
+          walk: remote_build_send_request(request: request, candidate: candidate, deadline: std.optional.optional_present(value: bound), setup: setup, now: now),
+          next: (tried, after) => v2.std.demand_walk.WalkDone { result: ReattachTried { tried: tried }, now: after },
+        )
+      } else {
+        v2.std.demand_walk.WalkDone { result: ReattachReadyWithoutResendTime { bound: bound }, now: now }
       }
   }
 }
@@ -373,10 +382,10 @@ fn remote_build_probe_admitted(now: std.types.EpochSecs, deadline: std.types.Epo
   now + (remote_build_reattach_probe_seconds() as Int) <= deadline
 }
 
-fn remote_build_send_request(request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildHostTry> {
+fn remote_build_send_request(request: gunbc.compute.remote_build.RemoteBuildRequest, candidate: gunbc.compute.remote_build.RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?, setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildHostTry> {
   match remote_build_host_leg_ceiling(host: candidate.host) {
     HostLegCeilingRefused { reason } => v2.std.demand_walk.WalkDone { result: RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostRouteDoesNotServe { detail: remote_build_leg_ceiling_refusal(host: candidate.host, reason: reason) }, delivery: none }, now: now }
-    HostLegCeilingDerived { ceiling } => v2.std.demand_walk.WalkCalls { call: CallSend { request: request, host: candidate.host, ceiling: ceiling, deadline: deadline }, resume: (answer, at) =>
+    HostLegCeilingDerived { ceiling } => v2.std.demand_walk.WalkCalls { call: CallSend { request: request, host: candidate.host, ceiling: ceiling, deadline: deadline, setup: setup }, resume: (answer, at) =>
       v2.std.demand_walk.WalkDone { result: RemoteBuildHostTry { answer: remote_build_sent_answer(host: candidate.host, snapshot: request.snapshot.parentless, leg: answer.leg), delivery: answer.delivery }, now: at } }
   }
 }
@@ -395,7 +404,7 @@ fn remote_build_send_words(request: gunbc.compute.remote_build.RemoteBuildReques
 fn remote_build_call_performed(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, call: RemoteBuildCall) -> RemoteBuildCallAnswer {
   match call {
     CallProbe { host, words } => RemoteBuildCallAnswer { leg: remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: host, words: words, payload: none), delivery: none }
-    CallSend { request, host, ceiling, deadline } =>
+    CallSend { request, host, ceiling, deadline, setup } =>
       match remote_build_leg_source(worktree: worktree, request: request) {
         LegSourceRefused { detail } => RemoteBuildCallAnswer { leg: RemoteBuildLegNotSent { detail: detail }, delivery: none }
         LegSourceReady { commit, payload } => {
@@ -405,7 +414,7 @@ fn remote_build_call_performed(context: gunbc.fleet.fleet_known_hosts_anchor.Fle
           let cleanup = remote_build_release_payload(dir: payload.dir)
           RemoteBuildCallAnswer {
             leg: leg,
-            delivery: std.optional.Present { value: remote_build_direct_delivery(host: host, commit: commit, payload_bytes: payload.size, staging_cleanup: cleanup, answer_by: answer_by) },
+            delivery: std.optional.Present { value: remote_build_direct_delivery(host: host, commit: commit, payload_bytes: payload.size, staging_cleanup: cleanup, answer_by: answer_by, setup: setup) },
           }
         }
       }
@@ -721,7 +730,10 @@ fn remote_build_finish_walk(request: gunbc.compute.remote_build.RemoteBuildReque
         gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer: _ } => ended
         gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => ended
         gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => v2.std.demand_walk.walk_then(
-          walk: remote_build_walk_round(state: state, candidate: candidate, deadline: deadline, now: now, send: c => remote_build_send_request(request: request, candidate: c, deadline: deadline, now: now)),
+          walk: remote_build_walk_round(state: state, candidate: candidate, deadline: deadline, now: now, send: c => match gunbc.compute.remote_build_placement.remote_build_placed_setup(placement: placement, host: c.host) {
+            std.optional.Present { value: setup } => remote_build_send_request(request: request, candidate: c, deadline: deadline, setup: setup, now: now)
+            std.optional.Absent => v2.std.demand_walk.WalkDone { result: RemoteBuildHostTry { answer: gunbc.compute.remote_build.HostCannotServe { detail: gunbc.compute.remote_build_placement.remote_build_placed_setup_unread }, delivery: none }, now: now }
+          }),
           next: (after, at) => remote_build_finish_walk(request: request, placement: placement, state: after, deadline: deadline, now: at),
         )
       }
@@ -1475,6 +1487,7 @@ fn remote_build_answer_word(a: gunbc.compute.remote_build.RemoteBuildHostAnswer)
     gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => "work-in-flight"
     gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => "capacity-full"
     gunbc.compute.remote_build.HostCannotServe { detail: _ } => "cannot-serve"
+    gunbc.compute.remote_build.HostSetupCheckFails { findings: _ } => "setup-check-fails"
     gunbc.compute.remote_build.HostUnreachable { detail: _ } => "unreachable"
     gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => "probe-unanswered"
     gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => "request-refused"
@@ -1495,6 +1508,7 @@ fn remote_build_answer_text(a: gunbc.compute.remote_build.RemoteBuildHostAnswer)
     gunbc.compute.remote_build.HostWorkInFlight { receipt } => receipt
     gunbc.compute.remote_build.HostCapacityFull { detail, retry: _ } => detail
     gunbc.compute.remote_build.HostCannotServe { detail } => detail
+    gunbc.compute.remote_build.HostSetupCheckFails { findings } => gunbc.compute.remote_build_wire.remote_build_setup_findings_text(findings: findings)
     gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail } => detail
     gunbc.compute.remote_build.HostRouteDoesNotServe { detail } => detail
     gunbc.compute.remote_build.HostNameUnresolved { name: _, detail } => detail
@@ -1540,6 +1554,7 @@ fn remote_build_attempt_json(a: gunbc.compute.remote_build.RemoteBuildAttempt) -
     }
     gunbc.compute.remote_build.HostCapacityFull { retry, detail: _ } => concat(base, [extdeps.languages.json.emit.json_kv(key: "retry", value: extdeps.languages.json.emit.json_string(s: remote_build_retry_hint_word(h: retry)))])
     gunbc.compute.remote_build.HostNameUnresolved { name, detail: _ } => concat(base, [extdeps.languages.json.emit.json_kv(key: "unresolved_name", value: extdeps.languages.json.emit.json_string(s: name))])
+    gunbc.compute.remote_build.HostSetupCheckFails { findings } => concat(base, [extdeps.languages.json.emit.json_kv(key: "failing_findings", value: extdeps.languages.json.emit.json_array(elements: findings |> map(f => extdeps.languages.json.emit.json_string(s: f.subject as String))))])
     _ => base
   }
   extdeps.languages.json.emit.json_object(members: members)
@@ -1664,6 +1679,7 @@ fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> extdeps.languages
     extdeps.languages.json.emit.json_kv(key: "delivery", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String)),
     extdeps.languages.json.emit.json_kv(key: "staging_cleanup", value: extdeps.languages.json.emit.json_string(s: match d.staging_cleanup { std.optional.Absent => ""  std.optional.Present { value: detail } => detail })),
     extdeps.languages.json.emit.json_kv(key: "payload_bytes", value: extdeps.languages.json.emit.json_string(s: to_string(value: d.payload_bytes))),
+    extdeps.languages.json.emit.json_kv(key: "setup_standing", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: d.setup))),
   ]))
 }
 
@@ -2780,13 +2796,13 @@ fn delivery_start(run: DeliveryRun, payload: RemoteBuildPayload, call: RemoteBui
   let stem = join([payload.dir as String, "/leg-", std.nat.nat_to_decimal_string(value: ordinal)], "")
   match call {
     CallProbe { host, words } => delivery_spawn(run: run, stem: stem, host: host, kind: remote_build_probe_leg_kind(), words: words, input: delivery_empty_input as std.types.FilePath, delivery: none)
-    CallSend { request, host, ceiling, deadline } => {
+    CallSend { request, host, ceiling, deadline, setup } => {
       let answer_by = remote_build_answer_by(ceiling: ceiling, sent_at: now)
       delivery_spawn(
         run: run, stem: stem, host: host, words: remote_build_send_words(request: request, payload: payload), input: payload.path,
         kind: remote_build_request_leg_kind(deadline: deadline, now: now, answer_by: answer_by),
         delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
-          host: host, commit: request.snapshot.parentless, payload_bytes: payload.size, staging_cleanup: none, answer_by: answer_by,
+          host: host, commit: request.snapshot.parentless, payload_bytes: payload.size, staging_cleanup: none, answer_by: answer_by, setup: setup,
           interval: match now { std.optional.Absent => none  std.optional.Present { value: sent } => std.optional.Present { value: DeliveryInterval { sent: sent, observed: none, producer: request.source.id as String } } },
         } },
       )
@@ -2798,7 +2814,7 @@ fn delivery_observed(delivery: RemoteBuildDeliveryRecord?, now: std.types.EpochS
   match delivery {
     std.optional.Absent => none
     std.optional.Present { value: d } => std.optional.Present { value: RemoteBuildDeliveryRecord {
-      host: d.host, commit: d.commit, payload_bytes: d.payload_bytes, staging_cleanup: d.staging_cleanup, answer_by: d.answer_by,
+      host: d.host, commit: d.commit, payload_bytes: d.payload_bytes, staging_cleanup: d.staging_cleanup, answer_by: d.answer_by, setup: d.setup,
       interval: match d.interval { std.optional.Absent => none  std.optional.Present { value: i } => std.optional.Present { value: DeliveryInterval { sent: i.sent, observed: now, producer: i.producer } } },
     } }
   }
@@ -2825,10 +2841,18 @@ fn delivery_poll(child: DeliveryChild, now: std.types.EpochSecs?) -> RemoteBuild
   }
 }
 
+fn delivery_job_placement(placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+  gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+    order: concat([candidate], placement.order |> filter(c => c.host != candidate.host)),
+    set_aside: placement.set_aside,
+    ready: placement.ready,
+  }
+}
+
 fn delivery_placement(placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, busy: std.types.List<product.host_identity.HostIdentity>) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder? {
   match placement.order |> filter(c => !any(busy, h => h == c.host)) |> first {
     std.optional.Absent => none
-    std.optional.Present { value: free } => std.optional.Present { value: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: concat([free], placement.order |> filter(c => c.host != free.host)), set_aside: placement.set_aside } }
+    std.optional.Present { value: free } => std.optional.Present { value: delivery_job_placement(placement: placement, candidate: free) }
   }
 }
 
@@ -2907,7 +2931,7 @@ fn delivery_cleanup_failure(result: RemoteBuildRequestResult, error: String) -> 
       std.optional.Absent => d
       std.optional.Present { value: _ } => RemoteBuildDeliveryRecord {
         host: d.host, commit: d.commit, payload_bytes: d.payload_bytes, answer_by: d.answer_by,
-        staging_cleanup: std.optional.Present { value: error }, interval: d.interval,
+        staging_cleanup: std.optional.Present { value: error }, interval: d.interval, setup: d.setup,
       }
     }),
   }
