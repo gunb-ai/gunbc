@@ -64,6 +64,14 @@ fn d_field_int() -> std.process.ProcessExit { field_door(tag: "field_int", src: 
 
 fn d_field_bool() -> std.process.ProcessExit { field_door(tag: "field_bool", src: fr_src_bool) }
 
+data plain_src: String = "module p\n\nfn zqx_f(a: Int) -> Int {\n  a\n}\n"
+
+data variant_src: String = "module p\n\ntype Box\n  = One { n: Int }\n  | Two\n\nfn zqx_f(b: Box) -> Int {\n  match b {\n    One { n: v } => v\n    Two => 0\n  }\n}\n"
+
+fn d_plain() -> std.process.ProcessExit { field_door(tag: "plain", src: plain_src) }
+
+fn d_variant() -> std.process.ProcessExit { field_door(tag: "variant", src: variant_src) }
+
 fn d_field_keys() -> std.process.ProcessExit {
   let primary = v2.test.claim.execution.emit_host_field_access_equals_eval.emit_field_eval_producer_program()
   let alt = v2.extdeps.languages.dag.dag_field_access_declared_inhabitants_root()
