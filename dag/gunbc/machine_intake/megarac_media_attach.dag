@@ -1001,7 +1001,7 @@ type ShareCycleWait
   | ShareCycleWaitNotPresented { reason: std.types.NonEmptyStr, configurations: String }
 
 fn megarac_cycle_looks_exhausted_text() -> std.types.NonEmptyStr {
-  join(["no configurations look presented the image this step started, within ", to_string(gunbc.machine_intake.megarac_media_attach.megarac_readiness_max_looks()), " looks after its start"], "") as std.types.NonEmptyStr
+  join(["no configurations look presented the image this step asked the controller to start, within ", to_string(gunbc.machine_intake.megarac_media_attach.megarac_readiness_max_looks()), " looks after that request"], "") as std.types.NonEmptyStr
 }
 
 fn megarac_await_cycle_presented(
@@ -1340,20 +1340,21 @@ fn megarac_enumerate_then_attach(
   return match extdeps.clock.clock_unix_millis_read() {
     extdeps.clock.ClockUnixMillisRefused { detail: _ } => gunbc.machine_intake.megarac_media_attach.MegaRacRefreshClockUnreadable { detach: detach }
     extdeps.clock.ClockUnixMillisObserved { millis: requested_at } =>
-      match megarac_await_enumeration(
-        bmc_host: bmc_host,
-        cookie_jar: cookie_jar,
-        csrf_header_file: csrf_header_file,
+      match gunbc.machine_intake.megarac_media_attach.megarac_enumeration_outcome_decision(
+        enumeration: gunbc.machine_intake.megarac_media_attach.megarac_await_enumeration(
+          bmc_host: bmc_host,
+          cookie_jar: cookie_jar,
+          csrf_header_file: csrf_header_file,
+          image_name: image_name,
+          window: (gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow { requested_at: requested_at, budget: gunbc.machine_intake.megarac_media_attach.megarac_refresh_enumeration_budget_ms() }),
+          observations: [],
+          remaining: gunbc.machine_intake.megarac_media_attach.megarac_refresh_enumeration_ticks(),
+        ),
         image_name: image_name,
-        window: (gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow { requested_at: requested_at, budget: megarac_refresh_enumeration_budget_ms() }),
-        observations: [],
-        remaining: megarac_refresh_enumeration_ticks(),
+        detach: detach,
       ) {
-        gunbc.machine_intake.megarac_media_attach.EnumerationClockUnreadable { detail: _ } => gunbc.machine_intake.megarac_media_attach.MegaRacRefreshClockUnreadable { detach: detach }
-        gunbc.machine_intake.megarac_media_attach.EnumerationUnparseable => gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: detach }
-        EnumerationAmbiguous { image_indices: ids } => MegaRacOfferedAmbiguouslyAfterDetach { image_name: image_name, image_indices: ids, detach: detach }
-        NotEnumeratedAfterRefresh { standing: st, offered: names } => MegaRacNotEnumeratedAfterRefresh { image_name: image_name, detach: detach, standing: st, offered: names }
-        EnumeratedAfterRefresh { image_index: idx } =>
+        gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStop { outcome: o } => o
+        gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStart { image_index: idx } =>
           megarac_start_then_readiness(
             bmc_host: bmc_host,
             cookie_jar: cookie_jar,
@@ -1365,6 +1366,24 @@ fn megarac_enumerate_then_attach(
             cd_before: cd_before,
           )
       }
+  }
+}
+
+type EnumerateThenAttachDecision
+  = EnumerateThenAttachStop { outcome: MegaRacAttachOutcome }
+  | EnumerateThenAttachStart { image_index: String }
+
+fn megarac_enumeration_outcome_decision(
+  enumeration: gunbc.machine_intake.megarac_media_attach.EnumerationAfterRefresh,
+  image_name: std.types.NonEmptyStr,
+  detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence,
+) -> gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachDecision {
+  return match enumeration {
+    gunbc.machine_intake.megarac_media_attach.EnumerationClockUnreadable => gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStop { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacRefreshClockUnreadable { detach: detach } }
+    gunbc.machine_intake.megarac_media_attach.EnumerationUnparseable => gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStop { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: detach } }
+    gunbc.machine_intake.megarac_media_attach.EnumerationAmbiguous { image_indices: ids } => gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStop { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacOfferedAmbiguouslyAfterDetach { image_name: image_name, image_indices: ids, detach: detach } }
+    gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names } => gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStop { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: image_name, detach: detach, standing: st, offered: names } }
+    gunbc.machine_intake.megarac_media_attach.EnumeratedAfterRefresh { image_index: idx } => gunbc.machine_intake.megarac_media_attach.EnumerateThenAttachStart { image_index: idx }
   }
 }
 
@@ -1415,7 +1434,24 @@ type EnumerationAfterRefresh
   | NotEnumeratedAfterRefresh { standing: gunbc.machine_intake.mount_establishment.RemoteMediaMountStanding, offered: std.types.List<String> }
   | EnumerationUnparseable
   | EnumerationAmbiguous { image_indices: std.types.List<String> }
-  | EnumerationClockUnreadable { detail: String }
+  | EnumerationClockUnreadable
+
+fn megarac_listing_reading_step(
+  body: String,
+  reading: gunbc.machine_intake.megarac_media_attach.ImagesListingReading,
+  now: std.types.EpochMs,
+  window: gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow,
+  observations: std.types.List<gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation>,
+  remaining: Int,
+) -> gunbc.machine_intake.megarac_media_attach.ListedEnumerationStep {
+  return match reading {
+    gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.ListedEnumerationDone { result: gunbc.machine_intake.megarac_media_attach.EnumerationUnparseable }
+    gunbc.machine_intake.megarac_media_attach.ImagesListingOffersAmbiguously { image_indices: ids } => gunbc.machine_intake.megarac_media_attach.ListedEnumerationDone { result: gunbc.machine_intake.megarac_media_attach.EnumerationAmbiguous { image_indices: ids } }
+    gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
+    gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
+    gunbc.machine_intake.megarac_media_attach.ImagesListingOffers { image_index: _ } => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
+  }
+}
 
 fn megarac_await_enumeration(
   bmc_host: std.types.NonEmptyStr,
@@ -1435,15 +1471,9 @@ fn megarac_await_enumeration(
   )
   let reading = if images.success { images_listing_reading(body: images.body, image_name: image_name) } else { ImagesListingLacks }
   match extdeps.clock.clock_unix_millis_read() {
-    extdeps.clock.ClockUnixMillisRefused { detail: d } => EnumerationClockUnreadable { detail: d }
+    extdeps.clock.ClockUnixMillisRefused { detail: _ } => gunbc.machine_intake.megarac_media_attach.EnumerationClockUnreadable
     extdeps.clock.ClockUnixMillisObserved { millis: now } => {
-      let step = match reading {
-        gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.ListedEnumerationDone { result: gunbc.machine_intake.megarac_media_attach.EnumerationUnparseable }
-        ImagesListingOffersAmbiguously { image_indices: ids } => ListedEnumerationDone { result: EnumerationAmbiguous { image_indices: ids } }
-        ImagesListingEmpty => megarac_listed_enumeration_step(body: images.body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
-        ImagesListingLacks => megarac_listed_enumeration_step(body: images.body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
-        ImagesListingOffers { image_index: _ } => megarac_listed_enumeration_step(body: images.body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
-      }
+      let step = gunbc.machine_intake.megarac_media_attach.megarac_listing_reading_step(body: images.body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
       match step {
         ListedEnumerationDone { result: r } => r
         ListedEnumerationLookAgain { observations: seen } => {

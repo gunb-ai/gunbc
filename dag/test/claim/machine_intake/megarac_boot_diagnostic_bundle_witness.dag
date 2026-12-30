@@ -642,7 +642,7 @@ test fn a_later_page_disagreeing_on_the_count_refuses_the_collection() -> Bool {
     page(links: [link_a as String], total: (std.optional.Present { value: 2 }), next: (std.optional.Present { value: "/redfish/v1/Systems/Self/Memory?$skip=1" })),
     page(links: [link_b as String], total: (std.optional.Present { value: 3 }), next: none),
   ], member_bound: 40, collection: "the memory collection") {
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "a page of the memory collection reports another member count than the first page"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "a page of the memory collection does not repeat the first page's member count"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
 }
@@ -1416,7 +1416,7 @@ test fn a_stop_never_issued_says_it_was_not_issued() -> Bool {
     general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: false, body: "not read: no stop was sent", observed_at: none },
   }
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d)
-    == "no stop was issued: NOT ISSUED: no stop-media body could name the device, so no stop was sent; the configurations read-back was not made; the cd_error_code was not read: UNREAD (no cd_error_code read was attempted); the general settings were not read: UNANSWERED at clock-unreadable"
+    == "no stop was issued: no stop-media body could name the device, so no stop was sent; so nothing was read back"
 }
 
 test fn a_stop_answered_with_an_http_error_whose_clear_read_back_establishes_the_stop() -> Bool {
@@ -1781,13 +1781,11 @@ test fn a_valid_json_listing_of_the_wrong_shape_is_rejected_by_the_production_st
 }
 
 test fn an_image_offered_twice_is_counted_not_named_by_index() -> Bool {
-  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_step_outcome(success: true, body: "[{\"image_name\":\"gunbc-mtcollins1-census.iso\",\"image_index\":2},{\"image_name\":\"gunbc-mtcollins1-census.iso\",\"image_index\":5}]") {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_step_outcome(success: true, body: "[{\"image_name\":\"gunbc-mtcollins1-census.iso\",\"image_index\":11},{\"image_name\":\"gunbc-mtcollins1-census.iso\",\"image_index\":13}]") {
     std.optional.Present { value: o } =>
       (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: o) {
         std.optional.Present { value: w } =>
-          std.algebra.string_contains(s: w, pattern: "2 image_index values are listed for it")
-            && !std.algebra.string_contains(s: w, pattern: "image_index 2")
-            && !std.algebra.string_contains(s: w, pattern: ", 5")
+          w == "the controller offers 'gunbc-mtcollins1-census.iso' more than once (2 image_index values are listed for it), so which file would be attached is the controller's enumeration order; nothing was written"
         std.optional.Absent => false
       })
     std.optional.Absent => false
@@ -1818,7 +1816,7 @@ test fn an_undecodable_chassis_maps_to_an_unread_with_a_fixed_sentence() -> Bool
 
 test fn the_secret_file_sentence_says_an_opened_session_and_no_media_request() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered) {
-    std.optional.Present { value: r } => r == "the CSRF header file could not be staged after the session opened, so no media request was sent; the session was not closed"
+    std.optional.Present { value: r } => r == "the CSRF header file could not be staged after the login answer, so neither a media request nor a session close was sent"
     std.optional.Absent => false
   }
 }
@@ -1836,4 +1834,43 @@ test fn an_unmade_read_back_leaves_the_stop_unestablished_saying_no_stop_was_iss
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: r } => r == "no stop was issued, so no configurations read-back was made and the detach is not established"
     _ => false
   }
+}
+test fn the_refused_before_snapshot_speaks_one_sentence_in_all_four_places() -> Bool {
+  let before = gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: "MARKER-garbage before snapshot", at: "2026-12-30T09:10:00Z" }
+  let after = gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: "0002|12/27/2026|09:11:00|System Boot Initiated BIOS|Initiated by power up|Asserted", at: "2026-12-30T09:11:00Z" }
+  let delta = gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_reading(before: before, after: after)
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_text(delta: delta) == "delta: REFUSED: the snapshot taken before the run does not decode (both raw snapshots below)"
+    && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_coverage(delta: delta) { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: c } => c == "the SEL before record could not be decoded"  _ => false })
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_evidence(delta: delta) == gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_hardware_anomalies(delta: delta) == []
+    && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_text(delta: delta), pattern: "MARKER")
+}
+
+test fn an_undecodable_after_snapshot_says_it_does_not_decode() -> Bool {
+  let before = gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: "0001|12/27/2026|09:10:00|System Boot Initiated BIOS|Initiated by power up|Asserted", at: "2026-12-30T09:10:00Z" }
+  let after = gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: "MARKER-0002|12/27/2026|09:11:00|System Boot Initiated BIOS|Initiated by power up|Asserted", at: "2026-12-30T09:11:00Z" }
+  let delta = gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_reading(before: before, after: after)
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_text(delta: delta) == "delta: REFUSED: the snapshot taken after the run does not decode (both raw snapshots below)"
+    && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_coverage(delta: delta) { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: c } => c == "the SEL after record could not be decoded"  _ => false })
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_evidence(delta: delta) == gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_hardware_anomalies(delta: delta) == []
+    && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_text(delta: delta), pattern: "MARKER")
+}
+
+test fn the_after_snapshot_that_stops_continuing_the_before_one_says_so() -> Bool {
+  let before = gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: "0001|12/27/2026|09:10:00|System Boot Initiated BIOS|Initiated by power up|Asserted", at: "2026-12-30T09:10:00Z" }
+  let after = gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: "0002|12/27/2026|09:11:00|MARKER-event of another snapshot|Initiated by power up|Asserted", at: "2026-12-30T09:11:00Z" }
+  let delta = gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_reading(before: before, after: after)
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_text(delta: delta) == "delta: REFUSED: the snapshot taken after the run does not continue the one taken before (both raw snapshots below)"
+    && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_coverage(delta: delta) { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: c } => c == "the SEL after record does not continue the before record"  _ => false })
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_evidence(delta: delta) == gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_hardware_anomalies(delta: delta) == []
+    && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.sel_delta_text(delta: delta), pattern: "MARKER")
+}
+
+test fn the_secret_file_refusals_say_entered_and_cleanup_in_our_words() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileNotEntered)
+    == "our own secret file could not be entered"
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileResidueRemains)
+    == "our own secret file could not be entered, and it or its directory could not be removed, so cleanup is needed"
 }
