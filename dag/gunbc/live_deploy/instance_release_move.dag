@@ -2816,10 +2816,10 @@ fn instance_move_rehearsal_ports(row: gunbc.live_deploy.desired.DesiredDeploymen
   }
 }
 
-fn instance_move_startup_before(startup: std.process.ProcessExit, then: std.process.ProcessExit) -> std.process.ProcessExit {
+fn instance_move_startup_before(startup: std.process.ProcessExit, next: std.process.ProcessExit) -> std.process.ProcessExit {
   match startup {
     std.process.ExitFailure { code: _, reason } => std.process.exit_failure(reason: concat("the startup rehearsal of the placed release refused: ", reason))
-    std.process.ExitSuccess => then
+    std.process.ExitSuccess => next
   }
 }
 
@@ -2827,9 +2827,9 @@ fn instance_move_rehearsal_outcome(verdict: std.process.ProcessExit, startup: st
   if !reported { std.process.exit_failure(reason: concat("the rehearsal report could not be written under ", output)) }
   else { match verdict {
     std.process.ExitFailure { code, reason } =>
-      if code == instance_move_preconditions_owed_exit { instance_move_startup_before(startup: startup, then: std.process.ExitFailure { code: code, reason: reason }) }
+      if code == instance_move_preconditions_owed_exit { instance_move_startup_before(startup: startup, next: std.process.ExitFailure { code: code, reason: reason }) }
       else { std.process.ExitFailure { code: code, reason: reason } }
-    std.process.ExitSuccess => instance_move_startup_before(startup: startup, then: std.process.ExitSuccess)
+    std.process.ExitSuccess => instance_move_startup_before(startup: startup, next: std.process.ExitSuccess)
   } }
 }
 

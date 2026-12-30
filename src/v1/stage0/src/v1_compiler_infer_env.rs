@@ -4179,6 +4179,21 @@ pub struct SettledType {
     pub args: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
 }
 
+pub fn declaration_named_where_authored(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> Option<Rc<DeclarationRef>> {
+    match v1_rt::map_get(&env.symbol_index.file_modules.clone(), n.span.file.clone()) {
+        Some(authoring) => declaration_named_in_module(
+            crate::v1_std_core::authored_name_at(source_indices, n.clone()),
+            authoring.clone(),
+            env.clone(),
+        ),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn settled_type(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -4197,13 +4212,10 @@ pub fn settled_type(
             }
         };
         let reading = match (*read.clone()).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => match v1_rt::map_get(&env.symbol_index.file_modules.clone(), n.span.file.clone()) {
-    Some(authoring) => match declaration_named_in_module(crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()), authoring.clone(), env.clone()) {
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => match declaration_named_where_authored(n.clone(), source_indices.clone(), env.clone()) {
     Some(d) => Rc::new(TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration {
     declaration: d.clone(),
 }),
-    std::option::Option::None => read.clone(),
-},
     std::option::Option::None => read.clone(),
 },
     _ => read.clone(),
