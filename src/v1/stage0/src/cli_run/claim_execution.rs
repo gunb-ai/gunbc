@@ -106,14 +106,7 @@ pub(crate) fn preemption_reachability_label(reach: &v1_interpreter::OpaqueHostCa
     }
 }
 
-pub fn run_claim_measured(
-    ctx: &v1_interpreter::InterpContext,
-    function: &str,
-) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
-    run_claim_measured_at(ctx, function, function)
-}
-
-pub(super) fn run_claim_measured_at(
+pub(crate) fn run_claim_measured_at(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
     designation: &str,

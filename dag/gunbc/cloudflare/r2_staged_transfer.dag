@@ -21,19 +21,19 @@ fn classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation) -> S
   let code = s3_stdout_line(stdout: observation.stdout, index: 0)
   if code == "000" {
     S3NotAnswered {
-      cause: concat("no HTTP status was received from the store: ", std.algebra.trim(s: observation.stderr)) as std.types.NonEmptyStr,
+      cause: concat("no HTTP status was received from the store: ", extdeps.tools.curl.curl_exit_outcome_name(outcome: extdeps.tools.curl.curl_exit_outcome(code: observation.exit_code))) as std.types.NonEmptyStr,
     }
   } else {
     match parse_int(s: code) {
       std.optional.Absent =>
         S3NotAnswered {
-          cause: join(["the transport printed no HTTP status (exit ", to_string(observation.exit_code), "): ", std.algebra.trim(s: observation.stderr)], "") as std.types.NonEmptyStr,
+          cause: join(["the transport printed no HTTP status (exit ", to_string(observation.exit_code), ")"], "") as std.types.NonEmptyStr,
         }
       std.optional.Present { value: n } =>
         match std.types.http_status_of(n: n) {
           std.optional.Absent =>
             S3NotAnswered {
-              cause: join(["the transport printed a status outside HTTP's range: ", code], "") as std.types.NonEmptyStr,
+              cause: "the transport printed a status outside HTTP's range" as std.types.NonEmptyStr,
             }
           std.optional.Present { value: status } => S3Answered { status: status, tag: s3_entity_tag_of(stdout: observation.stdout) }
         }
@@ -61,7 +61,7 @@ fn r2_put_verdict_needs_readback(verdict: R2PutVerdict) -> Bool {
        }
 }
 
-fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, answer: S3TransferAnswer, stderr: String) -> R2PutVerdict {
+fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, answer: S3TransferAnswer) -> R2PutVerdict {
   match answer {
     S3NotAnswered { cause: cause } =>
       std.delivery.uncertain(cause: concat("the PUT may have committed, no verdict was received; reconcile by fetching the key: ", cause as String) as std.types.NonEmptyStr)
@@ -75,9 +75,9 @@ fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, a
           extdeps.object_storage.PutUnconditional => std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" as std.types.NonEmptyStr })
         }
       } else if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
-        std.delivery.uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr)
+        std.delivery.uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit"], "") as std.types.NonEmptyStr)
       } else {
-        std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr })
+        std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status)], "") as std.types.NonEmptyStr })
       }
   }
 }
@@ -88,7 +88,7 @@ type R2FetchVerdict
   | R2FetchRefused { cause: std.types.NonEmptyStr }
   | R2FetchUnanswered { cause: std.types.NonEmptyStr }
 
-fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptyStr, stderr: String) -> R2FetchVerdict {
+fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptyStr) -> R2FetchVerdict {
   match answer {
     S3NotAnswered { cause: cause } => R2FetchUnanswered { cause: cause }
     S3Answered { status: status, tag: tag } =>
@@ -98,7 +98,7 @@ fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptySt
         R2FetchAbsent
       } else {
         R2FetchRefused {
-          cause: join(["the store refused the GET with ", to_string(status), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr,
+          cause: join(["the store refused the GET with ", to_string(status)], "") as std.types.NonEmptyStr,
         }
       }
   }
@@ -121,7 +121,11 @@ type R2Put {
   credential: WriteCredentialCustody
 }
 
-data credential_residue_cause: std.types.NonEmptyStr = "the write credential's private directory could not be removed; credential material may remain and requires cleanup"
+data credential_residue_cause: std.types.NonEmptyStr = "the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup"
+
+data read_credential_residue_cause: std.types.NonEmptyStr = "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
+
+data read_credential_left_get_cause: std.types.NonEmptyStr = "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
 
 type R2TransportStanding
   = R2TransportPresent
@@ -168,7 +172,7 @@ fn r2_put_staged_file(target: R2TransferTarget, local_path: std.types.FilePath, 
           )
           let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
           R2Put {
-            verdict: classify_r2_put(precondition: target.precondition, answer: classify_s3_transfer(observation: observed), stderr: observed.stderr),
+            verdict: gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: target.precondition, answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: observed)),
             credential: if shredded { WriteCredentialShredded } else { WriteCredentialResidueRemains { cause: credential_residue_cause } },
           }
         }
@@ -187,9 +191,14 @@ type R2StagingCustody
   = R2StagingNotCreated
   | R2StagingRemoved
   | R2StagingResidue { path: std.types.NonEmptyStr }
+  | R2ReadCredentialLeft { staging: std.types.NonEmptyStr? }
 
 fn r2_release_staging(dir: std.types.NonEmptyStr) -> R2StagingCustody {
   if extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success { R2StagingRemoved } else { R2StagingResidue { path: dir } }
+}
+
+fn r2_read_credential_left_failure(cause: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
+  gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: match released { gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => std.optional.Present { value: p }  gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => std.optional.Absent  gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => std.optional.Absent  gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: s } => s } } }
 }
 
 type R2Fetch
@@ -198,6 +207,26 @@ type R2Fetch
   | R2FetchStoreRefused { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
   | R2FetchTransportUnanswered { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
   | R2FetchLocalFailure { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
+
+fn r2_fetch_of_netrc_refusal(cause: std.types.NonEmptyStr, residue_remains: Bool, released: R2StagingCustody) -> R2Fetch {
+  if residue_remains {
+    gunbc.cloudflare.r2_staged_transfer.r2_read_credential_left_failure(cause: cause, released: released)
+  } else {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: released }
+  }
+}
+
+fn r2_fetch_staging_remains(shredded: Bool, verdict: R2FetchVerdict) -> Bool {
+  shredded && gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: verdict)
+}
+
+fn r2_fetch_settled(shredded: Bool, verdict: R2FetchVerdict, staging_dir: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
+  if !shredded {
+    gunbc.cloudflare.r2_staged_transfer.r2_read_credential_left_failure(cause: gunbc.cloudflare.r2_staged_transfer.read_credential_left_get_cause, released: released)
+  } else {
+    gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_verdict(verdict: verdict, staging_dir: staging_dir, released: released)
+  }
+}
 
 fn r2_fetch_of_verdict(verdict: R2FetchVerdict, staging_dir: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
   match verdict {
@@ -235,8 +264,8 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
           token_value: target.token_value,
           token_source: token_source,
         ) {
-          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
-          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: cause, residue_remains: false, released: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir))
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: cause, residue_remains: true, released: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir))
           gunbc.cloudflare.r2_s3_netrc.R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
             let observed = gunbc.command_runner.run_shell_command_observe(
               command: extdeps.tools.curl.curl_sigv4_s3_download_command(
@@ -249,12 +278,9 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
               transport: extdeps.exec.command.LocalExec,
             )
             let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
-            if shredded == false {
-              R2FetchLocalFailure { cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged", staging: r2_release_staging(dir: dir) }
-            } else {
-              let verdict = classify_r2_fetch(answer: classify_s3_transfer(observation: observed), staged_path: staged_path, stderr: observed.stderr)
-              r2_fetch_of_verdict(verdict: verdict, staging_dir: dir, released: if r2_fetch_retains_staging(verdict: verdict) { R2StagingNotCreated } else { r2_release_staging(dir: dir) })
-            }
+            let verdict = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: observed), staged_path: staged_path)
+            let released = if gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: shredded, verdict: verdict) { gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated } else { gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: dir) }
+            gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: shredded, verdict: verdict, staging_dir: dir, released: released)
           }
         }
       }

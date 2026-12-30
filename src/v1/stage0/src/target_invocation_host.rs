@@ -2447,7 +2447,7 @@ fn quote_detail(text: &str) -> String {
 
 /// THE CLAIM ROUTE: select the discovered claims the batch's patterns contain, evaluate each, print one
 /// line per claim, fold the verdicts. THE BATCH IS ONE PROCESS AND ONE SELECTION: the selected modules
-/// are read once (`cli_run::run_claim_route`'s selection), the claims are enumerated from them, and
+/// are read once (`cli_run::run_claims`'s selection), the claims are enumerated from them, and
 /// each is matched against EVERY pattern -- so selection is driven by the discovered corpus rather
 /// than by the operand list, and a claim two operands both denote is enrolled once, not twice. No
 /// operand widens another: a pattern selects only what it contains, and no selected module changes
@@ -2646,13 +2646,11 @@ fn claim_eval_step_standing_of(
     }
 }
 
-// Convert each operand once per batch and each candidate once per lookup.
+// Both passes borrow the same parsed operands for the duration of the batch.
 fn claim_selectors(
     operands: &[TargetPattern],
-) -> (impl Fn(&str) -> bool, impl Fn(&str, &str) -> bool) {
+) -> (impl Fn(&str) -> bool + '_, impl Fn(&str, &str) -> bool + '_) {
     use patterns::TargetPattern as P;
-    let claims: Vec<_> = operands.iter().cloned().collect();
-    let modules = claims.clone();
     let package = |path: &str| {
         Rc::new(labels::PackageName::PackagePath {
             segments: Rc::new(path.split('.').map(str::to_owned).collect()),
@@ -2663,7 +2661,7 @@ fn claim_selectors(
         let inner = Rc::new(P::PackageTargets {
             package: package.clone(),
         });
-        modules.iter().any(|outer| match outer.as_ref() {
+        operands.iter().any(|outer| match outer.as_ref() {
             P::SingleTarget { label } => label.package == package,
             _ => patterns::target_pattern_within(inner.clone(), outer.clone()),
         })
@@ -2677,7 +2675,7 @@ fn claim_selectors(
                 }),
             }),
         });
-        claims
+        operands
             .iter()
             .any(|outer| patterns::target_pattern_within(inner.clone(), outer.clone()))
     };
@@ -2859,6 +2857,7 @@ fn observe_binary_provenance() -> BinaryProvenanceObservation {
 ///
 /// The operand list is admitted by `admit_test_operands`, the options
 /// by `admit_test_execution_mode` and `admit_test_source_roots`, each keyed on `test_selection_batch_route`.
+#[derive(Default)]
 pub struct TestInvocationOptions {
     /// Absolute labels and target patterns, as typed. At least one; an empty batch refuses.
     pub operands: Vec<String>,
@@ -2880,20 +2879,6 @@ pub struct TestInvocationOptions {
 }
 
 impl TestInvocationOptions {
-    /// The options a hand-off or a witness uses: one operand, default corpus, default mode.
-    pub fn single_operand(operand: &str) -> Self {
-        Self {
-            operands: vec![operand.to_string()],
-            hermetic: false,
-            wet: false,
-            record: false,
-            fixture_store: None,
-            source_roots: Vec::new(),
-            eval_step_standing: false,
-            dry_run: false,
-        }
-    }
-
     /// THE FLAGS AS THE MODEL DECLARES THEM: `gunbc.test_admission` `TestModeFlags`, built from what
     /// the caller spelled and nothing else. An omitted store and a blank store stay distinct here,
     /// because which of them may hold which mode is the authority's question, answered once for a
@@ -4164,7 +4149,7 @@ mod claim_route_result_contract_tests {
     // both derived from that single collection -- and the seed adapter `claim_route_verdict` reading
     // the typed ProcessExit code 2 as the subject unreached. These run the REAL seed path: the real
     // `claim_route_verdict` adapter and the real `claim_route_fold` (not the `.dag` model's pure
-    // fold), and, for the outcomes a `.dag` claim can actually return, the real `cli_run::run_claim_route`
+    // fold), and, for the outcomes a `.dag` claim can actually return, the real `cli_run::run_claims`
     // selection-and-execution. Executed locally / on a fleet host, never by required CI
     // (gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears).
 
@@ -4886,7 +4871,7 @@ mod claim_route_result_contract_tests {
     // module from the real witness roots and the scratch claims from the scratch root; entry
     // resolution reads workspace-relative paths against the process cwd (the `gunbc` binary stands
     // at the workspace root, a cargo test at the crate), so each run pins it to the workspace root
-    // -- the value the seed's own `run_claim_route` sets it to anyway.
+    // -- the value the seed's own `run_claims` sets it to anyway.
     //
     // The live execution controls run explicitly on a local or fleet worker under release.
     //     cargo test -p v1-compiler --release --lib claim_route_result_contract_tests::<name> -- --ignored --test-threads=1
@@ -5051,8 +5036,8 @@ mod claim_route_result_contract_tests {
         roots.extend(cli_run::witness_layer_roots());
         // The witness exercises SELECTION, not a mode: it asks the question an unspelled `gunbc test`
         // asks, which `execution_mode_for` answers Hermetic, and passes no fixture store.
-        cli_run::run_claim_route(
-            &roots,
+        cli_run::run_claims(
+            &cli_run::DemandAcquisition::for_claims(&roots).expect("admit the fixture roots"),
             &[],
             module_selected,
             &|_, _| true,
@@ -5069,8 +5054,8 @@ mod claim_route_result_contract_tests {
         module_selected: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<ClaimRouteMember>, String> {
         std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        cli_run::run_claim_route(
-            roots,
+        cli_run::run_claims(
+            &cli_run::DemandAcquisition::for_claims(roots)?,
             scopes,
             module_selected,
             &|_, _| true,
@@ -6831,8 +6816,8 @@ mod test_batch_admission_controls {
         assert_eq!(classes.claim.len(), 2, "both operands are claim patterns");
         let patterns: Vec<_> = classes.claim.iter().cloned().collect();
         let (module_selected, claim_selected) = claim_selectors(&patterns);
-        let members = match cli_run::run_claim_route(
-            &roots,
+        let members = match cli_run::run_claims(
+            &cli_run::DemandAcquisition::for_claims(&roots).expect("admit the fixture roots"),
             &claim_selection_scopes(&patterns),
             &module_selected,
             &claim_selected,

@@ -3,7 +3,7 @@ module test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data wet_probe_node: gunbc.roadmap.roadmap_model.RoadmapNodeId = "writable-probe" as gunbc.roadmap.roadmap_model.RoadmapNodeId
+data wet_probe_node: gunbc.roadmap.roadmap_model.RoadmapNodeId = "rn_writable_probe" as gunbc.roadmap.roadmap_model.RoadmapNodeId
 
 data wet_unit_suffixes: std.types.List<String> = [
   ".service", ".socket", ".timer", ".target", ".slice", ".scope",
@@ -218,10 +218,10 @@ data witness_locus_reason_seal_unwritable: std.types.NonEmptyStr = "locus-receip
 data witness_locus_reason_paths_absent_after_fold: std.types.NonEmptyStr = "locus-paths-absent-after-fold"
 data witness_locus_reason_key_unreadable: std.types.NonEmptyStr = "locus-key-unreadable"
 
-fn witness_locus_install_refusal(verdict: ApprovalBrokerTreeInstallVerdict) -> WetLocusRefused {
+fn witness_locus_install_refusal(verdict: gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict) -> test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.WetLocusRefused {
   match verdict {
     TreeInstallRefused { step: step, reason: reason } =>
-      if reason == (witness_locus_needs_elevation_cause as String) {
+      if reason == (test.claim.roadmap.witness_supplied_instance.witness_locus_needs_elevation_cause as String) {
         WetLocusRefused {
           cause: join(["the install fold refused at ", step, ": ", reason], ""),
           reason: witness_locus_reason_fold_needs_elevation as String,
@@ -593,6 +593,29 @@ fn wet_launched_unit(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDash
   }
 }
 
+fn wet_launch_attempt_slot(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.WetLaunchedUnit) -> Int {
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance) as std.types.FilePath)
+  match gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_store(instance: instance) {
+    gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreUnready { detail: _ } => 0 - 1
+    gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreReady { store: slots } =>
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_probe_node as String as gunbc.planning.piece.MintedIdentity, attempt_key: unit.attempt_key, ordinal: 0) {
+        std.optional.Absent => 0 - 1
+        std.optional.Present { value: unit_name } =>
+          match gunbc.compute.attempt_lifecycle.attempt_open(store: slots.slots, record: gunbc.roadmap.roadmap_session_placement.session_attempt_record(node_id: test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_probe_node as String as gunbc.planning.piece.MintedIdentity, attempt_key: unit.attempt_key, unit: unit_name, granted: std.measure.kibibyte(count: 65536), now: 1000)) {
+            gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: g1 } =>
+              match gunbc.compute.attempt_lifecycle.attempt_begin_launch(store: slots.slots, reference: unit_name, expected: g1) {
+                gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: g2 } =>
+                  std.durable_compare_and_set.cas_generation_count(g: g2)
+                gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => 0 - 1
+                gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => 0 - 1
+              }
+            gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => 0 - 1
+            gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => 0 - 1
+          }
+      }
+  }
+}
+
 fn prepare_probe_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: WetLaunchedUnit) -> Bool {
   let preps = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(
     instance: instance,
@@ -768,7 +791,7 @@ fn wet_plan_for(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboard
     ordinal: 0,
     granted: std.measure.kibibyte(count: 65536),
     inner_argv: inner,
-    nonce: wet_run_nonce(),
+    slot_generation: 1,
   }
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_facts_for_request(instance: instance, request: request) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnderivable { reason: reason } => {
@@ -1092,7 +1115,7 @@ fn wet_worker_unit_start(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
       ordinal: 0,
       granted: std.measure.kibibyte(count: 65536),
       inner_argv: inner,
-      nonce: wet_run_nonce(),
+      slot_generation: 1,
     }
     let record_snapshot = wet_record_names(
       instance_root: instance.instance_root as String,
@@ -2058,10 +2081,10 @@ test fn the_locus_destination_that_is_a_pre_existing_symlink_is_refused_before_a
   let stage_escape_stayed_empty = !test.claim.roadmap.witness_supplied_instance.capture_was_refused(capture: stage_away_obs)
     && test.claim.roadmap.witness_supplied_instance.witness_directory_listing_is_provably_empty(path: stage_away)
   let recorded = wet_stage_trail_contains(
-      needle: join([witness_locus_destination_refused_stage as String, planted_key], ""),
+      needle: join([test.claim.roadmap.witness_supplied_instance.witness_locus_destination_refused_stage as String, planted_key], ""),
     )
     && !wet_stage_trail_contains(
-      needle: join([witness_locus_destination_refused_stage as String, ordinary_key], ""),
+      needle: join([test.claim.roadmap.witness_supplied_instance.witness_locus_destination_refused_stage as String, ordinary_key], ""),
     )
   wet_claim_verdicts_with_root_readbacks(
     verdict: wet_claim_is_confined(instance: inst, root: root)
@@ -2471,15 +2494,18 @@ fn launcher_inner_start(instance: gunbc.roadmap.roadmap_dashboard_instance.HostD
   match inner.first() {
     std.optional.Absent => test.claim.roadmap.sandbox_touch_reading.SandboxTouchUnrunnable
     std.optional.Present { value: _ } => {
+      let generation = test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_launch_attempt_slot(instance: instance, unit: unit)
       let request = gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
         node_id: wet_probe_node as String,
         attempt_key: unit.attempt_key,
         ordinal: 0,
         granted: std.measure.kibibyte(count: 65536),
         inner_argv: inner,
-        nonce: wet_run_nonce(),
+        slot_generation: generation,
       }
-      if !wet_stage(
+      if !test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_stage(stage: join(["slot-launched:", unit.label], ""), ok: generation > 0) {
+        test.claim.roadmap.sandbox_touch_reading.SandboxTouchUnrunnable
+      } else if !test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_stage(
         stage: join(["served-image-answers-the-route:", unit.label], ""),
         ok: wet_served_image_answers_under_locus(instance: instance, claim: claim),
       ) {
@@ -2693,12 +2719,12 @@ test fn a_wide_request_naming_a_root_exit_hook_is_refused_by_the_launcher() -> B
   let inst = wet_supplied_lab_instance(scratch_parent: root)
   let roothook_unit = wet_launched_unit(instance: inst, root: root, label: "roothook")
   let wide = join([
-    "start-wait", wet_probe_node as String, roothook_unit.attempt_key,
+    "start-checked-wait", test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_probe_node as String, roothook_unit.attempt_key,
     inst.directory_owner.user as String, inst.repo_root as String,
     roothook_unit.worktree, "/tmp/gunbc-roothook.out", "/tmp/gunbc-roothook.err",
     "65536", join(["+/usr/bin/touch ", launcher_root_hook_marker], ""),
     join(launcher_gunbc_run_inner_argv(instance: inst, function: "exit_success_cli", extra_args: []), "\u{1f}"),
-    wet_run_nonce(),
+    "a last line of any text",
   ], "\n")
   let verdict = wet_claim_is_confined(instance: inst, root: root)
     && wet_plant_confined_tree(instance: inst)
@@ -2713,7 +2739,7 @@ test fn a_wide_request_naming_a_root_exit_hook_is_refused_by_the_launcher() -> B
       ordinal: 0,
       body: wide,
     ) {
-      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitEnqueued { entry: entry, body: body } =>
+      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitEnqueued { entry: entry, body: _ } =>
         wet_root_drain_elevated(
           instance: inst,
           root: root,
@@ -2725,10 +2751,10 @@ test fn a_wide_request_naming_a_root_exit_hook_is_refused_by_the_launcher() -> B
           && wet_drain_answer_arrives(
             instance_root: inst.instance_root as String,
             entry: entry,
-            request_body: body,
+            request_body: "",
             stage_label: "answer-arrived:roothook",
           )
-          && launcher_run_refused(instance: inst, entry: entry, request_body: body) && launcher_marker_absent()
+          && launcher_run_refused(instance: inst, entry: entry, request_body: "") && launcher_marker_absent()
       gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitEnqueueOccupied { entry: _ } => false
       gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitEnqueueRefused { detail: _ } => false
     }
@@ -3274,7 +3300,7 @@ fn wet_fold_cost_probe(
              "fold-cost-refused:", tag, ":fold:", reason,
              ":elevation_available:", to_string(test.claim.roadmap.witness_supplied_instance.witness_sudo_elevation_available()),
              ], ""),
-           ok: reason == (witness_locus_needs_elevation_cause as String)
+           ok: reason == (test.claim.roadmap.witness_supplied_instance.witness_locus_needs_elevation_cause as String)
              && !test.claim.roadmap.witness_supplied_instance.witness_sudo_elevation_available()
              && wet_not_observed(
                claim: claim as std.types.NonEmptyStr,
@@ -3514,7 +3540,7 @@ test fn no_unit_this_witness_names_ever_ends_in_a_doubled_service_suffix() -> Bo
 fn wet_stage_locus_by_hand(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String, image: String) -> Bool {
   if !test.claim.roadmap.witness_supplied_instance.witness_locus_destinations_are_admitted(instance: instance, locus_key: locus_key) {
     let _ = wet_stage(
-      stage: join([witness_locus_destination_refused_stage as String, locus_key], ""),
+      stage: join([test.claim.roadmap.witness_supplied_instance.witness_locus_destination_refused_stage as String, locus_key], ""),
       ok: false,
     )
     false
@@ -3772,9 +3798,10 @@ fn wet_write_refused(touch: test.claim.roadmap.sandbox_touch_reading.SandboxTouc
 fn launcher_run_refused(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, entry: String, request_body: String) -> Bool {
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_read_answer(instance_root: instance.instance_root as String, entry: entry, request_body: request_body) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerFound { answer: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStarted } => false
-    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerFound { answer: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitRefusedAnswer { reason: _ } } => true
-    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerMissing => true
-    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerUnreadable { detail: _ } => true
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerFound { answer: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitRefusedAnswer { reason } } =>
+      reason == "start request granted kibibyte is not an integer"
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerMissing => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAnswerUnreadable { detail: _ } => false
   }
 }
 
@@ -3797,7 +3824,7 @@ fn wet_word_request(node_id: String, attempt_key: String, argv_word: String) -> 
     ordinal: 0,
     granted: std.measure.kibibyte(count: 1),
     inner_argv: [argv_word],
-    nonce: "n",
+    slot_generation: 1,
   }
 }
 
@@ -4159,15 +4186,6 @@ test fn a_request_the_drain_cannot_answer_fails_the_drain_unit() -> Bool {
   }
 }
 
-fn wet_run_nonce() -> String {
-  let tmp = extdeps.shell.shell.Mktemp.Dir()
-  if !tmp.success {
-    ""
-  } else {
-    std.filesystem.path_basename(path: tmp.path as String)
-  }
-}
-
 test fn the_supplied_plan_reaches_only_the_claim_root() -> Bool {
   let root = wet_claim_root(tag: "plan-containment" as std.types.NonEmptyStr)
   let foreign = wet_claim_root(tag: "plan-containment-foreign" as std.types.NonEmptyStr)
@@ -4267,13 +4285,13 @@ test fn the_supplied_root_carries_the_attempt_unit_spool_tree() -> Bool {
   let dirs = wet_attempt_unit_spool_dirs(instance_root: inst.instance_root as String)
   let spool_unit = wet_launched_unit(instance: inst, root: root, label: "spool-control")
   let body = join([
-    "start-wait", wet_probe_node as String, spool_unit.attempt_key,
+    "start-checked-wait", test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness.wet_probe_node as String, spool_unit.attempt_key,
     inst.directory_owner.user as String, inst.repo_root as String,
     spool_unit.worktree, join([root as String, "/spool-control.out"], ""),
     join([root as String, "/spool-control.err"], ""),
     "65536", join(["+", root as String, "/spool-control.hook"], ""),
     join(launcher_gunbc_run_inner_argv(instance: inst, function: "exit_success_cli", extra_args: []), "\u{1f}"),
-    wet_run_nonce(),
+    "a last line of any text",
   ], "\n")
   let verdict = wet_claim_is_confined(instance: inst, root: root)
     && test.claim.roadmap.witness_supplied_instance.is_under(text: gunbc.host.host_layout.attempt_unit_spool_staging_dir(instance_root: inst.instance_root as String), root: root)
