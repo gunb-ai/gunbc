@@ -216,12 +216,13 @@ test fn a_wrapped_digest_answering_the_timeout_status_is_unanswered_with_the_bou
   }
 }
 
-test fn a_wrapped_digest_answering_the_kill_after_status_is_said_to_be_killed() -> Bool {
+test fn a_wrapped_digest_answering_the_kill_status_says_only_that_it_was_killed() -> Bool {
   match gunbc.host_command_binding.host_leg_of_fleet_argv(command: digest_command(), outcome: converged_with_exit(exit_code: 137)) {
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
     gunbc.host_command_binding.LegUnanswered { cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "killed after")
-        && std.algebra.string_contains(s: c, pattern: "30s more")
+      std.algebra.string_contains(s: c, pattern: "was killed")
+        && std.algebra.string_contains(s: c, pattern: "whether by the time limit or by something else is not known")
+        && !std.algebra.string_contains(s: c, pattern: "did not finish within the remote bound")
     gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
   }
 }
@@ -309,7 +310,7 @@ test fn a_scratch_parent_with_a_trailing_slash_is_refused() -> Bool {
 }
 
 fn timed_out_image_measurement_outcome() -> gunbc.host_command_binding.HostCommandOutcome {
-  gunbc.host_command_binding.HostCommandUnanswered { cause: gunbc.host_command_binding.host_command_timeout_cause(command: digest_command(), killed: false) }
+  gunbc.host_command_binding.HostCommandUnanswered { cause: gunbc.host_command_binding.host_command_expired_cause(command: digest_command()) }
 }
 
 test fn a_timed_out_image_measurement_reports_the_bound_rather_than_a_parse_failure() -> Bool {
@@ -335,5 +336,49 @@ test fn an_unparseable_image_measurement_says_the_tool_output_said_nothing() -> 
     gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } => (p as String) == "/srv/image/live.iso"
     gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: _ } => false
     gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: _ } => false
+  }
+}
+
+fn elevated_install_absolute_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/install", "-m", "0644", "/srv/stage/kernel", "/srv/tftp/kernel"])
+}
+
+fn elevated_copy_as_user_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_as_command(user: "deploy" as std.types.NonEmptyStr, command: ["cp", "/srv/a/file", "/srv/b/file"])
+}
+
+test fn an_elevated_install_with_an_absolute_path_is_long_but_not_wrapped() -> Bool {
+  gunbc.host_command_binding.host_command_is_elevated(command: elevated_install_absolute_command())
+    && gunbc.host_command_binding.host_command_is_long(command: elevated_install_absolute_command())
+    && !gunbc.host_command_binding.host_command_is_wrapped(command: elevated_install_absolute_command())
+}
+
+test fn an_elevated_copy_as_another_user_is_long_but_not_wrapped() -> Bool {
+  gunbc.host_command_binding.host_command_is_elevated(command: elevated_copy_as_user_command())
+    && gunbc.host_command_binding.host_command_is_long(command: elevated_copy_as_user_command())
+    && !gunbc.host_command_binding.host_command_is_wrapped(command: elevated_copy_as_user_command())
+}
+
+test fn the_scratch_guard_refuses_a_relative_parent_before_any_creation() -> Bool {
+  match extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_guard(scratch_parent: std.optional.Present { value: "srv/staging" as std.types.NonEmptyStr }) {
+    std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageRefused { reason: r, work: w } } =>
+      std.algebra.string_contains(s: r as String, pattern: "scratch parent")
+        && w == gunbc.host_command_binding.CreationNotRequested
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
+  }
+}
+
+test fn the_scratch_guard_lets_an_absolute_parent_through() -> Bool {
+  match extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_guard(scratch_parent: std.optional.Present { value: "/srv/gunbc-site-pxe-edge/images/staging" as std.types.NonEmptyStr }) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_scratch_guard_lets_no_parent_through() -> Bool {
+  match extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_guard(scratch_parent: std.optional.Absent) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }

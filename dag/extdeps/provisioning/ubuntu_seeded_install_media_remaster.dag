@@ -321,6 +321,18 @@ fn install_media_remaster_with_work(outcome: SeededInstallMediaStageOutcome, wor
   }
 }
 
+fn install_media_remaster_scratch_guard(scratch_parent: std.types.NonEmptyStr?) -> SeededInstallMediaStageOutcome? {
+  match scratch_parent {
+    std.optional.Present { value: p } =>
+      match gunbc.host_command_binding.host_admit_scratch_parent(parent: p) {
+        gunbc.host_command_binding.HostScratchParentAdmitted { directory: _ } => std.optional.Absent
+        gunbc.host_command_binding.HostScratchParentRefused { directory: _, cause: why } =>
+          std.optional.Present { value: seeded_install_media_stage_refused(reason: concat("the scratch parent is not an absolute normalized directory: ", why), work: gunbc.host_command_binding.CreationNotRequested) }
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
 fn install_media_remaster_in_scratch(
   host: gunbc.host_command_binding.CommandHost,
   input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput,
@@ -328,14 +340,8 @@ fn install_media_remaster_in_scratch(
   staging_path: std.types.NonEmptyStr,
   scratch_parent: std.types.NonEmptyStr?,
 ) -> SeededInstallMediaStageOutcome {
-  match scratch_parent {
-    std.optional.Present { value: p } =>
-      match gunbc.host_command_binding.host_admit_scratch_parent(parent: p) {
-        gunbc.host_command_binding.HostScratchParentAdmitted { directory: _ } =>
-          install_media_remaster_scratch_body(host: host, input: input, stock_path: stock_path, staging_path: staging_path, scratch_parent: scratch_parent)
-        gunbc.host_command_binding.HostScratchParentRefused { directory: _, cause: why } =>
-          seeded_install_media_stage_refused(reason: concat("the scratch parent is not an absolute normalized directory: ", why), work: gunbc.host_command_binding.CreationNotRequested)
-      }
+  match install_media_remaster_scratch_guard(scratch_parent: scratch_parent) {
+    std.optional.Present { value: refused } => refused
     std.optional.Absent =>
       install_media_remaster_scratch_body(host: host, input: input, stock_path: stock_path, staging_path: staging_path, scratch_parent: scratch_parent)
   }
