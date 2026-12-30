@@ -1002,6 +1002,7 @@ test fn a_closed_gate_turns_the_edges_absence_into_a_withholding_that_names_the_
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
     gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
+    gunbc.host.network_install.BindingLeftAsItWas { client: _, reason: _ } => false
   }
 }
 
@@ -1018,6 +1019,7 @@ test fn an_open_gate_leaves_the_edges_absence_an_absence() -> Bool {
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
     gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
+    gunbc.host.network_install.BindingLeftAsItWas { client: _, reason: _ } => false
   }
 }
 
@@ -1406,6 +1408,121 @@ fn after_boot_outcome(
   }
 }
 
+fn after_boot_committing_ports(
+  answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
+  withdrawal: gunbc.host.network_install.NetworkInstallWithdrawal,
+  observed: gunbc.provisioning.network_install_receipt.NetworkInstallReadings,
+) -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
+    read_hold: _ => gunbc.host.network_install.HoldFree,
+    acquire_hold: _ => gunbc.host.network_install.HoldAcquired { fence: acquired_fence },
+    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack {
+      client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+      path: seed_path,
+    },
+    withdraw_binding: _ => withdrawal,
+    observe_install: _ => observed,
+    commit_completion: _ => {
+      let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: "/journal/00-25-90-00-00-01/completion" as std.types.NonEmptyStr,
+        content: "completion" as std.types.NonEmptyStr,
+      )
+      answer
+    },
+    release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
+  }
+}
+
+fn journal_commit_progress(
+  answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
+  withdrawal: gunbc.host.network_install.NetworkInstallWithdrawal,
+  observed: gunbc.provisioning.network_install_receipt.NetworkInstallReadings,
+) -> std.optional.Optional<String> {
+  match subject() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: test.claim.fleet.site_pxe_edge_converge_witness.live_reads_frame(),
+      subject: fn(_scope) {
+        let outcome = gunbc.host.network_install.network_install_after_boot(
+          ports: after_boot_committing_ports(answer: answer, withdrawal: withdrawal, observed: observed),
+          host: witness_host,
+          subject: s,
+          serial: root_serial,
+          model: std.optional.Absent,
+          decided_at: installed,
+          binding: gunbc.host.network_install.BindingStagedAndReadBack {
+            client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+            path: seed_path,
+          },
+          selected: per_mac_cfg,
+        )
+        match outcome {
+          gunbc.host.network_install.NetworkInstallRunCompleted { receipt: _ } => "completed"
+          gunbc.host.network_install.NetworkInstallRunWithheld { receipt: _ } => "withheld"
+          gunbc.host.network_install.NetworkInstallRunRefused { receipt: _ } => "withheld"
+        }
+      },
+    ) {
+      v2.std.witness_evaluation.WitnessReturned { value: word, route: route } =>
+        std.optional.Present {
+          value: concat(word, "|", std.integer.int_to_decimal_string(value: length(test.claim.fleet.site_pxe_edge_converge_witness.live_read_route(route: route)))),
+        }
+      v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+    }
+  }
+}
+
+fn journal_commit_progress_is(
+  answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
+  withdrawal: gunbc.host.network_install.NetworkInstallWithdrawal,
+  observed: gunbc.provisioning.network_install_receipt.NetworkInstallReadings,
+  expected: String,
+) -> Bool {
+  match journal_commit_progress(answer: answer, withdrawal: withdrawal, observed: observed) {
+    std.optional.Present { value: progress } => progress == expected
+    std.optional.Absent => false
+  }
+}
+
+test fn the_journal_is_written_once_only_when_the_completion_is_recorded_and_never_before_it() -> Bool {
+  journal_commit_progress_is(
+    answer: gunbc.host.network_install.JournalCommitted,
+    withdrawal: gunbc.host.network_install.BindingWithdrawnVerified,
+    observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+    expected: "completed|1",
+  )
+    && journal_commit_progress_is(
+      answer: gunbc.host.network_install.JournalCommitted,
+      withdrawal: gunbc.host.network_install.BindingWithdrawnJournalHeld {
+        detail: "witness: the emptied install folder was not removed" as std.types.NonEmptyStr,
+      },
+      observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+      expected: "withheld|0",
+    )
+    && journal_commit_progress_is(
+      answer: gunbc.host.network_install.JournalCommitted,
+      withdrawal: gunbc.host.network_install.BindingWithdrawalRefused {
+        detail: "witness: the binding still stands" as std.types.NonEmptyStr,
+      },
+      observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+      expected: "withheld|0",
+    )
+    && journal_commit_progress_is(
+      answer: gunbc.host.network_install.JournalCommitted,
+      withdrawal: gunbc.host.network_install.BindingWithdrawnVerified,
+      observed: unread_root_readings(),
+      expected: "withheld|0",
+    )
+    && journal_commit_progress_is(
+      answer: gunbc.host.network_install.JournalCommitRefused { detail: "witness: the journal refused" as std.types.NonEmptyStr },
+      withdrawal: gunbc.host.network_install.BindingWithdrawnVerified,
+      observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+      expected: "withheld|1",
+    )
+}
+
 fn unread_root_readings() -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
   readings(
     class: gunbc.provisioning.network_install_receipt.ClientClassRead { client: client, code: 7 },
@@ -1626,6 +1743,10 @@ fn stale_record(kind: String, path: String) -> String {
   join([kind, "|", path, "|", "\n"], "")
 }
 
+fn stale_read_back_absent() -> gunbc.host_command_binding.HostLeg {
+  stale_listing(records: [stale_record(kind: "d", path: stale_served_root)])
+}
+
 fn stale_listing(records: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
   stale_leg_answered(
     exit_code: 0,
@@ -1705,6 +1826,7 @@ fn stale_legs(
     listed_directories: fn() { directories }
     removed_file: fn(path) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", path], "")) }
     emptied_dir: fn(dir) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", dir], "")) }
+    read_back_files: stale_read_back_absent,
   }
 }
 
@@ -1721,6 +1843,7 @@ fn stale_removal_legs(
     listed_directories: fn() { directories }
     removed_file: removed_file
     emptied_dir: emptied_dir
+    read_back_files: stale_read_back_absent,
   }
 }
 
@@ -2687,6 +2810,7 @@ test fn a_refused_link_above_an_owned_install_path_refuses_the_binding_staging_b
     gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
     gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
+    gunbc.host.network_install.BindingLeftAsItWas { client: _, reason: _ } => false
   }
 }
 
@@ -2711,6 +2835,7 @@ test fn an_unreadable_tree_leaves_the_binding_answer_undecided() -> Bool {
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
     gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
+    gunbc.host.network_install.BindingLeftAsItWas { client: _, reason: _ } => false
   }
 }
 
@@ -2966,7 +3091,7 @@ test fn a_parent_listing_of_only_a_blank_line_is_not_absence() -> Bool {
     } => std.algebra.string_contains(s: reason, pattern: "parent listing")
       && std.algebra.string_contains(
         s: reason,
-        pattern: "where exactly one (the served root itself) was asked for",
+        pattern: "not one of find's",
       )
       && !serving_permits(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason })
     _ => false
@@ -3533,6 +3658,17 @@ test fn the_serving_table_names_every_row_and_its_permissions() -> Bool {
     && clean.activation
     && clean.withdrawal_verified
     && clean.completion
+    && unread.install_set_unknown == false
+    && linked.install_set_unknown == false
+    && placement_only.install_set_unknown == false
+    && root_absent.install_set_unknown == false
+    && root_absent_unknown.install_set_unknown
+    && unknown.install_set_unknown
+    && refused.install_set_unknown == false
+    && unanswered.install_set_unknown == false
+    && folder_refused.install_set_unknown == false
+    && folder_unanswered.install_set_unknown == false
+    && clean.install_set_unknown == false
 }
 
 fn serving_row_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingRow {
@@ -3579,6 +3715,7 @@ fn permissions_all_on() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServing
     completion: true,
     edge_answered: true,
     tree_answered: true,
+    install_set_unknown: false,
   }
 }
 
@@ -3599,6 +3736,7 @@ fn permissions_off(
     completion: completion,
     edge_answered: true,
     tree_answered: true,
+    install_set_unknown: false,
   }
 }
 
@@ -3931,10 +4069,79 @@ test fn a_journal_held_after_a_withdrawal_says_so_on_the_receipt() -> Bool {
           && receipt.binding_withdrawn
           && std.algebra.string_contains(
             s: body,
-            pattern: "the completion was not recorded because the install folder of the client was not removed: the edge refused to remove the emptied install folder",
+            pattern: "the completion was not recorded because the removal of an install folder did not settle: the edge refused to remove the emptied install folder",
           )
           && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
           && std.algebra.string_contains(s: body, pattern: "edge_binding_withdrawn=true")
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn staging_run_unknown_set(mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+  let base = staging_run(
+    standing: gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: "witness: the desired set was not supplied" },
+    mac: mac,
+  )
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+    mode: base.mode,
+    package: base.package,
+    chains: base.chains,
+    gate_causes: base.gate_causes,
+    installs: base.installs,
+    placement: base.placement,
+    files: base.files,
+    stale_install_files: base.stale_install_files,
+    serving: serving_of_root(standing: base.stale_install_files, root_absent: false),
+    serving_refusal: std.optional.Absent,
+    activation: base.activation,
+    unit_active: base.unit_active,
+    post_activation: base.post_activation,
+    http: base.http,
+    live_evidence: base.live_evidence,
+  }
+}
+
+test fn an_unknown_desired_set_leaves_the_binding_as_it_was_and_says_so_on_the_receipt() -> Bool {
+  match gunbc.host.network_install_store.network_install_store_binding_staging_of(
+    run: staging_run_unknown_set(mac: client),
+    client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+    request: staging_request(mac: client),
+  ) {
+    gunbc.host.network_install.BindingLeftAsItWas { client: name, reason: reason } =>
+      let refusal = gunbc.host.network_install.network_install_refusal_text(
+        cause: gunbc.host.network_install.EdgeBindingLeftAsItWas { host: witness_host, client: name, reason: reason },
+      )
+      std.algebra.string_contains(s: reason as String, pattern: "the desired install set is unknown, so no owned install file may be called stale")
+        && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
+        && std.algebra.string_contains(s: refusal, pattern: "was left as it was, because the desired install set is unknown")
+        && std.algebra.string_contains(s: refusal, pattern: "the edge's chain lines:")
+        && !std.algebra.string_contains(s: refusal, pattern: "no install binding is served")
+    _ => false
+  }
+}
+
+test fn a_folder_answer_lost_says_the_removal_is_not_known_on_the_receipt() -> Bool {
+  match after_boot_outcome(
+    answer: gunbc.host.network_install.JournalCommitted,
+    withdrawal: gunbc.host.network_install.BindingWithdrawnJournalHeld {
+      detail: "the edge could not tell whether it removed the emptied install folder /srv/gunbc-site-pxe-edge/http/seed/00-25-90-00-00-01: witness: the rmdir leg never answered" as std.types.NonEmptyStr,
+    },
+    observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+  ) {
+    std.optional.Present { value: outcome } => match outcome {
+      gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } =>
+        let body = gunbc.host.network_install_ci.network_install_ci_receipt_body(receipt: receipt)
+        !receipt.completion_recorded
+          && receipt.binding_withdrawn
+          && std.algebra.string_contains(
+            s: body,
+            pattern: "the completion was not recorded because the removal of an install folder did not settle: the edge could not tell whether it removed the emptied install folder",
+          )
+          && std.algebra.string_contains(s: body, pattern: "/srv/gunbc-site-pxe-edge/http/seed/00-25-90-00-00-01")
+          && !std.algebra.string_contains(s: body, pattern: "the edge refused to remove the emptied install folder")
+          && !std.algebra.string_contains(s: body, pattern: "install folder of the client")
       _ => false
     }
     std.optional.Absent => false
@@ -4101,7 +4308,7 @@ test fn an_unknown_desired_set_staging_refusal_carries_chain_lines() -> Bool {
     client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
     request: staging_request(mac: client),
   ) {
-    gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
+    gunbc.host.network_install.BindingLeftAsItWas { client: _, reason: reason } =>
       std.algebra.string_contains(s: reason as String, pattern: "the desired install set is unknown")
         && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
         && std.algebra.string_contains(s: reason as String, pattern: "chain X86_64")

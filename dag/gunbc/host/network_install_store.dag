@@ -369,26 +369,37 @@ fn network_install_store_binding_staging_of(
     }
     extdeps.network.mac.MacParsed { address: mac } =>
       if run.serving.staging == false {
-        match run.serving_refusal {
-          std.optional.Present { value: reason } =>
-            if run.serving.edge_answered {
-              gunbc.host.network_install.BindingWriteFailed {
-                client: client,
-                reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
-              }
-            } else {
-              gunbc.host.network_install.BindingServingUndecided {
-                client: client,
-                reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
-              }
-            }
-          std.optional.Absent => gunbc.host.network_install.BindingWriteFailed {
+        if run.serving.install_set_unknown {
+          gunbc.host.network_install.BindingLeftAsItWas {
             client: client,
             reason: network_install_store_staging_causes(
               run: run,
               mac: mac,
-              refusal: "the edge answered its served install tree and refused to serve this client" as std.types.NonEmptyStr,
+              refusal: network_install_store_set_unknown_refusal(run: run),
             ),
+          }
+        } else {
+          match run.serving_refusal {
+            std.optional.Present { value: reason } =>
+              if run.serving.edge_answered {
+                gunbc.host.network_install.BindingWriteFailed {
+                  client: client,
+                  reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
+                }
+              } else {
+                gunbc.host.network_install.BindingServingUndecided {
+                  client: client,
+                  reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
+                }
+              }
+              std.optional.Absent => gunbc.host.network_install.BindingWriteFailed {
+                client: client,
+                reason: network_install_store_staging_causes(
+                  run: run,
+                  mac: mac,
+                  refusal: "the edge answered its served install tree and refused to serve this client" as std.types.NonEmptyStr,
+                ),
+              }
           }
         }
       } else {
@@ -421,6 +432,13 @@ fn network_install_store_binding_staging_of(
           }
         }
       }
+  }
+}
+
+fn network_install_store_set_unknown_refusal(run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun) -> std.types.NonEmptyStr {
+  match run.serving_refusal {
+    std.optional.Present { value: reason } => reason
+    std.optional.Absent => "the desired install set is unknown, so no owned install file may be called stale" as std.types.NonEmptyStr
   }
 }
 

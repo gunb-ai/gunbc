@@ -308,6 +308,7 @@ type NetworkInstallBindingEvidence
   | BindingReadBackMismatch { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingWithheld { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingServingUndecided { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | BindingLeftAsItWas { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.types.NonEmptyStr {
   match binding {
@@ -316,6 +317,7 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.t
     BindingAbsent { client: _ } => "none"
     BindingWriteFailed { client: _, reason: _ } => "none"
     BindingWithheld { client: _, reason: _ } => "none"
+    BindingLeftAsItWas { client: _, reason: _ } => "none"
     BindingServingUndecided { client: _, reason: _ } => "none"
   }
 }
@@ -340,6 +342,7 @@ type NetworkInstallDispatchRefusalCause
   | ContentsNotAdmitted { contents: TargetDiskContents }
   | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | EdgeBindingServingUndecided { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
+  | EdgeBindingLeftAsItWas { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
   | BootNicClientMismatch { host: product.host_identity.HostIdentity, request_mac: std.types.NonEmptyStr, observed_port: std.types.NonEmptyStr }
   | BootNicRequestRefusal { host: product.host_identity.HostIdentity, reason: String }
@@ -457,6 +460,8 @@ fn network_install_admit_subject(
       NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
     BindingServingUndecided { client: client, reason: reason } =>
       NetworkInstallDispatchRefused { cause: EdgeBindingServingUndecided { host: host, client: client, reason: reason } }
+    BindingLeftAsItWas { client: client, reason: reason } =>
+      NetworkInstallDispatchRefused { cause: EdgeBindingLeftAsItWas { host: host, client: client, reason: reason } }
     BindingReadBackMismatch { client: client, path: _, reason: reason } => NetworkInstallDispatchRefused {
       cause: EdgeBindingNotStaged {
         host: host, client: client,
@@ -1624,7 +1629,7 @@ fn network_install_after_boot(
         refused: false,
         refusal: join(
           [
-            "the install file was withdrawn; the completion was not recorded because the install folder of the client was not removed: ",
+            "the install file was withdrawn; the completion was not recorded because the removal of an install folder did not settle: ",
             detail as String,
           ],
           "",
@@ -1788,6 +1793,15 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
         " (",
         reason,
         ")",
+      )
+    EdgeBindingLeftAsItWas { host: host, client: client, reason: reason } =>
+      concat(
+        "the install binding for client ",
+        client,
+        " of ",
+        host as String,
+        " was left as it was, because ",
+        reason,
       )
     InstallClientUnknown { host: host } =>
       concat("no install client row for ", host as String, "; nothing was staged at the edge")
