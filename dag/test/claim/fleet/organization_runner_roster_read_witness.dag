@@ -580,10 +580,10 @@ fn page_id_sequence(pages: std.types.List<gunbc.fleet.organization_runner_roster
 }
 
 test fn a_three_page_listing_with_an_empty_middle_page_keeps_every_page() -> Bool {
-  let report = walk_evidence(scope: scope_with_id, pages: [
-    ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 3, runners: [runner_one_json])) },
-    ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: page_three_url), total: 3, runners: [])) },
-    ScriptedPage { target: page_three_url, response: answered(stdout: ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: page_three_url), total: 3, runners: [runner_two_json])) },
+  let report = test.claim.fleet.organization_runner_roster_read_witness.walk_evidence(scope: test.claim.fleet.organization_runner_roster_read_witness.scope_with_id, pages: [
+    test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.first_target, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link, total: 3, runners: [test.claim.fleet.organization_runner_roster_read_witness.runner_one_json])) },
+    test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.page_two_url, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: test.claim.fleet.organization_runner_roster_read_witness.page_three_url), total: 3, runners: [])) },
+    test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.page_three_url, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: test.claim.fleet.organization_runner_roster_read_witness.page_three_url), total: 3, runners: [test.claim.fleet.organization_runner_roster_read_witness.runner_two_json])) },
   ])
   match report.evidence {
     gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: c, authority_total: t } =>
@@ -598,10 +598,10 @@ test fn a_three_page_listing_with_an_empty_middle_page_keeps_every_page() -> Boo
 }
 
 test fn a_three_page_listing_with_an_empty_middle_page_that_closes_keeps_all_three() -> Bool {
-  let report = walk_evidence(scope: scope_with_id, pages: [
-    ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
-    ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: page_three_url), total: 2, runners: [])) },
-    ScriptedPage { target: page_three_url, response: answered(stdout: ok(link: "", total: 2, runners: [runner_two_json])) },
+  let report = test.claim.fleet.organization_runner_roster_read_witness.walk_evidence(scope: test.claim.fleet.organization_runner_roster_read_witness.scope_with_id, pages: [
+    test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.first_target, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link, total: 2, runners: [test.claim.fleet.organization_runner_roster_read_witness.runner_one_json])) },
+    test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.page_two_url, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: test.claim.fleet.organization_runner_roster_read_witness.page_three_url), total: 2, runners: [])) },
+    test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.page_three_url, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: "", total: 2, runners: [test.claim.fleet.organization_runner_roster_read_witness.runner_two_json])) },
   ])
   match report.evidence {
     gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } =>
@@ -615,7 +615,7 @@ test fn a_three_page_listing_with_an_empty_middle_page_that_closes_keeps_all_thr
 test fn the_roster_read_reaches_its_page_bound_and_keeps_the_pages_read() -> Bool {
   let report = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
     walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(
-      listing: test.claim.fleet.organization_runner_roster_read_witness.listing_of(scope: scope_with_id),
+      listing: test.claim.fleet.organization_runner_roster_read_witness.listing_of(scope: test.claim.fleet.organization_runner_roster_read_witness.scope_with_id),
       walk: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk {
         state: std.page_fold.page_fold_begin(
           subject: extdeps.github.pagination.github_listing_subject(operation: "ListOrgSelfHostedRunners"),
@@ -626,9 +626,9 @@ test fn the_roster_read_reaches_its_page_bound_and_keeps_the_pages_read() -> Boo
         failure: none
       },
       respond: test.claim.fleet.organization_runner_roster_read_witness.respond_from(pages: [
-        ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 3, runners: [runner_one_json])) },
-        ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: page_three_url), total: 3, runners: [runner_two_json])) },
-        ScriptedPage { target: page_three_url, response: answered(stdout: ok(link: "", total: 3, runners: [])) },
+        test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.first_target, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link, total: 3, runners: [test.claim.fleet.organization_runner_roster_read_witness.runner_one_json])) },
+        test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.page_two_url, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: test.claim.fleet.organization_runner_roster_read_witness.page_three_url), total: 3, runners: [test.claim.fleet.organization_runner_roster_read_witness.runner_two_json])) },
+        test.claim.fleet.organization_runner_roster_read_witness.ScriptedPage { target: test.claim.fleet.organization_runner_roster_read_witness.page_three_url, response: test.claim.fleet.organization_runner_roster_read_witness.answered(stdout: test.claim.fleet.organization_runner_roster_read_witness.ok(link: "", total: 3, runners: [])) },
       ])
     ),
     observed_on: "2026-09-19" as std.types.NonEmptyStr
