@@ -32,6 +32,9 @@ data dr_sum_source: String = "module v2.test.dr.sum\n\ntype Sum = Good | Bad { v
 data dr_sum_tag_user_source: String = "module v2.test.dr.sum_tag_user\n\nimport v2.test.dr.sum { Sum }\n\nfn g() -> Int {\n  Sum { value: 1 }\n}\n"
 data dr_half_source: String = "module v2.test.dr.half\n\ntype Broken = Lost { value: Nowhere }\ntype Half = Ok { value: Int } | Err { value: Int }\n"
 data dr_half_user_source: String = "module v2.test.dr.half_user\n\nimport v2.test.dr.half { Half }\n\nfn g() -> Int {\n  Half { value: 1 }\n}\n"
+data dr_sum_relay_source: String = "module v2.test.dr.sum_relay\n\nimport v2.test.dr.sum { Sum }\n\nfn dr_relay_note() -> Int {\n  0\n}\n"
+data dr_sum_relay_user_source: String = "module v2.test.dr.sum_relay_user\n\nfn g() -> Int {\n  v2.test.dr.sum_relay.Sum { value: 1 }\n}\n"
+
 data dr_sum_dotted_user_source: String = "module v2.test.dr.sum_dotted_user\n\nfn g() -> Int {\n  v2.test.dr.sum.Sum { value: 1 }\n}\n"
 
 data dr_variant_user_source: String = "module v2.test.dr.variant_user\n\nimport v2.test.dr.sum { Good }\nfn f(x: Int) -> Int {\n  let g = Good\n  x\n}\n"
@@ -66,6 +69,8 @@ fn dr_context() -> v2.std.diagnostic.Outcome<v2.compiler.source_root_eval.Native
     v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_half_source, id: ^dr_half, path: "src/v2/test/fixture/dr/half.dag", root: v2.std.cross_tree.import_model.DagTree),
     v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_half_user_source, id: ^dr_half_user, path: "src/v2/test/fixture/dr/half_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_dotted_user_source, id: ^dr_sum_dotted_user, path: "src/v2/test/fixture/dr/sum_dotted_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_relay_source, id: ^dr_sum_relay, path: "src/v2/test/fixture/dr/sum_relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_relay_user_source, id: ^dr_sum_relay_user, path: "src/v2/test/fixture/dr/sum_relay_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_variant_user_source, id: ^dr_variant_user, path: "src/v2/test/fixture/dr/variant_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_relay_source, id: ^dr_relay, path: "src/v2/test/fixture/dr/relay.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_relay_user_source, id: ^dr_relay_user, path: "src/v2/test/fixture/dr/relay_user.dag", root: v2.std.cross_tree.import_model.DagTree),
@@ -84,6 +89,7 @@ type DrVerdicts {
   sum_tag_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   half_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   sum_dotted_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  sum_relay_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   relay_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   body_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
 }
@@ -104,6 +110,7 @@ fn dr_verdicts() -> std.optional.Optional<DrVerdicts> {
           sum_tag_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.sum_tag_user", path: ^dr_sum_tag_user).verdict,
           half_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.half_user", path: ^dr_half_user).verdict,
           sum_dotted_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.sum_dotted_user", path: ^dr_sum_dotted_user).verdict,
+          sum_relay_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.sum_relay_user", path: ^dr_sum_relay_user).verdict,
           relay_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.relay_user", path: ^dr_relay_user).verdict,
           body_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.body_user", path: ^dr_body_user).verdict
         })
@@ -287,6 +294,16 @@ test fn a_bare_tag_of_a_variant_type_beside_a_refused_one_refuses_as_not_a_const
     std.optional.Present { value: vs } =>
       v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.half_user, reason: ^resolve_reason_construct_tag_not_a_constructor)
         && !v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.half_user, reason: ^resolve_reason_declarer_refused)
+  }
+}
+
+test fn a_dotted_coproduct_tag_written_through_an_importing_module_refuses_with_the_declarer_holds() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.sum_relay_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.sum_relay_user, name: ^Nowhere)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.sum_relay_user) == "v2.test.dr.sum"
   }
 }
 

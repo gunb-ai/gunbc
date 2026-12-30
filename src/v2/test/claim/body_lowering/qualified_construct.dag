@@ -27,6 +27,10 @@ data qc_seven_form_source: String = "module v2.test.qc_seven_form\n\nfn qc_refus
 
 data qc_dup_source: String = "module v2.test.qc_dup\n\ntype Dup = Alpha { value: Int } | Beta { value: Int }\n\nfn qc_wrong() -> Int {\n  let Dup = 0\n  Dup { value: Dup }\n}\n"
 
+data qc_two_a_source: String = "module v2.test.qc_two_a\n\ntype Name = A { value: Int } | B { value: Int }\n"
+data qc_two_b_source: String = "module v2.test.qc_two_b\n\ntype Name = C { value: Int } | D { value: Int }\n"
+data qc_two_user_source: String = "module v2.test.qc_two_user\n\nimport v2.test.qc_two_a { Name }\nimport v2.test.qc_two_b { Name }\n\nfn qc_wrong() -> Int {\n  Name { value: 1 }\n}\n"
+
 data qc_dotted_nowhere_source: String = "module v2.test.qc_dotted_nowhere\n\nfn qc_wrong() -> Int { v2.test.qcp.NotThere { value: 1 } }\n"
 
 fn qc_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
@@ -54,7 +58,10 @@ data qc_ingest: v2.compiler.source_authority.SourceRootIngest = [
   v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_seven_form_source, id: ^qc_seven_form_read, unit: ^qc_seven_form_cu, path: "src/v2/test/fixture/qualified_construct/seven_form.dag"),
   v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_fn_name_source, id: ^qc_fn_name_read, unit: ^qc_fn_name_cu, path: "src/v2/test/fixture/qualified_construct/fn_name.dag"),
   v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_dup_source, id: ^qc_dup_read, unit: ^qc_dup_cu, path: "src/v2/test/fixture/qualified_construct/dup.dag"),
-  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_dotted_nowhere_source, id: ^qc_dotted_nowhere_read, unit: ^qc_dotted_nowhere_cu, path: "src/v2/test/fixture/qualified_construct/dotted_nowhere.dag")
+  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_dotted_nowhere_source, id: ^qc_dotted_nowhere_read, unit: ^qc_dotted_nowhere_cu, path: "src/v2/test/fixture/qualified_construct/dotted_nowhere.dag"),
+  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_two_a_source, id: ^qc_two_a_read, unit: ^qc_two_a_cu, path: "src/v2/test/fixture/qualified_construct/two_a.dag"),
+  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_two_b_source, id: ^qc_two_b_read, unit: ^qc_two_b_cu, path: "src/v2/test/fixture/qualified_construct/two_b.dag"),
+  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_two_user_source, id: ^qc_two_user_read, unit: ^qc_two_user_cu, path: "src/v2/test/fixture/qualified_construct/two_user.dag")
 ]
 
 fn qc_fixture_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
@@ -89,6 +96,8 @@ fn qc_resolved_fn_name() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.Resolv
 fn qc_resolved_dup() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { v2.test.claim.body_lowering.qualified_construct.qc_resolve_subject(subject: "v2.test.qc_dup") }
 
 fn qc_resolved_dotted_nowhere() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { v2.test.claim.body_lowering.qualified_construct.qc_resolve_subject(subject: "v2.test.qc_dotted_nowhere") }
+
+fn qc_resolved_two_imported() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { v2.test.claim.body_lowering.qualified_construct.qc_resolve_subject(subject: "v2.test.qc_two_user") }
 
 fn qc_constructs(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   fold(v2.std.node.node_subtree_nodes(root: root), init: std.algebra.Empty, f: fn(acc, n) {
@@ -244,4 +253,11 @@ test fn qc_the_emission_gate_admits_a_resolved_construct_and_refuses_an_unresolv
     std.algebra.Empty => false
   }
   resolved_admitted && unresolved_refused
+}
+
+test fn two_imported_variant_types_of_one_name_none_a_constructor_refuse_as_not_a_constructor_holds() -> Bool {
+  match v2.test.claim.body_lowering.qualified_construct.qc_resolved_two_imported() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_construct_tag_not_a_constructor
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
 }
