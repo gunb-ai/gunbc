@@ -148,7 +148,9 @@ data witness_live_marker_sha256: std.types.NonEmptyStr? = match john_runner_buil
 fn census_live_request() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
   match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
     gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => std.optional.Absent
-    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => match live_image(build: i, digest_hex: live_digest_sha256_hex, iso_path: census_live_iso_path) {
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => match john_runner_build {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: b } => match live_image(build: b, digest_hex: live_digest_sha256_hex, iso_path: census_live_iso_path) {
       std.optional.Present { value: image } => std.optional.Present {
         value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
           role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus,
@@ -162,6 +164,7 @@ fn census_live_request() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_conv
       }
     }
       std.optional.Absent => std.optional.Absent
+    }
     }
   }
 }
