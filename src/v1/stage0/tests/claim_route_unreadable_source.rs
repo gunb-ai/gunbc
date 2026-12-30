@@ -10,17 +10,28 @@
 // The scratch root is added beside the real witness roots because discovery resolves the floor's
 // own authority module from them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use v1_compiler::cli_run::target_invocation_host::{
     test_verb, InvocationOutcome, TestInvocationOptions,
 };
 use v1_compiler::gunbc_invocation_termination::InvocationTermination;
 
-// THE READ-SET RECEIPT IS AN ENVIRONMENT VARIABLE, so the three tests that read one take the same
-// process-global serialiser `claim_route_reads_only_its_closure.rs` uses: the variable is set, the
-// route is driven in-process, and the variable is cleared again -- no child process is involved.
+// Every acquisition can write to the process-wide receipt, even in a test that never reads it.
 static READ_SET_LOCK: Mutex<()> = Mutex::new(());
+
+fn observe_exact(label: &str, receipt: &Path) -> InvocationOutcome {
+    let _serial = READ_SET_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    std::env::set_current_dir(v1_compiler::cli_run::workspace_root()).expect("enter workspace");
+    let _ = std::fs::remove_file(receipt);
+    std::env::set_var("GUNBC_READ_SET_OUT", receipt);
+    let outcome = test_verb(&TestInvocationOptions {
+        operands: vec![label.to_owned()],
+        ..Default::default()
+    });
+    std::env::remove_var("GUNBC_READ_SET_OUT");
+    outcome
+}
 
 fn scratch_claim_root(name: &str, file: &str, body: &str) -> String {
     // Under the workspace root: the resolve normalizes every source path to a workspace-relative
@@ -56,6 +67,7 @@ fn route_selecting(
     // Entry resolution reads workspace-relative paths against the process cwd, which the `gunbc`
     // binary stands at the workspace root and a cargo test stands at the crate. Every test here
     // sets the same directory, so the shared process-global is written with one value.
+    let _serial = READ_SET_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     std::env::set_current_dir(v1_compiler::cli_run::workspace_root()).expect("enter workspace");
     let mut roots = vec![scratch];
     roots.extend(v1_compiler::cli_run::witness_layer_roots());
@@ -276,26 +288,20 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
         format!("module {module}.support\n\nfn holds() -> Bool {{ true }}\n"),
     )
     .expect("qualified claim dependency");
-    fs::write(
-        fixture.0.join("chosen.dag"),
-        format!(
-            "module {module}.chosen\n\ntest fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"
-        ),
-    )
-    .expect("selected claim");
+    let write_chosen = |data: &str| {
+        fs::write(
+            fixture.0.join("chosen.dag"),
+            format!(
+                "module {module}.chosen\n\n{data}test fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"
+            ),
+        )
+        .expect("selected claim");
+    };
+    write_chosen("");
 
     let observe = |receipt_name: &str| -> BTreeSet<String> {
         let receipt = fixture.0.join(receipt_name);
-        let _ = fs::remove_file(&receipt);
-        let _serial = READ_SET_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::env::set_var("GUNBC_READ_SET_OUT", &receipt);
-        let outcome = test_verb(&TestInvocationOptions {
-            operands: vec![label.clone()],
-            ..Default::default()
-        });
-        std::env::remove_var("GUNBC_READ_SET_OUT");
+        let outcome = observe_exact(&label, &receipt);
         // THE ROUTE'S OWN TWO OBSERVABLES. The per-claim lines a child printed are folded from the
         // judged members inside the host (`claim_route_fold`) and written to stdout; they are not part
         // of what the route returns. The operand the route renders back IS this exact label, so "this
@@ -333,7 +339,8 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     assert_eq!(before, after);
     assert!(after.contains(&format!("file {relative}/chosen.dag")));
     assert!(after.contains(&format!("file {relative}/support.dag")));
-    assert!(after.contains("file src/v2/workflow/floor_discovery_source_authority.dag"));
+    let policy = "file src/v2/workflow/floor_discovery_source_authority.dag";
+    assert!(!after.contains(policy));
     assert!(
         after.contains(&format!("probe {relative}.dag")),
         "adding an ancestor can change a binding"
@@ -355,6 +362,11 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     let with_ancestor = observe("with_ancestor.reads");
     assert!(with_ancestor.contains(&format!("file {relative}.dag")));
     assert!(!with_ancestor.contains(&format!("probe {relative}.dag")));
+    assert!(!with_ancestor.contains(policy));
+
+    // A data declaration requires source policy even when the test body stays the same.
+    write_chosen("data enabled: Bool = true\n\n");
+    assert!(observe("with_data.reads").contains(policy));
 }
 
 #[cfg(unix)]
@@ -374,20 +386,8 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
     let fixture = Fixture(workspace.join(&dir));
     symlink("alias", fixture.0.join("chosen.dag")).expect("module link");
     symlink("bytes", fixture.0.join("alias")).expect("dangling link");
-    let invoke = |receipt: &str| -> InvocationOutcome {
-        let receipt_path = fixture.0.join(receipt);
-        let _ = fs::remove_file(&receipt_path);
-        let _serial = READ_SET_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::env::set_var("GUNBC_READ_SET_OUT", &receipt_path);
-        let outcome = test_verb(&TestInvocationOptions {
-            operands: vec![format!("//test/manual/{name}/chosen:chosen")],
-            ..Default::default()
-        });
-        std::env::remove_var("GUNBC_READ_SET_OUT");
-        outcome
-    };
+    let label = format!("//test/manual/{name}/chosen:chosen");
+    let invoke = |receipt: &str| observe_exact(&label, &fixture.0.join(receipt));
 
     let missing = invoke("missing.reads");
     let rendered = missing.message.clone();
