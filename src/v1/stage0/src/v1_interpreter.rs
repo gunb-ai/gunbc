@@ -2293,33 +2293,13 @@ const ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS: [&str; 6] = [
     "v2.std.node.node_subtree_count",
 ];
 
-/// Counted and disclosed, never silent: a refusal to store costs a recomputation, never
-/// correctness, and every refusal is counted. The VALUES coincide with the cross-claim tier's
-/// (CROSS_CLAIM_PURE_MEMO_ENTRY_CAP / CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET) but this is NOT the
-/// same policy and does not share the constants:
-/// - The entry cap sizes THIS memo's legitimate population: admitted callees are the six
-///   v2.std.node readers, and every distinct LIVE argument allocation that is called more than
-///   once deserves a key. With honest per-entry accounting (below) the COUNT is no longer
-///   the binding limit -- the byte budget is -- so this is insurance against a pathological
-///   map only: a fold that mints an unbounded stream of one-call carriers. The earlier 4096
-///   starved the memo on the lc route (244,027 refused_cap against 4,741 hits, manager
-///   msg_9c32a26a); main has no count limit at all.
-/// - The byte budget guards a different hazard than cross-claim's: the five digest/Bool/Int
-///   callees return at most a few hundred bytes; the budget exists for FOLD_NODE, whose
-///   result is the fold's R and can be any value the program builds. 256 MiB is orders of
-///   magnitude above any legitimate fold result stored by one context, and its harm class is
-///   the same ctx-lifetime retention regression (the 2026-07-10 20 GiB class) the cross-claim
-///   budget cites -- same harm, its own line of defence, sized by this memo's result shape
-///   rather than cross-claim's fill population. Every stored byte is now counted, including
-///   a fixed per-entry map/key/weak overhead, so the budget binds the WHOLE retention and
-///   the count merely follows.
+/// Calls that miss or cannot be stored recompute. Test builds count the reasons.
+/// This cap bounds distinct live keys for the six node readers. The byte budget
+/// usually binds first because the generic folds can return arbitrarily large values.
 const ALLOCATION_KEYED_MEMO_ENTRY_CAP: usize = 1_000_000;
 const ALLOCATION_KEYED_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
-/// Per-entry overhead the portable sizing cannot see (HashMap slot, the key's `Vec<usize>`
-/// allocation, the arg-witness and fn weaks, the entry struct). 192 bytes is a conservative
-/// per-entry upper bound for these shapes; counting it makes the byte budget an honest cap
-/// on total retained memory rather than payload-only, which is what lets the count limit
-/// stand down.
+/// Charge each entry for its slot, key vector and weak references in addition
+/// to the measured portable payload. The overhead is an estimate.
 const ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES: usize = 192;
 /// THE ONE SWEEP SCHEDULE FOR A CONTEXT-LIFETIME MEMO KEYED BY ALLOCATION ADDRESS. Such a memo
 /// holds, per entry, a weak witness of the allocation its key names (`CompositeWeak`, plus the
@@ -13609,76 +13589,51 @@ mod eval_recompute_key_closure_first_tests {
     }
 }
 
-fn value_rc_identity(v: &Value) -> Option<usize> {
-    match v {
-        Value::Record { fields, .. } | Value::Variant { fields, .. } => {
-            Some(Rc::as_ptr(fields) as usize)
-        }
-        Value::List(xs) => Some(Rc::as_ptr(xs) as usize),
-        Value::Map(m) => Some(Rc::as_ptr(m) as usize),
-        Value::Set(s) => Some(Rc::as_ptr(s) as usize),
-        _ => None,
-    }
-}
-
-// Same-allocation composites are equal without a walk AT EVERY LEVEL; everything else takes the
-// structural equality of Value::eq (the one equality authority), arm for arm.
-//
-// THE SHORTCUT MUST RECURSE, because a persistent value is rebuilt around shared parts. A threaded
-// record (02_parse's ParseTable) is a NEW fields allocation after every rebuild while its large
-// parts -- the memo entries map, the carried grammar analysis -- are the SAME allocations. A
-// top-level-only shortcut missed on the rebuilt record and fell into Value::eq, which walked every
-// shared part in full: verifying one served hit cost O(|table|), and the parse's repeated
-// equal-content calls made verification quadratic in list length (the #12377 blocker). Descending
-// to the first differing allocation keeps the verification O(changed structure).
-//
-// The shortcut agrees with Value::eq except where Value::eq is not reflexive (a NaN inside an
-// allocation): there one allocation is still one value, and a pure call over it has one result,
-// which is the only thing a memo verification decides. The top-level shortcut already made that
-// disposition; recursing does not widen it.
+// Memo hits must skip shared subtrees at every level. A rebuilt parse table
+// can have new fields around the same large map. Walking that map on each hit
+// makes a parse quadratic (#12377). One allocation can stand for itself even
+// if it holds a NaN, but sharing the payload says nothing about a variant tag.
 fn value_fast_eq(a: &Value, b: &Value) -> bool {
-    value_depth_guarded(|| {
-        if let (Some(x), Some(y)) = (value_rc_identity(a), value_rc_identity(b)) {
-            if x == y {
-                return true;
-            }
+    value_depth_guarded(|| match (a, b) {
+        (Value::Record { fields: af, .. }, Value::Record { fields: bf, .. }) => {
+            value_fields_fast_eq(af, bf)
         }
-        match (a, b) {
-            (Value::Record { fields: af, .. }, Value::Record { fields: bf, .. }) => {
-                value_fields_fast_eq(af, bf)
-            }
-            (
-                Value::Variant {
-                    type_name: at,
-                    variant_name: av,
-                    fields: af,
-                },
-                Value::Variant {
-                    type_name: bt,
-                    variant_name: bv,
-                    fields: bf,
-                },
-            ) => at == bt && av == bv && value_fields_fast_eq(af, bf),
-            (Value::List(xs), Value::List(ys)) => {
-                xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(x, y)| value_fast_eq(x, y))
-            }
-            (Value::Map(xm), Value::Map(ym)) => {
-                xm.len() == ym.len()
+        (
+            Value::Variant {
+                type_name: at,
+                variant_name: av,
+                fields: af,
+            },
+            Value::Variant {
+                type_name: bt,
+                variant_name: bv,
+                fields: bf,
+            },
+        ) => at == bt && av == bv && value_fields_fast_eq(af, bf),
+        (Value::List(xs), Value::List(ys)) => {
+            Rc::ptr_eq(xs, ys)
+                || (xs.len() == ys.len()
+                    && xs.iter().zip(ys.iter()).all(|(x, y)| value_fast_eq(x, y)))
+        }
+        (Value::Map(xm), Value::Map(ym)) => {
+            Rc::ptr_eq(xm, ym)
+                || (xm.len() == ym.len()
                     && xm
                         .iter()
-                        .all(|(k, v)| ym.get(k).is_some_and(|w| value_fast_eq(v, w)))
-            }
-            _ => a == b,
+                        .all(|(k, v)| ym.get(k).is_some_and(|w| value_fast_eq(v, w))))
         }
+        (Value::Set(xs), Value::Set(ys)) => Rc::ptr_eq(xs, ys) || xs == ys,
+        _ => a == b,
     })
 }
 
 fn value_fields_fast_eq(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> bool {
-    af.len() == bf.len()
-        && af
-            .iter()
-            .zip(bf.iter())
-            .all(|((an, av), (bn, bv))| an == bn && value_fast_eq(av, bv))
+    std::ptr::eq(af, bf)
+        || (af.len() == bf.len()
+            && af
+                .iter()
+                .zip(bf.iter())
+                .all(|((an, av), (bn, bv))| an == bn && value_fast_eq(av, bv)))
 }
 
 // A stored call matches only when argument NAMES and values both agree —
@@ -29710,18 +29665,27 @@ mod push_hash_extension_tests {
         assert!(value_fast_eq(&a, &b));
         assert_eq!(value_fast_eq(&a, &c), a == c);
         assert!(!value_fast_eq(&a, &c));
-        let v1 = Value::Variant {
-            type_name: ctx.sym("V"),
-            variant_name: ctx.sym("A"),
-            fields: Rc::new(vec![(ctx.sym("x"), shared.clone())]),
+        // The same field storage can belong to distinct variants or to a record.
+        let fields = Rc::new(vec![(ctx.sym("x"), shared)]);
+        let variant = |ty, arm, fields| Value::Variant {
+            type_name: ctx.sym(ty),
+            variant_name: ctx.sym(arm),
+            fields,
         };
-        let v2 = Value::Variant {
-            type_name: ctx.sym("V"),
-            variant_name: ctx.sym("B"),
-            fields: Rc::new(vec![(ctx.sym("x"), shared)]),
-        };
-        assert_eq!(value_fast_eq(&v1, &v2), v1 == v2);
-        assert!(!value_fast_eq(&v1, &v2));
+        let v = variant("V", "A", fields.clone());
+        assert!(value_fast_eq(&v, &v));
+        for other in [
+            variant("V", "B", Rc::new((*fields).clone())),
+            variant("V", "B", fields.clone()),
+            variant("W", "A", fields.clone()),
+            Value::Record {
+                type_name: ctx.sym("V"),
+                fields,
+            },
+        ] {
+            assert!(v != other);
+            assert!(!value_fast_eq(&v, &other));
+        }
     }
 
     #[test]
