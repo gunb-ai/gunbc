@@ -7215,8 +7215,8 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
                 children_remaining: std.algebra.length(xs: n.children)
               )
             std.optional.Absent =>
-              if infer_bind_statement_without_binder(bind: n) {
-                infer_gather_fold_acc_ok(
+              if v2.compiler.infer.infer_bind_statement_without_binder(bind: n) {
+                v2.compiler.infer.infer_gather_fold_acc_ok(
                   node: n,
                   entries: std.algebra.empty_map(),
                   pending: v2.std.diagnostic.None,
@@ -7227,7 +7227,7 @@ fn infer_gather_fold_init(n: v2.std.node.Node, partials: std.types.List<v2.std.n
                   children_remaining: std.algebra.length(xs: n.children)
                 )
               } else {
-                infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
+                v2.compiler.infer.infer_gather_fold_not_derived(n: n, partials: partials, kinds: kinds, resolved: resolved, instances: instances, binder_types: binder_types, rigid_binders: rigid_binders)
               }
           }
       }
@@ -7636,12 +7636,12 @@ fn infer_gather_fold_step(
 ) -> InferGatherFoldAcc {
   if acc.failed {
     acc
-  } else if infer_where_predicate_set_edge(parent: acc.node, edge: edge) {
+  } else if v2.compiler.infer.infer_where_predicate_set_edge(parent: acc.node, edge: edge) {
     infer_gather_fold_step_merged(
       acc: acc,
       merged_entries: acc.entries,
       merged_demands: acc.demands,
-      merged_pending: v2.std.diagnostic.diagnostics_merge(outer: acc.pending, inner: infer_where_predicate_calls_unjudged(set: edge.target)),
+      merged_pending: v2.std.diagnostic.diagnostics_merge(outer: acc.pending, inner: v2.compiler.infer.infer_where_predicate_calls_unjudged(set: edge.target)),
       partials: partials,
       kinds: kinds,
       resolved: resolved
@@ -9079,8 +9079,8 @@ fn infer_gather_settled_row(
           v2.std.diagnostic.Accepted { value: next, diagnostics: _ } =>
             infer_gather_let_result_row(node: acc.node, entries: next, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders)
         }
-      } else if infer_bind_statement_without_binder(bind: acc.node) {
-        infer_gather_let_result_row(node: acc.node, entries: merged_entries, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders)
+      } else if v2.compiler.infer.infer_bind_statement_without_binder(bind: acc.node) {
+        v2.compiler.infer.infer_gather_let_result_row(node: acc.node, entries: merged_entries, pending: merged_pending, partials: partials, kinds: kinds, resolved: resolved, rigid_binders: acc.rigid_binders)
       } else {
       match infer_declared_position_check(node: acc.node, entries: merged_entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, rigid_binders: acc.rigid_binders, instances: acc.frame_instances) {
         v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -10315,7 +10315,7 @@ fn infer_bind_statement_without_binder(bind: v2.std.node.Node) -> Bool {
       match v2.std.node.bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot) {
         std.optional.Present { value: _ } =>
           match v2.compiler.lexical_scope.bind_binder(n: bind) {
-            std.optional.Absent => !infer_bind_encodes_collection_fold(bind: bind)
+            std.optional.Absent => !v2.compiler.infer.infer_bind_encodes_collection_fold(bind: bind)
             std.optional.Present { value: _ } => false
           }
         std.optional.Absent => false

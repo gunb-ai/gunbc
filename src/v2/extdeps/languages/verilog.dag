@@ -962,7 +962,7 @@ fn verilog_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.
 fn verilog_row_or_empty(lhs: v2.std.node.Symbol, emitted: v2.std.node.Node) -> v2.std.node.Node {
   match verilog_relation_row_for(lhs: lhs, emitted: emitted) {
     v2.std.witness.Holds { value: row } => row
-    v2.std.witness.Violates { diagnostic: _ } => verilog_conj(children: [])
+    v2.std.witness.Violates { diagnostic: _ } => v2.extdeps.languages.verilog.verilog_conj(children: [])
   }
 }
 
@@ -1205,7 +1205,7 @@ fn verilog_emit_module(module_node: v2.std.node.Node, spellings: std.types.Map<v
         v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => VerilogEmitted { source: v2.std.compilers.target_model.render_target_text(t: text) }
         v2.std.diagnostic.Rejected { diagnostics: d } => VerilogEmissionRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
-    v2.std.witness.Violates { diagnostic: d } => VerilogEmissionRefused { reason: d.reason }
+    v2.std.witness.Violates { diagnostic: d } => v2.extdeps.languages.verilog.VerilogEmissionRefused { reason: d.reason }
   }
 }
 
