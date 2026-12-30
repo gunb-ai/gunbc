@@ -197,6 +197,10 @@ fn bootparam_stdout_with_contradicting_validity_line() -> String {
   concat(bootparam_stdout(hex: "0000000000"), "Boot parameter 5 is invalid/locked\n")
 }
 
+fn bootparam_stdout_with_extra_header_candidate(candidate: String) -> String {
+  concat(bootparam_stdout(hex: "0000000000"), concat(candidate, "\n"))
+}
+
 fn bootparam_stdout_header_after_data() -> String {
   "Boot parameter version: 1\nBoot parameter data: 0000000000\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n   - Boot Flag Invalid\n   - Options apply to only next boot\n"
 }
@@ -279,6 +283,16 @@ test fn a_param5_answer_with_a_parameter_50_header_refuses_without_a_reboot() ->
 
 test fn a_param5_answer_with_contradicting_validity_lines_refuses_without_a_reboot() -> Bool {
   let o = activate(w: world_with(readback: bootparam_stdout_with_contradicting_validity_line(), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter validity lines")
+}
+
+test fn a_param5_answer_with_a_parameter_100_header_beside_the_right_one_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_with_extra_header_candidate(candidate: "Boot parameter 100 is invalid/locked"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter validity lines")
+}
+
+test fn a_param5_answer_with_an_unreadable_header_candidate_beside_the_right_one_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_with_extra_header_candidate(candidate: "Boot parameter x7: locked"), stderr_text: "", get_exit: 0))
   o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter validity lines")
 }
 

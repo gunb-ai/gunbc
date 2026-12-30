@@ -57,6 +57,10 @@ data bootparam5_two_data_lines_no_space_second_capture: String = concat(extdeps.
 
 data bootparam5_empty_second_data_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter data:\n")
 
+data bootparam5_param100_beside_right_header_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter 100 is invalid/locked\n")
+
+data bootparam5_unreadable_candidate_beside_right_header_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter x7: locked\n")
+
 data bootparam5_h11ssl_unit1_capture: String = "Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\nBoot parameter data: 2018000000\n Boot Flags :\n   - Boot Flag Invalid\n   - Options apply to only next boot\n   - BIOS EFI boot \n   - Boot Device Selector : Force Boot into BIOS Setup\n   - BIOS verbosity : System Default\n   - Console Redirection control : Console redirection occurs per BIOS configuration setting (default)\n   - BIOS Mux Control Override : BIOS uses recommended setting of the mux at the end of POST\n"
 
 data bootparam5_bad_octets_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter data: 0000000000", to: "Boot parameter data: 0000zzzzzz")
@@ -158,4 +162,14 @@ test fn a_param5_answer_with_a_second_data_line_without_the_space_is_rejected_as
 test fn a_param5_answer_with_an_empty_second_data_line_is_rejected_as_several() -> Bool {
   extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_empty_second_data_capture) == none
     && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_empty_second_data_capture) == "several boot parameter data lines"
+}
+
+test fn a_param5_answer_with_a_parameter_100_header_beside_the_right_one_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_param100_beside_right_header_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_param100_beside_right_header_capture) == "several boot parameter validity lines"
+}
+
+test fn a_param5_answer_with_an_unreadable_header_candidate_beside_the_right_one_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_unreadable_candidate_beside_right_header_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_unreadable_candidate_beside_right_header_capture) == "several boot parameter validity lines"
 }
