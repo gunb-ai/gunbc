@@ -12,6 +12,7 @@ data param5_open_override_readback: String = extdeps.bmc.ipmitool_observed_outpu
 type KernelGateWorld {
   fs: gunbc.filesystem_model.ModeledFilesystem
   param5_stdout: String
+  param5_stderr: String
   param5_exit: Int
 }
 
@@ -52,8 +53,8 @@ fn kernel_fs() -> gunbc.filesystem_model.ModeledFilesystem {
   }
 }
 
-fn world_with(readback: String, get_exit: Int) -> KernelGateWorld {
-  KernelGateWorld { fs: kernel_fs(), param5_stdout: readback, param5_exit: get_exit }
+fn world_with(readback: String, stderr_text: String, get_exit: Int) -> KernelGateWorld {
+  KernelGateWorld { fs: kernel_fs(), param5_stdout: readback, param5_stderr: stderr_text, param5_exit: get_exit }
 }
 
 fn world_fs(w: KernelGateWorld) -> gunbc.filesystem_model.ModeledFilesystem {
@@ -61,7 +62,7 @@ fn world_fs(w: KernelGateWorld) -> gunbc.filesystem_model.ModeledFilesystem {
 }
 
 fn world_with_fs(w: KernelGateWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> KernelGateWorld {
-  KernelGateWorld { fs: fs, param5_stdout: w.param5_stdout, param5_exit: w.param5_exit }
+  KernelGateWorld { fs: fs, param5_stdout: w.param5_stdout, param5_stderr: w.param5_stderr, param5_exit: w.param5_exit }
 }
 
 fn world_cwd(_w: KernelGateWorld) -> String {
@@ -70,7 +71,7 @@ fn world_cwd(_w: KernelGateWorld) -> String {
 
 fn param5_handler(w: KernelGateWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<KernelGateWorld> {
   v2.std.operation_realization.OperationObserved {
-    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: w.param5_exit, stdout: w.param5_stdout, stderr: "" } },
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: w.param5_exit, stdout: w.param5_stdout, stderr: w.param5_stderr } },
     state: w,
     elapsed: std.measure.second(count: 0),
   }
@@ -146,22 +147,63 @@ fn activate(w: KernelGateWorld) -> ActivationOutcome {
   }
 }
 
+fn realized_get_input(w: KernelGateWorld, name: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: kernel_frame(w), subject: fn(_scope) { gunbc.host.host_kernel_dependency_apply.kernel_maintenance_activate(plan: test.claim.host_kernel_maintenance_witness.maintenance_fixture()) }) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route, state: _ } =>
+      match first(filter(route, r => r.invocation.at.service == "diagnostic.ipmi.Tool" && r.invocation.at.operation == "ChassisBootParamGetInBand")) {
+        std.optional.Present { value: r } => match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: name) {
+          std.optional.Present { value: t } => t
+          std.optional.Absent => ""
+        }
+        std.optional.Absent => ""
+      }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => ""
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => ""
+  }
+}
+
+fn dispatched_get_argv() -> std.types.List<String> {
+  std.operation_argv.operation_argv_tokens_or_refusal_label(m: std.operation_argv.shell_materialize_operation_argv(
+    path: "dag/extdeps/bmc/ipmi.dag",
+    service: "diagnostic.ipmi.Tool",
+    operation: "ChassisBootParamGetInBand",
+    binds: [
+      std.operation_argv.operation_argv_bind_text(name: "parameter", text: "5"),
+      std.operation_argv.operation_argv_bind_text(name: "deadline", text: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline)),
+      std.operation_argv.operation_argv_bind_text(name: "kill_after", text: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_kill_after)),
+    ],
+  ))
+}
+
 test fn a_closed_override_reaches_the_reboot() -> Bool {
-  let o = activate(w: world_with(readback: param5_no_override_readback, get_exit: 0))
+  let o = activate(w: world_with(readback: param5_no_override_readback, stderr_text: "", get_exit: 0))
   !o.refused && o.reboots == 1 && o.gets == 1
 }
 
+test fn the_dispatched_get_is_the_bounded_in_band_get_command() -> Bool {
+  let w = world_with(readback: param5_no_override_readback, stderr_text: "", get_exit: 0)
+  dispatched_get_argv() == ["timeout", "--kill-after", "1s", "5s", "ipmitool", "-I", "open", "chassis", "bootparam", "get", "5"]
+    && realized_get_input(w: w, name: "parameter") == "5"
+    && realized_get_input(w: w, name: "deadline") == "5s"
+    && realized_get_input(w: w, name: "kill_after") == "1s"
+}
+
 test fn an_open_override_refuses_and_sets_no_reboot() -> Bool {
-  let o = activate(w: world_with(readback: param5_open_override_readback, get_exit: 0))
+  let o = activate(w: world_with(readback: param5_open_override_readback, stderr_text: "", get_exit: 0))
   o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "device selector") && !std.algebra.string_contains(s: o.reason, pattern: "could not be read")
 }
 
 test fn an_unreadable_param5_read_refuses_as_could_not_be_read_without_a_reboot() -> Bool {
-  let o = activate(w: world_with(readback: "", get_exit: 0))
+  let o = activate(w: world_with(readback: "", stderr_text: "", get_exit: 0))
   o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "could not be read") && !std.algebra.string_contains(s: o.reason, pattern: "device selector")
 }
 
-test fn a_param5_get_that_did_not_answer_refuses_without_a_reboot() -> Bool {
-  let o = activate(w: world_with(readback: param5_no_override_readback, get_exit: 1))
-  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "did not answer")
+test fn a_param5_get_that_timed_out_refuses_as_did_not_answer_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: "", stderr_text: "", get_exit: 124))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "did not answer within 5 s") && !std.algebra.string_contains(s: o.reason, pattern: "failed with exit code")
+}
+
+test fn a_param5_get_that_failed_refuses_naming_the_exit_code_and_stderr_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: "", stderr_text: "ipmitool: could not open device", get_exit: 1))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "failed with exit code 1") && std.algebra.string_contains(s: o.reason, pattern: "could not open device") && !std.algebra.string_contains(s: o.reason, pattern: "did not answer")
 }

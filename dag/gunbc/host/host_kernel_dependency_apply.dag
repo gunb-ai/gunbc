@@ -94,7 +94,13 @@ fn kernel_maintenance_activate(plan: gunbc.host.host_kernel_dependency.HostKerne
     kernel_maintenance_refused(reason: "reviewed boot identity or GRUB selection of the exact image/initramfs is not established")
   } else {
     let get = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisBootParamGetInBand(parameter: "5", deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline) as std.types.NonEmptyStr, kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_kill_after) as std.types.NonEmptyStr)
-    if !get.success { kernel_maintenance_refused(reason: "this program cannot restart this host: the in-band boot parameter 5 read did not answer (no controller device, no ipmitool, or it timed out)") }
+    if !get.success {
+      if get.exit_code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
+        kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read did not answer within ", concat(to_string(n: std.measure.second_count(s: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline)), " s")))
+      } else {
+        kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read failed with exit code ", concat(to_string(n: get.exit_code), concat(": ", std.algebra.trim(s: get.transport_stderr)))))
+      }
+    }
     else { match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: get.stdout) {
       Absent => kernel_maintenance_refused(reason: "this program cannot restart this host: the in-band boot parameter 5 read could not be read")
       Present { value: r } => if gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_override_is_pending(readback: get.stdout) {
