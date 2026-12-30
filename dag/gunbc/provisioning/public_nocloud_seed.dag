@@ -77,6 +77,8 @@ type PublicSeedFinding
   | SeedPasswordSshEnabled { document: SeedDocument, path: String }
   | SeedAuthorizedKeyNotPublic { document: SeedDocument, path: String }
   | SeedCredentialShapedValue { document: SeedDocument, path: String }
+  | SeedInstallerWithoutAuthorizedKeys { document: SeedDocument, path: String }
+  | SeedAccountWithoutAuthorizedKeys { document: SeedDocument, path: String, account: String }
   | SeedRenderRefused { document: SeedDocument, reason: String }
 
 type PublicSeedAdmission
@@ -259,6 +261,69 @@ fn seed_schema_findings(document: SeedDocument, path: String, schema: PublicSeed
   }
 }
 
+fn seed_child_value(value: extdeps.languages.yaml.types.YamlValue, key: String) -> std.optional.Optional<extdeps.languages.yaml.types.YamlValue> {
+  match value {
+    extdeps.languages.yaml.types.YamlMapping { entries: kvs } => match std.algebra.list_at_optional(xs: map(filter(kvs, kv => kv.key == key), kv => kv.value), index: 0) {
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => std.optional.Absent
+    }
+    _ => std.optional.Absent
+  }
+}
+
+fn seed_field_value(value: std.optional.Optional<extdeps.languages.yaml.types.YamlValue>, key: String) -> std.optional.Optional<extdeps.languages.yaml.types.YamlValue> {
+  match value {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: v } => seed_child_value(value: v, key: key)
+  }
+}
+
+fn seed_sequence_has_elements(value: std.optional.Optional<extdeps.languages.yaml.types.YamlValue>) -> Bool {
+  match value {
+    std.optional.Absent => false
+    std.optional.Present { value: v } => match v {
+      extdeps.languages.yaml.types.YamlSequence { elements: es } => count(es) > 0
+      _ => false
+    }
+  }
+}
+
+fn seed_account_name(entry: extdeps.languages.yaml.types.YamlValue) -> String {
+  match seed_child_value(value: entry, key: "name") {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => match v {
+      extdeps.languages.yaml.types.YamlString { value: n } => n
+      _ => ""
+    }
+  }
+}
+
+fn seed_account_key_finding(document: SeedDocument, entry: extdeps.languages.yaml.types.YamlValue) -> std.types.List<PublicSeedFinding> {
+  if seed_sequence_has_elements(value: seed_child_value(value: entry, key: "ssh_authorized_keys")) {
+    []
+  } else {
+    [SeedAccountWithoutAuthorizedKeys { document: document, path: "autoinstall.user-data.users.ssh_authorized_keys", account: seed_account_name(entry: entry) }]
+  }
+}
+
+fn seed_authorized_key_findings(document: SeedDocument, value: extdeps.languages.yaml.types.YamlValue) -> std.types.List<PublicSeedFinding> {
+  let autoinstall = seed_child_value(value: value, key: "autoinstall")
+  let installer_findings = if seed_sequence_has_elements(value: seed_field_value(value: seed_field_value(value: autoinstall, key: "ssh"), key: "authorized-keys")) {
+    []
+  } else {
+    [SeedInstallerWithoutAuthorizedKeys { document: document, path: "autoinstall.ssh.authorized-keys" }]
+  }
+  let users = seed_field_value(value: seed_field_value(value: autoinstall, key: "user-data"), key: "users")
+  let account_findings = match users {
+    std.optional.Absent => []
+    std.optional.Present { value: v } => match v {
+      extdeps.languages.yaml.types.YamlSequence { elements: es } => flat_map(es, e => seed_account_key_finding(document: document, entry: e))
+      _ => []
+    }
+  }
+  concat(installer_findings, account_findings)
+}
+
 fn public_seed_meta_data_document(client_mac: extdeps.network.mac.Eui48Address) -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "instance-id", value: extdeps.languages.yaml.types.yaml_string(s: concat("iid-", join(split(s: extdeps.network.mac.render_mac_address(addr: client_mac) as String, delimiter: ":"), "-"))))])
 }
@@ -277,7 +342,7 @@ fn admit_public_nocloud_seed(client_mac: extdeps.network.mac.Eui48Address, user_
       extdeps.languages.yaml.emit.YamlEmitRefused { path: _, reason: _ } => [SeedRenderRefused { document: SeedMetaData, reason: "the meta-data document did not render" }]
     },
   )
-  let findings = concat(audit, render_findings)
+  let findings = concat(audit, concat(seed_authorized_key_findings(document: SeedUserData, value: user_data), render_findings))
   match std.algebra.list_head(xs: findings) {
     std.optional.Present { value: first } => PublicSeedRefused { findings: std.algebra.FreeSemigroup { head: first, tail: std.algebra.skip(xs: findings, n: 1) } }
     std.optional.Absent =>
