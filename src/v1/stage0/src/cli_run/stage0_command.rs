@@ -321,6 +321,7 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
     for pair in paths.chunks_exact(2) {
         eprintln!("prepare-programs: loading {} {}", pair[0], pair[1]);
         let loaded = super::load_program(
+            crate::v1_interpreter::ExecutionMode::Hermetic,
             &session,
             ProgramEntry::Path(&pair[0]),
             &pair[1..],

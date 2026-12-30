@@ -164,6 +164,17 @@ impl ParsedSource {
                 return row.result.clone();
             }
         }
+        let reading = self.read_references(module, names)?;
+        let result = reading.result.clone();
+        *cached = Some(reading);
+        result
+    }
+
+    fn read_references(
+        &self,
+        module: &str,
+        names: &std::collections::HashSet<String>,
+    ) -> Result<ReferenceReading, String> {
         let mut observed = std::collections::HashMap::new();
         let result = super::entry_resolve::parsed_file_references_in_tree(
             module,
@@ -179,16 +190,125 @@ impl ParsedSource {
             &self.lines,
         )
         .map(Rc::new);
-        *cached = Some(ReferenceReading {
+        Ok(ReferenceReading {
             module: module.to_owned(),
             names: observed,
-            result: result.clone(),
-        });
-        result
+            result,
+        })
+    }
+
+    /// This projection contains names and source spans only. Parser symbols,
+    /// occurrence IDs and the surrounding provider graph belong to this load.
+    pub(super) fn declaration_product(
+        &self,
+        module: &str,
+        names: &std::collections::HashSet<String>,
+    ) -> Result<DeclarationProduct, String> {
+        let reading = self.read_references(module, names)?;
+        let refs = reading.result?;
+        let reads = crate::v1_compiler_infer_demand_key::declaration_reads(
+            module.to_owned(),
+            self.tree()?.children.clone(),
+            Rc::new(refs.positions.callees.iter().cloned().collect()),
+            Rc::new(refs.cast_targets.iter().cloned().collect()),
+            Rc::new(im::hashmap! {self.lines.file.clone()=>self.lines.clone()}),
+        );
+        Ok(DeclarationProduct {
+            observed: reading.names,
+            refs,
+            reads,
+        })
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct DeclarationProduct {
+    observed: std::collections::HashMap<String, bool>,
+    pub(super) refs: Rc<ParsedFileReferences>,
+    pub(super) reads: Rc<crate::v1_compiler_infer_demand_key::DeclarationReads>,
+}
+
+impl DeclarationProduct {
+    pub(super) fn holds(&self, names: &std::collections::HashSet<String>) -> bool {
+        self.observed
+            .iter()
+            .all(|(name, present)| names.contains(name) == *present)
     }
 }
 
 pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
+
+/// The source and compiler are already in the key. Retain token positions
+/// and lexemes, and rebuild the line index from those same source bytes.
+/// A few paths and spellings repeat tens of thousands of times in a module.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TokenProduct {
+    spellings: Vec<(String, crate::v1_std_core::TokenShape)>,
+    files: Vec<String>,
+    tokens: Vec<(usize, usize, i64, i64)>,
+    first_comment_at: Option<Rc<crate::std_types::SourceSpan>>,
+}
+
+impl TokenProduct {
+    fn from_tokens(input: &crate::v1_std_core::ModuleTokens) -> Self {
+        let mut spellings = Vec::new();
+        let mut files = Vec::new();
+        let mut names = std::collections::BTreeMap::new();
+        let mut paths = std::collections::HashMap::new();
+        let tokens = input
+            .tokens
+            .iter()
+            .map(|t| {
+                let spelling = *names.entry((t.text.as_str(), t.shape)).or_insert_with(|| {
+                    spellings.push((t.text.clone(), t.shape));
+                    spellings.len() - 1
+                });
+                let file = *paths.entry(t.span.file.as_str()).or_insert_with(|| {
+                    files.push(t.span.file.clone());
+                    files.len() - 1
+                });
+                (spelling, file, t.span.start, t.span.end)
+            })
+            .collect();
+        Self {
+            spellings,
+            files,
+            tokens,
+            first_comment_at: input.first_comment_at.clone(),
+        }
+    }
+
+    fn restore(self, source: &SourceFile) -> Result<Rc<compile::FrontendPrepared>, String> {
+        let mut tokens = im::Vector::new();
+        for (spelling, file, start, end) in self.tokens {
+            let (text, shape) = self
+                .spellings
+                .get(spelling)
+                .ok_or("invalid token spelling index")?;
+            let file = self.files.get(file).ok_or("invalid token file index")?;
+            let span = Rc::new(crate::std_types::SourceSpan {
+                file: file.clone(),
+                start,
+                end,
+            });
+            tokens.push_back(crate::v1_compiler_tokenize::make_token(
+                text.clone(),
+                span,
+                *shape,
+            ));
+        }
+        Ok(Rc::new(compile::FrontendPrepared {
+            input: Rc::new(crate::v1_std_core::ModuleTokens {
+                tokens: Rc::new(tokens),
+                first_comment_at: self.first_comment_at,
+            }),
+            newline_index: crate::v1_std_core::build_newline_index(
+                source.path.clone(),
+                source.content.clone(),
+            ),
+        }))
+    }
+}
 
 type Retained = HashMap<String, Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>>;
 
@@ -468,17 +588,68 @@ impl BatchFrontend {
         Ok(())
     }
 
+    fn held_parse(&self, source: &Rc<SourceFile>) -> Option<Rc<ParsedSource>> {
+        self.files
+            .get(&source.path)
+            .filter(|row| Rc::ptr_eq(source, &row.source) || source.content == row.source.content)
+            .cloned()
+    }
+
     pub(super) fn parse(&mut self, source: &Rc<SourceFile>) -> Rc<ParsedSource> {
-        if let Some(row) = self.files.get(&source.path) {
-            if Rc::ptr_eq(source, &row.source) || source.content == row.source.content {
-                return row.clone();
-            }
+        if let Some(row) = self.held_parse(source) {
+            return row;
         }
         let parsed = compile::parse_frontend_files(
             Rc::new(im::vector![source.clone()]),
             self.symbols.clone(),
-            self.occurrences.clone(),
+            self.occurrences,
         );
+        self.retain_parse(source, parsed)
+    }
+
+    /// Stop before pre_intern_tokens. That fold and the parser must use
+    /// this graph's live symbol table and occurrence allocator on every hit.
+    pub(super) fn parse_from_store(
+        &mut self,
+        source: &Rc<SourceFile>,
+        key: &[u8; 32],
+        store: &mut super::resolved_program_store::PreparationStore,
+    ) -> Result<Rc<ParsedSource>, String> {
+        if let Some(row) = self.held_parse(source) {
+            return Ok(row);
+        }
+        let env = crate::extdeps_languages_dag_syntax::dag_parse_environment();
+        let mut fresh = None;
+        let stored = store.serve(
+            key,
+            "tokenize",
+            &im::Vector::new(),
+            |_: &TokenProduct| true,
+            || {
+                let prepared = compile::prepare_frontend_file(source.clone(), env.clone());
+                let product = TokenProduct::from_tokens(&prepared.input);
+                fresh = Some(prepared);
+                Ok::<_, String>(product)
+            },
+        )?;
+        let prepared = match fresh {
+            Some(prepared) => prepared,
+            None => stored.restore(source)?,
+        };
+        let symbols = crate::v1_std_core::pre_intern_tokens(
+            prepared.input.tokens.clone(),
+            self.symbols.clone(),
+        );
+        let acc = compile::initial_frontend_accum(symbols.clone(), self.occurrences);
+        let parsed = compile::parse_prepared_file(acc, prepared, symbols, env);
+        Ok(self.retain_parse(source, parsed))
+    }
+
+    fn retain_parse(
+        &mut self,
+        source: &Rc<SourceFile>,
+        parsed: Rc<compile::FrontendAccum>,
+    ) -> Rc<ParsedSource> {
         self.symbols = parsed.intern_table.clone();
         self.occurrences = parsed.occurrence_allocator.clone();
         let row = Rc::new(ParsedSource {
@@ -883,6 +1054,21 @@ pub(super) mod tests {
     use crate::std_generated_provider::{GeneratedProviderCause, GeneratedProviderSite};
     use crate::v1_compiler_compile::{ResolvedPipelineResult, SourceFile};
     use crate::v1_std_core::CompilerDiagnostic;
+
+    #[test]
+    fn preparation_preserves_spans_comments_and_token_shapes() {
+        let source = Rc::new(SourceFile {
+            path: "fx/unicode.dag".into(),
+            content: "module fx.unicode\n// π\nfn x() -> String { \"λ\\n\" }\n".into(),
+        });
+        let original = compile::prepare_frontend_file(
+            source.clone(),
+            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+        );
+        let bytes = serde_json::to_vec(&TokenProduct::from_tokens(&original.input)).unwrap();
+        let product: TokenProduct = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(original, product.restore(&source).unwrap());
+    }
 
     #[test]
     fn batch_parses_shared_files_once_and_resolves_only_the_current_sources() {

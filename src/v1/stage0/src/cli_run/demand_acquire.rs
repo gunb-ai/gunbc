@@ -12,6 +12,7 @@ use super::entry_resolve::{
 };
 use super::format_error_node;
 use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
+use super::resolved_program_store::PreparationStore;
 use super::source_layout_lookup::module_storage_relative;
 use super::{
     extract_module_path, workspace_relative_repo_path, workspace_root, ModuleSourceIndex,
@@ -399,7 +400,7 @@ pub(crate) fn demand_acquired_entry_resolved(
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     acquisition
-        .settle(&module, &source, options, None)
+        .settle(&module, &source, options, None, None)
         .map_err(ResolveFailure::into_message)
 }
 
@@ -751,6 +752,7 @@ struct DeclarationWork {
     edges: HashSet<(String, String)>,
     acquired: AcquiredLayoutClosure,
     wire: Option<Rc<demand::WireDemands>>,
+    source_keys: BTreeMap<String, [u8; 32]>,
 }
 
 impl DeclarationWork {
@@ -792,6 +794,7 @@ impl DeclarationWork {
         roots: &Members,
         acquisition: &DemandAcquisition,
         frontend: &mut BatchFrontend,
+        mut preparation: Option<&mut PreparationStore>,
     ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
         let mut queue = VecDeque::new();
         let read: LayoutRead = &|name| acquisition.read(name);
@@ -825,9 +828,21 @@ impl DeclarationWork {
         while let Some(module) = queue.pop_front() {
             queued.remove(&module);
             let source = self.acquired.sources[&module].clone();
+            #[cfg(feature = "interp_test_witness")]
+            let start = std::time::Instant::now();
             let first = !self.acquired.syntax.contains_key(&source.path);
-            let parsed = frontend.parse(&source);
+            let parsed = if let Some(store) = preparation.as_deref_mut() {
+                let key = self
+                    .source_keys
+                    .entry(module.clone())
+                    .or_insert_with(|| store.source(&module, &source));
+                frontend.parse_from_store(&source, key, store)?
+            } else {
+                frontend.parse(&source)
+            };
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            #[cfg(feature = "interp_test_witness")]
+            let parsed_at = std::time::Instant::now();
             let mut targets = Members::new();
             let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
             let scope = self.selections.get_mut(&module).unwrap();
@@ -867,33 +882,51 @@ impl DeclarationWork {
                         .map(|i| (source.path.clone(), i.name.clone())),
                 );
             }
+            #[cfg(feature = "interp_test_witness")]
+            let indexed_at = std::time::Instant::now();
             let mut wire = Rc::new(im::Vector::new());
             if !batch.is_empty() {
-                let items = batch
-                    .iter()
-                    .map(|&i| {
-                        let item = &tree.children[i as usize];
-                        #[cfg(feature = "interp_test_witness")]
-                        observe_load("expand", &format!("{module}.{}", item.name));
-                        item.clone()
-                    })
-                    .collect();
-                let part = parsed
-                    .with_items(items)
-                    .map_err(ResolveFailure::Diagnostics)?;
-                let refs = part
-                    .references(&module, &known)
-                    .map_err(ResolveFailure::Diagnostics)?;
-                let reads = demand::declaration_reads(
-                    module.clone(),
-                    part.tree()
-                        .map_err(ResolveFailure::Diagnostics)?
-                        .children
-                        .clone(),
-                    Rc::new(refs.positions.callees.iter().cloned().collect()),
-                    Rc::new(refs.cast_targets.iter().cloned().collect()),
-                    si.clone(),
-                );
+                let derive = || {
+                    let items = batch
+                        .iter()
+                        .map(|&i| {
+                            let item = &tree.children[i as usize];
+                            #[cfg(feature = "interp_test_witness")]
+                            observe_load("expand", &format!("{module}.{}", item.name));
+                            item.clone()
+                        })
+                        .collect();
+                    parsed
+                        .with_items(items)
+                        .and_then(|part| part.declaration_product(&module, &known))
+                        .map_err(ResolveFailure::Diagnostics)
+                };
+                let product = match preparation.as_deref_mut() {
+                    None => derive()?,
+                    Some(store) => {
+                        let source_key = &self.source_keys[&module];
+                        store.serve(
+                            source_key,
+                            "declaration-reads",
+                            batch,
+                            |p: &super::provider_acquire::DeclarationProduct| p.holds(&known),
+                            derive,
+                        )?
+                    }
+                };
+                let refs = product.refs;
+                let reads = product.reads;
+                #[cfg(feature = "interp_test_witness")]
+                if observing_load() {
+                    let now = std::time::Instant::now();
+                    eprintln!(
+                        "[declaration-work] {module} {:?} parse_us={} index_us={} derive_us={}",
+                        batch,
+                        (parsed_at - start).as_micros(),
+                        (indexed_at - parsed_at).as_micros(),
+                        (now - indexed_at).as_micros()
+                    );
+                }
                 enqueue_reads(&mut targets, &reads.sources);
                 wire = reads.wire.clone();
                 for op in reads.operations.iter() {
@@ -1060,6 +1093,7 @@ pub(super) fn fixture_projection(
         &roots,
         &session,
         &mut session.frontend.borrow_mut(),
+        None,
     )
     .unwrap_or_else(|e| panic!("{}", e.into_message()));
     Rc::new(
@@ -1458,12 +1492,14 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
+        preparation: Option<&mut PreparationStore>,
         mut reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         self.settle_with(
             module,
             source,
             &options,
+            preparation,
             |_| {},
             |sources, options, syntax| {
                 self.frontend.borrow().compile_reusing(
@@ -1507,6 +1543,7 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         options: &Rc<CompilePipelineOptions>,
+        mut preparation: Option<&mut PreparationStore>,
         observe_authored: impl FnOnce(&[Rc<SourceFile>]),
         resolve: impl FnMut(
             &[Rc<SourceFile>],
@@ -1527,12 +1564,21 @@ impl DemandAcquisition {
         let roots = selected_roots(&options.declaration_scope)?;
         let mut work = DeclarationWork::default();
         let type_lookups = work.type_lookups.clone();
-        let extend = |work: &mut DeclarationWork, roots: &Members| {
+        let mut extend = |work: &mut DeclarationWork, roots: &Members| {
             super::pre_entry_phase::mark_demand_acquired_path();
             let closure = super::pre_entry_phase::timed(
                 "demand_layout_acquire",
                 super::pre_entry_phase::PhaseScale::Closure,
-                || work.extend(module, source, roots, self, &mut self.frontend.borrow_mut()),
+                || {
+                    work.extend(
+                        module,
+                        source,
+                        roots,
+                        self,
+                        &mut self.frontend.borrow_mut(),
+                        preparation.as_deref_mut(),
+                    )
+                },
             )?;
             self.index_from_closure(closure)
         };
@@ -1776,7 +1822,7 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        self.resolve_checking(module, source, functions, None)
+        self.resolve_checking(module, source, functions, None, None)
     }
 
     pub(super) fn resolve_checking(
@@ -1784,6 +1830,7 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
+        preparation: Option<&mut PreparationStore>,
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let roots: Vec<_> = functions
@@ -1797,7 +1844,7 @@ impl DemandAcquisition {
                 }
             })
             .collect();
-        self.resolve_roots(module, source, &roots, reuse)
+        self.resolve_roots(module, source, &roots, preparation, reuse)
     }
 
     fn resolve_roots(
@@ -1805,6 +1852,7 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         roots: &[String],
+        preparation: Option<&mut PreparationStore>,
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let scope = if roots.is_empty() {
@@ -1832,6 +1880,7 @@ impl DemandAcquisition {
                 module,
                 source,
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
+                preparation,
                 reuse,
             )
             .map_err(EntryResolveRefusal::from)?;
@@ -1850,17 +1899,18 @@ impl DemandAcquisition {
         path: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        self.resolve_path_checking(path, functions, None)
+        self.resolve_path_checking(path, functions, None, None)
     }
 
     pub(super) fn resolve_path_checking(
         &self,
         path: &str,
         functions: &[impl AsRef<str>],
+        preparation: Option<&mut PreparationStore>,
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
-        self.resolve_checking(&module, &source, functions, reuse)
+        self.resolve_checking(&module, &source, functions, preparation, reuse)
     }
 
     // Only data declarations can supply a live-tree disposition or a wire row.
@@ -3237,6 +3287,7 @@ mod tests {
                 "probe",
                 &source,
                 &options,
+                None,
                 |_| {},
                 |files, options, _| {
                     let names: Vec<_> = files
