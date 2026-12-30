@@ -433,9 +433,16 @@ fn fan_apply(host: product.host_identity.HostIdentity) -> std.process.ProcessExi
   }
 }
 
+fn altrad8ud_fan_machine(machine: std.types.NonEmptyStr) -> product.host_identity.HostIdentity? {
+  match gunbc.hostname_allocation.operator_host_named(label: machine) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: named } => filter(altrad8ud_fan_hosts, h => product.host_identity.host_identity_eq(a: h, b: named)).first()
+  }
+}
+
 fn altrad8ud_fan_apply(machine: std.types.NonEmptyStr) -> std.process.ProcessExit {
-  match filter(altrad8ud_fan_hosts, h => (h as String) == (machine as String)).first() {
-    std.optional.Absent => std.process.exit_failure(reason: concat(machine as String, " is not a machine with this board (gunbc.fleet.machine_board)"))
+  match altrad8ud_fan_machine(machine: machine) {
+    std.optional.Absent => std.process.exit_failure(reason: concat(machine as String, " names no one machine with this board (gunbc.fleet.machine_board)"))
     std.optional.Present { value: host } => fan_apply(host: host)
   }
 }
