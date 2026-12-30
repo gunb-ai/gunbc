@@ -138,6 +138,16 @@ fn fabric_blob_fault_text(fault: FabricBlobFault) -> String {
   }
 }
 
+fn fabric_blob_fault_kind_words(fault: FabricBlobFault) -> String {
+  match fault {
+    std.fabric_blob.FabricBlobStoreUnreachable { cause: _ } => "store-unreachable"
+    std.fabric_blob.FabricBlobStoreRefused { cause: _ } => "store-refused"
+    std.fabric_blob.FabricBlobUnauthorized { cause: _ } => "credential-unavailable"
+    std.fabric_blob.FabricBlobStagingFailed { cause: _ } => "staging-failed"
+    std.fabric_blob.FabricBlobReadingUnavailable { cause: _ } => "reading-unavailable"
+  }
+}
+
 fn fabric_blob_not_sent_words(u: FabricBlobUnanswered) -> String {
   match u {
     FabricBlobUnreachable { address: _, cause: c } => join(["store unreachable: ", c as String], "")

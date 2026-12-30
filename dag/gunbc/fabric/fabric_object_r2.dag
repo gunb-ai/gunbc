@@ -30,11 +30,11 @@ fn fabric_object_r2_read_of(object: std.fabric_storage.FabricObjectRef, preimage
 fn get_fabric_object_r2(object: std.fabric_storage.FabricObjectRef, purpose: gunbc.cloudflare.r2_origin.BucketPurpose, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricObjectR2Get {
   match gunbc.fabric.fabric_blob_r2.resolve_fabric_blob_target(direction: gunbc.fabric.fabric_blob_r2.FabricBlobReadDirection, key: fabric_object_r2_key(object: object), purpose: purpose) {
     gunbc.fabric.fabric_blob_r2.FabricBlobTargetRefused { cause: c } =>
-      FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated) }
+      gunbc.fabric.fabric_object_r2.FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: gunbc.fabric.fabric_object_r2.fabric_object_r2_read_refused_fault(cause: c) }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated) }
     gunbc.fabric.fabric_blob_r2.FabricBlobTargetReady { target: target } =>
       match gunbc.cloudflare.r2_staged_transfer.r2_fetch_into_staging(target: target, token_source: token_source) {
         gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectMissing { object: object } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
-        gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: c, staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: c } } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: c, staging: s } => gunbc.fabric.fabric_object_r2.FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: gunbc.fabric.fabric_object_r2.fabric_object_r2_read_refused_fault(cause: c) }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
         gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: c, staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: c } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
         gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: s } => FabricObjectR2Get { get: std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: concat("the object could not be staged locally: ", c as String) as std.types.NonEmptyStr } }, staging: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: s) }
         gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } => {
@@ -108,6 +108,10 @@ fn fabric_object_r2_readback_of(object: std.fabric_storage.FabricObject, readbac
         std.delivery.ObservedFinished { answer: FabricObjectR2OccupiedByOther { object: addressed.ref, fault: std.fabric_storage.FabricObjectCorrupt { object: addressed.ref, detail: "the key holds an object whose preimage differs from the one put (a structural-locator collision)" } } }
       }
   }
+}
+
+fn fabric_object_r2_read_refused_fault(cause: std.types.NonEmptyStr) -> std.fabric_storage.FabricStorageFault {
+  std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: cause } } }
 }
 
 fn fabric_object_r2_put_verdict(object: std.fabric_storage.FabricObject, verdict: gunbc.cloudflare.r2_staged_transfer.R2PutVerdict, readback: std.fabric_storage.FabricObjectGet?) -> FabricObjectR2PutVerdict {
