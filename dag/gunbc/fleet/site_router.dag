@@ -602,8 +602,11 @@ fn lan_result_suffix(goal: gunbc.fleet.site_router.SiteRouterIntent, addresses: 
   if count == 0 && unattributed.networks == 0 && unattributed.pools == 0 { "" }
   else {
     let named = join(map(leftovers, l => gunbc.fleet.site_router_lan.leftover_text(l: l) as String), "; ")
+    let free = filter(leftovers, l => match l.in_use { gunbc.fleet.site_router_lan.UseFree => true  _ => false })
+    let guide = if std.algebra.length(xs: free) == 0 { "Entries in use or with usage unread: this program does not remove them, check it yourself." }
+      else { "Remove pools and networks first, the address last, otherwise the program can no longer attribute them. Remove only after you have made sure yourself that nothing uses it; a pool can also be named by another pool (next-pool)." }
     let head = if count == 0 { "" }
-      else { join([", ", to_string(count), " leftover(s): ", named, ". Remove pools and networks first, the address last, otherwise the program can no longer attribute them."], "") }
+      else { join([", ", to_string(count), " leftover(s): ", named, ". ", guide], "") }
     let tail = if unattributed.networks == 0 && unattributed.pools == 0 { "" }
       else { join([" ", to_string(unattributed.networks), " DHCP networks and ", to_string(unattributed.pools), " pools on this router belong to no address on our interface; not judged."], "") }
     join([head, tail], "")
@@ -620,7 +623,7 @@ fn site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.SiteRouterLanDe
     gunbc.fleet.site_router_lan.LanDhcpServerMissing { interface: i } => join(["the LAN: a dhcp server is missing, wanted on ", i as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerPoolDiffers { id: _, server: _, reported: _ } => "the LAN: the dhcp server pool differs" as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanRangeUnread { kind: k, range: _, entry_id: eid } => (match eid { std.optional.Present { value: e } => if gunbc.fleet.site_router_lan.entry_id_is_readable(text: e as String) { join(["the LAN: a ", k as String, " value at entry ", e as String, " cannot be read"], "") } else { join(["the LAN: a ", k as String, " value at an entry without a readable id cannot be read"], "") } std.optional.Absent => join(["the LAN: a ", k as String, " value at an entry without a readable id cannot be read"], "") }) as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.LanCollision { declared_kind: dk, declared: d0, existing_kind: ek, existing: e0 } => join(["the LAN: the ", dk as String, " to be added ", d0, " collides with the ", ek as String, " ", e0], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanCollision { declared_kind: dk, declared: d0, existing_kind: ek, existing: e0 } => join(["the LAN: the declared ", dk as String, " ", d0, " collides with the ", ek as String, " ", e0], "") as std.types.NonEmptyStr
   }
 }
 

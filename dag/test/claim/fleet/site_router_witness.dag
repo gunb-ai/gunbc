@@ -858,7 +858,7 @@ test fn witness_deviation_names_answer_every_lan_arm() -> Bool {
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.LanRangeUnread { kind: "network" as std.types.NonEmptyStr, range: "10.77.1.0/24", entry_id: std.optional.Present { value: "*1A" as std.types.NonEmptyStr } }) as String,
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.LanCollision { declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: "10.77.1.0/24", existing_kind: "address" as std.types.NonEmptyStr, existing: "10.77.1.50/32" }) as String,
   ]
-  let wanted = "the LAN: an address is missing, wanted 10.77.1.1 on bridge-lan; the LAN: a pool is missing, wanted lan 10.77.1.10-10.77.1.254; the LAN: the pool differs, wanted lan; the LAN: the pool for an address cannot be derived, wanted 10.77.1.10; the LAN: a dhcp network is missing, wanted 10.77.1.0/24; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN: the dhcp server pool differs; the LAN: a network value at entry *1A cannot be read; the LAN: the dhcp-network to be added 10.77.1.0/24 collides with the address 10.77.1.50/32"
+  let wanted = "the LAN: an address is missing, wanted 10.77.1.1 on bridge-lan; the LAN: a pool is missing, wanted lan 10.77.1.10-10.77.1.254; the LAN: the pool differs, wanted lan; the LAN: the pool for an address cannot be derived, wanted 10.77.1.10; the LAN: a dhcp network is missing, wanted 10.77.1.0/24; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN: the dhcp server pool differs; the LAN: a network value at entry *1A cannot be read; the LAN: the declared dhcp-network 10.77.1.0/24 collides with the address 10.77.1.50/32"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -1126,7 +1126,7 @@ test fn witness_an_unreadable_foreign_address_on_another_interface_blocks_adding
   any(ds, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x , entry_id: _ } => x == "not-an-ip"  _ => false })
 }
 
-test fn witness_an_unreadable_foreign_address_on_another_interface_is_ignored_when_nothing_is_added() -> Bool {
+test fn witness_an_unreadable_foreign_address_on_another_interface_is_reported_when_nothing_is_added() -> Bool {
   let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
     pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
     networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
@@ -1138,7 +1138,7 @@ test fn witness_an_unreadable_foreign_address_on_another_interface_is_ignored_wh
     extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A2", address: "not-an-ip", interface: "ether1" },
   ]
   let ds = gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: lan_goal(), addresses: addrs, observed: lan)
-  !any(ds, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x , entry_id: _ } => x == "not-an-ip"  _ => false })
+  any(ds, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x , entry_id: _ } => x == "not-an-ip"  _ => false })
 }
 
 test fn witness_the_converged_line_names_two_leftovers_and_one_unattributed_network() -> Bool {
@@ -1222,10 +1222,13 @@ test fn witness_an_overlapping_present_network_is_refused_and_not_a_leftover() -
     servers: [dhcp_server(pool: "lan")],
     leases: [],
   }
-  let bridge = map(["10.57.165.1/24"], a => laddr(s: a))
-  let cs = collisions_with(g: lan_goal(), addrs: bridge, observed: lan)
-  let named = any(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: bridge, observed: lan), l => l.range == "10.57.165.128/25")
-  has_pair(cs: cs, dk: "dhcp-network", ek: "dhcp-network") && !named
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan))
+  let line = gunbc.fleet.site_router.site_router_inspection_line(i: i)
+  let refused = match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "collides with the dhcp-network 10.57.165.128/25")
+    _ => false
+  }
+  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)")
 }
 
 test fn witness_a_pool_range_with_a_trailing_dash_is_unread() -> Bool {
@@ -1281,7 +1284,7 @@ test fn witness_missing_pool_overlapping_foreign_pool_is_collision_not_converged
     leases: [],
   }
   let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan)))
-  contains(line, "DIVERGED") && contains(line, "the pool to be added") && contains(line, "collides")
+  contains(line, "DIVERGED") && contains(line, "the declared pool") && contains(line, "collides")
 }
 
 test fn witness_an_unread_value_names_the_kind_without_the_router_text() -> Bool {
@@ -1291,4 +1294,26 @@ test fn witness_an_unread_value_names_the_kind_without_the_router_text() -> Bool
   && !contains(haystack: hidden, needle: "ZQXV")
   && !contains(haystack: hidden, needle: "ZZZ-not-hex")
   && contains(haystack: shown, needle: "at entry *1A cannot be read")
+}
+
+test fn witness_an_unreadable_range_beside_a_legitimate_addition_refuses_the_run() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*P9", name: "other", ranges: "not-a-range")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let plan = gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: [], lan: lan)))
+  match plan { std.upsert_decision.Refuse { reason: x } => contains(x as String, "cannot be read")  _ => false }
+}
+
+test fn witness_an_unread_wire_entry_shows_its_id_in_the_plan_text() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*1A", name: "other", ranges: "not-a-range")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan)))
+  contains(line, "a pool value at entry *1A cannot be read") && !contains(line, "not-a-range")
 }

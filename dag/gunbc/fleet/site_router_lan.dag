@@ -280,8 +280,8 @@ fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.Li
       |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address, entry_id: std.optional.Present { value: n.id as std.types.NonEmptyStr } }))
     + (filter(observed.pools, p => !pool_ranges_read(ranges: p.ranges))
       |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges, entry_id: std.optional.Present { value: p.id as std.types.NonEmptyStr } }))
-    + (match pending { std.algebra.Empty => []  _ => filter(addresses, a => a.interface != (goal.bridge as String) && match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, entry_id: std.optional.Present { value: a.id as std.types.NonEmptyStr } }) })
+    + (filter(addresses, a => a.interface != (goal.bridge as String) && match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, entry_id: std.optional.Present { value: a.id as std.types.NonEmptyStr } }))
   let collisions = site_router_lan_collisions(goal: goal, addresses: addresses, observed: observed)
   pending + unread + collisions
 }
