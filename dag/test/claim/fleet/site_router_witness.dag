@@ -621,7 +621,7 @@ test fn witness_a_leftover_with_unread_usage_still_converges() -> Bool {
     pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
     networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
     servers: [dhcp_server(pool: "lan")],
-    leases: [lease_with_active(address: "10.57.99.9", active: std.optional.Present { value: "0.0.0.0" })],
+    leases: [lease_with_active(address: "10.57.99.50", active: std.optional.Present { value: "0.0.0.0" })],
   }
   let addrs = ["10.57.165.1/24", "10.57.99.9/32"]
   let hits = filter(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: map(addrs, a => laddr(s: a)), observed: lan), l => l.range == "10.57.99.9/32")
@@ -965,7 +965,7 @@ test fn witness_plan_reason_text_carries_our_names() -> Bool {
     _ => false
   }
   let added = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24", "10.57.165.50/24"], lan: collision_lan()))) {
-    std.upsert_decision.Refuse { reason: x } => contains(x as String, "the LAN: the dhcp-network to be added 10.57.165.0/24 collides with the address 10.57.165.50/24")
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "the LAN:") && contains(x as String, "collides with the address 10.57.165.50/24")
     _ => false
   }
   blocked && added

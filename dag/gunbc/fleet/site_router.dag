@@ -263,7 +263,9 @@ type SiteRouterReceipt sole_constructor {
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> std.types.List<SiteRouterDeviation> {
   let identity = if observed.identity == (goal.identity as String) { [] }
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
-  let lan = map(gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: goal.lan, addresses: observed.platform.tailnet.addresses, observed: observed.platform.lan, router_id: observed.identity as std.types.NonEmptyStr), d => LanPartDiffers { deviation: d })
+  let wan_ifaces = filter(observed.platform.tailnet.list_members, m => m.list == (goal.citizenship.wan_list as String))
+  let lan_addresses = filter(observed.platform.tailnet.addresses, a => !any(wan_ifaces, m => m.interface == a.interface))
+  let lan = map(gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: goal.lan, addresses: lan_addresses, observed: observed.platform.lan, router_id: observed.identity as std.types.NonEmptyStr), d => LanPartDiffers { deviation: d })
   let upstream = site_router_upstream_deviations(goal: goal, observed: observed)
   let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
   let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
