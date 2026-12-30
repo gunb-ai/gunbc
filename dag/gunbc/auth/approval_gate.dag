@@ -263,36 +263,48 @@ fn approval_file_stored_request_at(dial: gunbc.auth.approval_request_client.Dial
   std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
 ] {
   let sub_path = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env)
+  let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
   if sub_path == "" {
     ApprovalFilingRefused { reason: join([gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset; the request cannot be filed"], "") }
+  } else if tmp == "" {
+    ApprovalFilingRefused { reason: "RUNNER_TEMP is unset; cannot write the submit body" }
   } else {
-    let key_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sub_path)
-    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
-        ApprovalFilingRefused { reason: "submission MAC key unreadable" }
-      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+    approval_file_signed_request(dial: dial, stored: stored, key_path: sub_path, body_path: join([tmp, "/", body_file_name], ""), submit_timeout: submit_timeout)
+  }
+}
+
+fn approval_file_stored_request_on_host(stored: gunbc.auth.approval_decision_store.StoredApprovalRequest, body_path: String, submit_timeout: std.measure.Second) -> ApprovalFiling
+{
+  match gunbc.auth.approval_request_client.approval_origin_admission_here() {
+    gunbc.auth.approval_request_client.ApprovalOriginDialable { dial } => approval_file_signed_request(dial: dial, stored: stored, key_path: gunbc.auth.approval_request_submission.approval_submission_mac_key_path as String, body_path: body_path, submit_timeout: submit_timeout)
+    gunbc.auth.approval_request_client.ApprovalOriginNotAdmitted { standing } => ApprovalFilingRefused { reason: gunbc.auth.approval_request_client.approval_origin_standing_detail(standing: standing) as String }
+  }
+}
+
+fn approval_file_signed_request(dial: gunbc.auth.approval_request_client.DialableApprovalOrigin, stored: gunbc.auth.approval_decision_store.StoredApprovalRequest, key_path: String, body_path: String, submit_timeout: std.measure.Second) -> ApprovalFiling admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request_at"),
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request_on_host"),
+] {
+  let key_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: key_path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
+      ApprovalFilingRefused { reason: "submission MAC key unreadable" }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
       match gunbc.auth.approval_request_client.sign_stored_request(key_material: std.algebra.trim(s: content), request: stored) {
         gunbc.auth.approval_request_client.SubmissionMacKeyNotHex { key_id: k } => ApprovalFilingRefused { reason: join(["submission MAC key is not hex: ", k as String], "") }
         gunbc.auth.approval_request_client.SubmissionMacReady { tag_hex: tag } => {
-          let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
-          if tmp == "" {
-            ApprovalFilingRefused { reason: "RUNNER_TEMP is unset; cannot write the submit body" }
+          let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: gunbc.auth.approval_request_submission.submission_envelope_json(request: stored, tag_hex: tag))
+          if !written.success {
+            ApprovalFilingRefused { reason: "could not write the submit body" }
           } else {
-            let body_path = join([tmp, "/", body_file_name], "")
-            let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: gunbc.auth.approval_request_submission.submission_envelope_json(request: stored, tag_hex: tag))
-            if !written.success {
-              ApprovalFilingRefused { reason: "could not write the submit body" }
-            } else {
-              let posted = extdeps.http.client.http.Client.PostJsonFromFile(url: gunbc.auth.approval_request_client.approval_submit_url(dial: dial), request_body_file: body_path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: submit_timeout)) as std.types.NonEmptyStr)
-              let _wiped = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: body_path)
-              approval_filing_from_post(success: posted.success, body: posted.body)
-            }
+            let posted = extdeps.http.client.http.Client.PostJsonFromFile(url: gunbc.auth.approval_request_client.approval_submit_url(dial: dial), request_body_file: body_path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: submit_timeout)) as std.types.NonEmptyStr)
+            let _wiped = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: body_path)
+            approval_filing_from_post(success: posted.success, body: posted.body)
           }
         }
       }
-      }
-    }
   }
+}
 
 data approval_dispatch_wait: std.measure.Second = std.measure.second(count: 900)
 data approval_dispatch_poll_cadence: std.measure.Second = std.measure.second(count: 15)

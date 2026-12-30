@@ -1140,7 +1140,7 @@ fn close_over_layout(
 }
 
 /// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
-pub(crate) struct DemandAcquisition {
+pub struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
@@ -1196,7 +1196,7 @@ impl DemandAcquisition {
         Self::new(roots, duplicates, CustomRootPopulation::Modules)
     }
 
-    pub(crate) fn for_claims(roots: &[String]) -> Result<Self, String> {
+    pub fn for_claims(roots: &[String]) -> Result<Self, String> {
         Self::new(
             &super::claim_route_admitted_roots(roots)?,
             CustomRootDuplicate::Refuse,

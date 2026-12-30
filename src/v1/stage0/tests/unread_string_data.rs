@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use v1_compiler::cli_run::declaration_index::{record_from_module, ModuleDeclarationRecord};
-use v1_compiler::cli_run::derived_row_roster::{roster_from_path_listing, DERIVED_ROW_ROSTERS};
+use v1_compiler::cli_run::derived_row_roster::{acquire_dir_files, DERIVED_ROW_ROSTERS};
 use v1_compiler::cli_run::{extract_module_path_public, DAG_PARSE_SWEEP_ROOTS};
 use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
 use v1_compiler::v1_compiler_compile::{parse_revision_declarations_with_environment, SourceFile};
@@ -281,11 +281,19 @@ fn inspect_changes(root: &Path) -> Vec<(String, String)> {
         }) {
             continue;
         }
-        let path = format!("dag/{}/roster.dag", roster.row_dir_rel);
-        if let Some(content) =
-            roster_from_path_listing(&path, paths.iter().copied(), |p| Ok(read(p))).unwrap()
+        let dir = root.join("dag").join(roster.row_dir_rel);
+        let files = paths
+            .iter()
+            .map(|p| root.join(p))
+            .filter(|p| p.parent() == Some(dir.as_path()))
+            .collect();
+        for file in acquire_dir_files(&dir, files)
+            .unwrap()
+            .into_iter()
+            .filter(|f| f.is_derived())
         {
-            modules.insert(path.clone(), observe(&path, &content));
+            let path = file.path().strip_prefix(root).unwrap().to_str().unwrap();
+            modules.insert(path.to_owned(), observe(path, &file.read().unwrap()));
         }
     }
     let files: BTreeMap<_, _> = modules
