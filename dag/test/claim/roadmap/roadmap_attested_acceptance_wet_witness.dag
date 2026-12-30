@@ -13,7 +13,7 @@ fn close_on(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInst
       node: base.node, identity: base.identity, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
       accepted_by: gunbc.principal_projection.principal_ref_label(p: by) as std.types.NonEmptyStr, accepted_on: base.accepted_on,
       red_control: red_control,
-      first_artifact: base.first_artifact, further_artifacts: base.further_artifacts, at: base.at,
+      at: base.at,
     },
     readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(number: 14189),
     standing: standing)
@@ -59,5 +59,59 @@ test fn a_tested_close_still_lands_and_still_needs_a_review_standing() -> Bool {
       _ => false
     }
     unreviewed && reviewed && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 1
+  })
+}
+
+test fn a_close_recorded_with_free_text_and_resubmitted_after_the_change_is_refused_by_the_log_itself() -> Bool {
+  let node = "node-legacy-resubmit"
+  test.claim.roadmap.roadmap_attested_acceptance_wet_witness.over_a_scratch_log(judge: fn(instance) {
+    let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
+    let legacy = test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt(node)
+    let written = match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout,
+      event: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+        identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: node),
+        author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
+        parent: none,
+        kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: legacy, evidence: test.claim.roadmap.roadmap_operator_close_retire_witness.earned_legacy(receipt: legacy) },
+        recorded_at: "2026-11-04T08:00:00Z",
+      }, operation: "op-legacy-resubmit") {
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } => true
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } => false
+    }
+    let standing = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)) {
+      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => {
+        let acc = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envelopes)
+        std.optional.Present { value: acc.standing }
+      }
+      gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => none
+    }
+    let base = test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: node)
+    let noted = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
+        node: base.node, identity: base.identity, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
+        accepted_by: base.accepted_by,
+        accepted_on: base.accepted_on,
+        red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: "I used it" as std.types.NonEmptyStr },
+        at: base.at,
+      },
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(number: 14189),
+      standing: standing) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyClosed { node: _ } } => true
+      _ => false
+    }
+    let tested = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: base,
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(number: 14189),
+      standing: standing) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.ClosePrNotForNode { pr_number: _, expected: _ } } => true
+      _ => false
+    }
+    let unchanged = test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 1 && match test.claim.roadmap.roadmap_operator_close_retire_witness.close_first_line(instance) {
+      std.optional.Present { value: kept } => kept == gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: legacy)
+      std.optional.Absent => false
+    }
+    written && noted && tested && unchanged
   })
 }

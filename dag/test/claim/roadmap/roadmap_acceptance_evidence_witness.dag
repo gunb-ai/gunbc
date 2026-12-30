@@ -21,6 +21,12 @@ fn earned(facts: WitnessPrFacts) -> gunbc.roadmap.roadmap_event_log.AcceptancePr
   }
 }
 
+fn on_head(facts: WitnessPrFacts) -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead {
+    pr_url: facts.url as std.types.NonEmptyStr, head_sha: facts.head as std.types.NonEmptyStr,
+  }
+}
+
 fn witness_ticket() -> gunbc.roadmap.roadmap_status.TicketFields {
   gunbc.roadmap.roadmap_status.TicketFields { headline: "Acceptance evidence witness", produces: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.initial"))] }
 }
@@ -386,8 +392,8 @@ test fn the_absence_of_a_pull_request_is_admitted_only_for_a_migration_receipt()
     match law_fresh {
       std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "roadmap_migration_acceptance_identities")
       std.optional.Absent => false })
-  && claim("an acceptance earned by a pull request is admitted on any day — the door is on the absence, not on the acceptance",
-    match law_earned { std.optional.Absent => true, std.optional.Present { value: _ } => false })
+  && test.claim.roadmap.roadmap_acceptance_evidence_witness.claim("an acceptance naming a merge time is refused for a new command whatever the day — the door is on the absence and on the merge time",
+    match law_earned { std.optional.Present { value: _ } => true, std.optional.Absent => false })
 }
 
 fn absence_refuses(day: String) -> Bool {
@@ -431,9 +437,9 @@ test fn the_absence_refuses_a_day_that_is_not_a_calendar_day() -> Bool {
 
 test fn the_pull_request_arm_still_requires_a_real_day() -> Bool {
   let bad = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(identity: "node-door-earned-bad", day: "2025-13-99"), evidence: earned(fact_set()))
+    receipt: test.claim.roadmap.roadmap_acceptance_evidence_witness.sample_receipt_on(identity: "node-door-earned-bad", day: "2025-13-99"), evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()))
   let good = gunbc.roadmap.roadmap_issue_command.issue_command_acceptance_evidence_law(
-    receipt: sample_receipt_on(identity: "node-door-earned-good", day: "2026-11-03"), evidence: earned(fact_set()))
+    receipt: test.claim.roadmap.roadmap_acceptance_evidence_witness.sample_receipt_on(identity: "node-door-earned-good", day: "2026-11-03"), evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()))
   claim("an evidenced acceptance dated with a false day refuses too",
     match bad { std.optional.Present { value: _ } => true, std.optional.Absent => false })
     && claim("the same evidence on a real day is admitted, so the refusal is the day and not the arm",
@@ -457,14 +463,14 @@ fn refused(evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence, recei
 test fn the_day_form_is_strict_about_what_a_human_may_type() -> Bool {
   let seeded = the_seeded_receipt()
   claim("the migration receipt on its own day, with a pull request, is admitted — the baseline the next arms bend",
-    admitted(evidence: earned(fact_set()), receipt: seeded))
+    test.claim.roadmap.roadmap_acceptance_evidence_witness.admitted(evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()), receipt: seeded))
     && claim("'19999-11-03' refuses: a five-digit year is not this form, even though it reads early as text",
-      refused(evidence: earned(fact_set()), receipt: receipt_with_day(receipt: seeded, day: "19999-11-03")))
+      test.claim.roadmap.roadmap_acceptance_evidence_witness.refused(evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()), receipt: test.claim.roadmap.roadmap_acceptance_evidence_witness.receipt_with_day(receipt: seeded, day: "19999-11-03")))
     && claim("surrounding space refuses: the field is stored as written, so a day valid only after trimming is refused",
-      refused(evidence: earned(fact_set()), receipt: receipt_with_day(receipt: seeded, day: " 2026-07-29"))
-      && refused(evidence: earned(fact_set()), receipt: receipt_with_day(receipt: seeded, day: "2026-07-29 ")))
+      test.claim.roadmap.roadmap_acceptance_evidence_witness.refused(evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()), receipt: test.claim.roadmap.roadmap_acceptance_evidence_witness.receipt_with_day(receipt: seeded, day: " 2026-07-29"))
+      && test.claim.roadmap.roadmap_acceptance_evidence_witness.refused(evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()), receipt: test.claim.roadmap.roadmap_acceptance_evidence_witness.receipt_with_day(receipt: seeded, day: "2026-07-29 ")))
     && claim("the same day without the space is admitted, so those two refusals are the space and nothing else",
-      admitted(evidence: earned(fact_set()), receipt: receipt_with_day(receipt: seeded, day: "2026-07-29")))
+      test.claim.roadmap.roadmap_acceptance_evidence_witness.admitted(evidence: test.claim.roadmap.roadmap_acceptance_evidence_witness.on_head(test.claim.roadmap.roadmap_acceptance_evidence_witness.fact_set()), receipt: test.claim.roadmap.roadmap_acceptance_evidence_witness.receipt_with_day(receipt: seeded, day: "2026-07-29")))
     && claim("and the day an absence is admitted on is the migration's day, whole: bend it by one day and the closed set no longer knows the receipt",
       refused(evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest, receipt: receipt_with_day(receipt: seeded, day: "2026-07-28")))
 }
