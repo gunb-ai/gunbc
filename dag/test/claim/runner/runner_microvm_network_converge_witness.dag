@@ -280,7 +280,11 @@ test fn a_receipt_that_does_not_describe_this_host_is_refused() -> Bool {
         gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "the first line is not this receipt's schema"
         _ => false
       }
-      stranger_refused && twin_accepted && foreign_slot_refused && other_file_refused
+      let truncated_refused = match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: "gunbc.converged_slot_network.v1\nhost=host-dc8318\n", candidates: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "no generation= line"
+        _ => false
+      }
+      stranger_refused && twin_accepted && foreign_slot_refused && other_file_refused && truncated_refused
     }
   }
 }
