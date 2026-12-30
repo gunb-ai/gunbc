@@ -231,6 +231,10 @@ test fn an_absent_helper_sysctl_names_its_kernel_or_is_unread() -> Bool {
       gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason } => (reason as String) == "nf_conntrack_helper is absent, but uname -r did not answer, so the absence names no kernel"
       _ => false
     }
+    && match gunbc.runner.runner_microvm_network_converge.absent_from_kernel_or_unread(kernel_release: "", kernel_read: false) {
+      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason } => (reason as String) == "nf_conntrack_helper is absent, but uname -r did not answer, so the absence names no kernel"
+      _ => false
+    }
     && match gunbc.runner.runner_microvm_network_converge.absent_from_kernel_or_unread(kernel_release: "", kernel_read: true) {
       gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason } => (reason as String) == "nf_conntrack_helper is absent, but uname -r printed no release, so the absence names no kernel"
       _ => false
@@ -280,11 +284,15 @@ test fn a_receipt_that_does_not_describe_this_host_is_refused() -> Bool {
         gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "the first line is not this receipt's schema"
         _ => false
       }
+      let stranger_accepted_by_its_own_host = match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: stranger_wire, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, population: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
+        gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt: r } => r.host == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+        _ => false
+      }
       let truncated_refused = match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: "gunbc.converged_slot_network.v1\nhost=host-dc8318\n", candidates: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
         gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "no generation= line"
         _ => false
       }
-      stranger_refused && twin_accepted && foreign_slot_refused && other_file_refused && truncated_refused
+      stranger_refused && twin_accepted && foreign_slot_refused && other_file_refused && truncated_refused && stranger_accepted_by_its_own_host
     }
   }
 }
