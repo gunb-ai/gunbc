@@ -1,0 +1,202 @@
+module test.claim.roadmap.piece_latest_delivery_witness
+
+
+fn node() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_LATEST_DELIVERY_NODE" as gunbc.planning.piece.MintedIdentity }
+
+fn human() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr,
+    subject: "sub-latest-delivery" as std.types.NonEmptyStr } }
+}
+
+fn sha_old() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+fn sha_new() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+fn head_old() -> String { "1111111111111111111111111111111111111111" }
+fn head_new() -> String { "2222222222222222222222222222222222222222" }
+fn thread_old() -> String { "https://github.com/gunb-ai/gunbc/pull/18001" }
+fn thread_new() -> String { "https://github.com/gunb-ai/gunbc/pull/18100" }
+fn at_early() -> String { "2026-12-01T00:00:00Z" }
+fn at_late() -> String { "2026-12-05T00:00:00Z" }
+fn at_one_second() -> String { "2026-12-05T09:30:00Z" }
+
+fn pull_old() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18001, head: test.claim.roadmap.piece_latest_delivery_witness.head_old(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), number: 18001), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn pull_new() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18100, head: test.claim.roadmap.piece_latest_delivery_witness.head_new(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), number: 18100), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn pull_low_same_second() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18001, head: test.claim.roadmap.piece_latest_delivery_witness.head_old(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), number: 18001), at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn pull_high_same_second() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18100, head: test.claim.roadmap.piece_latest_delivery_witness.head_new(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), number: 18100), at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn sha_shared() -> String { "cccccccccccccccccccccccccccccccccccccccc" }
+
+fn pull_one_commit_low() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18001, head: test.claim.roadmap.piece_latest_delivery_witness.head_old(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), number: 18001), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn pull_one_commit_high() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18100, head: test.claim.roadmap.piece_latest_delivery_witness.head_new(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), number: 18100), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn pull_high_number_early() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18100, head: test.claim.roadmap.piece_latest_delivery_witness.head_new(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), number: 18100), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn pull_low_number_late() -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18001, head: test.claim.roadmap.piece_latest_delivery_witness.head_old(), body: "", url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(),
+    merged: gunbc.roadmap.piece_store.merged_order(at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), number: 18001), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: ""), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: "") }
+}
+
+fn merge_env(url: String, head_sha: String, at: String, msha: String, at_time: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.piece_latest_delivery_witness.node(), author: test.claim.roadmap.piece_latest_delivery_witness.human(), parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+      pr_url: url as std.types.NonEmptyStr, head_sha: head_sha as std.types.NonEmptyStr,
+      merged_at: at as std.types.NonEmptyStr, merge_sha: msha as std.types.NonEmptyStr } },
+    recorded_at: at_time })
+}
+
+fn names(delivery: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence?, url: String, head_sha: String, at: String, sha: String) -> Bool {
+  match delivery {
+    std.optional.Absent => false
+    std.optional.Present { value: merge } => (merge.pr_url as String) == url && (merge.head_sha as String) == head_sha
+      && (merge.merged_at as String) == at && (merge.merge_sha as String) == sha
+  }
+}
+
+fn no_delivery(delivery: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence?) -> Bool {
+  match delivery {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_later_merge_is_the_delivery_whichever_merge_event_stands_at_the_head() -> Bool {
+  let old_first = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t1", parent: none)
+  let new_on_old = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t2", parent: std.optional.Present { value: old_first.id })
+  let new_first = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t1", parent: none)
+  let old_on_new = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t2", parent: std.optional.Present { value: new_first.id })
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_old(), test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [old_first, new_on_old]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+    && test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_old(), test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [new_first, old_on_new]),
+      test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+}
+
+test fn a_merge_written_after_a_later_one_is_not_the_delivery() -> Bool {
+  let new_first = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t1", parent: none)
+  let old_written_last = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t9", parent: std.optional.Present { value: new_first.id })
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new(), test.claim.roadmap.piece_latest_delivery_witness.pull_old()], events: [new_first, old_written_last]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+    && test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_old(), test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [old_written_last, new_first]),
+      test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+}
+
+test fn one_merge_recorded_is_the_delivery() -> Bool {
+  let only = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t1", parent: none)
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_old()], events: [only]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_old(), test.claim.roadmap.piece_latest_delivery_witness.head_old(), test.claim.roadmap.piece_latest_delivery_witness.at_early(), test.claim.roadmap.piece_latest_delivery_witness.sha_old())
+}
+
+test fn the_latest_pull_without_its_merge_event_refuses_rather_than_naming_the_previous_one() -> Bool {
+  let old_only = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t1", parent: none)
+  test.claim.roadmap.piece_latest_delivery_witness.no_delivery(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new(), test.claim.roadmap.piece_latest_delivery_witness.pull_old()], events: [old_only]))
+    && test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_old()], events: [old_only]),
+      test.claim.roadmap.piece_latest_delivery_witness.thread_old(), test.claim.roadmap.piece_latest_delivery_witness.head_old(), test.claim.roadmap.piece_latest_delivery_witness.at_early(), test.claim.roadmap.piece_latest_delivery_witness.sha_old())
+}
+
+test fn two_merges_in_the_same_second_give_the_higher_number() -> Bool {
+  let low = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t1", parent: none)
+  let high_on_low = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t2", parent: std.optional.Present { value: low.id })
+  let high = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t1", parent: none)
+  let low_on_high = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t2", parent: std.optional.Present { value: high.id })
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_low_same_second(), test.claim.roadmap.piece_latest_delivery_witness.pull_high_same_second()], events: [low, high_on_low]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+    && test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_high_same_second(), test.claim.roadmap.piece_latest_delivery_witness.pull_low_same_second()], events: [high, low_on_high]),
+      test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_one_second(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+}
+
+test fn the_same_delivery_written_twice_is_named_once_as_that_delivery() -> Bool {
+  let first = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t1", parent: none)
+  let again = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t2", parent: std.optional.Present { value: first.id })
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [first, again]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+}
+
+test fn two_pulls_on_one_merge_commit_name_the_later_ones_event() -> Bool {
+  let low_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t1", parent: none)
+  let high_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t2", parent: std.optional.Present { value: low_event.id })
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low(), test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_high()], events: [low_event, high_event]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_new(), test.claim.roadmap.piece_latest_delivery_witness.head_new(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_shared())
+}
+
+test fn a_merge_recorded_later_on_a_lower_pull_number_is_the_delivery() -> Bool {
+  let high_early_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t1", parent: none)
+  let low_late_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t2", parent: std.optional.Present { value: high_early_event.id })
+  test.claim.roadmap.piece_latest_delivery_witness.names(gunbc.roadmap.piece_recorder.latest_delivery(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_high_number_early(), test.claim.roadmap.piece_latest_delivery_witness.pull_low_number_late()], events: [high_early_event, low_late_event]),
+    test.claim.roadmap.piece_latest_delivery_witness.thread_old(), test.claim.roadmap.piece_latest_delivery_witness.head_old(), test.claim.roadmap.piece_latest_delivery_witness.at_late(), test.claim.roadmap.piece_latest_delivery_witness.sha_old())
+}
+
+fn owes(prs: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, urls: std.types.List<String>) -> Bool {
+  let owed = gunbc.roadmap.piece_recorder.deliveries_without_event(prs: prs, events: events)
+  count(owed) == count(urls) && !any(owed, pr => !any(urls, u => u == pr.url))
+    && !any(urls, u => !any(owed, pr => u == pr.url))
+}
+
+test fn two_pulls_on_one_merge_commit_owe_two_events() -> Bool {
+  test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low(), test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_high()], events: [], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_old(), test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
+}
+
+test fn one_recorded_event_owes_the_other_pulls_event() -> Bool {
+  let low_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t1", parent: none)
+  test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low(), test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_high()], events: [low_event], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
+}
+
+test fn both_pulls_on_one_merge_commit_recorded_owe_nothing() -> Bool {
+  let low_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t1", parent: none)
+  let high_event = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t2", parent: std.optional.Present { value: low_event.id })
+  test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low(), test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_high()], events: [low_event, high_event], urls: [])
+}
+
+test fn an_event_on_the_same_commit_with_another_head_owes_the_pull() -> Bool {
+  let other_head = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t1", parent: none)
+  test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low()], events: [other_head], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_old()])
+}
+
+test fn an_event_whose_merge_time_carries_an_offset_owes_the_pull() -> Bool {
+  let offset = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: "2026-12-01T00:00:00+00:00", msha: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), at_time: "t1", parent: none)
+  test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_old()], events: [offset], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_old()])
+}
+
+test fn an_event_differing_in_one_field_owes_the_pull() -> Bool {
+  let other_url = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: "https://github.com/gunb-ai/gunbc/pull/19000", head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t1", parent: none)
+  let other_head = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_old(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t2", parent: std.optional.Present { value: other_url.id })
+  let other_time = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: "2026-12-05T00:00:01Z", msha: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), at_time: "t3", parent: std.optional.Present { value: other_head.id })
+  let other_commit = test.claim.roadmap.piece_latest_delivery_witness.merge_env(url: test.claim.roadmap.piece_latest_delivery_witness.thread_new(), head_sha: test.claim.roadmap.piece_latest_delivery_witness.head_new(), at: test.claim.roadmap.piece_latest_delivery_witness.at_late(), msha: test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), at_time: "t4", parent: std.optional.Present { value: other_time.id })
+  test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [other_url], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
+    && test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [other_head], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
+    && test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [other_time], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
+    && test.claim.roadmap.piece_latest_delivery_witness.owes(prs: [test.claim.roadmap.piece_latest_delivery_witness.pull_new()], events: [other_commit], urls: [test.claim.roadmap.piece_latest_delivery_witness.thread_new()])
+}
+
+test fn a_saved_merge_list_with_another_count_of_a_commit_is_not_the_pull_set() -> Bool {
+  !gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: [test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_low(), test.claim.roadmap.piece_latest_delivery_witness.pull_one_commit_high()], merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_shared(), test.claim.roadmap.piece_latest_delivery_witness.sha_new()])
+    && !gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: [test.claim.roadmap.piece_latest_delivery_witness.pull_old(), test.claim.roadmap.piece_latest_delivery_witness.pull_new()], merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old(), test.claim.roadmap.piece_latest_delivery_witness.sha_old()])
+}
+
+test fn a_saved_merge_list_in_another_order_is_the_pull_set() -> Bool {
+  gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: [test.claim.roadmap.piece_latest_delivery_witness.pull_old(), test.claim.roadmap.piece_latest_delivery_witness.pull_new()], merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_new(), test.claim.roadmap.piece_latest_delivery_witness.sha_old()])
+}

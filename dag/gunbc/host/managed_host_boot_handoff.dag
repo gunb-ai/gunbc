@@ -180,10 +180,10 @@ fn boot_handoff_admission_probe_of(host: gunbc.host.managed_host.ManagedHost) ->
     gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => std.optional.Present { value: concat(host.host as String, ": observed and secured controllers differ, so the row is not bound") }
     gunbc.host.bmc_control_binding.BmcControlBound { route: route } => {
       let b = gunbc.host.bmc_control_binding.bmc_control_route_observation(route: route)
-      let probed_row = match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: b.identity.firmware) {
-        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } => std.optional.Present { value: row }
-        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => none
-        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => none
+      let probed_row = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows, firmware: b.identity.firmware) {
+        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } => std.optional.Present { value: row }
+        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: _ } => none
+        gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { firmware: _, count: _ } => none
       }
       let admitted = match match probed_row {
         std.optional.Absent => (gunbc.machine_intake.oob_boot_handoff.OobHandoffRowUncatalogued { firmware: b.identity.firmware })

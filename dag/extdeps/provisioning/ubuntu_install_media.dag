@@ -46,11 +46,15 @@ fn ubuntu_install_media_flavor_wire(flavor: UbuntuInstallMediaFlavor) -> std.typ
   }
 }
 
+fn ubuntu_install_media_release_token(artifact: UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  concat("ubuntu-", artifact.point_release as String) as std.types.NonEmptyStr
+}
+
 fn ubuntu_install_media_filename(artifact: UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
   concat(
     concat(
       concat(
-        concat("ubuntu-", artifact.point_release as String),
+        ubuntu_install_media_release_token(artifact: artifact) as String,
         "-",
       ),
       ubuntu_install_media_flavor_wire(flavor: artifact.flavor) as String,

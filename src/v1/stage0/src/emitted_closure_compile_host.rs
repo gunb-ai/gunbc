@@ -650,7 +650,15 @@ pub(crate) fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot,
 /// The kernel's exclusive `mkdir` is the whole ownership claim: a directory that already exists
 /// was created by someone else and is refused, never adopted.
 fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String> {
-    match std::fs::create_dir(&path) {
+    // Socket probes put their listener and lock directly in this directory.
+    // Set private permissions at creation, before any path is exposed.
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(&path) {
         Ok(()) => Ok(PrivateProbeRoot {
             path,
             retained: false,
@@ -2807,7 +2815,7 @@ fn discovered_cargo_config_digest_at(
 ///   src/cargo/core/workspace.rs L484-L518, src/cargo/util/toml/mod.rs L2439-L2447).
 /// This is ONE segment more than the conservative 26-count reading: `patch` is kept because
 /// `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
-/// (`cargo_segments_hit_semantic_key`) is deliberately over-approximate in three stated ways,
+/// (`cargo_config_key_facts`) is deliberately over-approximate in three stated ways,
 /// every one of which separates digests for distinct homes - a cache MISS, never a collision,
 /// the safe direction; the collision side is MISSING a key cargo really resolves:
 /// - VALUE-BLIND: the name fires whatever its value, including `relative = false`, which cargo
@@ -2867,43 +2875,66 @@ struct DiscoveredConfigFold {
     env_relative: Vec<String>,
 }
 
-/// Key-name walk over the ONE parsed TOML table every admitted config file receives: fires iff
-/// a DECODED key segment at any depth (tables, inline tables, arrays of tables; dotted keys
-/// split on `.`) equals a member of `CARGO_RELATIVE_SEMANTIC_KEYS`, regardless of the key's
-/// value. The three stated over-approximations (value-blind, case-insensitive, generic names)
-/// and the per-segment cargo sources are on the const. The walk fires wherever the retired
-/// line-scan fired (same trim, quote-trim and lowercase), plus every position the line-scan
-/// could not see: rhs inline tables (`[env] ASSET = { relative = true }`), decoded quoted and
-/// escaped keys, and any nesting depth. Unparseable TOML never reaches this walk:
-/// `collect_discovered_cargo_config` parses first and refuses with `CargoConfigUnparseable`.
-fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
-    fn segment_hits(key: &str) -> bool {
-        key.split('.')
-            .map(|segment| {
-                segment
-                    .trim()
-                    .trim_matches('"')
-                    .trim_matches('\'')
-                    .to_ascii_lowercase()
-            })
-            .any(|segment| CARGO_RELATIVE_SEMANTIC_KEYS.contains(&segment.as_str()))
-    }
-    fn value_hits(value: &toml::Value) -> bool {
-        match value {
-            toml::Value::Table(nested) => table_hits(nested),
-            toml::Value::Array(items) => items.iter().any(value_hits),
-            _ => false,
+/// Visit each decoded TOML key once. Every key contributes to the per-file root
+/// decision, including variable names. Only keys below a direct `[env]` variable
+/// can mark that variable relative. Arrays carry the same owner as their parent.
+///
+/// Cargo merges `[env]` into the nearer table and keeps its definition root
+/// (cargo@083ac5135f96 src/cargo/util/context/mod.rs L1328, config_value.rs L177,
+/// schema.rs L475-L502). A farther declaration can therefore bind a nearer file.
+/// Preserve exact variable names and table order for that cross-file union.
+fn cargo_config_key_facts(table: &toml::Table) -> (bool, Vec<String>, Vec<String>) {
+    let mut other_fires = false;
+    let mut inspect = |key: &str| {
+        let mut relative = false;
+        for segment in key.split('.') {
+            let segment = segment
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase();
+            other_fires = other_fires || CARGO_RELATIVE_SEMANTIC_KEYS.contains(&segment.as_str());
+            relative |= segment == "relative";
+        }
+        relative
+    };
+    let mut pending = Vec::new();
+    let mut variables = Vec::new();
+    for (key, value) in table {
+        inspect(key);
+        if let ("env", toml::Value::Table(entries)) = (key.as_str(), value) {
+            for (name, entry) in entries {
+                inspect(name);
+                pending.push((entry, Some(variables.len())));
+                variables.push((name, false));
+            }
+        } else {
+            pending.push((value, None));
         }
     }
-    fn table_hits(table: &toml::Table) -> bool {
-        table
-            .iter()
-            .any(|(key, value)| segment_hits(key) || value_hits(value))
+    while let Some((value, owner)) = pending.pop() {
+        match value {
+            toml::Value::Table(entries) => {
+                for (key, child) in entries {
+                    if let (true, Some(index)) = (inspect(key), owner) {
+                        variables[index].1 = true;
+                    }
+                    pending.push((child, owner));
+                }
+            }
+            toml::Value::Array(items) => pending.extend(items.iter().map(|item| (item, owner))),
+            _ => {}
+        }
     }
-    // The table/array walk recurses on INPUT-shaped values, so it runs under the value-depth
-    // guard like every other Value walker in this crate (gunbc.recurring_failure_mode
-    // recursion_over_value_depth_uncounted_by_the_call_limit; enforced by build.rs).
-    crate::v1_interpreter::value_depth_guarded(|| table_hits(table))
+    let mut env_decls = Vec::with_capacity(variables.len());
+    let mut env_relative = Vec::new();
+    for (name, relative) in variables {
+        env_decls.push(name.clone());
+        if relative {
+            env_relative.push(name.clone());
+        }
+    }
+    (other_fires, env_decls, env_relative)
 }
 
 /// The key by which a config file replaces a dependency's source with a local folder: `paths`,
@@ -2936,56 +2967,6 @@ fn cargo_local_source_override(table: &toml::Table) -> Option<String> {
         }
     }
     None
-}
-
-/// Decoded variable names declared by the file's TOP-LEVEL `[env]` table (exact `env`,
-/// case-sensitive - cargo looks the table up by exact key). A non-table `[env]` declares none.
-fn cargo_env_declarations(table: &toml::Table) -> Vec<String> {
-    match table.get("env") {
-        Some(toml::Value::Table(entries)) => entries.keys().cloned().collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Variables of the file's TOP-LEVEL `[env]` whose entry contains a decoded `relative` segment
-/// at any depth - VALUE-BLIND (`relative = false` counts; the chosen over-approximation and its
-/// safe direction are on `CARGO_RELATIVE_SEMANTIC_KEYS`). Cargo merges `[env]` across the
-/// discovered files, nearest first, and the winning entry KEEPS THE DEFINITION OF THE TABLE IT
-/// MERGED INTO (cargo@083ac5135f96 src/cargo/util/context/mod.rs L1328, config_value.rs L177,
-/// schema.rs L475-L502): a `relative` declared by a FARTHER file resolves a NEARER file's value
-/// against the NEARER file's root, so the declaration alone cannot bind the file that needs
-/// binding - the rule in `discovered_cargo_config_digest_at` unions these declarations across
-/// every folded file and binds every file that declares a variable any file made relative.
-fn cargo_env_relative_declarations(table: &toml::Table) -> Vec<String> {
-    let entries = match table.get("env") {
-        Some(toml::Value::Table(entries)) => entries,
-        _ => return Vec::new(),
-    };
-    fn relative_in(value: &toml::Value) -> bool {
-        match value {
-            toml::Value::Table(nested) => nested.iter().any(|(key, value)| {
-                key.split('.')
-                    .map(|segment| {
-                        segment
-                            .trim()
-                            .trim_matches('"')
-                            .trim_matches('\'')
-                            .to_ascii_lowercase()
-                    })
-                    .any(|segment| segment == "relative")
-                    || crate::v1_interpreter::value_depth_guarded(|| relative_in(value))
-            }),
-            toml::Value::Array(items) => items
-                .iter()
-                .any(|item| crate::v1_interpreter::value_depth_guarded(|| relative_in(item))),
-            _ => false,
-        }
-    }
-    entries
-        .iter()
-        .filter(|(_, value)| relative_in(value))
-        .map(|(key, _)| key.clone())
-        .collect()
 }
 
 /// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
@@ -3224,13 +3205,14 @@ fn collect_discovered_cargo_config(
                         path.display()
                     ));
                 }
+                let (other_fires, env_decls, env_relative) = cargo_config_key_facts(&table);
                 folds.push(DiscoveredConfigFold {
                     label: label.to_string(),
                     path: path.to_path_buf(),
                     body,
-                    other_fires: cargo_segments_hit_semantic_key(&table),
-                    env_decls: cargo_env_declarations(&table),
-                    env_relative: cargo_env_relative_declarations(&table),
+                    other_fires,
+                    env_decls,
+                    env_relative,
                 });
                 let base = physical.parent().ok_or_else(|| {
                     format!(
@@ -4462,6 +4444,31 @@ mod tests {
     }
 
     #[test]
+    fn only_keys_below_exact_env_variables_bind_merged_declarations() {
+        let table = r#"
+            [env]
+            ASSET = [[{ "nested.ReLaTiVe" = false }]]
+            BOTH = [{ relative = true }, { relative = false }]
+            DATA = { value = "relative" }
+            "relative" = "plain"
+            [ENV]
+            OTHER = { relative = true }
+            [tools.env]
+            EXTRA = { relative = true }
+        "#
+        .parse::<toml::Table>()
+        .unwrap();
+        let (bind, declared, relative) = cargo_config_key_facts(&table);
+        assert!(bind);
+        assert_eq!(declared, ["ASSET", "BOTH", "DATA", "relative"]);
+        assert_eq!(relative, ["ASSET", "BOTH"]);
+
+        let table =
+            r#"env = [{ asset = { "x.RELATIVE" = false } }]"#.parse::<toml::Table>().unwrap();
+        assert_eq!(cargo_config_key_facts(&table), (true, vec![], vec![]));
+    }
+
+    #[test]
     fn an_inline_env_relative_true_config_moves_the_fold_between_distinct_homes() {
         // Cargo 1.93 resolves { value = "assets", relative = true } against the DEFINITION ROOT
         // (cargo@083ac5135f96 src/cargo/util/context/schema.rs L492-L502), so byte-identical
@@ -5091,12 +5098,7 @@ mod tests {
     /// refused, never adopted.
     #[test]
     fn two_runs_over_different_trees_do_not_share_a_probe_root() {
-        let base = std::env::temp_dir().join(format!(
-            "gunbc-probe-root-control-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = local_emit_compile_probe_root().expect("private parent for both probes");
         let first = create_private_probe_root(&base).expect("the first run creates its root");
         let second = create_private_probe_root(&base).expect("the second run creates its root");
         assert_ne!(
@@ -5132,6 +5134,13 @@ mod tests {
             "a root another run created must be refused, not adopted"
         );
 
+        drop(adopted);
+        assert_eq!(
+            std::fs::read_to_string(first_crate.join("marker")).expect("the owner's file survives"),
+            "// emitted by run A\n",
+            "a refusal must leave another run's tree alone"
+        );
+
         let dropped = second.path().to_path_buf();
         drop(second);
         assert!(
@@ -5140,7 +5149,6 @@ mod tests {
         );
         let kept = first.retain();
         assert!(kept.is_dir(), "a retained root survives its value");
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// A FAILED RESTORE MUST WIN OVER EVERY NON-TERMINAL FAULT VERDICT.

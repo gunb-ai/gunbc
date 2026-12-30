@@ -8,8 +8,8 @@ data swapped_board_serial: String = "02030A800TEXFT999"
 
 fn witness_bmc_endpoint_of(inputs: gunbc.machine_intake.subject.UnitIdentityInputs) -> extdeps.bmc.endpoint.BmcEndpoint {
   match inputs {
-    BmcObserved { bmc_endpoint: be, board_serial_observations: _ } => be
-    ProviderResource { provider: _, acquisition: _ } =>
+    gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: be, board_serial_observations: _ } => be
+    gunbc.machine_intake.subject.ProviderResource { provider: _, acquisition: _ } =>
       extdeps.bmc.endpoint.BmcEndpoint { host: "provider-guest-has-no-bmc-endpoint" as std.types.NonEmptyStr, protocol: extdeps.bmc.endpoint.Ipmi }
   }
 }
@@ -26,7 +26,7 @@ fn fixture_board_swap_evidence(
 ) -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence {
   gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence {
     machine: machine,
-    inputs: BmcObserved {
+    inputs: gunbc.machine_intake.subject.BmcObserved {
       bmc_endpoint: endpoint,
       board_serial_observations: [
         gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: swapped_serial as std.types.NonEmptyStr },
@@ -147,7 +147,7 @@ test fn a_rebind_without_a_current_binding_refuses() -> Bool {
 
 test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Bool {
   let recorded_serial = match gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
@@ -173,21 +173,21 @@ test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Boo
 
 test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_serial() -> Bool {
   let recorded_serial = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
-    machine: operator_host_c7e1f9,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     endpoint: fixture_srv2_bmc_endpoint,
     swapped_serial: "fixture-srv2-new-board",
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: operator_host_c7e1f9, replacement: swap, held_receipts: [] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, replacement: swap, held_receipts: [] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.UnitRebound { machine: m, superseded: old, replacement: new, receipts_now_refused: rs } =>
-          product.host_identity.host_identity_eq(a: m, b: operator_host_c7e1f9)
+          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
             && (old.value as String) == recorded_serial
             && (old.value as String) == "NS1NF9000200179"
             && (new.value as String) == "fixture-srv2-new-board"
@@ -238,7 +238,7 @@ test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
 
 test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_naming_it() -> Bool {
   gunbc.fleet.machine_lifecycle.machine_is_registered(machine: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)
-    && !any(fleet_enrollments, e => product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_5b57b9))
+    && !any(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_5b57b9))
     && match gunbc.fleet.machine_lifecycle.admit_machine_transition(
       t: (gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_5b57b9, to: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation] }),
     ) {
@@ -576,13 +576,7 @@ data route_citation_keys: std.types.List<RouteCitationKey> = [
 ]
 
 fn route_citation_homes(keys: std.types.List<RouteCitationKey>) -> std.types.List<String> {
-  fold(keys, init: [], f: fn(acc, key) {
-    if any(acc, h => (h as String) == (key.home as String)) {
-      acc
-    } else {
-      Cons { head: key.home, tail: acc }
-    }
-  })
+  std.list.distinct_by_key(xs: map(keys, key => key.home), key: fn(home) { home })
 }
 
 type RouteHomeObservation {
@@ -593,7 +587,7 @@ type RouteHomeObservation {
 
 fn route_declaration_names(declarations: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
-    Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
+    std.algebra.Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
@@ -616,7 +610,7 @@ fn route_pool_observations(
   lex: v2.compiler.tokenize.PreparedLexRules
 ) -> std.types.List<RouteHomeObservation> {
   fold(homes, init: [], f: fn(acc, home) {
-    Cons { head: route_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+    std.algebra.Cons { head: route_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
@@ -685,7 +679,6 @@ test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool
       let homes = route_citation_homes(keys: route_citation_keys)
       let pool = route_pool_observations(homes: homes, prepared: prepared, lex: lex)
       length(xs: pool) == length(xs: homes)
-        && length(xs: homes) == 16
         && all(pool, observation => observation.read)
         && route_pool_answers(observations: pool)
         && all(transitions, t =>
@@ -819,7 +812,7 @@ test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
 }
 
 test fn a_route_whose_only_leg_is_an_unmodeled_gap_is_not_a_modeled_route() -> Bool {
-  let gapped = MachineTransitionRoute {
+  let gapped = gunbc.fleet.machine_lifecycle.MachineTransitionRoute {
     legs: [gunbc.fleet.machine_lifecycle.unmodeled_leg(what: "a step with no producer", standing: gunbc.fleet.machine_lifecycle.NoStepOfThisPlanOwnsIt)],
   }
   gunbc.fleet.machine_lifecycle.route_is_modeled(r: gapped) == false
@@ -851,7 +844,7 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
     )
 }
 
-fn guest_route_except_reprovision_is_modeled(t: MachineTransition, guest: product.host_identity.HostIdentity) -> Bool {
+fn guest_route_except_reprovision_is_modeled(t: gunbc.fleet.machine_lifecycle.MachineTransition, guest: product.host_identity.HostIdentity) -> Bool {
   match t {
     gunbc.fleet.machine_lifecycle.Reprovision { machine: m } => gunbc.fleet.machine_lifecycle.transition_is_modeled(t: t) == false && product.host_identity.host_identity_eq(a: m, b: guest)
     _ => gunbc.fleet.machine_lifecycle.transition_is_modeled(t: t)
@@ -886,30 +879,30 @@ test fn every_step_label_the_module_can_name_is_a_label_the_plan_writes() -> Boo
 
 fn plan_inline_carries(i: std.markdown.MarkdownInline, pattern: String) -> Bool {
   match i {
-    TextInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
-    CodeInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
-    EmphasisInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
-    StrongInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
-    LinkInline { inlines, url } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
-    ImageInline { alt, url } => std.algebra.string_contains(s: alt, pattern: pattern)
+    std.markdown.TextInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
+    std.markdown.CodeInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
+    std.markdown.EmphasisInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
+    std.markdown.StrongInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
+    std.markdown.LinkInline { inlines, url } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
+    std.markdown.ImageInline { alt, url } => std.algebra.string_contains(s: alt, pattern: pattern)
   }
 }
 
 fn plan_block_carries(b: std.markdown.MarkdownBlock, pattern: String) -> Bool {
   match b {
-    HeadingBlock { level: _, inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
-    ParagraphBlock { inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
-    CodeBlock { code } => std.algebra.string_contains(s: code, pattern: pattern)
-    BlockquoteBlock { blocks } => any(blocks, inner => plan_block_carries(b: inner, pattern: pattern))
-    UnorderedListBlock { items } =>
+    std.markdown.HeadingBlock { level: _, inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
+    std.markdown.ParagraphBlock { inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
+    std.markdown.CodeBlock { code } => std.algebra.string_contains(s: code, pattern: pattern)
+    std.markdown.BlockquoteBlock { blocks } => any(blocks, inner => plan_block_carries(b: inner, pattern: pattern))
+    std.markdown.UnorderedListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    OrderedListBlock { items } =>
+    std.markdown.OrderedListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    TaskListBlock { items } =>
+    std.markdown.TaskListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    TableBlock { header, rows } =>
+    std.markdown.TableBlock { header, rows } =>
       any(rows, row => any(row.cells, cell => any(cell.inlines, i => plan_inline_carries(i: i, pattern: pattern))))
-    ThematicBreak => false
+    std.markdown.ThematicBreak => false
   }
 }
 

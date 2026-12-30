@@ -83,9 +83,12 @@ fn close_inputs(node: String) -> gunbc.roadmap.roadmap_operator_acceptance.Opera
     pr_number: 14189,
     accepted_by: "briansrls" as std.types.NonEmptyStr,
     accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 3 },
-    witness_module: "test/claim/roadmap/roadmap_operator_close_retire_witness" as std.types.NonEmptyStr,
-    witness_fn: "witness_executes" as std.types.NonEmptyStr,
-    observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test/claim/roadmap/roadmap_operator_close_retire_witness" as std.types.NonEmptyStr,
+      witness_fn: "witness_executes" as std.types.NonEmptyStr,
+      executed_on: "2026-11-03" as std.types.NonEmptyStr,
+      observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    },
     first_artifact: "commit 01234567" as std.types.NonEmptyStr,
     further_artifacts: ["pr 14189" as std.types.NonEmptyStr],
     at: 1793692800,
@@ -393,8 +396,7 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
       inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
         node: base.node, identity: base.identity, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
         accepted_by: base.accepted_by, accepted_on: base.accepted_on,
-        witness_module: base.witness_module, witness_fn: base.witness_fn,
-        observation: base.observation,
+        red_control: base.red_control,
         first_artifact: "a DIFFERENT artifact" as std.types.NonEmptyStr,
         further_artifacts: base.further_artifacts, at: base.at,
       }, readback: merged_readback(14189), standing: ready_standing())
@@ -970,4 +972,36 @@ test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operatio
     && claim("the second acceptance retried after it committed is the same operation", second == second_retried)
     && claim("revoking the second acceptance is not the first revocation again", second_revoke != first_revoke)
     && claim("no acceptance key is a revocation key", second != second_revoke && second != first_revoke)
+}
+
+fn evidence_of(body: String) -> gunbc.roadmap.roadmap_serve.CloseEvidence {
+  gunbc.roadmap.roadmap_serve.serve_close_evidence(get: fn(name) { gunbc.roadmap.roadmap_serve.issue_form_field(body: body, name: name) }, day: "2026-12-28" as std.types.NonEmptyStr)
+}
+
+test fn a_close_by_note_is_read_as_an_attestation_and_needs_the_note() -> Bool {
+  let noted = match evidence_of(body: "basis=note&repo=gunb-ai/gunbc&pr=14189&note=I%20used%20it") {
+    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note }, first_artifact } =>
+      (note as String) == "I used it" && first_artifact == "https://github.com/gunb-ai/gunbc/pull/14189"
+    _ => false
+  }
+  let blank = match evidence_of(body: "basis=note&repo=gunb-ai/gunbc&pr=14189&note=%20&red_kind=on_main") {
+    gunbc.roadmap.roadmap_serve.CloseEvidenceRefused { why: _ } => true
+    _ => false
+  }
+  let tested = match evidence_of(body: close_body_ready) {
+    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ }, first_artifact: _ } => true
+    _ => false
+  }
+  noted && blank && tested
+}
+
+fn return_choice(body: String) -> String {
+  match gunbc.roadmap.roadmap_serve.serve_return_choice(body: concat("key=op-return-1&expected_revision=rev-1&", body)) {
+    gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind)
+    gunbc.roadmap.roadmap_serve.ReturnRefused { why: _ } => "refused"
+  }
+}
+
+test fn a_return_names_its_choice_and_a_send_back_says_why() -> Bool {
+  map(["choice=again&note=", "choice=back&note=it%20does%20nothing", "choice=back&note=%20", "note=x"], b => return_choice(body: b)) == ["piece_recheck", "piece_rejected", "refused", "refused"]
 }

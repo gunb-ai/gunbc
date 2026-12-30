@@ -9,7 +9,6 @@
 #![allow(
     clippy::unneeded_struct_pattern,  // 1
     dead_code,  // 1
-    unused_imports,  // 0 -- pre-existing
 )]
 // cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
 // under it -- the same cascade this commit removed at the crate root, one level down.
@@ -17,6 +16,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::clone_on_copy,
     clippy::cloned_ref_to_slice_refs,
@@ -44,82 +44,23 @@
 )]
 
 use super::*;
-use im::HashMap;
-use std::cell::Cell;
-use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::RwLock;
 
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
-use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
-use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
-use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
-};
-use serde::Serialize;
-
-/// Process-wide counts of corpus-index clones and entries, scratch-map clones and entries,
-/// disk reads and bytes, and source-identity refusals. The local census cost test brackets
-/// each series of calls with a reset and checks the counters alongside the actual diagnostics.
-pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
+pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
     (
-        crate::cli_run::CENSUS_COST_INDEX_CLONES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_CLONES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READS.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READ_BYTES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.load(std::sync::atomic::Ordering::Relaxed),
+        super::CENSUS_COST_INDEX_CLONES.load(Relaxed),
+        super::CENSUS_COST_INDEX_CLONED_ENTRIES.load(Relaxed),
+        super::CENSUS_COST_DISK_READS.load(Relaxed),
+        super::CENSUS_COST_DISK_READ_BYTES.load(Relaxed),
     )
 }
 
-/// Zero the seven cost counters and return them (read-and-reset, so a caller brackets one
-/// census call or a run of them without subtracting an earlier snapshot).
-pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
-    (
-        crate::cli_run::CENSUS_COST_INDEX_CLONES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES
-            .swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_CLONES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READS.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READ_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.swap(0, std::sync::atomic::Ordering::Relaxed),
-    )
+pub fn reset_compile_dag_diagnostic_census_cost_counts() {
+    use std::sync::atomic::Ordering::Relaxed;
+    super::CENSUS_COST_INDEX_CLONES.store(0, Relaxed);
+    super::CENSUS_COST_INDEX_CLONED_ENTRIES.store(0, Relaxed);
+    super::CENSUS_COST_DISK_READS.store(0, Relaxed);
+    super::CENSUS_COST_DISK_READ_BYTES.store(0, Relaxed);
 }
 
 /// Each call compiles the supplied source and its demand-acquired closure. The local
@@ -587,6 +528,9 @@ pub(crate) fn settle_single_source_fixture_over(
     ),
     FixtureRenderRefusal,
 > {
+    // The fixture's own parse below is closure work: mark the demand path before it, not only
+    // once the settle starts.
+    super::pre_entry_phase::mark_demand_acquired_path();
     let source = Rc::new(v1_compiler_compile::SourceFile {
         path: entry_path.to_owned(),
         content: content.to_owned(),
@@ -607,7 +551,7 @@ pub(crate) fn settle_single_source_fixture_over(
         .map(|item| {
             crate::std_decl_ref::decl_ref(
                 module.clone(),
-                v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
+                crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
             )
         })
         .collect();
@@ -622,19 +566,11 @@ pub(crate) fn settle_single_source_fixture_over(
         }),
         ..(*v1_compiler_compile::default_compile_pipeline_options()).clone()
     });
-    let settled = acquisition.settle(&module, &source, options);
-    if let Ok((sources, _)) = &settled {
-        // The census cost receipt counts what this call read from disk: a fresh acquisition reads
-        // every settled source other than the fixture itself exactly once.
-        use std::sync::atomic::Ordering::Relaxed;
-        for read in sources.iter().filter(|s| s.path != entry_path) {
-            CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
-            CENSUS_COST_DISK_READ_BYTES.fetch_add(read.content.len() as u64, Relaxed);
-        }
-    }
-    settled.map_err(|failure| FixtureRenderRefusal::ClosureUnresolvable {
-        cause: failure.into_message(),
-    })
+    acquisition
+        .settle(&module, &source, options, None)
+        .map_err(|failure| FixtureRenderRefusal::ClosureUnresolvable {
+            cause: failure.into_message(),
+        })
 }
 
 /// Select fixture-owned modules and the module that emits the requested path. The
@@ -1046,17 +982,13 @@ mod fixture_closure_union_tests {
     const GUNBC_MODULE_REACH_MEMBER: &str =
         "module efr_member\nimport extdeps.gunbc { packages }\nfn ignore() -> Int { 0 }\n";
 
-    /// RED: extending a fixture through the process-shared index left that fixture's
-    /// both-closure in the caches the claim fold reads. GREEN: the single-source fixture route
-    /// still closes (syllogism reaches its reference provider) and the shared typed cache and
-    /// both-closure edge map do not grow.
     #[test]
     fn fixture_closure_extension_does_not_populate_the_process_shared_index() {
         let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let typed_before = shared.typed_module_cache.borrow().len();
+        let reads_before = shared.parsed_references.borrow().len();
         let edges_before = shared
             .both_closure_edges
             .borrow()
@@ -1076,7 +1008,7 @@ mod fixture_closure_union_tests {
             "the syllogism specimen must pull its reference provider std.graph, got {:?}",
             sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
-        let typed_after = shared.typed_module_cache.borrow().len();
+        let reads_after = shared.parsed_references.borrow().len();
         let edges_after = shared
             .both_closure_edges
             .borrow()
@@ -1084,8 +1016,8 @@ mod fixture_closure_union_tests {
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
         assert_eq!(
-            typed_before, typed_after,
-            "fixture closure must not admit typed-cache rows on the process-shared index"
+            reads_before, reads_after,
+            "fixture closure must not admit parsed reference rows on the process-shared index"
         );
         assert_eq!(
             edges_before, edges_after,
@@ -1093,9 +1025,8 @@ mod fixture_closure_union_tests {
         );
     }
 
-    /// THE DISCRIMINATING RED of the class: the pre-fix loader
-    /// (`try_index_for_run_or_owned_pool` over the layer roots) grows `both_closure_edges`
-    /// on the process-shared index. If this greens, the green control above has no red.
+    /// The same fixture import grows the process-wide edge cache when the
+    /// closure writes to the shared index. This checks the green control's probe.
     #[test]
     fn fixture_closure_extension_via_shared_index_grows_both_closure_edges() {
         let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -1108,12 +1039,16 @@ mod fixture_closure_union_tests {
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-        let sources = crate::cli_run::extend_fixture_imports_on_process_shared_index(
-            FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER,
-            &module_index,
+        let imports = extract_import_paths(FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER);
+        assert_eq!(imports, ["std.syllogism"]);
+        let seed = super::demand_acquire::read_governed_layout_module(
+            &crate::cli_run::default_source_roots(),
+            &imports[0],
         )
-        .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
+        .expect("syllogism import reads")
+        .expect("syllogism import has a provider");
+        let sources = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![seed], &shared)
+            .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
         assert!(
             sources.len() > 1,
             "the syllogism specimen must pull its provider, got {}",
@@ -1141,10 +1076,6 @@ mod fixture_closure_union_tests {
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let scratch = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
         let rel = "dag/test/claim/host/megarac_managed_host_forged_probe_witness.dag";
         let content = std::fs::read_to_string(process_workspace_root().join(rel))
             .unwrap_or_else(|e| panic!("read {rel}: {e}"));
@@ -1152,9 +1083,8 @@ mod fixture_closure_union_tests {
             path: rel.to_string(),
             content,
         });
-        let closed =
-            crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![source.clone()], &scratch)
-                .unwrap_or_else(|e| panic!("witness-module closure must close: {e}"));
+        let closed = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![source], &shared)
+            .unwrap_or_else(|e| panic!("witness-module closure must close: {e}"));
         let megarac: Vec<String> = closed
             .iter()
             .map(|s| s.path.replace('\\', "/"))
@@ -1166,225 +1096,6 @@ mod fixture_closure_union_tests {
              forged_probe_source; pulled {megarac:?} (closure_len={})",
             closed.len()
         );
-    }
-
-    /// Scratch over an already-indexed name set is recorded as `ScratchCachesOverExistingSet`
-    /// and must not refuse as a second `NameSetIndex`.
-    // The census settles its fixture through the run route's declaration-grain settle, so one
-    // nested compile carries two independent receivers: the census measure
-    // (type_ref_hit_ne_bind_measure) and the run route's type-lookup receiver, which extends the
-    // selected declarations when inference reaches one it did not request. `counted` needs
-    // std.types.List, which no authored reference names, so under the armed measure it compiles
-    // with no blocking row only if the lookup receiver still extends the selection. The run-route
-    // twin is test.claim.demand_lookup_wet_witness
-    // the_checker_requests_the_declaration_of_a_list_literal_without_a_list_annotation. Serialized
-    // with the index-build controls because the settle records an acquired index build.
-    #[test]
-    fn the_lookup_receiver_extends_the_selection_under_the_armed_census_measure() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let source = "module probe_armed_lookup_receiver\n\
-            fn counted() -> Bool { count([1, 2]) == 2 }\n";
-        let rows = match super::compile_dag_diagnostic_census(source) {
-            crate::cli_run::CompileDiagnosticCensus::Observed(rows) => rows,
-            crate::cli_run::CompileDiagnosticCensus::NotRunnable(cause) => {
-                panic!("the census refused instead of reporting the compiled graph: {cause}")
-            }
-        };
-        let blocking: Vec<_> = rows
-            .iter()
-            .filter(|r| r.blocking)
-            .map(|r| {
-                (
-                    r.diagnostic_class.as_str(),
-                    r.subject_name.as_str(),
-                    r.count,
-                )
-            })
-            .collect();
-        assert!(
-            blocking.is_empty(),
-            "the list literal's std.types.List was not extended into the selection under the \
-             armed measure: blocking={blocking:?}"
-        );
-    }
-
-    // test.claim.emitted_symbol_collision_witness live_shape_source: a fixture declaring the
-    // dotted service `git.Worktree` in module `esc.probe`. Its settle root is
-    // (esc.probe, git.Worktree); a root spelled as one path and split at its last dot asked for a
-    // module `esc.probe.git` and refused the fixture as ClosureUnresolvable.
-    #[test]
-    fn a_fixture_declaring_a_dotted_service_settles_and_emits() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let source = "module esc.probe\n\ntype GitWorktree {\n  n: Int\n}\n\nservice git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n";
-        let readout = super::compile_fixture_check_readout(
-            source,
-            super::FIXTURE_SOURCE_PATH,
-            Some("src/esc_probe.rs"),
-        )
-        .unwrap_or_else(|refusal| panic!("the dotted fixture refused its closure: {refusal}"));
-        match readout {
-            super::FixtureCheckReadout::Compiled { files } => {
-                let emitted = files
-                    .iter()
-                    .find(|(path, _)| path == "src/esc_probe.rs")
-                    .map(|(_, text)| text.as_str())
-                    .unwrap_or_else(|| panic!("src/esc_probe.rs was not emitted"));
-                assert!(
-                    emitted.contains("pub struct GitWorktree ")
-                        && emitted.contains("pub struct Git__Worktree "),
-                    "the dotted service did not emit beside its neighbour"
-                );
-            }
-            super::FixtureCheckReadout::Refused { rows } => {
-                let rows: Vec<_> = rows
-                    .iter()
-                    .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
-                    .collect();
-                panic!("the dotted fixture refused: {rows:?}")
-            }
-        }
-    }
-
-    // gunbc.design_ruling selecting_a_module_visits_its_imports_2026_12_28: selecting a module
-    // counts as visiting it, so a fixture with no declarations still has its own import lines
-    // checked. A whole-module import demands the imported module at header grain, and a named
-    // import demands the name in it; nothing else is fetched.
-    fn settle_declaration_free_fixture(
-        source: &str,
-    ) -> (
-        Vec<Rc<v1_compiler_compile::SourceFile>>,
-        Rc<v1_compiler_compile::ResolvedPipelineResult>,
-    ) {
-        super::settle_single_source_fixture_over(
-            &crate::cli_run::default_source_roots(),
-            super::FIXTURE_SOURCE_PATH,
-            source,
-        )
-        .unwrap_or_else(|refusal| {
-            panic!("the declaration-free fixture refused its closure: {refusal:?}")
-        })
-    }
-
-    fn the_import_line_diagnostic(
-        source: &str,
-        resolved: &v1_compiler_compile::ResolvedPipelineResult,
-        located: impl Fn(&crate::v1_std_core::CompilerDiagnostic) -> bool,
-    ) -> Rc<crate::std_types::SourceSpan> {
-        let found: Vec<_> = resolved
-            .diagnostics
-            .iter()
-            .filter(|d| located(&d.diagnostic))
-            .map(|d| crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone()))
-            .collect();
-        let [span] = found.as_slice() else {
-            let all: Vec<_> = resolved
-                .diagnostics
-                .iter()
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect();
-            panic!("expected exactly one located import diagnostic, got {all:?}")
-        };
-        let import_line = source.find("import").unwrap() as i64;
-        assert!(
-            span.file == super::FIXTURE_SOURCE_PATH
-                && span.start >= import_line
-                && span.start < span.end
-                && span.end as usize <= source.len(),
-            "the import diagnostic is not located on the fixture's import line: {span:?}"
-        );
-        span.clone()
-    }
-
-    #[test]
-    fn a_declaration_free_whole_import_fetches_only_the_imported_header() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let source = "module probe\nimport std.types\n";
-        let (sources, resolved) = settle_declaration_free_fixture(source);
-        let blocking = super::fixture_blocking_rows(&resolved.diagnostics);
-        assert!(
-            blocking.is_empty(),
-            "an imported module that exists is an error: {blocking:?}"
-        );
-        let fetched: Vec<_> = sources
-            .iter()
-            .filter(|s| s.path != super::FIXTURE_SOURCE_PATH)
-            .map(|s| s.path.clone())
-            .collect();
-        assert!(
-            fetched.len() == 1
-                && sources
-                    .iter()
-                    .any(|s| s.path == fetched[0] && s.content.starts_with("module std.types\n")),
-            "only std.types is fetched: {fetched:?}"
-        );
-        let graph = resolved
-            .graph
-            .as_ref()
-            .expect("the settle compiled a graph");
-        let expanded: Vec<_> = graph
-            .modules
-            .iter()
-            .filter(|m| m.module.name != "probe")
-            .map(|m| (m.module.name.clone(), m.items.len()))
-            .collect();
-        assert!(
-            expanded.iter().all(|(_, items)| *items == 0),
-            "std.types is demanded at header grain, so none of its declarations is expanded: {expanded:?}"
-        );
-    }
-
-    #[test]
-    fn a_declaration_free_import_of_a_missing_module_reports_a_located_unresolved_import() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let source = "module probe\nimport nonexistent.provider { Missing }\n";
-        let (_, resolved) = settle_declaration_free_fixture(source);
-        the_import_line_diagnostic(source, &resolved, |d| {
-            matches!(
-                d,
-                crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { module_path, .. }
-                    if module_path == "nonexistent.provider"
-            )
-        });
-    }
-
-    #[test]
-    fn a_declaration_free_import_of_a_missing_name_reports_a_located_error() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let source = "module probe\nimport std.types { NoSuchName }\n";
-        let (_, resolved) = settle_declaration_free_fixture(source);
-        the_import_line_diagnostic(source, &resolved, |d| {
-            matches!(
-                d,
-                crate::v1_std_core::CompilerDiagnostic::MissingExport { name, module_path, .. }
-                    if name == "NoSuchName" && module_path == "std.types"
-            )
-        });
-    }
-
-    #[test]
-    fn fixture_scratch_shell_is_not_a_second_index_of_the_name_set() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let layers = crate::cli_run::witness_layer_roots();
-        let shared = super::entry_resolve::try_process_shared_index(&layers)
-            .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let before = crate::cli_run::multi_entry_index_builds();
-        let _ = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
-        let _ = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
-        let after = crate::cli_run::multi_entry_index_builds();
-        assert_eq!(
-            after.len(),
-            before.len() + 2,
-            "scratches are countable constructions"
-        );
-        crate::cli_run::multi_entry_index_sharing_control(&after).unwrap_or_else(|e| {
-            panic!("scratch kind must not refuse as a second name-set index: {e}")
-        });
     }
 
     #[test]

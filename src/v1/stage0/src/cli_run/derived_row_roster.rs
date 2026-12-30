@@ -47,7 +47,6 @@
 //! bind each sibling as a typed value). Dissolution: declaration-value binding over the declared
 //! population, same grounding as `gunbc.guarantee_stall.roster_re_enumerates_its_own_rows_stall`.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -224,13 +223,6 @@ fn row_selects_ledger(
                 roster.row_module, roster.row_type
             )
         })?;
-        // Local shadowing: the file declares its OWN top-level name equal to the row type, so the
-        // bare head denotes that declaration and never the ledger's row type. The population is the
-        // module's TOP-LEVEL declarations (`module_declared`, collected from item names only), NOT
-        // `self_declared` -- the latter unions every declaration's TYPE PARAMETERS, so an unrelated
-        // `fn identity<GuaranteeStall>(..)` would wrongly shadow a legitimate ledger import used by
-        // a sibling row elsewhere in the file. A type parameter is bound only inside its own
-        // declaration's scope, so it cannot shadow a sibling row's bare head.
         if refs.module_declared.contains(roster.row_type) {
             return Ok(false);
         }
@@ -386,7 +378,7 @@ impl AcquiredDag {
     pub fn read(&self) -> io::Result<String> {
         match &self.content {
             Some(content) => Ok(content.clone()),
-            None => fs::read_to_string(&self.path),
+            None => super::demand_acquire::read_source_file_counted(&self.path),
         }
     }
 }
@@ -430,7 +422,7 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
             ));
         }
         super::demand_acquire::read_set_record("file", &super::module_index_path_key(&path));
-        let content = fs::read_to_string(&path).map_err(|e| {
+        let content = super::demand_acquire::read_source_file_counted(&path).map_err(|e| {
             format!(
                 "{}: cannot read {} row file ({e}); refusing to derive a shortened {}",
                 path.display(),
