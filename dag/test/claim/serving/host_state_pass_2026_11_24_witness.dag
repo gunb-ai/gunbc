@@ -7,22 +7,14 @@ test fn the_live_router_config_compares_as_recorded() -> Bool {
 }
 
 test fn every_live_row_is_the_rendered_row() -> Bool {
-  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: gunbc.serving.router_dev_policy.srv1_router_live_rows, held_out: gunbc.serving.router_dev_policy.srv1_router_rows_held_out_by_hand)
-}
-
-test fn a_row_held_out_by_hand_is_accepted_only_while_it_is_on_record_and_out() -> Bool {
-  let live = gunbc.serving.router_dev_policy.srv1_router_live_rows
-  let held_out = gunbc.serving.router_dev_policy.srv1_router_rows_held_out_by_hand
-  let back = map(live, r => if any(held_out, h => (h.name as String) == r.name) { gunbc.serving.router_dev_policy.RouterLiveRow { name: r.name, host: r.host, port: r.port, cap: r.cap, retain: r.retain, in_service: true, retiring: r.retiring } } else { r })
-  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: back, held_out: [])
-    && (count(held_out) == 0 || (!gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: live, held_out: []) && !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: back, held_out: held_out)))
+  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: gunbc.serving.router_dev_policy.srv1_router_live_rows)
 }
 
 test fn a_live_row_the_render_lacks_or_changes_is_not_accepted() -> Bool {
   let live = gunbc.serving.router_dev_policy.srv1_router_live_rows
   let changed = map(live, r => gunbc.serving.router_dev_policy.RouterLiveRow { name: r.name, host: r.host, port: r.port, cap: r.cap + 1, retain: r.retain, in_service: r.in_service, retiring: r.retiring })
-  !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: changed, held_out: gunbc.serving.router_dev_policy.srv1_router_rows_held_out_by_hand)
-    && !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: std.algebra.skip(live, 1), held_out: gunbc.serving.router_dev_policy.srv1_router_rows_held_out_by_hand)
+  !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: changed)
+    && !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: std.algebra.skip(live, 1))
 }
 
 test fn the_row_removed_at_the_2026_11_24_pass_is_not_live() -> Bool {

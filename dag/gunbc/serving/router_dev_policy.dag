@@ -1456,10 +1456,10 @@ data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = Router
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/upstreams.json" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-30T03:18Z" as std.types.NonEmptyStr,
-  read_context: "Read after lionel-0 and lionel-1 went back into service at 02:12Z" as std.types.NonEmptyStr,
+  read_on_utc: "2026-12-30T05:29Z" as std.types.NonEmptyStr,
+  read_context: "Read after lionel-0 and lionel-1 went back into service at 02:12Z and ken-0, which a benchmark had taken out, at 05:02Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the row fields were read with the keys masked" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "685563043418707640bb4aabe21813db88c7cfe24c19cb4c4d366b4b6861c9d8" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "070d38069800836c1ddd113997e0c24a1d29c4942fc48a2a20f1f83d8f7020b1" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
     how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as std.types.NonEmptyStr,
@@ -1467,7 +1467,7 @@ data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = Ro
   comparison: DigestIdentifiesTheFileOnly {
     why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows." as std.types.NonEmptyStr,
   },
-  why_it_differs: "It adds each row's key, lionel's rows carry an older text about the machine, and the rows in srv1_router_rows_held_out_by_hand are out of service. Every other field is the rendered one.",
+  why_it_differs: "It adds each row's key, and lionel's rows carry an older text about the machine. Every other field is the rendered one.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
@@ -1512,7 +1512,7 @@ data srv1_router_live_rows: std.types.List<RouterLiveRow> = [
   RouterLiveRow { name: "srv1-1", host: "srv1.tailecbe08.ts.net", port: 18001, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm-1"] },
   RouterLiveRow { name: "dan-1", host: "dan.tailecbe08.ts.net", port: 18081, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
   RouterLiveRow { name: "dan-0", host: "dan.tailecbe08.ts.net", port: 18082, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
-  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: false, retiring: ["ken"] },
+  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["ken"] },
   RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["john"] },
   RouterLiveRow { name: "srv3-0", host: "srv3.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
   RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
@@ -1521,20 +1521,6 @@ data srv1_router_live_rows: std.types.List<RouterLiveRow> = [
   RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
   RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
   RouterLiveRow { name: "lionel-2", host: "lionel.tailecbe08.ts.net", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
-]
-
-type RouterRowHeldOut {
-  name: std.types.NonEmptyStr
-  since_utc: std.types.NonEmptyStr
-  why: std.types.NonEmptyStr
-}
-
-data srv1_router_rows_held_out_by_hand: std.types.List<RouterRowHeldOut> = [
-  RouterRowHeldOut {
-    name: "ken-0" as std.types.NonEmptyStr,
-    since_utc: "2026-12-30T00:51:45Z" as std.types.NonEmptyStr,
-    why: "a compute benchmark of ken's three cards takes the row out and puts it back at its end (https://github.com/gunb-ai/gunbc/pull/19073)" as std.types.NonEmptyStr,
-  },
 ]
 
 fn live_row_differences(live: RouterLiveRow, rendered: RouterDevUpstream) -> std.types.List<String> {
@@ -1548,16 +1534,12 @@ fn live_row_differences(live: RouterLiveRow, rendered: RouterDevUpstream) -> std
   ], fields => fields)
 }
 
-fn differences_on_record(name: String, held_out: std.types.List<RouterRowHeldOut>) -> std.types.List<String> {
-  if any(held_out, h => (h.name as String) == name) { ["in_service"] } else { [] }
-}
-
-fn live_rows_are_the_rendered_rows(live: std.types.List<RouterLiveRow>, held_out: std.types.List<RouterRowHeldOut>) -> Bool {
+fn live_rows_are_the_rendered_rows(live: std.types.List<RouterLiveRow>) -> Bool {
   match router_dev_first_party() {
     RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } => count(rs) == count(live) && all(held_out, h => any(live, l => l.name == (h.name as String))) && all(live, l => {
+    RouterDevFirstPartyRows { rows: rs } => count(rs) == count(live) && all(live, l => {
       let named = filter(rs, u => u.name == l.name)
-      count(named) == 1 && all(named, u => live_row_differences(live: l, rendered: u) == differences_on_record(name: l.name, held_out: held_out))
+      count(named) == 1 && all(named, u => count(live_row_differences(live: l, rendered: u)) == 0)
     })
   }
 }
