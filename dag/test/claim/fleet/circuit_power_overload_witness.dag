@@ -29,12 +29,12 @@ test fn a_machine_whose_supply_nobody_rated_or_estimated_is_not_planned() -> Boo
 
 test fn a_cooler_that_sheds_less_than_the_processor_draws_at_its_lowest_is_refused_by_name() -> Bool {
   planned(parts: without_cards(supply: 1000, cooler: 70)) == "planned at 562 MHz"
-    && planned(parts: without_cards(supply: 1000, cooler: 50)) == "a machine: COOLER OVERLOADED: processor draws 55 W at its lowest, and its cooler sheds 40 W"
+    && planned(parts: without_cards(supply: 1000, cooler: 50)) == "a machine: COOLER OVERLOADED: processor draws 55 W at rest, and its cooler sheds 40 W"
 }
 
 test fn a_card_that_can_shed_nothing_is_refused_by_name() -> Bool {
   let machine = test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card_with(name: "red", today: 200, hottest: 35)], supply: 1000)
-  planned(parts: machine) == "a machine: COOLER OVERLOADED: red draws 100 W at its lowest, and its cooler sheds 0 W"
+  planned(parts: machine) == "a machine: COOLER OVERLOADED: red draws 20 W at rest, and its cooler sheds 0 W"
 }
 
 fn two_machines(rated: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.FleetPlan {
@@ -51,6 +51,7 @@ fn the_circuit(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowe
 fn left_for_builds(rated: std.nat.Nat) -> String {
   match gunbc.fleet.circuit_power_plan.watts_left_in(fleet: two_machines(rated: rated), circuit: the_circuit(rated: rated)) {
     gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: _ } => "derived"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftAllocated { circuit: _, in_force: _, until: _, available: _, forecast: _, assumes: _ } => "allocated"
     gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation: _ } => "unread"
     gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: c } => c as String
   }
@@ -61,13 +62,17 @@ fn card_limits(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.types.Lis
 }
 
 test fn an_overloaded_circuit_is_named_leaves_nothing_for_builds_and_keeps_the_limits_in_force() -> Bool {
-  left_for_builds(rated: 400) == "a circuit: CIRCUIT OVERLOADED: even with every card at rest its machines draw 334 VA without builds, for a goal of 320 VA, or 446 VA with everything busy, for a rating of 400 VA; limits in force stay, nothing higher, and nothing is left for builds"
+  left_for_builds(rated: 400) == "a circuit: CIRCUIT OVERLOADED: even with every card at rest its machines draw 384 VA without builds, for a goal of 320 VA, or 494 VA with everything busy, for a rating of 400 VA; limits in force stay, nothing higher, and nothing is left for builds"
     && card_limits(fleet: two_machines(rated: 400)) == [200, 200]
-    && left_for_builds(rated: 460) == "derived"
+    && left_for_builds(rated: 1200) == "derived"
+}
+
+test fn cards_that_would_rest_leave_nothing_for_builds() -> Bool {
+  left_for_builds(rated: 700) == "a circuit: nothing is left for builds: with every card at its full limit its machines draw 828 VA without builds, for a goal of 560 VA"
 }
 
 test fn a_circuit_whose_rating_does_not_carry_everything_busy_is_overloaded_though_its_goal_holds_without_builds() -> Bool {
-  contains(left_for_builds(rated: 420), "334 VA without builds, for a goal of 336 VA, or 446 VA with everything busy, for a rating of 420 VA")
+  contains(left_for_builds(rated: 485), "384 VA without builds, for a goal of 388 VA, or 494 VA with everything busy, for a rating of 485 VA")
 }
 
 fn asked_to_go_higher(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<std.nat.Nat> {

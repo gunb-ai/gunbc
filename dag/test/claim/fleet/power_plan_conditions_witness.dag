@@ -55,7 +55,7 @@ fn assumed_for_builds(conditions: std.types.List<std.types.NonEmptyStr>, design_
 test fn the_watts_left_for_builds_name_the_supply_the_processor_and_the_work_they_do_not_count() -> Bool {
   let bare = assumed_for_builds(conditions: [], design_power: test.fixture.power_machine.a_cited_design_power())
   let conditional = assumed_for_builds(conditions: ["its supply was guessed" as std.types.NonEmptyStr], design_power: uncited())
-  all(["CI and other work on these machines is not counted", "with every processor at full load they draw 223 VA, and without builds 167 VA, for a goal of 1920 VA", "the same fixed 80 W"], w => contains(bare, w) && contains(conditional, w))
+  all(["CI and other work on these machines is not counted", "with every card at its full limit and every processor at full load they draw 223 VA, and without builds 167 VA, for a goal of 1920 VA", "the same fixed 80 W"], w => contains(bare, w) && contains(conditional, w))
     && all(["a machine: its supply was guessed", "a machine: the 100 W of its processor (processor) are not cited to the maker: find the maker's sheet"], w => contains(conditional, w) && !contains(bare, w))
 }
 
@@ -86,4 +86,25 @@ test fn an_unplugged_machine_gets_no_operating_point_until_its_circuit_is_named(
       gunbc.fleet.circuit_power_plan.HostNotInThePlan => true
       _ => false
     })
+}
+
+fn made_up_cards_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints> {
+  let row = gunbc.fleet.host_power_constraints.john_ba61f9_power_constraints
+  [gunbc.fleet.host_power_constraints.HostPowerConstraints { host: host, psu: row.psu, non_gpu_draw: row.non_gpu_draw, unidentified_gpus: [
+    gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+      host: host, reported: "made-up card" as std.types.NonEmptyStr, count: 2, reading: "seen in the machine" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read it" as std.types.NonEmptyStr },
+      identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
+    },
+  ] }]
+}
+
+fn missing_on(host: product.host_identity.HostIdentity, constraints: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> std.types.List<String> {
+  map(gunbc.fleet.power_rule_parts.machine_parts(host: host, recorded: gunbc.fleet.power_rule_parts.Recorded { machines: [], peaks: [] }, constraints: constraints).missing, m => m as String)
+}
+
+test fn a_card_known_to_be_fitted_but_without_an_identity_keeps_its_machine_from_being_planned() -> Bool {
+  let butch = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+  missing_on(host: butch, constraints: made_up_cards_on(host: butch)) == ["2 x made-up card fitted without an identity, so no model and no limits: read serial and UUID"]
+    && missing_on(host: butch, constraints: made_up_cards_on(host: test.fixture.power_machine.host_b())).length() == 0
 }
