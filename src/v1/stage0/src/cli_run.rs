@@ -151,7 +151,7 @@ mod test_marker;
 mod demand_acquire;
 #[cfg(test)]
 mod load_route_tests;
-use demand_acquire::DemandAcquisition;
+pub use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
 pub(crate) mod pool_acquire;
 mod provider_acquire;
@@ -4462,17 +4462,8 @@ pub enum CompileDisposition {
     },
 }
 
+#[cfg(test)]
 impl CompileDisposition {
-    /// The single word every rendering of this run carries, so one line is self-describing.
-    pub fn tag(&self) -> &'static str {
-        match self {
-            CompileDisposition::Completed { .. } => "EmissionCompleted",
-            CompileDisposition::Refused { .. } => "EmissionRefused",
-            CompileDisposition::NotExecuted { .. } => "EmissionNotExecuted",
-        }
-    }
-
-    #[cfg(test)]
     pub fn is_completed(&self) -> bool {
         matches!(self, CompileDisposition::Completed { .. })
     }
@@ -4516,42 +4507,6 @@ pub struct CompileRun {
     /// (`compile_to_resolved_with_options` runs once); only emission is per target, the reason
     /// `--target rust,dag` exists.
     pub emissions: Vec<TargetEmission>,
-}
-
-impl CompileRun {
-    /// The self-describing line both consumers print. One line, one disposition, no
-    /// state inferable only from the presence of a neighbour.
-    pub fn measurement_line(&self, prefix: &str) -> String {
-        format!(
-            "{prefix}: {} subject={} closure={} emitted={} blocking={} advisory={} wall_ms={}",
-            self.disposition.tag(),
-            self.subject.receipt(),
-            self.closure_modules,
-            match &self.disposition {
-                CompileDisposition::Completed { emitted_count } => emitted_count.to_string(),
-                // NOT "0": a transaction that never ran has no emitted count, and a zero
-                // there reads as a clean empty emission to anything summing the column.
-                CompileDisposition::Refused { .. } if self.emissions.is_empty() =>
-                    "n/a".to_string(),
-                CompileDisposition::Refused { .. } => self
-                    .emissions
-                    .iter()
-                    .map(|emission| emission.result.files.len())
-                    .sum::<usize>()
-                    .to_string(),
-                CompileDisposition::NotExecuted { .. } => "n/a".to_string(),
-            },
-            match self.disposition {
-                CompileDisposition::NotExecuted { .. } => "n/a".to_string(),
-                _ => self.blocking_diagnostics.to_string(),
-            },
-            match self.disposition {
-                CompileDisposition::NotExecuted { .. } => "n/a".to_string(),
-                _ => self.advisory_diagnostics.to_string(),
-            },
-            self.wall_ms,
-        )
-    }
 }
 
 /// AN ENTRY OUTSIDE THE WORKSPACE ROOT IS A REFUSAL, NOT A PANIC, and the pair is the
@@ -5133,18 +5088,6 @@ impl CompileSubject {
         match self {
             CompileSubject::Entry(path) => path.clone(),
             CompileSubject::PrimaryRoot(root) => format!("{root} (whole root)"),
-        }
-    }
-
-    /// THE RECEIPT SAYS WHICH ARM, NOT ONLY WHICH PATH. `subject=src/v2` and
-    /// `subject=primary-root:src/v2` read the same to a human and differently to a reader
-    /// deciding whether a run measured what it was asked for -- an entry named `src/v2` is not
-    /// a thing, but a reader cannot know that from the bare string, and the whole reason this
-    /// field exists is that a wrong-subject run must be visible without reconstructing argv.
-    pub fn receipt(&self) -> String {
-        match self {
-            CompileSubject::Entry(path) => format!("entry:{path}"),
-            CompileSubject::PrimaryRoot(root) => format!("primary-root:{root}"),
         }
     }
 }
@@ -6952,7 +6895,7 @@ impl BudgetKind {
 /// FIVE `InterpError` VARIANTS ARE DELIBERATELY ABSENT. `HostToolUnresolved`,
 /// `HostEffectRefused`, `EvalBudgetExceeded`, `WitnessWallBudgetExceeded` and the
 /// pre-mapped `EvaluationBudgetExceeded` each have their OWN `ClaimOutcome` arm and are consumed
-/// by earlier arms of the match in `run_claim`, so they cannot reach this classifier. They are
+/// by earlier arms of the match in `run_claim_at`, so they cannot reach this classifier. They are
 /// not silently folded into a neighbour: all five map to `MappedOutcomeEscaped`, a typed,
 /// countable diagnostic meaning the mapper let one through. One arm rather than five because all
 /// five share ONE remedy — repair the mapper — and the descend-or-collapse rule turns on shared
@@ -6969,11 +6912,6 @@ pub enum WitnessRuntimeCause {
     StringRealizationStraddle,
     VariantRealizationRefused,
     PoolRootContributesNothing,
-    /// A keyed declaration read could not look at a file the asked key derives
-    /// (`v1_interpreter::InterpError::DeclFactsKeyedReadRefused`). Its own cause, not
-    /// `Type`: which file and what the parse said are the refusal, and a witness that classifies a
-    /// red claim by cause must be able to name it.
-    DeclFactsKeyedReadRefused,
     PatternMatchFailure,
     /// A REST response value did not inhabit its declared coproduct (see
     /// `v1_interpreter::RestResponseDecodeRefusal`).
@@ -7017,7 +6955,6 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::StringRealizationStraddle => "string-realization-straddle",
             WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
             WitnessRuntimeCause::PoolRootContributesNothing => "pool-root-contributes-nothing",
-            WitnessRuntimeCause::DeclFactsKeyedReadRefused => "decl-facts-keyed-read-refused",
             WitnessRuntimeCause::PatternMatchFailure => "pattern-match-failure",
             WitnessRuntimeCause::RestResponseUndecodable => "rest-response-undecodable",
             WitnessRuntimeCause::DivisionByZero => "division-by-zero",
@@ -7059,7 +6996,6 @@ impl WitnessRuntimeCause {
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
             E::CastTypeUnresolved { .. } | E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
-            E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
             // A non-Bool guard is a type error at a located site; the variant carries the location,
             // the cause token classifies it with its kind.
@@ -7273,7 +7209,7 @@ pub enum ClaimOutcome {
     /// THE CLAIM RETURNED `ProcessExit::ExitFailure` — the wet-gate convention's refusal, with
     /// the reason its `.dag` author attached to it.
     ///
-    /// This event used to be folded into `Fail`: `run_claim` matched
+    /// This event used to be folded into `Fail`: `run_claim_at` matched
     /// `ExitClass::Failure { .. } => ClaimOutcome::Fail` and destroyed the `reason`
     /// `classify_exit` had just extracted — the typed value was in hand and discarded at the
     /// seam, the same defect class the `RuntimeError` comment above documents. A gate refusal
@@ -8059,7 +7995,7 @@ pub fn render_witness_runtime_error_detail_text_mirror(
 mod runtime_error_location_tests {
     use super::{
         render_witness_claim_result_text_mirror, render_witness_runtime_error_detail_text_mirror,
-        run_claim, CiWitnessVerdict, ClaimOutcome, WitnessRuntimeCause,
+        run_claim_at, CiWitnessVerdict, ClaimOutcome, WitnessRuntimeCause,
     };
     use crate::v1_compiler_compile::SourceFile;
     use crate::v1_interpreter::{ExecutionMode, InterpContext, RaiseFrame, RaisePath};
@@ -8079,7 +8015,7 @@ mod runtime_error_location_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        run_claim(&ctx, function)
+        run_claim_at(&ctx, function, function)
     }
 
     // THE DISCRIMINATING CONTROL. One program, two claims, the same throw raised in two different
@@ -8599,11 +8535,7 @@ mod panic_payload_kind_tests {
     }
 }
 
-pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOutcome {
-    run_claim_at(ctx, function, function)
-}
-
-fn run_claim_at(
+pub(crate) fn run_claim_at(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
     designation: &str,
@@ -9076,7 +9008,7 @@ mod budget_completion_tests {
     }
 
     #[test]
-    /// The enforced quantity must be RECORDED, not just spent. `run_claim_measured` computes
+    /// The enforced quantity must be RECORDED, not just spent. `run_claim_measured_at` computes
     /// thread CPU, hands it to `budget_completion_outcome`, and — until this landed — dropped
     /// it, so the cap was enforced on a number no artifact carried and no threshold built on
     /// a cost receipt could select the population the cap kills.
@@ -13124,7 +13056,7 @@ pub fn claim_source_refusal_rendered(path: &str, cause: &ClaimSourceRefusalCause
 ///
 /// NOTHING HERE DECIDES WHAT A CLAIM IS. Which `test` declarations a source enrolls is
 /// `floor_discovery_rows_over_sources` -- the same per-file authority fold the required floor runs,
-/// over a narrower subject -- and whether a claim held is `run_claim_measured`, the evaluation
+/// over a narrower subject -- and whether a claim held is `run_claim_measured_at`, the evaluation
 /// `claim_batch` and the floor share. The caller supplies two predicates: `module_selected`
 /// narrows the SUBJECT before discovery (an operand naming one module never pays for a corpus
 /// walk), and `claim_selected` narrows discovery's rows to the operand's own population.
@@ -13186,27 +13118,7 @@ fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, St
     Ok(admitted)
 }
 
-pub fn run_claim_route(
-    source_roots: &[String],
-    scopes: &[ClaimSelectionScope],
-    module_selected: &dyn Fn(&str) -> bool,
-    claim_selected: &dyn Fn(&str, &str) -> bool,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    resolved_program_store_root: Option<&std::path::Path>,
-) -> Result<Vec<ClaimRouteMember>, String> {
-    run_claims(
-        &DemandAcquisition::for_claims(source_roots)?,
-        scopes,
-        module_selected,
-        claim_selected,
-        execution_mode,
-        fixture_store,
-        resolved_program_store_root,
-    )
-}
-
-fn run_claims(
+pub fn run_claims(
     acquisition: &DemandAcquisition,
     scopes: &[ClaimSelectionScope],
     module_selected: &dyn Fn(&str) -> bool,
@@ -15957,7 +15869,6 @@ mod nfr_observation_roster_test {
 // The frontier reader is built only for the unit tests that check the live rows. The floor-scoped
 // typed match walk is deleted with `run_required_floor`.
 
-const NON_FOLD_RESIDUE_AUTHORITY_REL: &str = "dag/gunbc/non_fold_residue.dag";
 const NON_FOLD_RESIDUE_FRONTIER_DATA_NAME: &str = "non_fold_residue_frontier";
 
 #[cfg(test)]
@@ -16234,8 +16145,6 @@ mod nfr_tests {
         }
     }
 }
-
-const LANGUAGES_AUTHORITY_REL: &str = "dag/std/languages.dag";
 
 #[cfg(test)]
 mod witness_layer_roots_compile_clean_tests {
@@ -19149,108 +19058,6 @@ fn prepared_graph_without_typecheck_caches(
         diagnostics: graph.diagnostics.clone(),
         item_leaf_owner_modules: graph.item_leaf_owner_modules.clone(),
     })
-}
-
-/// The non-verdict admission, as a PURE FUNCTION OF TWO IDENTITY SETS.
-///
-/// It is written this way so it can be exercised without a floor run, a fixture, or a witness
-/// that actually throws — the thing that decides admission should be a pure function of two
-/// sets, and the seed's discriminating red lives in `tests` below rather than only in the
-/// modeled admission it mirrors.
-///
-/// `added` is what the run observed and the roster does not carry: the growth this wall exists
-/// to refuse. `repaid` is what the roster carries and the run did not observe: a debt paid,
-/// REPORTED and never refused, because refusing it makes the merge that repairs the population
-/// the merge that reds the floor.
-///
-/// SETS, NEVER COUNTS. The case that decides the shape is a swap — one identity repaired while a
-/// different identity begins producing no verdict — where `added` and `repaid` are both nonempty
-/// and every count in the run is unchanged. A length comparison admits exactly that trade, which
-/// is a repaired witness buying permission for an unrelated witness to lose its verdict.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct NonVerdictAdmission {
-    pub added: Vec<String>,
-    pub repaid: Vec<String>,
-}
-
-/// Identity-grain set difference, deterministically ordered for diagnostics and receipts.
-///
-/// This is deliberately not a count comparison. Equal-size sets can have different members,
-/// and that swap is the load-bearing case for every roster whose rows are permissions or debt:
-/// repairing one identity must not buy room for an unrelated identity to appear or disappear.
-pub fn identity_set_difference(left: &HashSet<String>, right: &HashSet<String>) -> Vec<String> {
-    let mut difference: Vec<String> = left.difference(right).cloned().collect();
-    difference.sort();
-    difference
-}
-
-pub fn non_verdict_admission(
-    observed: &HashSet<String>,
-    roster: &HashSet<String>,
-) -> NonVerdictAdmission {
-    NonVerdictAdmission {
-        added: identity_set_difference(observed, roster),
-        repaid: identity_set_difference(roster, observed),
-    }
-}
-
-#[cfg(test)]
-mod identity_set_difference_tests {
-    use super::{identity_set_difference, HashSet};
-
-    fn identities(rows: &[&str]) -> HashSet<String> {
-        rows.iter().map(|row| (*row).to_string()).collect()
-    }
-
-    #[test]
-    fn equal_identity_sets_have_no_difference() {
-        let left = identities(&["m.b", "m.a"]);
-        assert!(identity_set_difference(&left, &left).is_empty());
-    }
-
-    #[test]
-    fn an_equal_cardinality_swap_is_visible_in_both_directions() {
-        let roster = identities(&["m.a", "m.b"]);
-        let observed = identities(&["m.a", "m.c"]);
-
-        assert_eq!(
-            identity_set_difference(&roster, &observed),
-            vec!["m.b".to_string()]
-        );
-        assert_eq!(
-            identity_set_difference(&observed, &roster),
-            vec!["m.c".to_string()]
-        );
-        assert_eq!(
-            roster.len(),
-            observed.len(),
-            "control: counts cannot see the swap"
-        );
-    }
-
-    #[test]
-    fn multiple_missing_identities_are_stably_sorted() {
-        let roster = identities(&["m.z", "m.a", "m.q"]);
-        let observed = identities(&["m.q"]);
-        assert_eq!(
-            identity_set_difference(&roster, &observed),
-            vec!["m.a".to_string(), "m.z".to_string()]
-        );
-    }
-}
-
-/// The admission itself: `added` AND `repaid` are both empty. Kept separate from the sets so a
-/// caller reads the rule rather than reconstructing it. Both arms refuse for different reasons: a
-/// row in `added` is an unenrolled non-verdict, and a row in `repaid` is a STALE ROW — the
-/// identity answers again while the roster still names it, which is a live exemption if it later
-/// regresses. Repaying and deleting the row are one act, so the repaired population is admitted
-/// only once the roster row goes with it.
-///
-/// CORRECTED 2026-08-24 (review 55577): this docstring and the body both described an asymmetry in
-/// which `repaid` was admitted, while the executing gate already refused it via
-/// `stale_non_verdict`.
-pub fn non_verdict_admits(admission: &NonVerdictAdmission) -> bool {
-    admission.added.is_empty() && admission.repaid.is_empty()
 }
 
 #[cfg(test)]

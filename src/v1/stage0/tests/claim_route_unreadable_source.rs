@@ -2,7 +2,7 @@
 //
 // `gunbc test //test/claim/x:c` used to read a header-less claim file as "the pattern selected no
 // discovered claim" (the index silently dropped it) and a header-bearing unparseable one as exit 1
-// (`module index refused`, process exit). Both are refusals located at the file; `run_claim_route`
+// (`module index refused`, process exit). Both are refusals located at the file; `run_claims`
 // returns them as `Err`, which `target_invocation_host` terminates `SubjectUnreached` (exit 2).
 //
 // THE CONTROL IS THE POINT OF THE THIRD TEST: the same scratch root with a healthy claim must
@@ -59,8 +59,8 @@ fn route_selecting(
     std::env::set_current_dir(v1_compiler::cli_run::workspace_root()).expect("enter workspace");
     let mut roots = vec![scratch];
     roots.extend(v1_compiler::cli_run::witness_layer_roots());
-    v1_compiler::cli_run::run_claim_route(
-        &roots,
+    v1_compiler::cli_run::run_claims(
+        &v1_compiler::cli_run::DemandAcquisition::for_claims(&roots)?,
         &[scope],
         module_selected,
         &|_, _| true,
@@ -291,7 +291,10 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::env::set_var("GUNBC_READ_SET_OUT", &receipt);
-        let outcome = test_verb(&TestInvocationOptions::single_operand(&label));
+        let outcome = test_verb(&TestInvocationOptions {
+            operands: vec![label.clone()],
+            ..Default::default()
+        });
         std::env::remove_var("GUNBC_READ_SET_OUT");
         // THE ROUTE'S OWN TWO OBSERVABLES. The per-claim lines a child printed are folded from the
         // judged members inside the host (`claim_route_fold`) and written to stdout; they are not part
@@ -378,9 +381,10 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::env::set_var("GUNBC_READ_SET_OUT", &receipt_path);
-        let outcome = test_verb(&TestInvocationOptions::single_operand(&format!(
-            "//test/manual/{name}/chosen:chosen"
-        )));
+        let outcome = test_verb(&TestInvocationOptions {
+            operands: vec![format!("//test/manual/{name}/chosen:chosen")],
+            ..Default::default()
+        });
         std::env::remove_var("GUNBC_READ_SET_OUT");
         outcome
     };
@@ -465,8 +469,11 @@ fn recursive_selection_records_the_target_of_a_linked_directory() {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::env::set_current_dir(&workspace).expect("enter workspace");
         std::env::set_var("GUNBC_READ_SET_OUT", &receipt);
-        let judged = v1_compiler::cli_run::run_claim_route(
-            &v1_compiler::cli_run::witness_layer_roots(),
+        let judged = v1_compiler::cli_run::run_claims(
+            &v1_compiler::cli_run::DemandAcquisition::for_claims(
+                &v1_compiler::cli_run::witness_layer_roots(),
+            )
+            .expect("admit the fixture roots"),
             &[v1_compiler::cli_run::ClaimSelectionScope {
                 module_segments: vec!["test".into(), "claim".into(), name.clone()],
                 beneath: true,
