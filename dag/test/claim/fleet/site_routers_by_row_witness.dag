@@ -1,0 +1,55 @@
+module test.claim.fleet.site_routers_by_row_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn router(name: String) -> product.placement_supply.PhysicalAssetIdentity {
+  name as product.placement_supply.PhysicalAssetIdentity
+}
+
+test fn each_router_is_found_by_its_name_and_no_other_name_is() -> Bool {
+  all(gunbc.fleet.site_router_site.site_routers, s => match gunbc.fleet.site_router_site.site_router_named(router: s.router as String) {
+    std.optional.Present { value: found } => found.router == s.router
+    std.optional.Absent => false
+  })
+    && (match gunbc.fleet.site_router_site.site_router_named(router: "nick") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+}
+
+test fn no_two_site_routers_share_a_lan() -> Bool {
+  all(gunbc.fleet.site_router_site.site_routers, s => std.algebra.length(xs: gunbc.fleet.site_router_site.site_router_lan_overlaps(site: s, sites: gunbc.fleet.site_router_site.site_routers)) == 0)
+}
+
+test fn each_router_reads_its_own_stored_password_and_custody_file() -> Bool {
+  let old = gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: router(name: "router-01"))
+  let new = gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: router(name: "stanley"))
+  (old.secret as String) == "router-01-admin-password" && (old.version as String) == "2"
+    && (new.secret as String) == "stanley-admin-password" && (new.version as String) == "1"
+    && (gunbc.fleet.site_router_credential.site_router_custody_path(router: router(name: "brad")) as String) == "/etc/gunbc-site-router/brad-admin-password"
+}
+
+test fn delivery_offers_both_credentials_of_every_router() -> Bool {
+  let offered = gunbc.fleet.host_credential_custody_converge.host_custody_credential_options
+  all(["router_01_admin_password", "router_01_tailscale_auth_key", "stanley_admin_password", "stanley_tailscale_auth_key", "brad_admin_password", "brad_tailscale_auth_key"],
+    w => count(filter(offered, o => o == w)) == 1)
+}
+
+test fn a_selected_credential_belongs_to_the_named_router() -> Bool {
+  match gunbc.fleet.host_credential_custody_converge.select_host_custody_credential(supplied: "brad_admin_password") {
+    gunbc.fleet.host_credential_custody_converge.HostCustodyCredentialSelected { credential: c } =>
+      (gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: c).path as String) == "/etc/gunbc-site-router/brad-admin-password"
+    gunbc.fleet.host_credential_custody_converge.HostCustodyCredentialUnrostered { supplied: _ } => false
+  }
+}
+
+test fn each_router_writes_its_own_receipt() -> Bool {
+  gunbc.fleet.site_router.site_router_receipt_path(router: router(name: "stanley")) == "target/site-router-stanley-receipt.txt"
+}
+
+test fn a_router_takes_its_row_name_and_lan_as_its_goal() -> Bool {
+  let goal = gunbc.fleet.site_router.site_router_intent(site: gunbc.fleet.site_router_site.site_router_stanley)
+  (goal.identity as String) == "stanley" && (goal.lan.address as String) == "10.206.133.1/24" && (goal.tailnet.hostname as String) == "stanley"
+}
+
+test fn the_deployed_router_keeps_its_name_and_lan() -> Bool {
+  let goal = gunbc.fleet.site_router.site_router_intent(site: gunbc.fleet.site_router_site.site_router_01)
+  (goal.identity as String) == "router-01" && (goal.lan.address as String) == "10.57.165.1/24" && (goal.tailnet.hostname as String) == "router-01"
+}

@@ -451,3 +451,27 @@ test fn disposed_slots_and_router_labels_stay_reserved_after_rekey() -> Bool {
         _ => false
       })))
 }
+
+test fn each_site_router_name_reproduces_from_its_draw() -> Bool {
+  let machines = flat_map(gunbc.hostname_allocation.fleet_machine_registry, a => gunbc.hostname_allocation.allocation_reserved_forms(allocation: a))
+  all(gunbc.hostname_allocation.named_site_routers, r => {
+    let others = filter(gunbc.hostname_allocation.named_site_routers, o => o.router != r.router)
+    match gunbc.hostname_allocation.draw_human_name_beside(draw: r.draw, taken: append(machines, gunbc.hostname_allocation.site_router_name_forms(routers: others))) {
+      gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: r.name)
+      gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+      gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
+    }
+  })
+}
+
+test fn a_machine_does_not_draw_a_site_routers_name() -> Bool {
+  match gunbc.hostname_allocation.draw_human_name(draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 272862853514 }, existing: []) {
+    gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: drawn) as String) != "nick"
+    gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+    gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
+  }
+}
+
+test fn every_site_router_has_one_drawn_name() -> Bool {
+  all(gunbc.fleet.site_router_site.site_routers, s => count(filter(gunbc.hostname_allocation.named_site_routers, r => r.router == s.router)) == 1)
+}

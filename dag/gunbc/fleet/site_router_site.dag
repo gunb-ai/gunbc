@@ -33,7 +33,21 @@ data site_router_01: SiteRouterSite = SiteRouterSite {
   lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1), prefix: 24 },
 }
 
-data site_routers: std.types.List<SiteRouterSite> = [site_router_01]
+data site_router_stanley: SiteRouterSite = SiteRouterSite {
+  router: gunbc.fleet.fleet_asset_identity.router_stanley,
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 206, octet3: 133, octet4: 1), prefix: 24 },
+}
+
+data site_router_brad: SiteRouterSite = SiteRouterSite {
+  router: gunbc.fleet.fleet_asset_identity.router_brad,
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 212, octet3: 168, octet4: 1), prefix: 24 },
+}
+
+data site_routers: std.types.List<SiteRouterSite> = [site_router_01, site_router_stanley, site_router_brad]
+
+fn site_router_named(router: String) -> std.optional.Optional<SiteRouterSite> {
+  filter(site_routers, s => (s.router as String) == router).first()
+}
 
 fn site_router_lans_overlap(a: SiteRouterSite, b: SiteRouterSite) -> Bool {
   extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: a.lan, b: b.lan)
