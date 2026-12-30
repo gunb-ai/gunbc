@@ -126,3 +126,31 @@ test fn reading_one_of_two_unnamed_parameters_is_refused() -> gunbc.instruments.
     subject: "_.holder.name",
   )
 }
+
+test fn a_lambda_reading_its_unnamed_parameter_beside_an_outer_one_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read(_: lp.reader.Person) -> Bool {\n  lp.reader.apply(f: fn(_) { _.name })\n}\n",
+    diagnostic_class: "UnresolvedQualifiedReference",
+    subject: "_.name",
+  )
+}
+
+test fn a_lambda_reading_its_unnamed_parameter_beside_an_outer_let_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read(p: lp.reader.Person) -> Bool {\n  let _ = p\n  lp.reader.apply(f: fn(_) { _.name })\n}\n",
+    diagnostic_class: "UnresolvedQualifiedReference",
+    subject: "_.name",
+  )
+}
+
+test fn a_function_reading_its_own_unnamed_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn read(_: lp.reader.Person) -> String {\n  _.name\n}\n",
+    diagnostic_class: "UnresolvedQualifiedReference",
+    subject: "_.name",
+  )
+}
+
+test fn a_lambda_reading_a_named_parameter_of_the_function_around_it_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read(p: lp.reader.Person) -> Bool {\n  lp.reader.apply(f: fn(_) { p.name })\n}\n")
+}

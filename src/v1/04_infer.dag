@@ -5971,7 +5971,7 @@ fn first_live_branch_value_type(branches: List<v1.std.core.Node>, fallback: v1.s
   }
 }
 
-fn lambda_parameter_types(expected: v1.std.core.Node?, params: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
+fn lambda_parameter_types(expected: v1.std.core.Node?, params: List<String>, source_indices: std.types.Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
   params |> enumerate |> map(pair =>
     match expected {
       std.optional.Absent => v1.compiler.infer.type_variable_node(id: "lambda_param")
@@ -7335,10 +7335,11 @@ fn present_arms_over_unresolved_scrutinee(arms: List<v1.std.core.Node>, span: st
 }
 
 fn build_params_scope(scope: InferScope, params: List<v1.std.core.Node>) -> InferScope {
-  let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
+  let named = params |> filter(p => !v1.compiler.infer.is_anonymous_bound_name(name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)))
+  let new_locals = fold(named, init: scope.locals, f: (acc, p) =>
     map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), v1.compiler.infer_env.TypeBinding { name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), resolved: v1.std.core.param_node_type_expr(n: p), provenance: std.induction.PreservedValue, alias_rhs: none })
   )
-  let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
+  let new_body_locals = fold(named, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), true)
   )
   InferScope {
@@ -7440,36 +7441,42 @@ fn annotated_let_bound_type(declared: v1.std.core.Node?, val_type: v1.std.core.N
 }
 
 fn extend_scope(scope: InferScope, name: String, resolved: v1.std.core.Node, provenance: std.induction.SubValueRelation) -> InferScope {
-  InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
-    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
-    body_locals: map_insert(scope.body_locals, name, true),
-    match_bound_names: scope.match_bound_names,
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
-    lambda_param_provenance: scope.lambda_param_provenance,
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+  if v1.compiler.infer.is_anonymous_bound_name(name: name) { scope }
+  else {
+    v1.compiler.infer.InferScope {
+      type_env: scope.type_env,
+      func_env: scope.func_env,
+      locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+      body_locals: map_insert(scope.body_locals, name, true),
+      match_bound_names: scope.match_bound_names,
+      module_name: scope.module_name,
+      service_registry: scope.service_registry,
+      item_registry: scope.item_registry,
+      caller_decl_name: scope.caller_decl_name,
+      lambda_param_provenance: scope.lambda_param_provenance,
+      in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+      enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+    }
   }
 }
 
 fn extend_scope_match_bound(scope: InferScope, name: String, resolved: v1.std.core.Node, provenance: std.induction.SubValueRelation) -> InferScope {
-  InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
-    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
-    body_locals: map_insert(scope.body_locals, name, true),
-    match_bound_names: map_insert(scope.match_bound_names, name, true),
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
-    lambda_param_provenance: scope.lambda_param_provenance,
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+  if v1.compiler.infer.is_anonymous_bound_name(name: name) { scope }
+  else {
+    v1.compiler.infer.InferScope {
+      type_env: scope.type_env,
+      func_env: scope.func_env,
+      locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+      body_locals: map_insert(scope.body_locals, name, true),
+      match_bound_names: map_insert(scope.match_bound_names, name, true),
+      module_name: scope.module_name,
+      service_registry: scope.service_registry,
+      item_registry: scope.item_registry,
+      caller_decl_name: scope.caller_decl_name,
+      lambda_param_provenance: scope.lambda_param_provenance,
+      in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+      enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+    }
   }
 }
 
@@ -9962,9 +9969,7 @@ let bo_texpr = match eq_admission.derived {
       let lam_scope = fold(lam_params |> enumerate, init: scope, f: (acc, pair) =>
         let param_prov = if expected != none && pair.first == (lam_params |> count) - 1 { elem_prov } else { std.induction.SubValueUnknown }
         match lam_param_types |> skip(pair.first) |> first {
-          std.optional.Present { value: t } =>
-            if v1.compiler.infer.is_anonymous_bound_name(name: pair.second) { acc }
-            else { v1.compiler.infer.extend_scope(scope: acc, name: pair.second, resolved: t, provenance: param_prov) }
+          std.optional.Present { value: t } => v1.compiler.infer.extend_scope(scope: acc, name: pair.second, resolved: t, provenance: param_prov)
           std.optional.Absent => acc
         }
       )
@@ -9987,7 +9992,7 @@ let bo_texpr = match eq_admission.derived {
         match_bound_names: lam_scope.match_bound_names,
         module_name: lam_scope.module_name, service_registry: lam_scope.service_registry,
         item_registry: lam_scope.item_registry, caller_decl_name: lam_scope.caller_decl_name, lambda_param_provenance: empty_map(),
-        in_flight_lambda_param_names: concat(lam_scope.in_flight_lambda_param_names, lam_params |> filter(p => !v1.compiler.infer.is_anonymous_bound_name(name: p))),
+        in_flight_lambda_param_names: concat(lam_scope.in_flight_lambda_param_names, lam_params),
         enclosing_declared_type_param_names: lam_scope.enclosing_declared_type_param_names
       }
       let body_result = infer_expr(texpr: lam_body, scope: body_scope, expected: body_expected)
