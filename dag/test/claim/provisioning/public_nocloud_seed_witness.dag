@@ -56,25 +56,43 @@ fn admit(extra: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, claim
   with_mac(claim: m => claim(gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with(extra: extra))))
 }
 
-fn user_data_with_ssh_keys(keys: std.types.List<extdeps.languages.yaml.types.YamlValue>) -> extdeps.languages.yaml.types.YamlValue {
+fn ssh_section_without_keys() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: "ssh", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "install-server", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
+    extdeps.languages.yaml.types.kv(key: "allow-pw", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
+  ]))
+}
+
+fn user_data_with_ssh(ssh: extdeps.languages.yaml.types.YamlKeyValue) -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
     extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
     extdeps.languages.yaml.types.kv(key: "locale", value: extdeps.languages.yaml.types.yaml_string(s: "en_US.UTF-8")),
     extdeps.languages.yaml.types.kv(key: "keyboard", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_string(s: "us"))])),
-    ssh_section(allow_pw: false, keys: keys),
+    ssh,
     extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "direct"))]))])),
     extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: [key_only_user()]))])),
   ]))])
 }
 
-fn user_data_with_user(user: extdeps.languages.yaml.types.YamlValue) -> extdeps.languages.yaml.types.YamlValue {
+fn user_data_with_users(users: extdeps.languages.yaml.types.YamlValue) -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
     extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
     extdeps.languages.yaml.types.kv(key: "locale", value: extdeps.languages.yaml.types.yaml_string(s: "en_US.UTF-8")),
     extdeps.languages.yaml.types.kv(key: "keyboard", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_string(s: "us"))])),
     ssh_section(allow_pw: false, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)]),
     extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "direct"))]))])),
-    extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: [user]))])),
+    extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: users)])),
+  ]))])
+}
+
+fn user_data_with_user_data(user_data: extdeps.languages.yaml.types.YamlValue) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
+    extdeps.languages.yaml.types.kv(key: "locale", value: extdeps.languages.yaml.types.yaml_string(s: "en_US.UTF-8")),
+    extdeps.languages.yaml.types.kv(key: "keyboard", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_string(s: "us"))])),
+    ssh_section(allow_pw: false, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)]),
+    extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "direct"))]))])),
+    extdeps.languages.yaml.types.kv(key: "user-data", value: user_data),
   ]))])
 }
 
@@ -97,24 +115,45 @@ fn user_without_key_field() -> extdeps.languages.yaml.types.YamlValue {
   ])
 }
 
-test fn the_installer_section_without_authorized_keys_refuses_itself() -> Bool {
+test fn the_installer_section_with_empty_keys_refuses() -> Bool {
   with_mac(claim: m => refused_with(
-    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_ssh_keys(keys: [])),
-    finding: gunbc.provisioning.public_nocloud_seed.SeedInstallerWithoutAuthorizedKeys { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.ssh.authorized-keys" },
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_ssh(ssh: ssh_section(allow_pw: false, keys: []))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedSequenceEmpty { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.ssh.authorized-keys" },
   ))
 }
 
-test fn the_account_with_empty_keys_refuses_by_name() -> Bool {
+test fn the_installer_section_missing_its_key_field_refuses() -> Bool {
   with_mac(claim: m => refused_with(
-    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_user(user: user_with_empty_keys())),
-    finding: gunbc.provisioning.public_nocloud_seed.SeedAccountWithoutAuthorizedKeys { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.ssh_authorized_keys", account: "ubuntu" },
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_ssh(ssh: ssh_section_without_keys())),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedRequiredKeyMissing { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.ssh.authorized-keys" },
   ))
 }
 
-test fn the_account_missing_its_key_field_refuses_by_name() -> Bool {
+test fn the_account_with_empty_keys_refuses() -> Bool {
   with_mac(claim: m => refused_with(
-    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_user(user: user_without_key_field())),
-    finding: gunbc.provisioning.public_nocloud_seed.SeedAccountWithoutAuthorizedKeys { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.ssh_authorized_keys", account: "ubuntu" },
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [user_with_empty_keys()]))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedSequenceEmpty { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.ssh_authorized_keys" },
+  ))
+}
+
+test fn the_account_missing_its_key_field_refuses() -> Bool {
+  with_mac(claim: m => refused_with(
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [user_without_key_field()]))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedRequiredKeyMissing { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.ssh_authorized_keys" },
+  ))
+}
+
+test fn the_users_list_empty_refuses() -> Bool {
+  with_mac(claim: m => refused_with(
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: []))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedSequenceEmpty { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users" },
+  ))
+}
+
+test fn the_users_field_missing_refuses() -> Bool {
+  with_mac(claim: m => refused_with(
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_user_data(extdeps.languages.yaml.types.yaml_mapping(entries: []))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedRequiredKeyMissing { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users" },
   ))
 }
 
@@ -245,7 +284,7 @@ test fn admitted_paths_take_only_their_typed_leaf() -> Bool {
 }
 
 fn keys_seed(m: extdeps.network.mac.Eui48Address, lines: std.types.List<String>) -> gunbc.provisioning.public_nocloud_seed.PublicSeedAdmission {
-  gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [ssh_section(allow_pw: false, keys: map(lines, l => extdeps.languages.yaml.types.yaml_string(s: l)))]))]))
+  gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [ssh_section(allow_pw: false, keys: map(lines, l => extdeps.languages.yaml.types.yaml_string(s: l))), extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: [key_only_user()]))]))]))]))
 }
 
 test fn a_commented_or_mismatched_key_refuses() -> Bool {
