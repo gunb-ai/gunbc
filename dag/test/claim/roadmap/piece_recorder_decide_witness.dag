@@ -297,6 +297,17 @@ test fn a_verdict_whose_finished_merges_are_not_the_delivered_ones_is_refused() 
     == "invalid judging lease"
 }
 
+test fn a_verdict_whose_deliveries_repeat_one_merge_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.item_over(frozen: test.claim.roadmap.piece_recorder_decide_witness.piece,
+    merges: [test.claim.roadmap.piece_recorder_decide_witness.merge_commit(), test.claim.roadmap.piece_recorder_decide_witness.main_tip()],
+    expires: test.claim.roadmap.piece_recorder_decide_witness.good_expires())
+  let verdict_body = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.two_reasons())
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: test.claim.roadmap.piece_recorder_decide_witness.asked_with_pulls(token: "t1", verdict_body: verdict_body, item: item,
+    pulls: [test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18101, commit: test.claim.roadmap.piece_recorder_decide_witness.merge_commit(), merged: 80),
+      test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18102, commit: test.claim.roadmap.piece_recorder_decide_witness.merge_commit(), merged: 81)]))
+    == "delivery set changed"
+}
+
 test fn a_verdict_while_another_pull_request_is_open_is_refused() -> Bool {
   let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.two_reasons())
