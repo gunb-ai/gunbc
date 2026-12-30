@@ -84,28 +84,13 @@ fn gate_step(ctx: v2.compiler.checked_program.GateWalkCtx, edge: v2.std.node.Edg
   }
 }
 
-fn gate_arrow_type_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge, positional_index: Int) -> Bool {
-  let is_arrow = match parent.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
-    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => false
-    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => false
-    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => false
-    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => false
-    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => false
-    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => false
-  }
-  if !is_arrow {
-    false
-  } else {
-    match edge.label {
-      v2.std.node.Positional => positional_index == v2.std.node_query.arrow_declared_type_position()
-      v2.std.node.Authored { name: _ } => false
-      v2.std.node.StructuralLabel { label: _ } => false
-    }
+fn gate_position_is_value(parent: v2.std.node.Node, edge: v2.std.node.Edge, ordinal: Int) -> Bool {
+  match v2.compiler.occurrence_role.reference_position_step(inherited: std.occurrence_identity.ValuePosition, parent: parent, edge: edge, ordinal: ordinal) {
+    std.occurrence_identity.ValuePosition => true
+    std.occurrence_identity.ReturnPosition => false
+    std.occurrence_identity.TypeAnnotationPosition => false
+    std.occurrence_identity.LabelPosition => false
+    std.occurrence_identity.PatternTagPosition => false
   }
 }
 
@@ -258,9 +243,7 @@ fn grounded_program_gap_walk(node: v2.std.node.Node, ctx: v2.compiler.checked_pr
         }
         if !v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge) {
           next_acc
-        } else if v2.std.node.edge_is_core(e: edge, marker: v2.std.node.BinderTypeEdge) {
-          next_acc
-        } else if v2.compiler.checked_program.gate_arrow_type_edge(parent: node, edge: edge, positional_index: positional_index) {
+        } else if !v2.compiler.checked_program.gate_position_is_value(parent: node, edge: edge, ordinal: positional_index) {
           next_acc
         } else {
           match v2.compiler.checked_program.gate_step(ctx: ctx, edge: edge, channel: channel) {
