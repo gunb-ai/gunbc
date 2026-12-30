@@ -909,8 +909,17 @@ fn instance_move_instance_prefix(row: gunbc.live_deploy.desired.DesiredDeploymen
   join(["gunbc-", row.instance.instance_id as String, "-"], "")
 }
 
+fn instance_move_writer_prefixes(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  let by_unit = concat(gunbc.live_deploy.spec.deployment_belt_unit_stem(names: row.names), "-")
+  let by_instance = instance_move_instance_prefix(row: row)
+  concat([instance_move_obligation_prefix, by_unit], if by_instance == by_unit { [] } else { [by_instance] })
+}
+
 fn instance_move_busy_patterns(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
-  map([instance_move_attempt_prefix, instance_move_review_prefix, instance_move_obligation_prefix, instance_move_instance_prefix(row: row)], p => concat(p, "*.service"))
+  concat(
+    map(concat([instance_move_attempt_prefix, instance_move_review_prefix], instance_move_writer_prefixes(row: row)), p => concat(p, "*.service")),
+    [row.names.tree_sync_unit_name as String],
+  )
 }
 
 fn instance_move_excluded_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
@@ -991,7 +1000,7 @@ fn instance_move_unit_verdict(
     WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Transition { state: state } } }
   } else if starts_with(s: unit, prefix: instance_move_review_prefix) {
     WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: Reviewer } }
-  } else if starts_with(s: unit, prefix: instance_move_obligation_prefix) || starts_with(s: unit, prefix: instance_move_instance_prefix(row: row)) {
+  } else if unit == (row.names.tree_sync_unit_name as String) || any(instance_move_writer_prefixes(row: row), p => starts_with(s: unit, prefix: p)) {
     WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: ConflictingWriter } }
   } else {
     WorkerUnsafe { unsafe: NamedUnsafe { unit: unit, cause: UnknownWorker { directory: "" } } }
