@@ -127,3 +127,32 @@ test fn the_shared_job_asks_for_the_machine_its_mode_derives() -> Bool {
 fn part(parts: std.types.List<String>, n: Int) -> String {
   match parts.skip(n: n).first() { std.optional.Present { value: v } => v std.optional.Absent => "" }
 }
+
+fn need_names_unit_hold_store(need: gunbc.fleet.fleet_converge_executor.ExecutorNeed) -> Bool {
+  match need {
+    gunbc.fleet.fleet_converge_executor.MtCollinsUnitHoldStore => true,
+    _ => false,
+  }
+}
+
+test fn every_boot_run_hold_caller_mode_is_placed_on_its_store_host() -> Bool {
+  let hold_modes = [
+    gunbc.fleet.fleet_converge_workflow.MtCollins1Boot,
+    gunbc.fleet.fleet_converge_workflow.MtCollins1PxeMacDiscovery,
+    gunbc.fleet.fleet_converge_workflow.MtCollins1BmcColdReset,
+    gunbc.fleet.fleet_converge_workflow.MtCollins1FanObserve,
+  ]
+  let store_placed = placement_text(placement: gunbc.fleet.fleet_converge_executor.executor_placement(needs: [gunbc.fleet.fleet_converge_executor.MtCollinsUnitHoldStore]))
+  count(gunbc.fleet.fleet_runner_connectivity.fleet_hosts()) > 1
+    && store_placed != "dispatch"
+    && store_placed != "any"
+    && store_placed != "github"
+    && store_placed != "refused"
+    && all(hold_modes, m => any(gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: m).needs, n => need_names_unit_hold_store(need: n))
+      && mode_placed(mode: m) == store_placed)
+}
+
+test fn the_fan_observe_mode_queues_with_the_boot_runs_whatever_host_is_dispatched() -> Bool {
+  group(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1FanObserve, host: "host-a", run_id: "1") == group(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1FanObserve, host: "host-b", run_id: "1")
+    && group(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1FanObserve, host: "host-a", run_id: "1") == group(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1Boot, host: gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_store_host(), run_id: "2")
+}

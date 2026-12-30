@@ -9799,7 +9799,7 @@ fn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A { empt
             r#"module std.nat
 type Nat = Zero | Succ { prev: std.nat.Nat }
 type DecimalDigit = D0 | D1
-fn decimal_digit_value(d: DecimalDigit) -> Int { 0 }
+fn decimal_digit_value(d: DecimalDigit) -> v2.std.integer.Int { 0 }
 "#,
         ),
         (
@@ -13848,7 +13848,7 @@ mod node_frontier_plumbing_controls {
             !base.is_empty(),
             "the live roster must parse to a non-empty population, else this control is vacuous"
         );
-        const ANCHOR: &str = "data frozen_path_deferrals: List<FrozenPathDeferral> = [";
+        const ANCHOR: &str = "data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [";
         let planted = content.replacen(
             ANCHOR,
             &format!(
