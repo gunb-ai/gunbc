@@ -100,13 +100,8 @@ That checkout, and the candidate `plan` rehearses, must also hold the revision's
 
 `move` first reads the instance the way `verify` does (`instance_move_route`):
 
-<<<<<<< HEAD
-- The target is already selected and verifies, its confirmation report accepts, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
-- The target verifies, but triggers are still recorded as paused or its confirmation never finished: `move` runs `confirm`. That resumes the triggers, and installs, restarts or removes the piece acceptor's timer. It restarts no release-bound unit.
-=======
-- The target is already selected and verifies, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
-- The target verifies but triggers are still recorded as paused (an earlier attempt failed after its restart), or the selected units are only pending readiness: `move` runs `confirm`, which waits for them and resumes the triggers.
->>>>>>> edae5c50b9a (Move: bounded confirm readiness wait, launcher-phase verdict, install-owned enablement, retired hand drop-in)
+- The target is already selected and verifies, its confirmation report accepts, and no trigger is recorded as paused: `move` exits 0. Nothing is paused, installed, restarted or rehearsed.
+- The target verifies but triggers are still recorded as paused or its confirmation report is absent, unreadable or does not accept, or the selected units are only pending readiness: `move` runs `confirm`. That waits for the units, installs, restarts or removes the piece acceptor's timer, and resumes the triggers. It restarts no release-bound unit.
 - Otherwise `move` runs `prepare`, `switch` and `confirm` in order.
 
 ## Failure
