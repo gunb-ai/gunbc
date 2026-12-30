@@ -8170,7 +8170,7 @@ enum TailIdent {
     Fn(usize),
     /// A closure application, keyed by (body node, closure capture env) pointers.
     Clos(usize, usize),
-    ParameterDefault,
+    DeclarationValue,
 }
 
 enum TailArgs {
@@ -8247,6 +8247,27 @@ fn eval_branch_expr(
         eval_tail_expr(node, env, ctx)
     } else {
         eval_expr(node, env, ctx)
+    }
+}
+
+fn eval_declaration_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().push(TailCapture {
+            ident: TailIdent::DeclarationValue,
+            taken: std::cell::RefCell::new(None),
+        })
+    });
+    let evaluated = eval_expr(node, env, ctx);
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().pop();
+    });
+    match evaluated {
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
+        other => other,
     }
 }
 
@@ -8688,20 +8709,7 @@ fn bind_call_arguments(
             if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                TAIL_CAPTURES.with(|c| {
-                    c.borrow_mut().push(TailCapture {
-                        ident: TailIdent::ParameterDefault,
-                        taken: std::cell::RefCell::new(None),
-                    })
-                });
-                let evaluated_default = eval_expr(default_node, &default_env, ctx);
-                TAIL_CAPTURES.with(|c| {
-                    c.borrow_mut().pop();
-                });
-                let default_val = match evaluated_default {
-                    Err(InterpError::EarlyReturn { value }) => value.0,
-                    other => other?,
-                };
+                let default_val = eval_declaration_expr(default_node, &default_env, ctx)?;
                 bindings.insert(psym, default_val);
             }
         }
@@ -12959,7 +12967,7 @@ fn eval_data_declaration(
     if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
         return Ok(v);
     }
-    let v = eval_expr(body, &Env::empty(), ctx)?;
+    let v = eval_declaration_expr(body, &Env::empty(), ctx)?;
     if data_value_reach_is_pure(ctx, fn_node, body) {
         ctx.data_cache.borrow_mut().insert(key, v.clone());
     }
@@ -17549,7 +17557,7 @@ fn build_service_param_env(
             if let Some(default_node) = param_node_default_value(param.clone()) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
-                let default_val = eval_expr(&default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(&name), default_val);
             }
         }

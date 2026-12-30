@@ -72,11 +72,11 @@ fn argument_needs(n: Int) -> Int {
 
 type Walked { left: Int, right: Int }
 
-fn record_needs(n: Int) -> Walked {
+fn record_needs(n: Int) -> test.claim.interpreted_tail_position_witness.Walked {
   if n == 0 {
-    Walked { left: 0, right: 0 }
+    test.claim.interpreted_tail_position_witness.Walked { left: 0, right: 0 }
   } else {
-    Walked { left: (if n > 100 { Walked { left: 7, right: 7 } } else { test.claim.interpreted_tail_position_witness.record_needs(n: n - 1) }).left + 1, right: n }
+    test.claim.interpreted_tail_position_witness.Walked { left: (if n > 100 { test.claim.interpreted_tail_position_witness.Walked { left: 7, right: 7 } } else { test.claim.interpreted_tail_position_witness.record_needs(n: n - 1) }).left + 1, right: n }
   }
 }
 
@@ -256,13 +256,50 @@ fn s_asked() -> Int {
   a
 }
 
+data d_ret: Int = if true { return 5 } else { 6 }
+
+fn takes_fixed(x: Int = test.claim.interpreted_tail_position_witness.d_ret + 100) -> Int {
+  x
+}
+
+fn asks_fixed_value() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.d_ret + 100
+  a + 1000
+}
+
+fn asks_fixed_value_through_a_default() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.takes_fixed()
+  a + 1000
+}
+
+service ReturnInDefault {
+  operation WithDefault {
+    input { n: Int = return 7 }
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+    mock_response {
+      0 => { ok: "hermetic" } "mock"
+    }
+  }
+}
+
+fn asks_service_default() -> Int {
+  let rv = test.claim.interpreted_tail_position_witness.ReturnInDefault.WithDefault()
+  if rv.ok == "hermetic" { 1 } else { 2 }
+}
+
 data coalesce_absent: std.optional.Optional<Int> = none
 
 fn coalesce_needs(n: Int) -> Int {
   if n == 0 {
     0
   } else {
-    match (coalesce_absent ?? (if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.coalesce_needs(n: n - 1) })) {
+    match (test.claim.interpreted_tail_position_witness.coalesce_absent ?? (if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.coalesce_needs(n: n - 1) })) {
       0 => 9
       v => 1
     }
@@ -371,7 +408,7 @@ test fn w_a_return_in_a_default_of_another_type_answers_the_body_not_the_value()
 }
 
 test fn w_self_call_on_the_right_of_coalesce_is_an_ordinary_call() -> Bool {
-  test.claim.interpreted_tail_position_witness.coalesce_needs(n: 3) == 1
+  test.claim.interpreted_tail_position_witness.coalesce_needs(n: 3) == 1 && test.claim.interpreted_tail_position_witness.coalesce_needs(n: 1) == 9
 }
 
 test fn w_a_self_call_in_a_default_asks_its_own_call_and_the_body_runs() -> Bool {
@@ -380,4 +417,16 @@ test fn w_a_self_call_in_a_default_asks_its_own_call_and_the_body_runs() -> Bool
 
 test fn w_a_self_call_in_a_default_that_loops_down_still_answers_by_the_body() -> Bool {
   test.claim.interpreted_tail_position_witness.s_asked() == 9
+}
+
+test fn w_a_return_in_a_fixed_value_is_that_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_fixed_value() == 1105
+}
+
+test fn w_a_return_in_a_fixed_value_read_from_a_default_is_that_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_fixed_value_through_a_default() == 1105
+}
+
+test fn w_a_return_in_a_service_parameter_default_is_that_parameter_s_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_service_default() == 1
 }
