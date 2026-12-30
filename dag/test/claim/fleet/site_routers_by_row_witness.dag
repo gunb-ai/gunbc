@@ -22,13 +22,13 @@ test fn each_router_reads_its_own_stored_password_and_custody_file() -> Bool {
   let old = gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: router(name: "router-01"))
   let new = gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: router(name: "stanley"))
   (old.secret as String) == "router-01-admin-password" && (old.version as String) == "2"
-    && (new.secret as String) == "stanley-admin-password" && (new.version as String) == "1"
+    && (new.secret as String) == "stanley-admin-password" && (new.version as String) == "2"
     && (gunbc.fleet.site_router_credential.site_router_custody_path(router: router(name: "brad")) as String) == "/etc/gunbc-site-router/brad-admin-password"
 }
 
 test fn delivery_offers_both_credentials_of_every_router() -> Bool {
   let offered = gunbc.fleet.host_credential_custody_converge.host_custody_credential_options
-  all(["router_01_admin_password", "router_01_tailscale_auth_key", "stanley_admin_password", "stanley_tailscale_auth_key", "brad_admin_password", "brad_tailscale_auth_key"],
+  all(["router_01_admin_password", "router_01_tailscale_auth_key", "stanley_admin_password", "stanley_tailscale_auth_key", "brad_admin_password", "brad_tailscale_auth_key", "stanley_factory_password", "brad_factory_password"],
     w => count(filter(offered, o => o == w)) == 1)
 }
 

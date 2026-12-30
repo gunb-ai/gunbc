@@ -448,6 +448,26 @@ service routeros.Rest {
     }
   }
 
+  operation ChangeOwnPassword {
+    requires std.resources.Network
+    input { base: String, username: String, password: Secret, new_password: Secret }
+    output { echoed: std.types.List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/password",
+      body: { "old-password": password, "new-password": new_password, "confirm-new-password": new_password },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => std.types.List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
   operation SetIdentity {
     requires std.resources.Network
     input { base: String, username: String, password: Secret, name: String }
