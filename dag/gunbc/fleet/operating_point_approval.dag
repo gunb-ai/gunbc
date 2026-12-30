@@ -1,0 +1,89 @@
+module gunbc.fleet.operating_point_approval
+
+
+type ApprovedClockChange {
+  host: product.host_identity.HostIdentity
+  change: gunbc.fleet.cpu_clock_cap_converge.ClockChange
+  script_digest: std.types.NonEmptyStr
+  unit_digest: std.types.NonEmptyStr
+  execution_revision: std.types.NonEmptyStr
+}
+
+data clock_change_action: std.scoped_authorization.AuthorizedAction = "gunbc.fleet.operating_point.clock_change" as std.scoped_authorization.AuthorizedAction
+
+fn content_digest(content: String) -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: content as std.types.NonEmptyStr))
+}
+
+fn clock_change_to_approve(host: product.host_identity.HostIdentity, change: gunbc.fleet.cpu_clock_cap_converge.ClockChange, revision: std.types.NonEmptyStr) -> ApprovedClockChange {
+  let files = gunbc.fleet.cpu_clock_cap_converge.clock_cap_files(clock: change.clock)
+  ApprovedClockChange { host: host, change: change, script_digest: content_digest(content: files.script.content), unit_digest: content_digest(content: files.unit.content), execution_revision: revision }
+}
+
+fn clock_change_scopes(change: gunbc.fleet.cpu_clock_cap_converge.ClockChange) -> std.types.List<std.scoped_authorization.AuthorizationScope> {
+  let files = gunbc.fleet.cpu_clock_cap_converge.clock_cap_files(clock: change.clock)
+  let script = std.filesystem_path_grant.absolute_path_position(path: files.script.path as String)
+  [
+    std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: script, action: clock_change_action },
+    std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.filesystem_path_grant.absolute_path_position(path: files.unit.path as String), action: clock_change_action },
+    std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "systemctl"]), action: clock_change_action },
+    std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Execute, resource: script, action: clock_change_action },
+  ]
+}
+
+fn clock_change_intent_text(a: ApprovedClockChange) -> String {
+  join([
+    "operating-point-clock host=", a.host as String, " boot=", a.change.boot.boot_id as String, " stands_at=[", a.change.stands_at, "] files=[", a.change.files,
+    "] clock_hz=", std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: a.change.clock)), " boost=[", gunbc.fleet.cpu_clock_cap_converge.wanted_boost_text(b: a.change.boost),
+    "] script_digest=", a.script_digest as String, " unit_digest=", a.unit_digest as String, " execution_revision=", a.execution_revision as String,
+  ], "")
+}
+
+fn clock_change_purpose(a: ApprovedClockChange) -> std.types.NonEmptyStr {
+  join([
+    if a.change.is_a_raise { "RAISE" } else { "Set" }, " the processor clock of ", gunbc.fleet.power_rule_parts.machine_name(host: a.host), " to ", gunbc.fleet.cpu_clock_cap_converge.mhz_text(h: a.change.clock),
+    " with ", gunbc.fleet.cpu_clock_cap_converge.wanted_boost_text(b: a.change.boost), "; it stands at ", a.change.stands_at, ". This writes the script that sets it and the unit that runs it at every boot (", a.change.files,
+    "), and restarts nothing. ", clock_change_intent_text(a: a),
+  ], "") as std.types.NonEmptyStr
+}
+
+fn clock_change_request(approved: ApprovedClockChange, attempt: std.scoped_authorization.AttemptIdentity) -> std.scoped_authorization.AuthorizationRequest<ApprovedClockChange> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: join(["operating-point-clock-", approved.host as String, "-", attempt as String], "") as std.types.NonEmptyStr,
+    scopes: clock_change_scopes(change: approved.change),
+    subject: approved,
+    purpose: clock_change_purpose(a: approved),
+    attempt: attempt,
+    intent_hash: std.content_hash.content_hash_of_value(value: clock_change_intent_text(a: approved) as std.types.NonEmptyStr),
+    destructive: false,
+  }
+}
+
+type ClockChangeRoute { file_and_wait: fn(std.scoped_authorization.AuthorizationRequest<ApprovedClockChange>) -> gunbc.auth.approval_gate.ApprovalAnswer<ApprovedClockChange> }
+
+fn clock_change_answer(host: product.host_identity.HostIdentity, change: gunbc.fleet.cpu_clock_cap_converge.ClockChange, run: gunbc.auth.approval_run_identity.RunIdentity, route: ClockChangeRoute) -> gunbc.fleet.cpu_clock_cap_converge.ClockChangeAnswer {
+  match run {
+    gunbc.auth.approval_run_identity.RunUnidentified { cause: c } => gunbc.fleet.cpu_clock_cap_converge.ClockChangeNotApproved { cause: c }
+    gunbc.auth.approval_run_identity.RunIdentified { attempt: attempt, revision: revision } => {
+      let asked = clock_change_to_approve(host: host, change: change, revision: revision)
+      let file_and_wait = route.file_and_wait
+      match file_and_wait(clock_change_request(approved: asked, attempt: attempt)) {
+        gunbc.auth.approval_gate.ApprovalNotAnswered { cause: c } => gunbc.fleet.cpu_clock_cap_converge.ClockChangeNotApproved { cause: gunbc.auth.approval_gate.approval_answer_refusal_public_text(cause: c) }
+        gunbc.auth.approval_gate.ApprovalAnswered { grant: g } =>
+          if clock_change_intent_text(a: g.subject) == clock_change_intent_text(a: asked) {
+            gunbc.fleet.cpu_clock_cap_converge.ClockChangeApproved { escalation: g.escalation_id, decided_by: g.granted_by }
+          } else {
+            gunbc.fleet.cpu_clock_cap_converge.ClockChangeNotApproved { cause: "the approval names another change" }
+          }
+      }
+    }
+  }
+}
+
+fn broker_route() -> ClockChangeRoute {
+  ClockChangeRoute { file_and_wait: fn(request) { gunbc.auth.approval_gate.approval_file_and_wait(request: request, body_file_name: "operating-point-clock-approval-submit.json", pace: gunbc.auth.approval_gate.approval_dispatch_pace) } }
+}
+
+data operating_point_other_work: std.measure.Second = std.measure.second(count: 900)
+
+fn operating_point_step_timeout_minutes() -> std.measure.Minute { gunbc.auth.approval_gate.approval_dispatch_step_minutes(other_work: operating_point_other_work) }

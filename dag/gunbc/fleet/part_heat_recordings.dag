@@ -1,0 +1,111 @@
+module gunbc.fleet.part_heat_recordings
+
+
+data recorded_means_path: std.types.NonEmptyStr = "artifacts/host-observations/part-heat-2026-12-28/ten-minute-means.csv" as std.types.NonEmptyStr
+
+type PartMean { machine: String, part: String, reading: product.part_power_rule.PartReading }
+
+type PartRest { machine: String, part: String, draws: std.measure.Milliwatt }
+
+type RecordedMachine { fitted: std.types.List<String>, means: std.types.List<PartMean>, rests: std.types.List<PartRest> }
+
+fn field(fields: std.types.List<String>, at: std.nat.Nat) -> String {
+  match fields.skip(n: at).first() {
+    std.optional.Present { value: f } => f
+    std.optional.Absent => ""
+  }
+}
+
+fn number_at(fields: std.types.List<String>, at: std.nat.Nat) -> std.nat.Nat? { extdeps.nvidia.system_management_interface.parse_nat(raw: field(fields: fields, at: at)) }
+
+data window_counts: String = "counts"
+
+fn standing_said(word: String) -> product.part_power_rule.WindowStanding {
+  if word == window_counts { product.part_power_rule.WindowCounts } else {
+    product.part_power_rule.WindowSetAside { because: if word == "" { "the recording does not say whether this window counts" } else { word } }
+  }
+}
+
+fn fan_read(share: std.nat.Nat?) -> product.part_power_rule.FanReading {
+  match share {
+    std.optional.Absent => product.part_power_rule.FanNotRead
+    std.optional.Present { value: x } => product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: x) }
+  }
+}
+
+fn mean_line(line: String) -> std.types.List<PartMean> {
+  let f = split(line, separator: ",")
+  if field(fields: f, at: 0) == "mean" {
+    match number_at(fields: f, at: 4) {
+      std.optional.Absent => [] as std.types.List<PartMean>
+      std.optional.Present { value: milliwatts } => match number_at(fields: f, at: 5) {
+        std.optional.Absent => [] as std.types.List<PartMean>
+        std.optional.Present { value: tenths } => [PartMean {
+          machine: field(fields: f, at: 1),
+          part: field(fields: f, at: 3),
+          reading: product.part_power_rule.PartReading {
+            mean_draw: std.measure.milliwatt(count: milliwatts), mean_tenths_celsius: tenths,
+            fan: fan_read(share: number_at(fields: f, at: 6)), standing: standing_said(word: field(fields: f, at: 7)),
+          },
+        }]
+      }
+    }
+  } else { [] as std.types.List<PartMean> }
+}
+
+fn rest_line(line: String) -> std.types.List<PartRest> {
+  let f = split(line, separator: ",")
+  if field(fields: f, at: 0) == "rest" {
+    match number_at(fields: f, at: 3) {
+      std.optional.Absent => [] as std.types.List<PartRest>
+      std.optional.Present { value: milliwatts } => [PartRest { machine: field(fields: f, at: 1), part: field(fields: f, at: 2), draws: std.measure.milliwatt(count: milliwatts) }]
+    }
+  } else { [] as std.types.List<PartRest> }
+}
+
+fn recorded_machines_of(text: String) -> std.types.List<RecordedMachine> {
+  let lines = split(text, separator: "\n")
+  let means = flat_map(lines, l => mean_line(line: l))
+  let rests = flat_map(lines, l => rest_line(line: l))
+  map(filter(lines, l => starts_with(s: l, prefix: "fitted,")), l => {
+    let f = split(l, separator: ",")
+    let machine = field(fields: f, at: 1)
+    RecordedMachine { fitted: split(field(fields: f, at: 2), separator: " "), means: filter(means, m => m.machine == machine), rests: filter(rests, r => r.machine == machine) }
+  })
+}
+
+fn recorded_text(path: std.types.NonEmptyStr) -> String { extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String).content }
+
+fn recorded_machines() -> std.types.List<RecordedMachine> { recorded_machines_of(text: recorded_text(path: recorded_means_path)) }
+
+fn on_the_same_parts(recorded: std.types.List<RecordedMachine>, installed: std.types.List<String>) -> std.types.List<RecordedMachine> {
+  filter(recorded, r => std.list.list_cover(held: installed, expected: r.fitted, eq: fn(a, b) { a == b }))
+}
+
+fn counts(r: product.part_power_rule.PartReading) -> Bool {
+  match r.standing { product.part_power_rule.WindowCounts => true  product.part_power_rule.WindowSetAside { because: _ } => false }
+}
+
+fn tells_the_fan(r: product.part_power_rule.PartReading) -> Bool {
+  match r.fan { product.part_power_rule.FanNotRead => false  product.part_power_rule.FanTurnedAtMost { share: _ } => true }
+}
+
+fn before(a: product.part_power_rule.PartReading, b: product.part_power_rule.PartReading) -> Bool {
+  if counts(r: a) != counts(r: b) { counts(r: a) } else {
+    if tells_the_fan(r: a) != tells_the_fan(r: b) { tells_the_fan(r: a) } else { std.measure.milliwatt_count(w: a.mean_draw) >= std.measure.milliwatt_count(w: b.mean_draw) }
+  }
+}
+
+fn reading_at_most_work(recorded: std.types.List<RecordedMachine>, part: String) -> product.part_power_rule.PartReading? {
+  fold(filter(flat_map(recorded, r => r.means), m => m.part == part), init: std.optional.Absent, f: (best, m) => match best {
+    std.optional.Absent => std.optional.Present { value: m.reading }
+    std.optional.Present { value: b } => if before(a: b, b: m.reading) { best } else { std.optional.Present { value: m.reading } }
+  })
+}
+
+fn read_at_rest(recorded: std.types.List<RecordedMachine>, part: String) -> std.measure.Milliwatt? {
+  fold(filter(flat_map(recorded, r => r.rests), x => x.part == part), init: std.optional.Absent, f: (most, x) => match most {
+    std.optional.Absent => std.optional.Present { value: x.draws }
+    std.optional.Present { value: m } => std.optional.Present { value: product.part_power_rule.larger(a: m, b: x.draws) }
+  })
+}
