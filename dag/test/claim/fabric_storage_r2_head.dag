@@ -3,7 +3,7 @@ module test.claim.fabric_storage_r2_head
 
 fn obj(body: std.types.NonEmptyStr) -> std.fabric_storage.FabricObjectRef { std.fabric_storage.fabric_object_ref_of(object: std.fabric_storage.FabricObject { links: [], body: body }) }
 fn tag(v: std.types.NonEmptyStr) -> extdeps.object_storage.ObjectEntityTag { extdeps.object_storage.ObjectEntityTag { value: v } }
-fn none_left() -> gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: [] } }
+fn none_left() -> gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } }
 
 fn paths_are(st: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody, expected: std.types.List<String>) -> Bool {
   length(st.residue_paths) == length(expected)
@@ -84,7 +84,7 @@ test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> 
 }
 
 fn get_of(stdout: String) -> gunbc.fabric.fabric_storage_r2_head.R2HeadObserved {
-  let verdict = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: stdout, stderr: "denied")), staged_path: "/tmp/d/object", stderr: "denied")
+  let verdict = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: stdout, stderr: "denied")), staged_path: "/tmp/d/object")
   gunbc.fabric.fabric_storage_r2_head.r2_head_observed_of(fetch: gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_verdict(verdict: verdict, staging_dir: "/tmp/d", released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved), body: none)
 }
 
@@ -92,10 +92,10 @@ test fn a_get_403_is_store_refused_and_no_answer_is_unreachable() -> Bool {
   let refused = match get_of(stdout: "403\n") { gunbc.fabric.fabric_storage_r2_head.R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: _ } } } => true  other => false }
   let unanswered = match get_of(stdout: "000") { gunbc.fabric.fabric_storage_r2_head.R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: _ } } } => true  other => false }
   let absent = match get_of(stdout: "404\n") { gunbc.fabric.fabric_storage_r2_head.R2HeadObservedAbsent => true  other => false }
-  let v403 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "403\n", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
-  let v404 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "404\n", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
-  let v000 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 7, stdout: "000", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
-  let v200 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "200\n\"e\"\n", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
+  let v403 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "403\n", stderr: "")), staged_path: "/tmp/d/object")
+  let v404 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "404\n", stderr: "")), staged_path: "/tmp/d/object")
+  let v000 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 7, stdout: "000", stderr: "")), staged_path: "/tmp/d/object")
+  let v200 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "200\n\"e\"\n", stderr: "")), staged_path: "/tmp/d/object")
   let released = !gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v403) && !gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v404) && !gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v000) && gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v200)
   let custody_carried = match gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_verdict(verdict: v404, staging_dir: "/tmp/d", released: (gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/d" })) {
     gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } } => (p as String) == "/tmp/d"
@@ -119,7 +119,7 @@ test fn a_412_is_the_lost_race_answered_with_the_readback() -> Bool {
 
 test fn residues_ride_beside_a_commit_and_never_erase_it() -> Bool {
   let r = gunbc.fabric.fabric_storage_r2_head.r2_head_result_of(expected: std.fabric_storage.ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: none }), readback: none,
-    credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: "left" }, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { residue_paths: ["/tmp/stage"] })
+    credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: "left" }, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: ["/tmp/stage"] })
   let kept = match r {
     gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.Answered { answer: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancedTo { object: _, generation: g }, running: _ } }, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: _ }, staging: st } => g == 1 && paths_are(st: st, expected: ["/tmp/stage"])
     other => false
@@ -186,4 +186,34 @@ test fn an_exhausted_generation_is_an_unwritten_outcome_not_a_delivery() -> Bool
     _ => false
   }
   no_delivery && typed_kept
+}
+
+fn creds_are(st: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody, expected: std.types.List<String>) -> Bool {
+  length(st.credential_residue) == length(expected)
+    && fold(st.credential_residue, init: "", f: (acc, p) => join([acc, p as String, "|"], "")) == fold(expected, init: "", f: (acc, p) => join([acc, p, "|"], ""))
+}
+
+data read_credential_sentence: String = "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
+
+test fn a_read_credential_left_is_custody_of_its_own_with_the_staging_path_it_kept() -> Bool {
+  test.claim.fabric_storage_r2_head.creds_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: none }), expected: [test.claim.fabric_storage_r2_head.read_credential_sentence])
+    && test.claim.fabric_storage_r2_head.paths_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: none }), expected: [])
+    && test.claim.fabric_storage_r2_head.creds_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: (gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: (std.optional.Present { value: ("/tmp/read-x" as std.types.NonEmptyStr) }) })), expected: [test.claim.fabric_storage_r2_head.read_credential_sentence])
+    && test.claim.fabric_storage_r2_head.paths_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: (gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: (std.optional.Present { value: ("/tmp/read-x" as std.types.NonEmptyStr) }) })), expected: ["/tmp/read-x"])
+}
+
+test fn a_join_of_read_credential_and_staging_custody_keeps_both_sides() -> Bool {
+  let joined = gunbc.fabric.fabric_storage_r2_head.r2_head_staging_join(
+    a: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: none }),
+    b: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/read-a" }),
+  )
+  test.claim.fabric_storage_r2_head.creds_are(st: joined, expected: [test.claim.fabric_storage_r2_head.read_credential_sentence]) && test.claim.fabric_storage_r2_head.paths_are(st: joined, expected: ["/tmp/read-a"])
+    && test.claim.fabric_storage_r2_head.creds_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_join(
+        a: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/write-a" }),
+        b: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/read-x" } }),
+      ), expected: [test.claim.fabric_storage_r2_head.read_credential_sentence])
+    && test.claim.fabric_storage_r2_head.paths_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_join(
+        a: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/write-a" }),
+        b: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/read-x" } }),
+      ), expected: ["/tmp/write-a", "/tmp/read-x"])
 }

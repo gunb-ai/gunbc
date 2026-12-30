@@ -230,6 +230,13 @@ type HostImageBuildReceipt sole_constructor {
   marker: std.types.NonEmptyStr
 }
 
+fn host_image_receipt_content_hash(receipt: HostImageBuildReceipt) -> std.optional.Optional<std.content_hash.ContentHash> {
+  match std.content_hash.sha256_hex_digest(hex: receipt.digest.hex as String) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } => std.optional.Present { value: std.content_hash.Sha256Hash(d) }
+  }
+}
+
 fn host_image_path_basename(path: std.types.NonEmptyStr) -> String {
   let parts = split(s: path as String, delimiter: "/")
   match get(xs: parts, index: count(parts) - 1) {

@@ -151,7 +151,7 @@ fn seam_host_text_call_source() -> String {
 
 test fn the_ordinary_rust_target_writes_the_stop_for_an_unrealized_seam() -> Bool {
   match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
-    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["fn trim(s: String) -> String { panic!(\"std.algebra.trim has no realization in this target\") }", "\n\n"], "")
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["pub fn trim(s: String) -> String { panic!(\"std.algebra.trim has no realization in this target\") }", "\n\n"], "")
     _ => false
   }
 }
@@ -208,14 +208,14 @@ test fn two_rows_for_one_primitive_refuse_the_seam_definition_by_their_own_name(
 
 test fn an_ordinary_function_of_the_same_short_name_in_another_module_is_written_as_before() -> Bool {
   match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_ordinary_trim_source(), entry_dotted: "v2.test.seam_row_control", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
-    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["fn trim(s: String) -> String { s }", "\n\n", "fn use_trim(s: String) -> String { trim(s) }", "\n\n"], "")
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["pub fn trim(s: String) -> String { s }", "\n\n", "pub fn use_trim(s: String) -> String { trim(s) }", "\n\n"], "")
     _ => false
   }
 }
 
 test fn an_ordinary_recursive_function_is_written_as_before() -> Bool {
   match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_ordinary_recursion_source(), entry_dotted: "v2.test.seam_row_control", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
-    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["fn loop_back(s: String) -> String { loop_back(s) }", "\n\n"], "")
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["pub fn loop_back(s: String) -> String { loop_back(s) }", "\n\n"], "")
     _ => false
   }
 }
