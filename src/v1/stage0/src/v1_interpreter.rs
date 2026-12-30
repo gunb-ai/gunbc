@@ -18150,10 +18150,6 @@ fn operation_ref_value(path: &str, service: &str, operation: &str, ctx: &InterpC
     }
 }
 
-/// Projects a host diagnostic census into the `gunbc.compile_diagnostic_census` coproduct.
-/// The two arms stay distinct to the substrate — `CensusNotRunnable` must never arrive as
-/// `CensusObserved` with an empty row list, byte-identical to a clean compile, letting
-/// could-not-measure read as the subject passing (gunbc.design_argument::fail_closed).
 /// Encode one `ReferenceDerivedClosureAdmission` as an interpreter value.
 ///
 /// Pure encoding. The judgement was made by
@@ -30566,7 +30562,7 @@ mod opaque_host_call_reach_tests {
     fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
         set_opaque_host_call_surface(Some(vec![
             "compile_dag_multi_module_fixture".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
+            "parse_stage0_cargo_manifest_bins".to_string(),
         ]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_ne!(
@@ -30626,17 +30622,17 @@ mod opaque_host_call_reach_tests {
     fn multiple_reached_operations_are_all_carried_and_deduplicated() {
         set_opaque_host_call_surface(Some(vec![
             "compile_dag_multi_module_fixture".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
+            "parse_stage0_cargo_manifest_bins".to_string(),
         ]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        note_opaque_host_call_reach("compile_dag_diagnostic_census");
+        note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
                 operations: vec![
                     "compile_dag_multi_module_fixture".to_string(),
-                    "compile_dag_diagnostic_census".to_string(),
+                    "parse_stage0_cargo_manifest_bins".to_string(),
                 ],
             },
             "both operations must appear, in first-reach order, without the repeat"
