@@ -5,6 +5,7 @@ type OwedRun {
   prompt: std.measure.TokenCount
   width: std.nat.Nat
   returns_after_another: Bool
+  output: std.measure.TokenCount
 }
 
 fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String { replace(s: setup.name as String, from: " ", to: "-") }
@@ -12,7 +13,7 @@ fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String 
 fn number(t: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: t)) }
 
 fn record_path(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, run: OwedRun) -> String {
-  join(["fixtures/gpu_bench/compute/", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), ".jsonl"], "")
+  join(["fixtures/gpu_bench/compute/", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), if run.output == gunbc.serving.compute_benchmark_coverage.speed_workload_v1.output { "" } else { concat("-o", number(t: run.output)) }, ".jsonl"], "")
 }
 
 fn first_paths(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, prompt: std.measure.TokenCount, width: std.nat.Nat) -> std.types.List<String> {
@@ -159,17 +160,23 @@ fn first_john_files(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
 }
 
 fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
-  let paths = flat_map(workload.prompts, p => flat_map(workload.widths, w => concat([record_path(setup: setup, run: OwedRun { prompt: p, width: w, returns_after_another: false })], first_paths(setup: setup, prompt: p, width: w))))
+  let paths = flat_map(workload.prompts, p => flat_map(workload.widths, w => concat(map([workload.long_output, workload.output], o => record_path(setup: setup, run: OwedRun { prompt: p, width: w, returns_after_another: false, output: o })), first_paths(setup: setup, prompt: p, width: w))))
   flat_map(concat(paths, first_john_files(setup: setup)), f => read_run(setup: setup, path: f))
+}
+
+fn long_run(run: OwedRun, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> OwedRun {
+  OwedRun { prompt: run.prompt, width: run.width, returns_after_another: run.returns_after_another, output: workload.long_output }
 }
 
 fn owed_runs(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<OwedRun> {
   flat_map(cells, c => {
     let returns = c.width == 1 && c.prompt == gunbc.serving.compute_benchmark_coverage.longest(setup: c.setup, workload: workload, width: 1)
-    let run = [OwedRun { prompt: c.prompt, width: c.width, returns_after_another: returns }]
+    let run = [OwedRun { prompt: c.prompt, width: c.width, returns_after_another: returns, output: workload.output }]
     match c.standing {
       gunbc.serving.compute_benchmark_coverage.CellAwaitsRun => run
-      gunbc.serving.compute_benchmark_coverage.CellMeasured { cold: _, cached: _, resumed: _, decode: _, returned: std.optional.Absent, card: _ } => if returns { run } else { [] }
+      gunbc.serving.compute_benchmark_coverage.CellMeasured { cold: _, cached: _, resumed: _, decode: d, returned: back, card: _ } => if !gunbc.serving.compute_benchmark_coverage.together(d: d) && any(run, r => !extdeps.filesystem.filesystem_io.Filesystem.Read(path: record_path(setup: c.setup, run: long_run(run: r, workload: workload))).success) {
+        map(run, r => long_run(run: r, workload: workload))
+      } else if returns && back == std.optional.Absent { run } else { [] }
       _ => []
     }
   })
@@ -182,7 +189,7 @@ fn john_context(prompt: std.measure.TokenCount) -> String {
 
 fn saved_for(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, point: gunbc.serving.compute_benchmark_coverage.PlanPoint) -> std.types.List<String> {
   let john = if point.width > 1 && std.measure.token_count_value(t: point.prompt) == 100400 { [] } else { filter(first_john_files(setup: setup), f => string_contains(s: f, pattern: john_context(prompt: point.prompt))) }
-  let paths = concat([record_path(setup: setup, run: OwedRun { prompt: point.prompt, width: point.width, returns_after_another: false })], concat(first_paths(setup: setup, prompt: point.prompt, width: point.width), john))
+  let paths = concat([record_path(setup: setup, run: OwedRun { prompt: point.prompt, width: point.width, returns_after_another: false, output: gunbc.serving.compute_benchmark_coverage.speed_workload_v1.output })], concat(first_paths(setup: setup, prompt: point.prompt, width: point.width), john))
   filter(paths, f => {
     let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path(path: f))
     receipt.success && receipt.content == setup_receipt(setup: setup)

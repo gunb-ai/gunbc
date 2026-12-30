@@ -95,7 +95,7 @@ fn cell(prompt: std.nat.Nat, width: std.nat.Nat, rate: std.nat.Nat) -> gunbc.ser
     setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: t, width: width, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] },
     standing: gunbc.serving.compute_benchmark_coverage.CellMeasured {
       cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: t, rate: r, first_token_median: m, first_token_p95: m }, cached: read, resumed: read,
-      decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: t, per_request_median: r, aggregate: r }, returned: std.optional.Absent, card: std.optional.Absent,
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: t, per_request_median: r, aggregate: r, together_percent: 100 }, returned: std.optional.Absent, card: std.optional.Absent,
     },
   }
 }
@@ -118,4 +118,10 @@ test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
   let receipt = fn(limit) { gunbc.serving.compute_benchmark_records.setup_receipt(setup: gunbc.serving.compute_benchmark_coverage.qwen4_setup(name: "srv4 RTX 2000 Ada", memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 1, power_limit: limit, access: gunbc.serving.compute_benchmark_coverage.AccessGranted)) }
   let saved = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "fixtures/gpu_bench/compute/srv4-RTX-2000-Ada-p6300-n1-d0.jsonl.setup.txt").content
   saved == receipt(30) && saved != receipt(40)
+}
+
+test fn replies_that_took_turns_are_not_a_shared_decode_speed() -> Bool {
+  let request = fn(first_token, completed) { gunbc.serving.compute_benchmark.PhaseRequest { round: 1, active: 2, prompt: 100, reused: 100, generated: 101, started: 0, first_token: first_token, completed: completed } }
+  gunbc.serving.compute_benchmark.together_percent(requests: [request(1000, 2000), request(3000, 4000)]) == 0
+    && gunbc.serving.compute_benchmark.together_percent(requests: [request(1000, 2000), request(1200, 2000)]) == 80
 }

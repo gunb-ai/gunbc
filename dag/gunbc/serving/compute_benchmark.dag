@@ -33,6 +33,7 @@ type DecodeFigure {
   generated: std.measure.TokenCount
   per_request_median: std.measure.MilliTokensPerSecond
   aggregate: std.measure.MilliTokensPerSecond
+  together_percent: std.nat.Nat
 }
 
 type ComputeLevel {
@@ -165,11 +166,22 @@ fn resumed_read(requests: std.types.List<PhaseRequest>) -> ResumedRead {
 
 fn after_first(q: PhaseRequest) -> std.nat.Nat { if q.generated == 0 { 0 } else { q.generated - 1 } }
 
+fn together_percent(requests: std.types.List<PhaseRequest>) -> std.nat.Nat {
+  at_percent(values: map(distinct(xs: map(requests, q => q.round)), n => {
+    let own = filter(requests, q => q.round == n)
+    let all_started = at_percent(values: map(own, q => q.first_token), percent: 100)
+    let first_done = at_percent(values: map(own, q => q.completed), percent: 0)
+    let whole = span(starts: map(own, q => q.first_token), ends: map(own, q => q.completed))
+    if whole == 0 || first_done <= all_started { 0 } else { (first_done - all_started) * 100 / whole }
+  }), percent: 0)
+}
+
 fn decode_figure(requests: std.types.List<PhaseRequest>) -> DecodeFigure {
   DecodeFigure {
     generated: std.measure.token_count(count: total(xs: map(requests, q => q.generated))),
     per_request_median: std.measure.milli_tokens_per_second(count: at_percent(values: map(requests, q => std.measure.milli_tokens_per_second_count(r: milli_rate(tokens: after_first(q: q), over: q.completed - q.first_token))), percent: 50)),
     aggregate: milli_rate(tokens: total(xs: map(requests, q => after_first(q: q))), over: rounds_span(requests: requests, from: q => q.first_token, to: q => q.completed)),
+    together_percent: together_percent(requests: requests),
   }
 }
 

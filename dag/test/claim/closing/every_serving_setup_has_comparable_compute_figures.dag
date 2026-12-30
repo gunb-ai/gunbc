@@ -1,0 +1,42 @@
+module test.claim.closing.every_serving_setup_has_comparable_compute_figures
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+type Deferred {
+  setup: String
+  missing: std.nat.Nat
+}
+
+data deferred: std.types.List<Deferred> = [Deferred { setup: "john P100", missing: 1 }, Deferred { setup: "dan T10", missing: 4 }]
+
+fn in_scope() -> std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> {
+  filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => s.access == gunbc.serving.compute_benchmark_coverage.AccessGranted && !any(deferred, d => d.setup == (s.name as String)))
+}
+
+fn missing(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat {
+  count(filter(gunbc.serving.compute_benchmark_coverage.first_points(setup: setup, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1), p => count(gunbc.serving.compute_benchmark_records.saved_for(setup: setup, point: p)) == 0))
+}
+
+test fn every_setup_in_scope_has_a_saved_run_at_both_ends_of_both_widths() -> Bool {
+  count(in_scope()) >= 8 && all(in_scope(), s => missing(setup: s) == 0)
+}
+
+test fn a_deferred_setup_still_shows_what_is_missing() -> Bool {
+  all(deferred, d => {
+    let own = filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => d.setup == (s.name as String))
+    count(own) == 1 && all(own, s => missing(setup: s) == d.missing)
+  })
+}
+
+test fn one_saved_run_yields_every_figure() -> Bool {
+  let setup = gunbc.serving.compute_benchmark_coverage.srv1_blackwell
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let long = std.measure.token_count(count: 100400)
+  let path = gunbc.serving.compute_benchmark_records.record_path(setup: setup, run: gunbc.serving.compute_benchmark_records.OwedRun { prompt: long, width: 1, returns_after_another: true, output: workload.output })
+  match gunbc.serving.compute_benchmark_coverage.cell_standing(setup: setup, workload: workload, runs: gunbc.serving.compute_benchmark_records.read_run(setup: setup, path: path), prompt: long, width: 1) {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: d, returned: std.optional.Present { value: _ }, card: std.optional.Present { value: c } } =>
+      std.measure.milli_tokens_per_second_count(r: r) > 0 && std.measure.milli_tokens_per_second_count(r: d.aggregate) > 0 && c.cold_watts != std.optional.Absent && c.decode_watts != std.optional.Absent
+    _ => false
+  }
+}

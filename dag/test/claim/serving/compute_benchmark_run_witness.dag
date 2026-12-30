@@ -26,7 +26,7 @@ test fn traffic_returns_only_after_the_serving_engine_has_loaded() -> Bool {
 }
 
 test fn every_remote_word_is_portable() -> Bool {
-  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, returns_after_another: true }
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, returns_after_another: true, output: std.measure.token_count(count: 512) }
   let b = bench()
   let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: gunbc.instruments.compute_benchmark_run.EngineTaken),
     concat(b.start, gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl"))))
@@ -45,7 +45,7 @@ test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spil
 fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
 
 test fn every_bench_starts_from_an_empty_cache_and_is_portable() -> Bool {
-  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, returns_after_another: false }
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, returns_after_another: false, output: std.measure.token_count(count: 512) }
   all(gunbc.instruments.compute_benchmark_run.benches, b => {
     let steps = gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")
     let fresh = any(steps, s => any(s.argv, w => w == "FRESH_TEXT=-tmp-gunbc-compute-AAAAAAAA-run.jsonl"))
