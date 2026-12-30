@@ -12097,7 +12097,6 @@ mod recorded_primitive_disposition_tests {
 #[cfg(test)]
 mod imported_seam_builtin_record_tests {
     use super::{run_in_context_with_args, ExecutionMode, Value};
-    use std::rc::Rc;
 
     // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
     // builtin and a declared import -- the `dag/extdeps/tailscale/serve.dag:400` shape. The checker

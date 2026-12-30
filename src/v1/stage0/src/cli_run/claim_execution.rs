@@ -8,7 +8,7 @@
 use super::*;
 use crate::v1_compiler_compile;
 use crate::v1_interpreter;
-use crate::v1_interpreter::{PerformanceReceipt, Value};
+use crate::v1_interpreter::PerformanceReceipt;
 use im::HashMap;
 use std::rc::Rc;
 

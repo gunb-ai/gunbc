@@ -72,7 +72,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::Digest;
 
-use super::{process_workspace_root, CompileRun};
+use super::CompileRun;
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
 use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 
@@ -1981,7 +1981,7 @@ const FIXTURE_RED_EXPECTED_RUSTC_CODE: &str = "E0308";
 /// missing fixture into a GREEN control and a red arm that stopped discriminating.
 #[cfg(test)]
 fn fixture_arm_verdict(rel_path: &str, probe_root: &PrivateProbeRoot) -> FixtureClosureOutcome {
-    let path = process_workspace_root().join(rel_path);
+    let path = super::process_workspace_root().join(rel_path);
     match std::fs::read_to_string(&path) {
         Ok(source) => fixture_closure_rustc_verdict(&source, probe_root),
         Err(e) => FixtureClosureOutcome::CrateNotWritten {

@@ -1341,8 +1341,6 @@ pub(crate) fn import_resolution_facts_walk(
 ) -> ImportResolutionObservation {
     let abs_importer_roots = pool_roots_abs(importer_roots);
     let mut out = Vec::new();
-    #[cfg(test)]
-    let mut observed_paths: HashSet<String> = HashSet::new();
     let mut read_refusals: Vec<(String, String)> = Vec::new();
     for root in &abs_importer_roots {
         let root_path = Path::new(root);
@@ -1360,8 +1358,6 @@ pub(crate) fn import_resolution_facts_walk(
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            #[cfg(test)]
-            observed_paths.insert(workspace_relative_entry_path(&rel));
             let content = match file.read() {
                 Ok(c) => c,
                 Err(e) => {
@@ -1376,8 +1372,6 @@ pub(crate) fn import_resolution_facts_walk(
     }
     ImportResolutionObservation {
         facts: out,
-        #[cfg(test)]
-        observed_paths,
         read_refusals,
     }
 }

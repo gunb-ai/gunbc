@@ -10634,11 +10634,8 @@ mod module_graph_read_refusal_tests {
     fn unreadable_source_is_a_read_refusal_not_an_absence() {
         // Scratch roots live INSIDE the workspace (gitignored target/): the walk's
         // path keys are workspace-anchored and an outside-tree root panics by design.
-        // Pool root and importer root are SEPARATE dirs because the pool's
-        // module-binding walk (`for_each_parsed_module_binding`) panics loudly on an
-        // unreadable file — that panic remains the pool-side backstop; the arm under
-        // test here is the importer walk's recorded refusal, which previously was a
-        // silent `continue`.
+        // Separate the pool from the importers so the unreadable file reaches
+        // the importer walk without first failing module-index construction.
         let scratch = workspace_root()
             .join("target")
             .join(format!("gunbc-unreadable-lens-{}", std::process::id()));
@@ -10653,7 +10650,7 @@ mod module_graph_read_refusal_tests {
         .expect("write pool module");
         std::fs::write(
             lens_dir.join("good.dag"),
-            "module v2.lens.good_probe\n\ndata marker: String = \"x\"\n",
+            "module v2.lens.good_probe\nimport v2.lens.pool_probe { marker }\n",
         )
         .expect("write good lens");
         // Invalid UTF-8, so `read_to_string` refuses for every uid (a chmod-based
@@ -10665,30 +10662,17 @@ mod module_graph_read_refusal_tests {
         let observation = super::import_resolution_facts_with_observation(&pool, &importers, &[]);
         let acquisition = dependency_resolution_facts_accounted(&pool, &importers, &[]);
         std::fs::remove_dir_all(&scratch).ok();
-        let observed_bad = observation
-            .observed_paths
-            .iter()
-            .any(|p| p.ends_with("lens/bad_lens.dag"));
-        assert!(
-            observed_bad,
-            "the unreadable file must be in the source inventory (observed_paths)"
-        );
-        let refusal = observation
-            .read_refusals
-            .iter()
-            .find(|(p, _)| p.ends_with("lens/bad_lens.dag"));
-        assert!(
-            refusal.is_some(),
-            "the unreadable file must surface as a typed, located read refusal; got {:?}",
-            observation.read_refusals
-        );
-        assert!(
-            !observation
-                .facts
-                .iter()
-                .any(|f| f.path.ends_with("bad_lens.dag")),
-            "no facts may be fabricated for an unreadable file"
-        );
+        // The importer walk reports the unreadable file and the good edge
+        // together. Neither a silent skip nor an early stop can satisfy both.
+        assert_eq!(observation.read_refusals.len(), 1);
+        let (path, cause) = &observation.read_refusals[0];
+        assert!(path.ends_with("lens/bad_lens.dag"), "{path}");
+        assert!(!cause.is_empty());
+        assert_eq!(observation.facts.len(), 1);
+        let edge = &observation.facts[0];
+        assert!(edge.path.ends_with("lens/good.dag"), "{}", edge.path);
+        assert_eq!(edge.import_module, "v2.lens.pool_probe");
+        assert!(edge.target_declared);
         // The reference pass reads the same file first on the live, accounted route.
         let DependencyAcquisition::Refused {
             stage,
@@ -10852,13 +10836,9 @@ fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
 }
 
 /// Keep read failures beside the facts so dependency acquisition can refuse a
-/// partial answer. Only the inventory control needs a set of every visited path.
+/// partial answer.
 pub(crate) struct ImportResolutionObservation {
     pub(crate) facts: Vec<ImportResolutionFactRaw>,
-    /// Workspace-relative `.dag` paths seen by the importer walk (post-exclusion),
-    /// whether or not their content produced facts.
-    #[cfg(test)]
-    pub(crate) observed_paths: HashSet<String>,
     /// (path, error) for every observed file whose content read refused — sorted by
     /// walk order (deterministic: the walk sorts per root).
     pub(crate) read_refusals: Vec<(String, String)>,
