@@ -4129,9 +4129,9 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
             format!("refused: {ROSTER} names no entry"),
         );
     }
-    let mut per_entry: Vec<
-        Rc<Vec<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>>>,
-    > = Vec::new();
+    let mut per_entry: im::Vector<
+        Rc<im::Vector<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>>>,
+    > = im::Vector::new();
     for entry in &entries {
         eprintln!("{label}: phase=resolve entry={entry}");
         let entry_abs = cli_run::workspace_root().join(entry);
@@ -4158,7 +4158,7 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
         drop(resolved);
         let found = crate::v1_compiler_emit_rust::anonymous_record_literal_census(graph);
         eprintln!("{label}: phase=census entry={entry} rows={}", found.len());
-        per_entry.push(found);
+        per_entry.push_back(found);
     }
     let merge =
         crate::v1_compiler_emit_rust::anonymous_record_literal_census_merge(Rc::new(per_entry));
