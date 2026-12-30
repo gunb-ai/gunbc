@@ -1,60 +1,94 @@
-# Move the srv1 lab dashboard
+# Move an operator-admitted dashboard release
 
-Run `~/scratch/operator-cutover/lab-move-lgull.sh FULL_MAIN_SHA` as the lab operator on srv1. Supply the complete admitted commit ID. The [deployment roster](../../dag/gunbc/live_deploy/desired.dag) selects the operator-admitted pair for this instance. The local authority is `refs/gunbc/srv1-lab-admitted` in the lab checkout. The delivery timer for GitHub releases stays off.
+One operation moves an instance whose deployment roster row is an operator-admitted pair: [`gunbc.live_deploy.instance_release_move`](../../dag/gunbc/live_deploy/instance_release_move.dag) `instance_release_move_cli`. It looks the instance up in the [deployment roster](../../dag/gunbc/live_deploy/desired.dag), so the same command serves every such row. The lab is the only one today. The local authority for the admitted revision is the instance's converged ref (for the lab, `refs/gunbc/srv1-lab-admitted` in the lab checkout). The delivery timer for GitHub releases stays off.
 
-The host adapter stages files, acquires the deployment lease, checks active services, drains triggers and manages systemd. The [lab deployment command](../../dag/gunbc/live_deploy/lab_release_pair.dag) renders the two launchers, validates the predecessor and candidate, publishes the selector and checks the running release. It also provides a recovery operation. The [shared release-pair implementation](../../dag/gunbc/live_deploy/release_pair_activation_exec.dag) checks the staged link and receipt immediately before publication.
+Admission derives whether the move owes an approval. The effect is classified with `gunbc.live_deploy.apply_legs` `deploy_apply_privileged_effect` and `gunbc.auth.authorization_pattern_selection` `witness_required`. A TestRisk instance owes none. A ProdRisk instance is refused at admission, naming `gunbc.live_deploy.provisioned_host_fact` `live_deploy_host_provisioning_route_frontier`. The privileged-effect registry carries the move as one site (`gunbc.auth.privileged_effect_registry`, site `instance_move_privileged_effect`).
 
-## Prepare without interrupting the running lab
+## Inputs
 
-The adapter fetches main, checks ancestry, and prepares a detached copy of the commit while the old service runs. The move directory is `~/scratch/operator-cutover/move-<first 11 characters of the SHA>`. Follow `move.log` there. Use the same revision if a move defers with exit 75.
+- `instance_id`: the roster row.
+- `revision` and `digest`: the full commit ID and the sha256 of the executable to select.
+- `candidate`: an absolute path to a clean checkout of that revision on the instance's filesystem, with its executable built at `target/release/gunbc`. The release member is hard-linked from it, so it must be on the same filesystem as the instance root.
 
-1. Verify the installed binary digest against the receipt, the admitted revision and, for an existing pair, the selected release. Run `"$CANDIDATE" stage0 verify-compiler "$GATE_SOURCE" "$RUSTC"` with absolute paths and the candidate checkout's Rust toolchain. The linked sources and the complete `rustc --version --verbose` stamp must match. On incompatible compiler inputs, build the candidate with locked dependencies. Verify the resulting executable again.
-2. Run the dashboard gate once. It checks entry points, handlers, routes, the belt pass bound and nonempty planning outputs. A nonzero exit stops the move. Native emission remains a compiler verification task.
-3. Prepare the four invocations below using the same candidate executable bytes and source. Use `--source-root dag --source-root src/v2` in that order. Preparation loads the program without executing the entry. The fixed paths are private mounts during preparation. The running service continues to see its own files.
-4. Require successful preparation and a `prepare-programs: ready` line for every entry. Confirm all keys after all writers finish. A verified hit needs one read. A write can evict an earlier entry, so preparation rechecks the affected prefix. A corrupt record, missing function or failed readback stops the move.
-
-The instance root is `/opt/gunbc-lab/codex-provider-feedback-v0`. Each directory below is relative to it. The release binary is `releases/<sha>/gunbc` with a private `resolved-programs` store. The fixed binary is `bin/gunbc` with its service store in `bin/resolved-programs/service`.
-
-| Working directory | Entry under `dag/gunbc/` | Function |
-| --- | --- | --- |
-| `releases/<sha>/source` | `roadmap/roadmap_ingress.dag` | `roadmap_ingress` |
-| `releases/<sha>/source` | `live_deploy/lab_release_pair.dag` | `lab_release_pair_cli` |
-| `source` | `live_deploy/release_pair_deliver_cli.dag` | `release_pair_launch_admit_cli` |
-| `source` | `roadmap/roadmap_belt_tick_cli.dag` | `belt_observe_once_cli` |
-
-### Run the gate independently
-
-Set `GATE_SOURCE` to the clean candidate checkout and `CANDIDATE` to the absolute path to its verified binary. This check alone cannot publish a revision.
+Run the move as the instance operator. Use the candidate's own executable with `--source-root dag --source-root src/v2`, under a bounded scope:
 
 ```bash
 set -euo pipefail
-: "${CANDIDATE:?verified staged binary}" "${GATE_SOURCE:?candidate checkout}"
+: "${CANDIDATE:?absolute candidate checkout}" "${REV:?full commit ID}" "${DIGEST:?sha256 of the candidate executable}"
 systemd-run --user --scope --quiet -pMemoryMax=17179869184 -pMemorySwapMax=0 -pRuntimeMaxSec=3600 \
-  /usr/bin/env -C "$GATE_SOURCE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE" \
+  /usr/bin/env -C "$CANDIDATE" -u GUNBC_WORKSPACE_ROOT "$CANDIDATE/target/release/gunbc" \
   run --source-root dag --source-root src/v2 \
-  --entry dag/gunbc/live_deploy/dashboard_release_gate.dag --function dashboard_release_gate_cli
+  --entry dag/gunbc/live_deploy/instance_release_move.dag --function instance_release_move_cli \
+  --arg instance_id=srv1-lab-codex-feedback-v0 --arg action=move \
+  --arg revision="$REV" --arg digest="$DIGEST" --arg candidate="$CANDIDATE"
 ```
 
-## Switch while verified workers continue
+Every mutating action runs under the deployment-execution lease (`gunbc.live_deploy.deployment_execution_lease` `deployment_execution_lease_entry_gate`), the same gate the release delivery timer uses. Exit 75 means the move deferred. Either another writer held the lease, or a unit was unsafe to restart under, and the message names those units. Run the same command again later.
 
-An active worker continues executing during a dashboard restart. The [system unit drain](../../dag/gunbc/roadmap/attempt_system_unit_launch.dag) pins new and resumed harness workers to its root-owned snapshot under `/opt/gunbc/attempt-system-unit-helpers/srv1-lab-codex-feedback-v0/<revision>`. The worker's executable, working directory, `GUNBC_WORKSPACE_ROOT`, entry, source roots and command arguments must agree with that snapshot. Its task uses its own worktree and event log. Retain the helper while a worker or drain can still reference it.
+## Actions
 
-The adapter checks the systemd invocation and process identity twice around inspection. Unknown workers, transitions, reviewers, non-worker attempts, unobservable units and active writers defer the switch. During migration, any exception for a legacy worker is per move and bound to its existing invocation, executable, worktree and event history. Never exempt all attempt units by name.
+`plan` writes one systemd drop-in per release-bound unit into `--arg output=<absolute directory>`. The units are the `ReleaseBound` rows of `gunbc.live_deploy.served_ingress` `deployment_release_bound_units`: the dashboard, the agent door, the tailnet door, and the fabric endpoint when the row holds it. The approval broker has its own install route and is never restarted by a move. Each drop-in replaces `ExecStart` with the release launcher and sets `GUNBC_PAIR_LAUNCH_BASE_ROOT` and `GUNBC_PAIR_DELIVER_SERVE_BINARY`. No drop-in names a revision. Each launch admits the selected pair before executing the selected binary in its own checkout.
 
-Wait for ongoing maintenance before the switch. Under the lab deployment lease, pause the previously active event paths and timers, recheck activity and save rollback material. Leave the lock file in place. The deployment command verifies the inherited lock and the deployment identity. This adapter keeps the belt checkout, fixed launcher binary, versioned drain helper and local admission ref coherent with the selected release.
+`verify` checks the selection without changing anything:
 
-## Publish and recover
+- the selector and receipt;
+- the fixed executable, clean checkout and admitted ref;
+- every release-bound unit's running process.
 
-The `plan` and `agent_plan` actions render systemd drop-ins for the dashboard and agent door. They keep the existing service accounts and limits. Each launch admits the selected pair before executing the selected binary in its own checkout. The first `bootstrap` action verifies and preserves the old fixed release. The fixed receipt path `bin/.gunbc-tree-receipt` then links through `serving/current/.gunbc-pair-receipt`. Each incoming release carries its own receipt.
+`bootstrap` turns a fixed install into the first pair. It requires the fixed executable, checkout and admitted ref to agree with the fixed receipt. It then places that release under `releases/<sha>`, seeds `serving/current`, and links `bin/.gunbc-tree-receipt` through `serving/current/.gunbc-pair-receipt`. It installs the launcher drop-ins and reloads systemd. It is idempotent.
 
-The `publish` action requires the expected predecessor, matching fixed binary, clean checkout and admitted ref, an intact candidate and a fast-forward. It records the predecessor in the incoming release's `.gunbc-rollback`. The selector rename publishes the service executable, source and receipt together. Never overwrite a selected receipt with incoming bytes.
+`prepare` changes nothing the running instance uses. Every step reads first and reuses what already matches the target, so running `prepare` again for the same revision and digest changes nothing (`instance_move_prepare_over`):
 
-For a failed switch **before acceptance**, the srv1 operator adapter restores the previous service configuration, helper binding, fixed binary, program store, checkout and admitted ref under the same lease. If the selector moved, it calls `rollback` for that recorded predecessor and verifies the old service before resuming triggers. A failed first migration also restores the original fixed receipt. If recovery fails, inspect `rollback-<timestamp>/active`, the saved units and the selector before resuming any triggers. A conflicting receipt, foreign link or changed ref requires investigation.
+1. **Check the candidate.** Its checkout must be clean at the revision and its executable must carry the digest. Then run `stage0 verify-compiler <candidate> <rustc>`, which must match the instance toolchain's `rustc`. On a refusal, rebuild the candidate with locked dependencies.
+2. **Place the release.** If the release at `releases/<sha>` already verifies (`instance_move_ready`), it is kept. Otherwise the release source is a fresh clone at `releases/<sha>/source` and the executable is hard-linked to `releases/<sha>/gunbc`. The revision is fetched into the instance checkout only if the checkout lacks it. The attempt-worker helper snapshot under `/opt/gunbc/attempt-system-unit-helpers/<instance>/<revision>` is verified first and written only when it does not verify (`gunbc.host.host_effect_realize` `dark_helper_snapshot_over`), so a pinned worker holding it does not block a retry.
+3. **Run the gate and preparation.** The release gate runs from one call site, `gunbc.live_deploy.release_pair_activation_exec` `exec_rehearse_release`. Then `stage0 prepare-programs` runs over every entry the selected release serves. Preparation must report a `prepare-programs: ready <entry> <function> key=<key>` line for every entry, or the move stops. The entries are derived by `gunbc.live_deploy.dashboard_release_programs` `dashboard_release_program_entries`:
+
+| Binary | Entry | Function |
+| --- | --- | --- |
+| `releases/<sha>/gunbc` | `dag/gunbc/roadmap/roadmap_ingress.dag` | `roadmap_ingress` |
+| `releases/<sha>/gunbc` | `dag/gunbc/live_deploy/instance_release_move.dag` | `instance_release_move_cli` |
+| `releases/<sha>/gunbc` | `dag/gunbc/fabric/fabric_storage_ingress.dag` (when the row holds the fabric endpoint) | `fabric_storage_ingress` |
+| `bin/gunbc` | `dag/gunbc/live_deploy/release_pair_deliver_cli.dag` | `release_pair_launch_admit_cli` |
+| `bin/gunbc` | `dag/gunbc/roadmap/roadmap_belt_tick_cli.dag` | `belt_observe_once_cli` |
+
+4. **Rehearse the placed release.** `gunbc.live_deploy.startup_rehearsal` `rehearse_deployment_startup` starts every served ingress of the row from `releases/<sha>/gunbc` over `releases/<sha>/source` at the target revision. It runs inside the execution lease, as the unit's user, with an emptied environment built from the unit's own `Environment=` lines (`live_deploy_serve_environment_directives`): the user-manager runtime directory and bus point into the rehearsal directory, `HOME` and `TMPDIR` are the rehearsal directory, the launcher-only variables are dropped, and the read-only OIDC config path is kept. A variable or environment file no class covers, or a different running user, refuses the rehearsal and names the cause. Each ingress listens on a private socket and must answer. Any refusal fails `prepare`, and the running release keeps serving. The report is written beside the release in `.gunbc-move-rehearsal`. An admitted report for the same revision and digest is reused by a retry. The directory of the latest failed rehearsal is kept as `<instance root>/startup-rehearsal-failed`, older rehearsal directories are removed, and the refusal names it.
+
+`switch` publishes the release. Its steps are one typed fold (`instance_move_switch_steps`):
+
+1. **Pause the triggers.** The trigger set is derived from the row's emitted install plan: every `.path` and `.timer` unit it installs or starts (`instance_move_trigger_units`). The release-bound units and the delivery service are services, so they are never in it. The active ones are stopped and added to `<instance root>/.gunbc-move-paused-triggers`, which keeps any units an earlier attempt left paused.
+2. **Classify workers.** With the triggers paused, every active worker is classified by `gunbc.live_deploy.instance_release_move` `instance_move_worker_safety`. A worker pinned to this instance's helper snapshot continues across the restart. Each of these defers the switch and is named in the message:
+   - an unpinned worker;
+   - an unattributable worker;
+   - a unit in transition;
+   - a reviewer;
+   - another writer of the instance;
+   - an unobservable manager.
+
+   On a deferral the triggers this attempt paused are started again and the record goes back to what it was, then the move exits 75. There is no per-move exemption.
+3. **Record the predecessor.** The predecessor is recorded in the incoming release's `.gunbc-rollback`, unless the selector already names the target. The worker classification is written beside it in `.gunbc-move-workers`. When a pinned worker continued across the restart, check that its capture completed: that is the acceptance receipt until a harness can witness it (the frontier `instance_move_mid_work_restart_frontier`).
+4. **Move the fixed release.** The instance checkout, admitted ref (compare-and-swap from the predecessor) and fixed executable move to the release, and the fixed programs are prepared.
+5. **Install units.** The launcher drop-ins and the attempt-drain unit for the revision are installed, then systemd reloads.
+6. **Publish and restart.** The shared continuation (`gunbc.live_deploy.release_pair_activation_exec` `exec_run_activation_continuation`) publishes the selector and restarts every release-bound unit.
+
+`confirm` verifies the move, restarts the recorded triggers and retires helper snapshots that no unit references. If the standings refresh timer was paused, it runs the refresh service once and waits for it to finish. It then reads readiness once through `gunbc.live_deploy.readiness` `service_readiness_with_served_roadmap_readiness`, against the candidate release observed from the checkout `confirm` runs in, and reports two verdicts in `.gunbc-move-confirmation` beside the release:
+
+- `service accepted; publication current` exits 0.
+- `service accepted; publication pending` exits 79 (`instance_move_publication_pending_exit`). The service is not failed and nothing loops; run `confirm` again after the next standings refresh.
+- A refused readiness, or a service that stopped answering as the selected release, fails `confirm`.
+
+Run `confirm` from a clean checkout of the target revision. From any other checkout it is refused before anything changes.
+
+`move` first reads the instance the way `verify` does (`instance_move_route`):
+
+- The target is already selected and verifies, its confirmation report accepts, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
+- The target verifies, but triggers are still recorded as paused or its confirmation never finished: `move` runs `confirm`. That resumes the triggers, and installs, restarts or removes the piece acceptor's timer. It restarts no release-bound unit.
+- Otherwise `move` runs `prepare`, `switch` and `confirm` in order.
+
+## Failure
+
+A failed step names the step. If it failed before the first release-bound restart (`instance_move_as_found`: the selector and every release-bound unit still answer as the running release), the triggers this attempt paused are started again and nothing else changed. If it failed after a restart, or `confirm`'s verify fails, the triggers stay paused and recorded, and the message lists which ones are still paused. Run `move` again: it converges forward from the record. What happens next is the deployment's failure disposition (`gunbc.convergence_failure_disposition`), not a property of this route. Both srv1 rows are `LeaveRefused`: the refused state is kept for investigation and nothing is restored automatically. `rollback` restores the recorded predecessor only for a row whose disposition is `RestoreCapturedPrior`. It requires the exact `.gunbc-rollback` record, and it refuses a tampered record, a foreign selection or a fixed install. To roll back, pass the predecessor's revision and digest.
 
 ## Verify service and publication separately
 
-- Require `verify` to match the selected release and running process within one systemd invocation. Check the executable path, digest, working directory and health revision. Require a populated page and a nonempty, accepted dispatch response. The `accepted` file records service acceptance.
-- Restore the prior trigger set. When the standings timer was active, request an immediate refresh. A later refresh failure leaves the accepted service in place. Check `confirmation.log` and the service journal.
-- Match the launcher's, ingress's and standings entry's recorded keys to preparation. Look for `resolve 0 modules, typing 0 functions` and `stored_program_load`. Changes to inputs, compiler, workspace, roots, entry or function can require a fresh resolve.
-- Check a successful refresh after startup. In `/standings.json`, match `source_head` to the health revision and `release_identity` to `surface_bundle_identity`. Require a new observation and nonempty standings. HTTP 409 means a snapshot can already be stale. Inspect `X-Gunbc-Snapshot-Verdict-Cause` and wait for a current publication. Only HTTP 200 in `standings-published` confirms freshness.
-- The observer reads one closed event snapshot and shares its plan, session slots and attempt observations. It can reuse a verified work-item projection when its release, event log, standings, calendar day and scheduling inputs still match. A missing receipt or mismatched input triggers recomputation. Live worker observations and timestamped outputs are refreshed on every run.
+- `verify` exits 0 only when the selection, the fixed release, and every release-bound unit's process (executable, digest, working directory) agree. The dashboard must also report the selected revision on its health endpoint. A side unit without an identity-bearing endpoint may report pending readiness.
+- `confirm` reports the publication separately. Exit 79 means the service is accepted and the standings were published under another release or are not ready yet.

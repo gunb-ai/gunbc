@@ -1,0 +1,139 @@
+module test.claim.host.network_install_ci_refusal_wet_witness
+
+
+data refusal_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_021171
+data refusal_executor: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+data refusal_decided_at: std.types.EpochMs = 1793300001000
+data refusal_dispatch_id: std.types.NonEmptyStr = "network-install-2c-0001"
+
+fn refusal_committed_missing() -> std.types.List<gunbc.host.network_install_ci.NetworkInstallCiMissing> {
+  gunbc.host.network_install_ci.network_install_ci_committed_missing(host: refusal_host, dispatch_id: refusal_dispatch_id, decided_at: refusal_decided_at)
+}
+
+fn every_input_is_printed(body: String, missing: std.types.List<gunbc.host.network_install_ci.NetworkInstallCiMissing>) -> Bool {
+  all(xs: missing, where: item => std.algebra.string_contains(s: body, pattern: item.input as String))
+}
+
+fn refusal_conflation_reason() -> String {
+  match gunbc.host.network_install_ci.network_install_ci_identity_route(host: refusal_host, install_unit: refusal_host) {
+    gunbc.host.network_install_ci.NetworkInstallCiConflated { refusal: r } => r
+    gunbc.host.network_install_ci.NetworkInstallCiRouted { lookup: _, executor: _ } => "no conflation was found"
+    gunbc.host.network_install_ci.NetworkInstallCiExecutorOffEdge { refusal: _ } => "no conflation was found"
+  }
+}
+
+fn refusal_conflation_readback() -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
+  read.success
+    && std.algebra.string_contains(s: read.content, pattern: "conflates executor and unit")
+    && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
+}
+
+fn refusal_whole_receipt() -> String {
+  gunbc.host.network_install_ci.network_install_ci_early_receipt(
+    reason: refusal_conflation_reason(),
+    dispatch_id: std.optional.Present { value: refusal_dispatch_id },
+  )
+}
+
+test fn w_a_conflated_dispatch_is_written_and_not_only_returned() -> Bool {
+  let reason = refusal_conflation_reason()
+  let body = gunbc.host.network_install_ci.network_install_ci_early_receipt(reason: reason, dispatch_id: std.optional.Present { value: refusal_dispatch_id })
+  std.algebra.string_contains(s: body, pattern: "NOT DISPATCHED")
+    && std.algebra.string_contains(s: body, pattern: "conflates executor and unit")
+    && match gunbc.host.network_install_ci.network_install_ci_write(body: body, succeeded: false, reason: reason) {
+         std.process.ExitSuccess => false
+         std.process.ExitFailure { code: _, reason: exit_reason } =>
+           std.algebra.string_contains(s: exit_reason, pattern: "conflates executor and unit")
+             && refusal_conflation_readback()
+       }
+}
+
+test fn w_a_receipt_of_this_run_is_kept_and_a_failed_read_is_not_absence() -> Bool {
+  let kept = match gunbc.host.network_install_ci.network_install_ci_finish(
+    verdict: gunbc.host.network_install_ci.NetworkInstallCiVerdict {
+      body: refusal_whole_receipt(),
+      succeeded: false,
+      reason: refusal_conflation_reason(),
+    },
+    residue: std.optional.Present { value: "credential cleanup is not confirmed: residue remained after teardown" },
+  ) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
+      match gunbc.host.network_install_ci.network_install_ci_existing_receipt(
+        success: read.success,
+        error_kind: read.error_kind,
+        error: read.error,
+        content: read.content,
+        dispatch_id: refusal_dispatch_id,
+      ) {
+        gunbc.host.network_install_ci.ExistingReceiptComplete =>
+          std.algebra.string_contains(s: read.content, pattern: "conflates executor and unit")
+            && std.algebra.string_contains(s: read.content, pattern: "credential cleanup is not confirmed")
+        gunbc.host.network_install_ci.ExistingReceiptAbsent => false
+        gunbc.host.network_install_ci.ExistingReceiptUnreadable { error: _ } => false
+      }
+    }
+  }
+  let unreadable = match gunbc.host.network_install_ci.network_install_ci_existing_receipt(
+    success: false,
+    error_kind: "permission_denied",
+    error: "the runner refused the read",
+    content: "",
+    dispatch_id: refusal_dispatch_id,
+  ) {
+    gunbc.host.network_install_ci.ExistingReceiptUnreadable { error: error } =>
+      (error as String) == "the runner refused the read"
+    gunbc.host.network_install_ci.ExistingReceiptComplete => false
+    gunbc.host.network_install_ci.ExistingReceiptAbsent => false
+  }
+  let absent = match gunbc.host.network_install_ci.network_install_ci_existing_receipt(
+    success: false,
+    error_kind: "not_found",
+    error: "no such file",
+    content: "",
+    dispatch_id: refusal_dispatch_id,
+  ) {
+    gunbc.host.network_install_ci.ExistingReceiptAbsent => true
+    gunbc.host.network_install_ci.ExistingReceiptComplete => false
+    gunbc.host.network_install_ci.ExistingReceiptUnreadable { error: _ } => false
+  }
+  kept && unreadable && absent
+}
+
+test fn w_a_run_that_completed_and_left_residue_reports_both_facts() -> Bool {
+  let verdict = gunbc.host.network_install_ci.NetworkInstallCiVerdict {
+    body: "network-install: the run reached its own verdict",
+    succeeded: true,
+    reason: "the install reported its reading",
+  }
+  match gunbc.host.network_install_ci.network_install_ci_finish(
+    verdict: verdict,
+    residue: std.optional.Present { value: "the password file remained after the run" },
+  ) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "the password file remained after the run")
+        && std.algebra.string_contains(s: reason, pattern: "the install reported its reading")
+  }
+}
+
+test fn w_the_preflight_writes_its_refusal_with_the_dispatch_line() -> Bool {
+  let committed = refusal_committed_missing()
+  match gunbc.host.network_install_ci.network_install_ci_preflight_refusal(
+    host: refusal_host, executor: refusal_executor, dispatch_id: refusal_dispatch_id, decided_at: refusal_decided_at,
+  ) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
+      read.success
+        && std.algebra.string_contains(s: read.content, pattern: "NOT DISPATCHED")
+        && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
+        && std.algebra.string_contains(s: read.content, pattern: refusal_host as String)
+        && std.algebra.string_contains(s: read.content, pattern: refusal_executor as String)
+        && std.algebra.string_contains(s: read.content, pattern: "end of receipt")
+        && every_input_is_printed(body: read.content, missing: committed)
+    }
+  }
+}

@@ -1,0 +1,336 @@
+module gunbc.serving.router_turn_rules
+
+
+type RouterRule
+  = LinedCardRanksLast
+  | MoveUpward
+  | MoveSideways
+  | MoveAfterLongWait
+  | MoveByArbitrage
+  | OldestWaiterFirst
+  | AvoidFailedCard
+
+data router_rules: std.types.List<RouterRule> = [LinedCardRanksLast, MoveUpward, MoveSideways, MoveAfterLongWait, MoveByArbitrage, OldestWaiterFirst, AvoidFailedCard]
+
+fn router_rule_text(rule: RouterRule) -> String {
+  match rule {
+    LinedCardRanksLast => "lined_card_ranks_last"
+    MoveUpward => "move_upward"
+    MoveSideways => "move_sideways"
+    MoveAfterLongWait => "move_after_long_wait"
+    MoveByArbitrage => "move_by_arbitrage"
+    OldestWaiterFirst => "oldest_waiter_first"
+    AvoidFailedCard => "avoid_failed_card"
+  }
+}
+
+fn rule_lines(rules: std.types.List<RouterRule>, rule: RouterRule, lines: std.types.List<String>) -> std.types.List<String> {
+  if any(rules, r => router_rule_text(rule: r) == router_rule_text(rule: rule)) { lines } else { [] }
+}
+
+fn waiting_lines() -> std.types.List<String> {
+  [
+    "local waits_table = nil",
+    "local function own_waiters(name)",
+    "  if not waits_table then",
+    "    waits_table = \{}",
+    "    for _, k in ipairs(state:get_keys(0)) do",
+    "      local ws = k:match('^pending:.-|(.+)$')",
+    "      if ws and ws ~= session and state:get(k) then",
+    "        local on = state:get('session:' .. ws)",
+    "        on = on and (owner_of[on] or on)",
+    "        if on then waits_table[on] = (waits_table[on] or 0) + 1 end",
+    "      end",
+    "    end",
+    "  end",
+    "  return waits_table[name] or 0",
+    "end",
+    "local first_refused = nil",
+    "for _, n in ipairs(ROUTER_NAMES) do local t = state:get('pending:' .. n .. '|' .. session) if t and (not first_refused or t < first_refused) then first_refused = t end end",
+    "local waited = first_refused and ngx.now() - first_refused or 0",
+    "local function healthy(u) return u.in_service ~= false and not state:get('unavailable:' .. u.name) end",
+    "local function full(u) return free_slots(u) <= 0 end",
+    "local function retains(u) return u.retain == nil or bound_count(u.name) < u.retain end",
+    "local failed_on, held_back = nil, false",
+    "local function older_first(c) return false end",
+  ]
+}
+
+fn failed_card_read_lines() -> std.types.List<String> {
+  [
+    "failed_on = state:get('failed_on:' .. session)",
+    "failed_on = failed_on and (owner_of[failed_on] or failed_on)",
+  ]
+}
+
+fn order_head_lines() -> std.types.List<String> {
+  [
+    "local function tier_of(u) return tonumber(u.tier) or math.huge end",
+    "local function faster(a, b)",
+    "  if (a.overflow and 1 or 0) ~= (b.overflow and 1 or 0) then return not a.overflow end",
+    "  return tier_of(a) < tier_of(b)",
+    "end",
+    "local function placed_before(c, best)",
+    "  if best == nil then return true end",
+  ]
+}
+
+fn order_line_lines() -> std.types.List<String> {
+  [
+    "  local lined, best_lined = own_waiters(c.name) > 0, own_waiters(best.name) > 0",
+    "  if lined ~= best_lined then return best_lined end",
+  ]
+}
+
+fn order_tail_lines() -> std.types.List<String> {
+  [
+    "  if faster(c, best) then return true end",
+    "  if faster(best, c) then return false end",
+    "  if free_slots(c) ~= free_slots(best) then return free_slots(c) > free_slots(best) end",
+    "  local cp, bp = tonumber(c.tokens_per_kilojoule), tonumber(best.tokens_per_kilojoule)",
+    "  return cp ~= nil and bp ~= nil and cp > bp",
+    "end",
+  ]
+}
+
+fn move_head_lines() -> std.types.List<String> {
+  [
+    "local move, why = nil, nil",
+    "local stays = bound ~= nil and healthy(bound) and bound.name ~= failed_on",
+    "local function open_to_move(c) return c ~= nil and c.name ~= bound.name and c.name ~= failed_on and healthy(c) and not full(c) and not older_first(c) end",
+  ]
+}
+
+fn move_upward_lines() -> std.types.List<String> {
+  [
+    "if stays then",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "    local c = candidates[u.name]",
+    "    if open_to_move(c) and faster(c, bound) and state:get('arbhold:' .. session) ~= bound.name and retains(c) and own_waiters(c.name) == 0 and placed_before(c, move) then move, why = c, 'upward' end",
+    "  end",
+    "end",
+  ]
+}
+
+fn move_sideways_lines() -> std.types.List<String> {
+  [
+    "if stays and not move and full(bound) and waited >= ROUTER_POLICY.sideways_after and not bound.overflow and tier_of(bound) == ROUTER_POLICY.sideways_tier then",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "    local c = candidates[u.name]",
+    "    if open_to_move(c) and not c.overflow and tier_of(c) == ROUTER_POLICY.sideways_tier and own_waiters(c.name) == 0 and placed_before(c, move) then move, why = c, 'sideways' end",
+    "  end",
+    "end",
+  ]
+}
+
+fn move_long_wait_lines() -> std.types.List<String> {
+  [
+    "if stays and not move and full(bound) and waited >= ROUTER_POLICY.long_wait then",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "    local c = candidates[u.name]",
+    "    if open_to_move(c) and retains(c) and placed_before(c, move) then move, why = c, 'long_wait' end",
+    "  end",
+    "end",
+  ]
+}
+
+fn move_arbitrage_lines() -> std.types.List<String> {
+  [
+    "if stays and not move and full(bound) and not uncapped(bound) and bound.cap > 0 and bound.turn and waited >= ROUTER_POLICY.arbitrage_after and state:add('arb:' .. session, 1, ROUTER_POLICY.arbitrage_every) then",
+    "  local tokens = state:get('ptok:' .. ngx.md5(session):sub(1, 10))",
+    "  local function turn_s(u) return state:get('turn_s:' .. u.name) or u.turn.reply_s end",
+    "  if tokens then",
+    "    local line = own_waiters(bound.name) + 1",
+    "    local stay = line / bound.cap * turn_s(bound) + turn_s(bound)",
+    "    local best, best_gain, best_go, best_reread = nil, ROUTER_POLICY.arbitrage_margin, 0, 0",
+    "    for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "      local c = candidates[u.name]",
+    "      if open_to_move(c) and c.turn and (uncapped(c) or bound_count(c.name) < c.cap) and own_waiters(c.name) == 0 and retains(c) then",
+    "        local go = turn_s(c) * (100 + c.turn.charge_percent) / 100",
+    "        local reread = tokens / c.turn.prefill",
+    "        local gain = ROUTER_POLICY.arbitrage_turns * (stay - go) - reread",
+    "        if gain > best_gain and reread <= ROUTER_POLICY.arbitrage_reread_max then best, best_gain, best_go, best_reread = c, gain, go, reread end",
+    "      end",
+    "    end",
+    "    if best then",
+    "      if ROUTER_ARBITRAGE_ACTS then move, why = best, 'arbitrage' end",
+    "      ngx.log(ngx.ERR, 'arbitrage-', ROUTER_ARBITRAGE_ACTS and 'act' or 'log', ' s=', ngx.md5(session):sub(1, 10), ' from=', bound.name, ' to=', best.name, string.format(' gain=%.0f line=%d stay=%.0f go=%.0f reread=%.0f prompt=%d waited=%.0f', best_gain, line, stay, best_go, best_reread, tokens, waited))",
+    "    end",
+    "  end",
+    "end",
+  ]
+}
+
+fn pick_lines() -> std.types.List<String> {
+  [
+    "local function wait_for(message)",
+    "  if held_back then state:incr('fairq_deferred', 1, 0) end",
+    "  strand()",
+    "  ngx.header['Retry-After'] = tostring(ROUTER_POLICY.retry_after)",
+    "  return refuse(429, 'rate_limit_error', message)",
+    "end",
+    "if stays and not move and (full(bound) or older_first(bound)) then return wait_for('session upstream at its active-turn cap') end",
+    "local pick = move or (stays and bound) or nil",
+    "local function takes(c) return c ~= nil and healthy(c) and not full(c) and retains(c) and not older_first(c) end",
+    "if not pick then",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
+    "    local c = candidates[u.name]",
+    "    if takes(c) and c.name ~= failed_on and placed_before(c, pick) then pick = c end",
+    "  end",
+    "end",
+    "if not pick and failed_on and takes(candidates[failed_on]) then pick = candidates[failed_on] end",
+    "if not pick then return wait_for('every compatible upstream is busy or unavailable') end",
+  ]
+}
+
+fn oldest_waiter_lines() -> std.types.List<String> {
+  [
+    "local waiting_pairs = nil",
+    "function older_first(pick)",
+    "  if uncapped(pick) then return false end",
+    "  local now, by_name = ngx.now(), \{}",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do by_name[u.name] = u end",
+    "  if not waiting_pairs then",
+    "    waiting_pairs = \{}",
+    "    for _, k in ipairs(state:get_keys(0)) do",
+    "      local wm, ws = k:match('^pending:(.-)|(.+)$')",
+    "      if ws and ws ~= session then waiting_pairs[#waiting_pairs + 1] = \{key = k, model = wm, session = ws} end",
+    "    end",
+    "  end",
+    "  local since, line_on_pick, older = first_refused or now, own_waiters(pick.name), 0",
+    "  local room = retains(pick)",
+    "  for _, w in ipairs(waiting_pairs) do",
+    "    local since_w = state:get(w.key)",
+    "    if since_w and since_w < since and router_answers(w.model, pick) and (state:get('pendfast:' .. w.session) or 0) > now - ROUTER_POLICY.waiter_live and state:get('failed_on:' .. w.session) ~= pick.name then",
+    "      local on = state:get('session:' .. w.session)",
+    "      on = on and by_name[owner_of[on] or on]",
+    "      local waited_w = now - since_w",
+    "      local could_take",
+    "      if on == nil or not healthy(on) then could_take = room",
+    "      elseif on.name == pick.name then could_take = true",
+    "      elseif faster(pick, on) and room and line_on_pick == 0 then could_take = true",
+    "      elseif full(on) and tier_of(on) == ROUTER_POLICY.sideways_tier and tier_of(pick) == ROUTER_POLICY.sideways_tier and waited_w >= ROUTER_POLICY.sideways_after and line_on_pick == 0 then could_take = true",
+    "      else could_take = full(on) and waited_w >= ROUTER_POLICY.long_wait and room end",
+    "      if could_take then older = older + 1 end",
+    "    end",
+    "  end",
+    "  if older < free_slots(pick) then return false end",
+    "  held_back = true",
+    "  return true",
+    "end",
+  ]
+}
+
+fn serve_pick_lines() -> std.types.List<String> {
+  [
+    "local out, effort = forwarded(pick)",
+    "if not out then return unspliceable() end",
+    "if not begin_turn(pick) then",
+    "  strand()",
+    "  ngx.header['Retry-After'] = tostring(ROUTER_POLICY.retry_after)",
+    "  return refuse(429, 'rate_limit_error', 'upstream at its active-turn cap')",
+    "end",
+    "if move then",
+    "  state:incr('moved:' .. bound.name .. '>' .. pick.name, 1, 0)",
+    "  ngx.log(ngx.ERR, 'moved s=', ngx.md5(session):sub(1, 10), ' from=', bound.name, ' to=', pick.name, ' why=', why)",
+    "  if why == 'arbitrage' then state:set('arbhold:' .. session, pick.name, ROUTER_POLICY.arbitrage_hold) end",
+    "end",
+    "return serve(pick, session, out, effort)",
+  ]
+}
+
+fn placement_lines(rules: std.types.List<RouterRule>) -> std.types.List<String> {
+  flat_map([
+    waiting_lines(),
+    rule_lines(rules: rules, rule: AvoidFailedCard, lines: failed_card_read_lines()),
+    order_head_lines(),
+    rule_lines(rules: rules, rule: LinedCardRanksLast, lines: order_line_lines()),
+    order_tail_lines(),
+    rule_lines(rules: rules, rule: OldestWaiterFirst, lines: oldest_waiter_lines()),
+    move_head_lines(),
+    rule_lines(rules: rules, rule: MoveUpward, lines: move_upward_lines()),
+    rule_lines(rules: rules, rule: MoveSideways, lines: move_sideways_lines()),
+    rule_lines(rules: rules, rule: MoveAfterLongWait, lines: move_long_wait_lines()),
+    rule_lines(rules: rules, rule: MoveByArbitrage, lines: move_arbitrage_lines()),
+    pick_lines(),
+    serve_pick_lines(),
+  ], part => part)
+}
+
+fn carry_totals_lines() -> std.types.List<String> {
+  [
+    "for _, key in ipairs(state:get_keys(0)) do",
+    "  local head = key:match('^(meter:v2:.+:)value$')",
+    "  local dollars = head and state:get(key)",
+    "  if type(dollars) == 'number' then state:incr(head .. 'value_micro', math.floor(dollars * 1000000 + 0.5), 0) state:delete(key) end",
+    "end",
+  ]
+}
+
+fn carry_names_lines(route_root: String) -> std.types.List<String> {
+  [
+    "do",
+    "  local listed, owner = \{}, \{}",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do listed[u.name] = true end",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do for _, old in ipairs(u.retiring_names or \{}) do if not listed[old] then owner[old] = u.name end end end",
+    "  local function card_state(key)",
+    "    local name, field = key:match('^" + route_root + "(.+):([^:]+)$')",
+    "    if name then return \{name}, function(a) return '" + route_root + "' .. a .. ':' .. field end, field end",
+    "    name, field = key:match('^upstream:(.+):([^:]+)$')",
+    "    if name then return \{name}, function(a) return 'upstream:' .. a .. ':' .. field end, 'count' end",
+    "    local from, to = key:match('^moved:(.+)>(.+)$')",
+    "    if from then return \{from, to}, function(a, b) return 'moved:' .. a .. '>' .. b end, 'count' end",
+    "    name = key:match('^turn_s:(.+)$')",
+    "    if name then return \{name}, function(a) return 'turn_s:' .. a end, 'mean' end",
+    "    name = key:match('^active:(.+)$')",
+    "    if name then return \{name}, function(a) return 'active:' .. a end, 'active' end",
+    "  end",
+    "  local declared = \{listed = true, model = true, billing = true, gone_at = true, hourly_micro = true, billed_since = true}",
+    "  for _, key in ipairs(state:get_keys(0)) do",
+    "    local names, rebuilt, field = card_state(key)",
+    "    if key:sub(1, 8) == 'session:' or key:sub(1, 8) == 'arbhold:' or key:sub(1, 10) == 'failed_on:' then",
+    "      local new = owner[state:get(key)]",
+    "      if new then state:set(key, new, math.max(1, state:ttl(key) or 1)) end",
+    "    elseif names and field ~= 'active' and (owner[names[1]] or (names[2] and owner[names[2]])) then",
+    "      local a, b, v = owner[names[1]] or names[1], names[2] and (owner[names[2]] or names[2]), state:get(key)",
+    "      local new = rebuilt(a, b)",
+    "      local had = state:get(new)",
+    "      if field == 'mean' then state:add(new, v)",
+    "      elseif field == 'first_turn' then if not had or v < had then state:set(new, v) end",
+    "      elseif field == 'last_turn' then if not had or v > had then state:set(new, v) end",
+    "      elseif not declared[field] and a ~= b then state:incr(new, v, 0) end",
+    "      state:delete(key)",
+    "    end",
+    "  end",
+    "  local function kept(name) return listed[name] or (state:get('" + route_root + "' .. name .. ':requests') or 0) > 0 or state:get('" + route_root + "' .. name .. ':hourly_micro') ~= nil or (state:get('active:' .. name) or 0) > 0 end",
+    "  local forgotten = \{}",
+    "  for _, key in ipairs(state:get_keys(0)) do",
+    "    for _, name in ipairs((card_state(key)) or \{}) do if forgotten[name] == nil then forgotten[name] = not kept(name) end end",
+    "  end",
+    "  for _, key in ipairs(state:get_keys(0)) do",
+    "    for _, name in ipairs((card_state(key)) or \{}) do if forgotten[name] then state:delete(key) end end",
+    "  end",
+    "end",
+  ]
+}
+
+fn turn_mean_lines(binding_ttl: std.measure.Second) -> std.types.List<String> {
+  [
+    "if u and u.turn and ngx.status == 200 and ngx.ctx.usage and ngx.ctx.route_at and ngx.ctx.session then",
+    "  local usage, k = ngx.ctx.usage, 'turn_s:' .. u.name",
+    "  state:set('ptok:' .. ngx.md5(ngx.ctx.session):sub(1, 10), usage.prompt + usage.generated, " + std.nat.nat_to_decimal_string(value: std.measure.second_count(s: binding_ttl)) + ")",
+    "  local took = ngx.now() - ngx.ctx.route_at - (usage.prompt - usage.cached) / u.turn.prefill",
+    "  if took > 0 then state:set(k, ((state:get(k) or u.turn.reply_s) * (100 - ROUTER_POLICY.turn_mean_weight) + took * ROUTER_POLICY.turn_mean_weight) / 100) end",
+    "end",
+  ]
+}
+
+fn release_failed_lines() -> std.types.List<String> {
+  [
+    "    local held = state:get('session:' .. (ngx.ctx.session or ''))",
+    "    if held == ngx.ctx.counted then",
+    "      state:delete('session:' .. ngx.ctx.session)",
+    "      state:set('failed_on:' .. ngx.ctx.session, ngx.ctx.counted, ROUTER_POLICY.failed_card_avoided)",
+    "    end",
+  ]
+}

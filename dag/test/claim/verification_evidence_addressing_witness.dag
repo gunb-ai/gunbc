@@ -230,7 +230,7 @@ fn verify_segment_state(
 
 fn fixture_evidence(
   selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation,
-  subject: VerificationSubjectObservation,
+  subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObservation,
   source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource,
 ) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
   fixture_evidence_with_capture(selection: selection, subject: subject, source: source, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent)
@@ -238,7 +238,7 @@ fn fixture_evidence(
 
 fn fixture_evidence_with_capture(
   selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation,
-  subject: VerificationSubjectObservation,
+  subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObservation,
   source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource,
   capture: gunbc.roadmap.roadmap_submission.SubmissionCaptureObservation,
 ) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
@@ -283,6 +283,7 @@ fn fixture_evidence_with_capture(
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
   }
 }
 
@@ -328,7 +329,7 @@ fn segment_state_of(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAt
 }
 
 fn verify_is_outstanding(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> Bool {
-  count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)
     |> filter(k => gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_kind_key(kind: k) == "verify")) > 0
 }
 
@@ -779,7 +780,7 @@ fn infra_refusal_verdict() -> gunbc.roadmap.roadmap_validation_oracle.Validation
   ) }
 }
 
-fn decision_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> BeltVerificationDecision {
+fn decision_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision {
   gunbc.roadmap.roadmap_verification_receipt.belt_verification_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: verdict))
 }
 

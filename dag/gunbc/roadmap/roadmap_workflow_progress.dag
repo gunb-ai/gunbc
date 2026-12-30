@@ -43,6 +43,7 @@ type WorkflowAttemptEvidence {
   review: gunbc.roadmap.roadmap_review_function.ReviewReport
   goal_audit: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence>
   session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation
+  worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus
 }
 
 type WorkflowAttemptProgress {
@@ -242,13 +243,40 @@ fn workflow_provider_from_observed(
       ], ""),
     }
   } else {
-    provider_execution_with_session_standing(
-      parsed: gunbc.roadmap.roadmap_provider_events.provider_execution_state(
-        parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: evidence.provider_events),
-      ),
-      recovery: evidence.session_recovery,
-      process: evidence.process,
-    )
+    let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: evidence.provider_events)
+    let folded = gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed)
+    match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: folded) {
+      gunbc.roadmap.roadmap_provider_events.TerminalityNotStarted => gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: evidence.session_recovery, process: evidence.process)
+      gunbc.roadmap.roadmap_provider_events.TerminalityWorking => gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: evidence.session_recovery, process: evidence.process)
+      _ => gunbc.roadmap.roadmap_workflow_progress.workflow_provider_conclusion_standing(folded: folded, facts: gunbc.roadmap.roadmap_provider_events.provider_run_boundary_facts(parsed: parsed), census: evidence.worker_newest_started_slot, recovery: evidence.session_recovery, process: evidence.process)
+    }
+  }
+}
+
+fn workflow_provider_conclusion_standing(
+  folded: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
+  facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts,
+  census: gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus,
+  recovery: gunbc.harness.harness_session_recovery.SessionRecovery,
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
+) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
+  let log_newest_run: Int? = if facts.stream_refused {
+    std.optional.Absent
+  } else if facts.boundary_lines == 0 {
+    std.optional.Present { value: 0 }
+  } else {
+    facts.newest_named_unit
+  }
+
+  match census {
+    gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked => gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: process)
+    gunbc.roadmap.roadmap_session_placement.SlotCensusNoModeledState => gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: process)
+    gunbc.roadmap.roadmap_session_placement.SlotCensusLogWorking => gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: process)
+    gunbc.roadmap.roadmap_session_placement.SlotCensusUnreadable => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "which run wrote this can't be read" }
+    gunbc.roadmap.roadmap_session_placement.SlotsCounted { ordinal: s } => match log_newest_run {
+      std.optional.Present { value: l } => if l >= s { gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: process) } else { gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed, nothing written yet" } }
+      std.optional.Absent => if s == 0 && !(facts.stream_refused && facts.boundary_lines > 0) { gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: process) } else { gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "which run wrote this can't be read" } }
+    }
   }
 }
 

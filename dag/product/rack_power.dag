@@ -41,6 +41,13 @@ fn declared_power_factor(percent: Int) -> PowerConstruction<DeclaredPowerFactor>
 
 fn power_factor_percent(f: DeclaredPowerFactor) -> Int { f.percent }
 
+fn real_power_at(apparent: std.measure.VoltAmpere, power_factor: std.measure.Percent) -> PowerConstruction<std.measure.Watt> {
+  match declared_power_factor(percent: std.measure.percent_count(p: power_factor)) {
+    PowerReady { value: _ } => PowerReady { value: std.measure.watt(count: std.measure.volt_ampere_count(v: apparent) * std.measure.percent_count(p: power_factor) / 100) }
+    PowerRefused { cause: c } => PowerRefused { cause: c }
+  }
+}
+
 type PowerFeed sole_constructor {
   identity: product.placement_supply.PhysicalAssetIdentity
   catalog: extdeps.power.types.PduCatalogRow

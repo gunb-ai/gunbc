@@ -1,0 +1,86 @@
+module test.claim.test_route_placement_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn place_test(
+  operands: std.types.List<String>,
+  local: Bool = false,
+  wet: Bool = false,
+  record: Bool = false,
+  dry_run: Bool = false,
+  fixture_store: String? = none,
+  roots: std.types.List<String> = [],
+  host: String? = none,
+  route: String = "",
+  workspace_root: String = "",
+  github_actions: String = ""
+) -> gunbc.cli_dispatch_surface.CliTestPlacement {
+  gunbc.cli_dispatch_surface.cli_test_placement(
+    operands: operands,
+    declared_operations: ["//gunbc/instruments:clippy"],
+    local: local, wet: wet, record: record, dry_run: dry_run,
+    fixture_store: fixture_store, source_roots: roots,
+    governed_roots: gunbc.source_layout.layout_governed_roots(),
+    host: host, test_route: route, workspace_root: workspace_root, github_actions: github_actions
+  )
+}
+
+fn test_refused_for(placement: gunbc.cli_dispatch_surface.CliTestPlacement, word: String) -> Bool {
+  match placement {
+    gunbc.cli_dispatch_surface.CliTestRefused { reason } => std.algebra.string_contains(s: reason, pattern: word)
+    _ => false
+  }
+}
+
+test fn claim_namespace_and_declared_operations_are_served() -> Bool {
+  let remote = gunbc.cli_dispatch_surface.CliTestRemote
+  place_test(operands: ["//test/claim", "//test/claim:a", "//test/claim/a:all", "//test/claim/dir/..."], roots: ["dag", "./src/v2/"]) == remote
+    && place_test(operands: ["//gunbc/instruments:clippy"]) == remote
+    && place_test(operands: ["//gunbc/instruments:clippy", "//test/claim/a:all"], host: std.optional.Present { value: "no-such-host" }) == remote
+    && place_test(operands: ["//test/claim/a:all"], host: std.optional.Present { value: "srv4" }) == remote
+}
+
+test fn local_names_and_empty_batches_never_dispatch() -> Bool {
+  let here = gunbc.cli_dispatch_surface.CliTestHere
+  place_test(operands: []) == here
+    && place_test(operands: ["//test/claimant:a", "//gunbc/instruments:self-host", "clippy"], dry_run: true) == here
+}
+
+test fn explicit_local_modes_precede_remote_admission() -> Bool {
+  let claims = ["//test/claim/a:all"]
+  let here = gunbc.cli_dispatch_surface.CliTestHere
+  place_test(operands: claims, local: true, dry_run: true, roots: ["custom"]) == here
+    && place_test(operands: claims, wet: true, dry_run: true) == here
+    && place_test(operands: claims, record: true) == here
+    && place_test(operands: claims, fixture_store: std.optional.Present { value: "fixtures" }) == here
+    && place_test(operands: ["//gunbc/instruments:clippy"], local: true) == here
+    && place_test(operands: ["//gunbc/instruments:clippy"], wet: true) == here
+}
+
+test fn environment_readings_do_not_forward_a_served_unit() -> Bool {
+  let claims = ["//test/claim/a:all"]
+  let here = gunbc.cli_dispatch_surface.CliTestHere
+  place_test(operands: claims, route: " local ") == here
+    && place_test(operands: claims, workspace_root: "/tmp") == here
+    && place_test(operands: claims, github_actions: "true") == here
+    && place_test(operands: claims, route: "LOCAL", workspace_root: "  ", github_actions: " true ") == gunbc.cli_dispatch_surface.CliTestRemote
+}
+
+test fn invalid_requests_keep_the_first_refusal() -> Bool {
+  let claims = ["//test/claim/a:all"]
+  let pin = std.optional.Present { value: "srv4" }
+  test_refused_for(placement: place_test(operands: claims, fixture_store: std.optional.Present { value: " " }, local: true, host: pin), word: "--fixture-store names no directory")
+    && test_refused_for(placement: place_test(operands: ["//test/claim/a:all", "one", "two"], roots: ["bad"], dry_run: true), word: "one, two")
+    && test_refused_for(placement: place_test(operands: claims, roots: ["dag", "./custom/", "src/v1"], dry_run: true), word: "custom, src/v1")
+    && test_refused_for(placement: place_test(operands: claims, dry_run: true), word: "--dry-run")
+    && test_refused_for(placement: place_test(operands: claims, dry_run: true), word: "--local")
+}
+
+test fn local_routes_never_drop_a_host_pin() -> Bool {
+  let claims = ["//test/claim/a:all"]
+  let pin = std.optional.Present { value: "srv4" }
+  test_refused_for(placement: place_test(operands: claims, local: true, host: pin), word: "--host srv4")
+    && test_refused_for(placement: place_test(operands: claims, wet: true, host: pin), word: "--host srv4")
+    && test_refused_for(placement: place_test(operands: ["//gunbc/instruments:x"], host: pin), word: "--host srv4")
+}

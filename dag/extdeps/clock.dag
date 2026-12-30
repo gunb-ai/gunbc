@@ -211,3 +211,26 @@ type CapturedBandOrdering
 fn captured_band_precedes(earlier: CapturedInstant, later: CapturedInstant) -> Bool {
   captured_band_ordering(earlier: earlier, later: later) == BandPrecedes
 }
+
+type CaptureVersusNow
+  = CaptureBeforeNow { captured_low: std.types.EpochMs, captured_high: std.types.EpochMs, now_low: std.types.EpochMs, now_high: std.types.EpochMs }
+  | CaptureAfterNow { captured_low: std.types.EpochMs, captured_high: std.types.EpochMs, now_low: std.types.EpochMs, now_high: std.types.EpochMs }
+  | CaptureCannotBeOrdered
+
+fn capture_versus_now(captured_at: CapturedInstant, now: CapturedInstant) -> CaptureVersusNow {
+  match captured_instant_band(instant: captured_at) {
+    std.optional.Absent => CaptureCannotBeOrdered
+    std.optional.Present { value: cband } =>
+      match captured_instant_band(instant: now) {
+        std.optional.Absent => CaptureCannotBeOrdered
+        std.optional.Present { value: nband } =>
+          if nband.high < cband.low {
+            CaptureAfterNow { captured_low: cband.low, captured_high: cband.high, now_low: nband.low, now_high: nband.high }
+          } else if cband.high > nband.low {
+            CaptureCannotBeOrdered
+          } else {
+            CaptureBeforeNow { captured_low: cband.low, captured_high: cband.high, now_low: nband.low, now_high: nband.high }
+          }
+      }
+  }
+}

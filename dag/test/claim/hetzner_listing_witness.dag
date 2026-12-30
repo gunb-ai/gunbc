@@ -148,3 +148,11 @@ test fn w_no_arm_row_is_a_purchasable_floor() -> Bool {
       o: gunbc.procurement.hetzner_supply_observation.HetznerSupplyObservation { server: extdeps.cloud.hetzner.cx23_listed, availability: gunbc.procurement.hetzner_supply_observation.hetzner_cx23_scarce },
     )
 }
+
+test fn w_cited_cpu_keeps_the_catalog_physical_core_count() -> Bool {
+  let cpu = extdeps.cpu.amd.ryzen_5_3600_facts
+  match extdeps.pricing.hetzner_dedicated.listed_cpu_physical_cores(c: extdeps.pricing.hetzner_dedicated.CpuFactsCited { facts: cpu }) {
+    std.optional.Absent => false
+    std.optional.Present { value: cores } => std.measure.physical_core_count_value(c: cores) == extdeps.cpu.cpu_facts_cores(cpu: cpu)
+  }
+}

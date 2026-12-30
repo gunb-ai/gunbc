@@ -191,11 +191,38 @@ data fleet_machine_sam: HostnameAllocation = HostnameAllocation {
     next_name: std.optional.Absent,
   }
 
+data fleet_machine_john: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "john" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 862506853147 },
+    },
+    next_name: std.optional.Absent,
+  }
+
 data fleet_machine_john_tok: HostnameAllocation = HostnameAllocation {
     fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
     name: DrawnHumanName {
       name: FirstLast { first: "john" as extdeps.dns.domain_name.DnsLabel, last: "tok" as extdeps.dns.domain_name.DnsLabel },
       draw: HumanNameDraw { entropy: 168644869579 },
+    },
+    next_name: std.optional.Absent,
+  }
+
+data fleet_machine_yussuf: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_2de75a,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "yussuf" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 421186803689 },
+    },
+    next_name: std.optional.Absent,
+  }
+
+data fleet_machine_lionel: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "lionel" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 880902797309 },
     },
     next_name: std.optional.Absent,
   }
@@ -292,16 +319,11 @@ data fleet_machine_registry: std.types.List<HostnameAllocation> = [
     next_name: std.optional.Absent,
   },
   fleet_machine_ken,
-  HostnameAllocation {
-    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
-    name: DrawnHumanName {
-      name: FirstOnly { first: "john" as extdeps.dns.domain_name.DnsLabel },
-      draw: HumanNameDraw { entropy: 862506853147 },
-    },
-    next_name: std.optional.Absent,
-  },
+  fleet_machine_john,
   fleet_machine_sam,
   fleet_machine_john_tok,
+  fleet_machine_lionel,
+  fleet_machine_yussuf,
 ]
 
 data fleet_name_admission: std.allocation_roster.AllocationAdmission<extdeps.dns.domain_name.DnsLabel> = hostname_allocation_admission(allocations: fleet_machine_registry)
@@ -344,6 +366,22 @@ fn next_name_for_fleet_slot(fleet_slot: product.host_identity.HostIdentity) -> A
 
 fn canonical_hostname_for_fleet_slot(fleet_slot: product.host_identity.HostIdentity) -> extdeps.dns.domain_name.DnsLabel? {
   canonical_hostname_in_admission(admission: fleet_name_admission, fleet_slot: fleet_slot)
+}
+
+type HostNameVerdict
+  = HostNameMatches
+  | HostNameUnallocated { machine: product.host_identity.HostIdentity }
+  | HostNameAnsweredAsAnother { asked: std.types.NonEmptyStr, answered_as: std.types.NonEmptyStr }
+
+fn host_name_verdict(machine: product.host_identity.HostIdentity, reported_name: std.types.NonEmptyStr) -> HostNameVerdict {
+  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => HostNameUnallocated { machine: machine }
+    std.optional.Present { value: allocated } => if std.algebra.trim(s: reported_name as String) != (allocated as String) {
+      HostNameAnsweredAsAnother { asked: allocated as std.types.NonEmptyStr, answered_as: reported_name }
+    } else {
+      HostNameMatches
+    }
+  }
 }
 
 type HumanNameDrawOutcome
@@ -456,8 +494,8 @@ fn host_selector_refusal_text(resolution: HostSelectorResolution) -> String? {
   match resolution {
     HostSelectorResolved { host: _ } => std.optional.Absent
     HostSelectorUnknown { selector: s } => std.optional.Present { value: concat("no machine is named ", s) }
-    HostSelectorAmbiguous { selector: s, candidates: _ } =>
-      std.optional.Present { value: join([s, " names more than one machine"], "") }
+    HostSelectorAmbiguous { selector: s, candidates: c } =>
+      std.optional.Present { value: join([s, " names more than one machine: ", join(map(c, l => l as String), ", ")], "") }
     HostSelectorRegistryRefused { key: k } =>
       std.optional.Present { value: join(["the fleet machine registry is refused (", k, " is claimed twice), so no machine is admitted"], "") }
   }

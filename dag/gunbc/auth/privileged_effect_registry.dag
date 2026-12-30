@@ -646,6 +646,19 @@ fn tailnet_admin_effect(subject: std.types.NonEmptyStr, reversibility: gunbc.aut
   }
 }
 
+fn tailnet_join_key_effect(subject: std.types.NonEmptyStr) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: subject,
+    frequency: std.human_intervention.EveryProvision,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.fleet_workload_identity.convergence_principal(),
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+  }
+}
+
 data tailnet_admin_approval_enforced_in_reviewed_code: DivergenceReason = DivergenceReason {
   statement: "select_authorization_pattern selects OperatorApprovedCapability: the Tailscale API token minted from the tailnet administration OAuth client (scopes policy_file and devices:core) reaches every node and device of the tailnet. The writes run only after gunbc.auth.approval_gate admits one operator approval for the exact change and the grant is re-authorized at the instant before the write, but the OAuth client secret is read by the fleet convergence principal over WIF (gunbc.auth.fleet_secret_accessor_roster tailscale_tailnet_admin_oauth_client_secret_accessor_row), and a token minted from it does not require that capability. Approval-necessity is reviewed code, not a property of the credential." as std.types.NonEmptyStr,
   dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the Tailscale API token is minted only on redemption of an approval capability bound to the write's intent hash -- the approval broker holds the OAuth client secret and mints per redeemed capability, or Tailscale workload identity federation (https://tailscale.com/kb/1581/workload-identity-federation) admits a token only to a claim the approval loop issues -- so no federated workload identity holds an accessor cell on tailscale-tailnet-admin-oauth-client-secret. SUFFICIENT FOR deleting this reason. NOT satisfied by narrowing the plan token's scopes while the client secret stays readable by the convergence principal." as std.types.NonEmptyStr),
@@ -751,6 +764,11 @@ fn ruling_discharge_for(scope: OperatorScopeRuling, site_ref: std.decl_ref.Decla
   } else {
     gunbc.auth.authorization_pattern_selection.NoWitnessDischarge
   }
+}
+
+data instance_move_operator_sudo_beside_the_instance_confined_route: DivergenceReason = DivergenceReason {
+  statement: "an operator-admitted pair move runs its root legs (helper snapshot install under /opt/gunbc/attempt-system-unit-helpers, the launcher drop-ins and drain unit under /etc/systemd/system, daemon-reload, trigger stop/start and unit restarts) under the instance operator's own sudo; for a TestRisk instance the selection derives no approval witness because every leg's reach is confined to the instance, so the grant that authorizes the effect is the account, not a credential naming it; a ProdRisk instance refuses at admission and names the host provisioning route frontier" as std.types.NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the move's root legs run under a per-instance grant that names exactly those argv and paths (gunbc.auth.authorization_pattern_selection selects it for MintsInstanceConfinedReach) and is read back before the first root leg, so the operator's whole sudo is no longer the authority; for ProdRisk, the host-side approval filing route gunbc.live_deploy.provisioned_host_fact live_deploy_host_provisioning_route_frontier lands and the move files and redeems its witness through it" as std.types.NonEmptyStr),
 }
 
 data interim_job_user_whole_binary_grants: DivergenceReason = DivergenceReason {
@@ -1018,6 +1036,15 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: interim_job_user_whole_binary_grants },
   },
   PrivilegedEffectSite {
+    site: site(module_path: "gunbc.live_deploy.instance_release_move", decl_name: "instance_move_privileged_effect"),
+    effect: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(
+      row: gunbc.live_deploy.desired.srv1_lab_desired_deployment(),
+      legs: [],
+    ),
+    realized: RealizedUnauthorized,
+    divergence_reason: Present { value: instance_move_operator_sudo_beside_the_instance_confined_route },
+  },
+  PrivilegedEffectSite {
     site: site(module_path: "gunbc.live_deploy.operations", decl_name: "systemctl_restart_command"),
     effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
       subject: "daemon-reload, enable, start, restart or stop one named unit the deploy owns" as std.types.NonEmptyStr,
@@ -1223,6 +1250,24 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     ),
     realized: RealizedFederatedGrant,
     divergence_reason: Present { value: tailnet_admin_approval_enforced_in_reviewed_code },
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tailscale_join_key", decl_name: "join_key_credential_open"),
+    effect: tailnet_join_key_effect(subject: "read the join key OAuth client secret over WIF and mint a one-hour Tailscale API token (scope auth_keys, tag tag:ci) for one join" as std.types.NonEmptyStr),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tailscale_join_key", decl_name: "join_key_create_over_rest"),
+    effect: tailnet_join_key_effect(subject: "make one one-time auth key, valid for a day and tagged tag:ci, for the machine that joins" as std.types.NonEmptyStr),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tailscale_join_key", decl_name: "join_key_delete_over_rest"),
+    effect: tailnet_join_key_effect(subject: "delete an unused auth key that an earlier or the current join made for the same machine" as std.types.NonEmptyStr),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_policy_write_under"),
@@ -1795,7 +1840,7 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet"),
-    effect: gunbc.host.anchored_host_transport.anchored_host_key_scan_effect(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df),
+    effect: gunbc.host.anchored_host_transport.anchored_host_key_scan_effect(host: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host),
     realized: RealizedHumanStep,
     divergence_reason: none,
   },

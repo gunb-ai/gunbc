@@ -34,17 +34,22 @@ fn kernel_provider_candidate_admits(provider: gunbc.host.host_kernel_dependency.
 
 fn host_tun_kernel_dependency_observe(host: product.host_identity.HostIdentity, revision: std.types.CommitSha,
   requirement: extdeps.linux.tun_fdinfo.TunAttachedQueueRequirement) -> gunbc.host.host_kernel_dependency.HostKernelDependencyResolution {
-  if kernel_read_command(command: extdeps.tools.hostname.hostname_short_read_command()) != Present { value: host as String } {
-    gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: "kernel dependency must be observed on its bound host" }
-  } else { match gunbc.host.host_kernel_dependency.tun_kernel_capability_decision(requirement: requirement, reading: extdeps.linux.tun_fdinfo.tun_attached_queue_requirement_observe(requirement: requirement)) {
-    std.upsert_decision.Noop => gunbc.host.host_kernel_dependency.HostKernelCapabilitySatisfied
-    std.upsert_decision.Refuse { reason } => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: reason as String }
-    std.upsert_decision.Apply { plan: demanded } => match gunbc.host.host_kernel_dependency.tun_kernel_provider_for_host(host: host) {
-      Absent => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: "the selected TUN census requires kernel channel support but this host has no admitted provider" }
-      Present { value: provider } => host_tun_kernel_provider_observe(host: host, revision: revision,
-        requirement: demanded, provider: provider)
+  match kernel_read_command(command: extdeps.tools.hostname.hostname_short_read_command()) {
+    none => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: "kernel dependency must be observed on its bound host" }
+    Present { value: kernel_hostname } => match gunbc.hostname_allocation.host_name_verdict(machine: host, reported_name: kernel_hostname as std.types.NonEmptyStr) {
+      gunbc.hostname_allocation.HostNameUnallocated { machine: _ } => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: "kernel dependency host has no allocated name" }
+      gunbc.hostname_allocation.HostNameAnsweredAsAnother { asked: _, answered_as: _ } => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: "kernel dependency must be observed on its bound host" }
+      gunbc.hostname_allocation.HostNameMatches => match gunbc.host.host_kernel_dependency.tun_kernel_capability_decision(requirement: requirement, reading: extdeps.linux.tun_fdinfo.tun_attached_queue_requirement_observe(requirement: requirement)) {
+        std.upsert_decision.Noop => gunbc.host.host_kernel_dependency.HostKernelCapabilitySatisfied
+        std.upsert_decision.Refuse { reason } => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: reason as String }
+        std.upsert_decision.Apply { plan: demanded } => match gunbc.host.host_kernel_dependency.tun_kernel_provider_for_host(host: host) {
+          Absent => gunbc.host.host_kernel_dependency.HostKernelDependencyRefused { reason: "the selected TUN census requires kernel channel support but this host has no admitted provider" }
+          Present { value: provider } => host_tun_kernel_provider_observe(host: host, revision: revision,
+            requirement: demanded, provider: provider)
+        }
+      }
     }
-  } }
+  }
 }
 
 fn host_tun_kernel_provider_observe(host: product.host_identity.HostIdentity, revision: std.types.CommitSha,

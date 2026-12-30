@@ -359,9 +359,9 @@ fn classify_provider_event_line(raw: String) -> ProviderEventLineDisposition {
     ProviderEventObserved { kind: HarnessPlacementWaiting }
   } else if codex_line_has_top_level_type(raw: raw, event_type: "turn.wire_log_unwritable") {
     ProviderEventObserved { kind: HarnessWireLogUnwritable }
-  } else if codex_line_has_top_level_type(raw: raw, event_type: "turn.resumed") {
+  } else if gunbc.roadmap.roadmap_provider_events.codex_line_has_top_level_type(raw: raw, event_type: "turn.resumed") {
     gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.RunResumed }
-  } else if codex_line_has_top_level_type(raw: raw, event_type: "turn.request_redelivered") {
+  } else if gunbc.roadmap.roadmap_provider_events.codex_line_has_top_level_type(raw: raw, event_type: "turn.request_redelivered") {
     gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.RunRedelivered }
   } else if provider_line_is_session_lifecycle_event(raw: raw) {
     ProviderEventObserved { kind: HarnessSessionRecoveryNotice }
@@ -552,26 +552,32 @@ fn harness_placement_waiting_detail(raw: String) -> String {
   }
 }
 
+type ProviderRunBoundaryFacts {
+  boundary_lines: Int
+  newest_named_unit: Int?
+  stream_refused: Bool
+}
+
+fn provider_run_resumes_own_run(state: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, event: ProviderEvent) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
+  match gunbc.roadmap.roadmap_provider_events.provider_run_boundary_unit_named(raw: event.raw) {
+    std.optional.Present { value: _ } => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+    std.optional.Absent => state
+  }
+}
+
 fn provider_execution_fold_event(
   state: ProviderExecutionState,
   event: ProviderEvent,
 ) -> ProviderExecutionState {
-  match event.kind {
-    gunbc.roadmap.roadmap_provider_events.RunResumed =>
-      match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
-        gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => state
-        gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
-        gunbc.roadmap.roadmap_provider_events.TerminalityRefused => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
-        _ => state
-      }
-    gunbc.roadmap.roadmap_provider_events.RunRedelivered =>
-      match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
-        gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => state
-        gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
-        gunbc.roadmap.roadmap_provider_events.TerminalityRefused => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
-        _ => state
-      }
-    _ => match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
+  if gunbc.roadmap.roadmap_provider_events.provider_run_boundary_event_line(kind: event.kind) {
+    match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
+      gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => state
+      gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => gunbc.roadmap.roadmap_provider_events.provider_run_resumes_own_run(state: state, event: event)
+      gunbc.roadmap.roadmap_provider_events.TerminalityRefused => gunbc.roadmap.roadmap_provider_events.provider_run_resumes_own_run(state: state, event: event)
+      _ => state
+    }
+  } else {
+    match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
       gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => state
       gunbc.roadmap.roadmap_provider_events.TerminalityRefused => state
       gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => state
@@ -581,28 +587,45 @@ fn provider_execution_fold_event(
   }
 }
 
-type ProviderRunBoundaryCounts {
-  boundaries_written: Int
-  resume_slots_may_have_started: Int
+fn provider_run_boundary_event_line(kind: ProviderEventKind) -> Bool {
+  match kind {
+    gunbc.roadmap.roadmap_provider_events.RunResumed => true
+    gunbc.roadmap.roadmap_provider_events.RunRedelivered => true
+    _ => false
+  }
 }
 
-fn provider_conclusion_is_the_current_runs(counts: ProviderRunBoundaryCounts) -> Bool {
-  counts.boundaries_written >= counts.resume_slots_may_have_started
+fn provider_run_boundary_unit_named(raw: String) -> Int? {
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => std.optional.Absent
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_int(obj: doc, key: "unit_ordinal") {
+        extdeps.languages.json.parse.FieldRead { value: n } => std.optional.Present { value: n }
+        extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+      }
+  }
 }
 
-fn provider_run_boundaries_written(parsed: ProviderEventParse) -> Int {
-  match parsed {
-    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events } => count(filter(events, e => match e.kind {
-      gunbc.roadmap.roadmap_provider_events.RunResumed => true
-      gunbc.roadmap.roadmap_provider_events.RunRedelivered => true
-      _ => false
-    }))
-    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal, line_number: _, raw: _, reason: _ } =>
-      count(filter(events_before_refusal, e => match e.kind {
-        gunbc.roadmap.roadmap_provider_events.RunResumed => true
-        gunbc.roadmap.roadmap_provider_events.RunRedelivered => true
-        _ => false
-      }))
+fn provider_run_boundary_facts(parsed: ProviderEventParse) -> gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts {
+  let events = match parsed {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events } => events
+    gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal, line_number: _, raw: _, reason: _ } => events_before_refusal
+  }
+  let boundary_events = filter(events, e => gunbc.roadmap.roadmap_provider_events.provider_run_boundary_event_line(kind: e.kind))
+  gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts {
+    boundary_lines: count(boundary_events),
+    newest_named_unit: match parsed {
+      gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => match boundary_events.last() {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: newest } => gunbc.roadmap.roadmap_provider_events.provider_run_boundary_unit_named(raw: newest.raw)
+      }
+    },
+    stream_refused: match parsed {
+      gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => true
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => false
+    },
   }
 }
 
@@ -616,8 +639,8 @@ fn provider_execution_event_step(
     HarnessRoundUsage => state
     HarnessWireLogUnwritable => state
     HarnessSessionRecoveryNotice => state
-    gunbc.roadmap.roadmap_provider_events.RunResumed => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
-    gunbc.roadmap.roadmap_provider_events.RunRedelivered => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+    gunbc.roadmap.roadmap_provider_events.RunResumed => state
+    gunbc.roadmap.roadmap_provider_events.RunRedelivered => state
     HarnessPlacementWaiting => ProviderAwaitingSeat { detail: harness_placement_waiting_detail(raw: event.raw) }
     HarnessSupervisionVerdict => state
     HarnessStoppedBySupervision =>

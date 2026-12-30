@@ -211,9 +211,9 @@ fn pin_readback_block(staged: String) -> String {
 
 fn fleet_host_key_enroll_wet() -> std.process.ProcessExit
 {
-  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
-    Absent => ""
-    Present { value: raw } => std.algebra.trim(s: raw)
+  let home = match gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr) {
+    std.optional.Absent => ""
+    std.optional.Present { value: raw } => raw
   }
   let receipt = fleet_host_key_enroll_apply(home: home)
   let wr = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_host_key_enroll_receipt_path, content: receipt)

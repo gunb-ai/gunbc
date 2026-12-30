@@ -248,13 +248,13 @@ fn read_run_with(token: ControllerInstallationToken, owner: std.types.NonEmptySt
   }
 }
 
-type MergeGroupRunsRead sole_constructor {
+type ManualRunsRead sole_constructor {
   runs: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRunList>
 }
 
-fn read_merge_group_runs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, revision: std.types.CommitSha) -> MergeGroupRunsRead uses net: std.resources.Network {
-  let read = extdeps.github.workflow_runs.github.WorkflowRuns.ListForRef(auth_token: token.token, owner: owner as String, repo: repo as String, head_sha: revision, event: extdeps.github.actions.github_event_name_merge_group)
-  MergeGroupRunsRead {
+fn read_manual_runs_with(token: ControllerInstallationToken, owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr, revision: std.types.CommitSha) -> ManualRunsRead uses net: std.resources.Network {
+  let read = extdeps.github.workflow_runs.github.WorkflowRuns.ListForRef(auth_token: token.token, owner: owner as String, repo: repo as String, head_sha: revision, event: extdeps.github.actions.github_event_name_workflow_dispatch)
+  ManualRunsRead {
     runs: match read {
       extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.runs }
       extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }

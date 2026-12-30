@@ -70,6 +70,7 @@ fn fixture_evidence(
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
   }
 }
 
@@ -105,6 +106,7 @@ fn fixture_evidence_with_standing(
     integration: base.integration,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   }
 }
 
@@ -398,6 +400,7 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   }
   let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: forged)
   segment_state(progress.segments, "environment") != "" 
@@ -435,6 +438,7 @@ test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail } =>
@@ -487,6 +491,7 @@ fn legacy_attempt_progress() -> gunbc.roadmap.roadmap_workflow_progress.Workflow
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
   })
 }
 
@@ -534,6 +539,7 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "environment admission refused", detail: _ } =>
@@ -668,6 +674,7 @@ fn publication_segment_of(
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   })
   fold(progress.segments, init: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
     kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment,
@@ -693,14 +700,14 @@ fn publication_state_at(
 test fn publication_at_the_expected_head_completes_where_the_old_constant_could_not() -> Bool {
   publication_state_at(
     subject_head: pub_head,
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head) },
   ) == "complete"
 }
 
 test fn a_receipt_for_the_previous_head_cannot_complete_the_current_one() -> Bool {
   let receipt_for_h = pub_receipt_for(subject_head: pub_head, pull_sha: pub_head)
-  let at_h = publication_state_at(subject_head: pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: receipt_for_h })
-  let at_h2 = publication_state_at(subject_head: pub_other, source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: receipt_for_h })
+  let at_h = test.claim.roadmap.roadmap_workflow_progress_witness.publication_state_at(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: receipt_for_h })
+  let at_h2 = test.claim.roadmap.roadmap_workflow_progress_witness.publication_state_at(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_other, source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: receipt_for_h })
   let detail_at_h2 = publication_segment_of(
     subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: pub_subject(head: pub_other) },
     source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: receipt_for_h },
@@ -715,7 +722,7 @@ test fn a_receipt_for_the_previous_head_cannot_complete_the_current_one() -> Boo
 test fn the_completed_sentence_names_the_head_that_was_judged() -> Bool {
   let detail = publication_segment_of(
     subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: pub_subject(head: pub_head) },
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head) },
   ).detail
   string_contains(s: detail, pattern: pub_head as String)
     && !string_contains(s: detail, pattern: pub_other as String)
@@ -726,19 +733,19 @@ test fn an_unreadable_receipt_refuses_rather_than_reading_as_not_yet_published()
     subject_head: pub_head,
     source: gunbc.roadmap.roadmap_publish.ReceiptSourceUnreadable { detail: "input/output error" },
   )
-  let absent = publication_state_at(subject_head: pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent)
+  let absent = test.claim.roadmap.roadmap_workflow_progress_witness.publication_state_at(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent)
   unreadable == "refused" && absent == "pending" && unreadable != absent
 }
 
 test fn publication_at_another_head_fails_rather_than_reading_as_progress() -> Bool {
   publication_state_at(
     subject_head: pub_head,
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_other) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_other) },
   ) == "failed"
 }
 
 test fn an_absent_publication_receipt_is_pending_not_a_judgment() -> Bool {
-  publication_state_at(subject_head: pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent) == "pending"
+  test.claim.roadmap.roadmap_workflow_progress_witness.publication_state_at(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent) == "pending"
 }
 
 test fn an_undecodable_publication_receipt_refuses_rather_than_pending() -> Bool {
@@ -754,7 +761,7 @@ test fn an_attempt_with_no_readable_head_refuses_rather_than_pending() -> Bool {
     subject: gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved {
       reason: "the attempt worktree is gone",
     },
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head) },
   )
   gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state) == "refused"
     && string_contains(s: segment.detail, pattern: "no exact head")
@@ -763,16 +770,16 @@ test fn an_attempt_with_no_readable_head_refuses_rather_than_pending() -> Bool {
 test fn the_publication_readings_are_distinct_states() -> Bool {
   let bound = publication_state_at(
     subject_head: pub_head,
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head) },
   )
   let moved = publication_state_at(
     subject_head: pub_head,
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_other) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_other) },
   )
-  let absent = publication_state_at(subject_head: pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent)
+  let absent = test.claim.roadmap.roadmap_workflow_progress_witness.publication_state_at(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent)
   let wrong_subject = publication_state_at(
     subject_head: pub_other,
-    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
+    source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: test.claim.roadmap.roadmap_workflow_progress_witness.pub_receipt_for(subject_head: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head, pull_sha: test.claim.roadmap.roadmap_workflow_progress_witness.pub_head) },
   )
   bound != moved && moved != absent && bound != absent
     && wrong_subject != bound && wrong_subject != moved && wrong_subject != absent
@@ -820,6 +827,7 @@ fn evidence_with_worktree(base: gunbc.roadmap.roadmap_workflow_progress.Workflow
     review: base.review,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   }
 }
 
@@ -900,6 +908,7 @@ fn evidence_with_capture(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowA
     review: base.review,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   }
 }
 
@@ -912,9 +921,9 @@ test fn an_ended_worker_is_owed_its_capture_until_the_commit_step_settles_it() -
   let settled = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent))
   segment_state(owed.segments, "submission") == "pending"
     && segment_detail(owed.segments, "submission").contains("has not run")
-    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments)
     && segment_state(settled.segments, "submission") == "failed"
-    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments)
 }
 
 

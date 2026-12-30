@@ -1,0 +1,29 @@
+module gunbc.planning.piece.supermicro_bmc_port_is_read_and_switched
+
+
+data supermicro_lan_mode_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "extdeps.bmc.supermicro_lan_mode")
+
+data ping_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "extdeps.iputils.ping")
+
+data supermicro_lan_mode_control_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.bmc.supermicro_lan_mode_control")
+
+data supermicro_lan_mode_apply_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.bmc.supermicro_lan_mode_apply")
+
+data supermicro_lan_mode_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.bmc.supermicro_lan_mode_witness")
+
+data supermicro_bmc_port_is_read_and_switched: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "supermicro-bmc-port-is-read-and-switched"),
+  identity: gunbc.planning.piece.minted(s: "rn_EYBX9MYBRND1G1QN7J6NBV3B4Y"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A Supermicro BMC's network port is read and switched from the host",
+  produces: [
+    gunbc.planning.piece.creates(module_path: supermicro_lan_mode_module),
+    gunbc.planning.piece.creates(module_path: ping_module),
+    gunbc.planning.piece.creates(module_path: supermicro_lan_mode_control_module),
+    gunbc.planning.piece.creates(module_path: supermicro_lan_mode_apply_module),
+    gunbc.planning.piece.creates(module_path: supermicro_lan_mode_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [gunbc.planning.piece.owed_tests(module_path: supermicro_lan_mode_witness_module)],
+}
