@@ -438,8 +438,28 @@ fn sol_activation_receipt_names(receipt: String, identity: String) -> Bool {
   identity != "" && starts_with(s: receipt, prefix: concat(identity, " at="))
 }
 
-fn sol_record_is_ours(record: String, receipt: String) -> Bool {
-  sol_activation_receipt_names(receipt: receipt, identity: std.algebra.trim(s: record))
+fn sol_activation_record_controller(receipt: String) -> std.types.NonEmptyStr? {
+  let words = filter(split(s: std.algebra.trim(s: receipt), delimiter: " "), w => w != "")
+  match words.skip(n: 3).first() {
+    std.optional.Present { value: w } =>
+      if words.length() == 4 && starts_with(s: w, prefix: "controller=") {
+        match filter(split(s: w, delimiter: "controller="), p => p != "").first() {
+          std.optional.Present { value: host } => if host == "" { std.optional.Absent } else { std.optional.Present { value: host as std.types.NonEmptyStr } }
+          std.optional.Absent => std.optional.Absent
+        }
+      } else {
+        std.optional.Absent
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn sol_activation_record_owns(receipt: String, identity: String, controller: std.types.NonEmptyStr) -> Bool {
+  sol_activation_receipt_names(receipt: receipt, identity: identity)
+    && match sol_activation_record_controller(receipt: receipt) {
+      std.optional.Present { value: v } => v == controller
+      std.optional.Absent => false
+    }
 }
 
 fn sol_release_no_record() -> SolReleaseOutcome {
@@ -473,7 +493,7 @@ fn sol_release_retire(pid_path: String, released: SolReleaseOutcome) -> SolRelea
   }
 }
 
-fn sol_release_owned(pid_path: String) -> SolReleaseOutcome {
+fn sol_release_owned(subject: SolCaptureSubject, pid_path: String) -> SolReleaseOutcome {
   if pid_path == "" {
     return sol_release_no_record()
   }
@@ -486,7 +506,7 @@ fn sol_release_owned(pid_path: String) -> SolReleaseOutcome {
   }
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_activation_receipt_path(pid_path: pid_path))
   let receipt_text = if receipt.success { std.algebra.trim(s: receipt.content) } else { "" }
-  if !sol_record_is_ours(record: record.content, receipt: receipt_text) {
+  if !sol_activation_record_owns(receipt: receipt_text, identity: std.algebra.trim(s: record.content), controller: subject.controller.host) {
     return SolReleaseForeignRecord { record: std.algebra.trim(s: record.content), receipt: receipt_text }
   }
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
@@ -504,9 +524,9 @@ fn sol_published_identity(pid_path: String) -> String {
   if r.success { std.algebra.trim(s: r.content) } else { "" }
 }
 
-fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEstablishment {
+fn sol_record_activation(subject: SolCaptureSubject, pid_path: String, at: std.types.NonEmptyStr) -> SolEstablishment {
   let identity = sol_published_identity(pid_path: pid_path)
-  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_activation_receipt_path(pid_path: pid_path), content: concat(identity, concat(" at=", concat(at as String, "\n"))))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_activation_receipt_path(pid_path: pid_path), content: concat(identity, concat(" at=", concat(at as String, concat(" controller=", concat(subject.controller.host as String, "\n"))))))
   if identity != "" && w.success {
     SolEstablished { at: at }
   } else {
@@ -514,13 +534,13 @@ fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEsta
   }
 }
 
-fn sol_adopted_activation(pid_path: String) -> SolEstablishment {
+fn sol_adopted_activation(subject: SolCaptureSubject, pid_path: String) -> SolEstablishment {
   let collector = sol_collector_observe(pid_path: pid_path)
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_activation_receipt_path(pid_path: pid_path))
   let identity = sol_published_identity(pid_path: pid_path)
   match collector {
     SolCollectorHeld =>
-      if receipt.success && sol_activation_receipt_names(receipt: receipt.content, identity: identity) {
+      if receipt.success && sol_activation_record_owns(receipt: receipt.content, identity: identity, controller: subject.controller.host) {
         SolEstablished { at: gunbc.clock_read.clock_now_probed_at_or_unknown() }
       } else {
         SolNotEstablished { failure: SolAdoptedActivationUnproven { collector: collector, receipt: if receipt.success { std.algebra.trim(s: receipt.content) } else { concat("unreadable: ", receipt.error) } } }
@@ -571,7 +591,7 @@ fn sol_await_establishment_until(subject: SolCaptureSubject, pid_path: String, c
   }
   match sol_establishment_gate(banner_seen: banner_seen, now: now, deadline: deadline) {
     GateExpired => SolNotEstablished { failure: SolActivationUnconfirmed { collector: collector, allowance: allowance } }
-    GateEstablish => sol_record_activation(pid_path: pid_path, at: at)
+    GateEstablish => sol_record_activation(subject: subject, pid_path: pid_path, at: at)
     GateContinue => {
       let slept = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
       sol_await_establishment_until(subject: subject, pid_path: pid_path, capture_path: capture_path, allowance: allowance, deadline: deadline, previous: now, paced: slept, first: false)

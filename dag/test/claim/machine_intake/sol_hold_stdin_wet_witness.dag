@@ -412,17 +412,43 @@ test fn an_adopted_collector_needs_a_receipt_naming_its_instance() -> Bool {
   let _published = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
   let identity = read_or_empty(path: pid_path)
   let receipt = concat(pid_path, ".activated")
-  let unreceipted = gunbc.machine_intake.sol_capture.sol_adopted_activation(pid_path: pid_path)
+  let unreceipted = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
   let _foreign = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: "1 1 at=2026-09-28T00:00:00Z\n").success
-  let foreign = gunbc.machine_intake.sol_capture.sol_adopted_activation(pid_path: pid_path)
-  let _own = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: concat(std.algebra.trim(s: identity), " at=2026-09-28T00:00:00Z\n")).success
-  let own = gunbc.machine_intake.sol_capture.sol_adopted_activation(pid_path: pid_path)
+  let foreign = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let _own = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: concat(std.algebra.trim(s: identity), concat(" at=2026-09-28T00:00:00Z controller=", concat(gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject.controller.host as String, "\n")))).success
+  let own = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && identity != ""
     && (match unreceipted { gunbc.machine_intake.sol_capture.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
     && (match foreign { gunbc.machine_intake.sol_capture.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
     && (match own { gunbc.machine_intake.sol_capture.SolEstablished { at: _ } => true  _ => false })
+}
+
+test fn an_activation_record_of_another_machine_is_foreign_to_adoption_and_release() -> Bool {
+  let dir = scratch_dir()
+  let pid_path = concat(dir, "/collector.pid")
+  let run = probe_launch(dir: dir, script: silent_probe(), pid_path: pid_path)
+  let _published = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
+  let identity = read_or_empty(path: pid_path)
+  let receipt = concat(pid_path, ".activated")
+  let mt = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject
+  let second = wet_second_sol_capture_subject
+  let _foreign = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: concat(std.algebra.trim(s: identity), concat(" at=2026-09-28T00:00:00Z controller=", concat(mt.controller.host as String, "\n")))).success
+  let adopted_foreign = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: second, pid_path: pid_path)
+  let released_foreign = gunbc.machine_intake.sol_capture.sol_release_owned(subject: second, pid_path: pid_path)
+  let still_running = (match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }) && extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).success
+  let recorded = gunbc.machine_intake.sol_capture.sol_record_activation(subject: second, pid_path: pid_path, at: "2026-09-28T00:00:00Z")
+  let adopted_own = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: second, pid_path: pid_path)
+  let released_own = gunbc.machine_intake.sol_capture.sol_release_owned(subject: second, pid_path: pid_path)
+  let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  run.launched && identity != ""
+    && (match adopted_foreign { gunbc.machine_intake.sol_capture.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
+    && (match released_foreign { gunbc.machine_intake.sol_capture.SolReleaseForeignRecord { record: _, receipt: _ } => true  _ => false })
+    && still_running
+    && recorded
+    && (match adopted_own { gunbc.machine_intake.sol_capture.SolEstablished { at: _ } => true  _ => false })
+    && (match released_own { gunbc.machine_intake.sol_capture.SolReleased { evidence: _ } => true  _ => false })
 }
 
 fn slow_banner_probe() -> String {
@@ -520,8 +546,8 @@ fn owned_release(script: String, receipt_of_own: Bool) -> Bool {
   let _published = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
   let identity = std.algebra.trim(s: read_or_empty(path: pid_path))
   let receipt = concat(pid_path, ".activated")
-  let _r = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: if receipt_of_own { concat(identity, " at=2026-09-28T00:00:00Z\n") } else { "1 1 at=2026-09-28T00:00:00Z\n" }).success
-  let outcome = gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
+  let _r = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: if receipt_of_own { concat(identity, concat(" at=2026-09-28T00:00:00Z controller=", concat(gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject.controller.host as String, "\n"))) } else { "1 1 at=2026-09-28T00:00:00Z\n" }).success
+  let outcome = gunbc.machine_intake.sol_capture.sol_release_owned(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
   let pid_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success
   let receipt_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).success
   let alive_after = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
@@ -542,7 +568,7 @@ test fn our_collector_is_released_observed_gone_and_its_record_retired() -> Bool
 
 test fn a_record_this_attempt_did_not_establish_is_not_released() -> Bool {
   let dir = scratch_dir()
-  let none_ok = match gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: concat(dir, "/absent.pid")) { gunbc.machine_intake.sol_capture.SolReleaseNoRecord => true  _ => false }
+  let none_ok = match gunbc.machine_intake.sol_capture.sol_release_owned(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: concat(dir, "/absent.pid")) { gunbc.machine_intake.sol_capture.SolReleaseNoRecord => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   none_ok && owned_release(script: silent_probe(), receipt_of_own: false)
 }
@@ -563,7 +589,7 @@ test fn the_capture_binding_and_record_rules_follow_the_recording_rule() -> Bool
   let events = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture))
   let pid_path = concat(dir, "/second.pid")
   let _p = extdeps.filesystem.filesystem_io.Filesystem.Write(path: pid_path, content: "424242 424242\n").success
-  let foreign = match gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolReleaseForeignRecord { record: _, receipt: _ } => true  _ => false }
+  let foreign = match gunbc.machine_intake.sol_capture.sol_release_owned(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolReleaseForeignRecord { record: _, receipt: _ } => true  _ => false }
   let pid_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   bound && sidecars_exist && recorded
