@@ -5043,7 +5043,8 @@ fn infer_negated_int_literal_value(node: v2.std.node.Node) -> std.optional.Optio
         match std.algebra.list_at_optional(xs: targets, index: 0) {
           std.optional.Absent => std.optional.optional_absent()
           std.optional.Present { value: op } =>
-            if infer_operator_is_minus_token(op_node: op) || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_sub()) {
+            if v2.compiler.infer.infer_operator_is_minus_token(op_node: op)
+              || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_negate()) {
               match std.algebra.list_at_optional(xs: targets, index: 1) {
                 std.optional.Absent => std.optional.optional_absent()
                 std.optional.Present { value: operand } =>
