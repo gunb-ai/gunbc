@@ -110,22 +110,80 @@ fn submission_outcome_admits_poll(o: SubmissionOutcome) -> Bool {
 }
 
 fn submission_outcome_http_body(o: SubmissionOutcome) -> String {
-  gunbc.auth.approval_status_wire.submission_filed_text(filed: submission_outcome_admits_poll(o: o), reason: concat("approval submission: ", submission_outcome_reason(o: o)))
+  gunbc.auth.approval_status_wire.submission_filed_text(filed: submission_outcome_admits_poll(o: o), reason: concat(gunbc.auth.approval_status_wire.submission_reason_prefix, submission_outcome_reason(o: o)))
+}
+
+data submission_entry_filed_and_notified: String = "filed and notified"
+data submission_entry_filed_not_notified: String = "filed without device notification"
+data submission_entry_already_filed: String = "escalation already filed"
+data submission_entry_store_refused: String = "approval store refused the filing"
+data submission_entry_submission_unreadable: String = "submission unreadable"
+data submission_entry_key_unavailable: String = "the submission key is unavailable on this host"
+data submission_entry_not_enrolled: String = "requester not enrolled"
+data submission_entry_authority_not_permitted: String = "authority not permitted"
+data submission_entry_capability_key_unavailable: String = "filed without the capability key; resubmit the same bytes once the key is available"
+
+data submission_unpolled_entries: std.types.List<String> = [
+  gunbc.auth.approval_request_submission.submission_entry_store_refused,
+  gunbc.auth.approval_request_submission.submission_entry_submission_unreadable,
+  gunbc.auth.approval_request_submission.submission_entry_key_unavailable,
+  gunbc.auth.approval_request_submission.submission_entry_not_enrolled,
+  gunbc.auth.approval_request_submission.submission_entry_authority_not_permitted,
+  gunbc.auth.approval_request_submission.submission_entry_capability_key_unavailable,
+  gunbc.auth.approval_request_submission.submission_entry_filed_not_notified,
+  gunbc.auth.approval_request_submission.submission_entry_already_filed,
+]
+
+fn submission_outcome_entry(o: SubmissionOutcome) -> String {
+  match o {
+    SubmissionFiledAndNotified { escalation_id: _, devices: _ } => gunbc.auth.approval_request_submission.submission_entry_filed_and_notified
+    SubmissionFiledNotNotified { escalation_id: _, devices: _ } => gunbc.auth.approval_request_submission.submission_entry_filed_not_notified
+    SubmissionAlreadyFiled { escalation_id: _ } => gunbc.auth.approval_request_submission.submission_entry_already_filed
+    SubmissionStoreRefused { detail: _ } => gunbc.auth.approval_request_submission.submission_entry_store_refused
+    SubmissionRefused { refusal: v } => match v {
+      SubmissionUnreadable { detail: _ } => gunbc.auth.approval_request_submission.submission_entry_submission_unreadable
+      SubmissionKeyUnavailable { cause: _ } => gunbc.auth.approval_request_submission.submission_entry_key_unavailable
+      SubmissionNotEnrolled { detail: _ } => gunbc.auth.approval_request_submission.submission_entry_not_enrolled
+      SubmissionAuthorityRefused { requester: _, authority: _ } => gunbc.auth.approval_request_submission.submission_entry_authority_not_permitted
+    }
+    SubmissionFiledCapabilityKeyUnavailable { escalation_id: _, cause: _ } => gunbc.auth.approval_request_submission.submission_entry_capability_key_unavailable
+  }
+}
+
+fn submission_recognise_entry(rest: String, entries: std.types.List<String>) -> std.optional.Optional<String> {
+  filter(xs: entries, predicate: fn(e) { rest == e || starts_with(s: rest, prefix: concat(e, ": ")) }).first()
+}
+
+fn submission_answer_entry(answer: String) -> std.optional.Optional<String> {
+  match gunbc.auth.approval_status_wire.kv_line_read(body: answer, key: gunbc.auth.approval_status_wire.reason_kv_key) {
+    gunbc.auth.approval_status_wire.KvLinePresent { value: v } =>
+      if starts_with(s: v, prefix: gunbc.auth.approval_status_wire.submission_reason_prefix) {
+        gunbc.auth.approval_request_submission.submission_recognise_entry(
+          rest: substring(s: v, start: gunbc.auth.approval_status_wire.submission_reason_prefix.length(), end: v.length()),
+          entries: submission_unpolled_entries,
+        )
+      } else {
+        std.optional.Absent {}
+      }
+    gunbc.auth.approval_status_wire.KvLineAbsent => std.optional.Absent {}
+    gunbc.auth.approval_status_wire.KvLineDuplicated { key: _ } => std.optional.Absent {}
+  }
 }
 
 fn submission_outcome_reason(o: SubmissionOutcome) -> String {
+  let entry = gunbc.auth.approval_request_submission.submission_outcome_entry(o: o)
   match o {
-    SubmissionFiledAndNotified { escalation_id: e, devices: n } => join(["filed ", e as String, " and notified; ", gunbc.auth.approval_apns_publish.device_notification_sentence(n: n)], "")
-    SubmissionFiledNotNotified { escalation_id: e, devices: n } => join(["filed ", e as String, " but no device accepted the notification (a re-submission re-notifies the same request; the app also lists pending requests when opened): ", gunbc.auth.approval_apns_publish.device_notification_sentence(n: n)], "")
-    SubmissionAlreadyFiled { escalation_id: e } => join(["escalation ", e as String, " is already filed"], "")
-    SubmissionStoreRefused { detail: d } => join(["approval store refused the filing: ", d as String], "")
+    SubmissionFiledAndNotified { escalation_id: e, devices: n } => join([entry, ": ", e as String, "; ", gunbc.auth.approval_apns_publish.device_notification_sentence(n: n)], "")
+    SubmissionFiledNotNotified { escalation_id: e, devices: n } => join([entry, ": ", e as String, " (a re-submission re-notifies the same request; the app also lists pending requests when opened): ", gunbc.auth.approval_apns_publish.device_notification_sentence(n: n)], "")
+    SubmissionAlreadyFiled { escalation_id: e } => join([entry, ": ", e as String], "")
+    SubmissionStoreRefused { detail: d } => join([entry, ": ", d as String], "")
     SubmissionRefused { refusal: v } => match v {
-      SubmissionUnreadable { detail: d } => join(["submission unreadable: ", d as String], "")
-      SubmissionKeyUnavailable { cause: _ } => "the submission key is unavailable on this host"
-      SubmissionNotEnrolled { detail: d } => join(["requester not enrolled: ", d], "")
-      SubmissionAuthorityRefused { requester: r, authority: a } => join(["authority ", a as String, " is not permitted for ", r as String], "")
+      SubmissionUnreadable { detail: d } => join([entry, ": ", d as String], "")
+      SubmissionKeyUnavailable { cause: _ } => entry
+      SubmissionNotEnrolled { detail: d } => join([entry, ": ", d], "")
+      SubmissionAuthorityRefused { requester: r, authority: a } => join([entry, ": ", a as String, " for ", r as String], "")
     }
-    SubmissionFiledCapabilityKeyUnavailable { escalation_id: e, cause: _ } => join(["filed ", e as String, " but the capability key is unavailable on this host, so the phone could read the request and could not decide it; resubmit the same bytes once it is"], "")
+    SubmissionFiledCapabilityKeyUnavailable { escalation_id: e, cause: _ } => join([entry, ": ", e as String, "; the phone can read the request but cannot decide it yet"], "")
   }
 }
 

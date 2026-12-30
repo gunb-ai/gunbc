@@ -1,0 +1,241 @@
+module test.claim.roadmap.roadmap_history_missing_parent_witness
+
+fn author() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  test.claim.roadmap.roadmap_event_log_witness.human_principal()
+}
+
+fn step_of(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, note: String, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_event_log_witness.demo_identity(),
+    author: test.claim.roadmap.roadmap_history_missing_parent_witness.author(),
+    parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: note as std.types.NonEmptyStr },
+    recorded_at: at,
+  })
+}
+
+fn whole_history() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let first = test.claim.roadmap.roadmap_event_log_witness.self_claim(parent: none, author: test.claim.roadmap.roadmap_history_missing_parent_witness.author(), at: "t1")
+  let second = test.claim.roadmap.roadmap_history_missing_parent_witness.step_of(parent: std.optional.Present { value: first.id }, note: "one", at: "t2")
+  let third = test.claim.roadmap.roadmap_history_missing_parent_witness.step_of(parent: std.optional.Present { value: second.id }, note: "two", at: "t3")
+  [first, second, third]
+}
+
+fn cut_history() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> { test.claim.roadmap.roadmap_history_missing_parent_witness.whole_history().skip(n: 1) }
+
+fn other_line() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let first = test.claim.roadmap.roadmap_history_missing_parent_witness.step_of(parent: none, note: "other", at: "u1")
+  let second = test.claim.roadmap.roadmap_history_missing_parent_witness.step_of(parent: std.optional.Present { value: first.id }, note: "other two", at: "u2")
+  [first, second]
+}
+
+fn in_flight_item() -> gunbc.planning.piece.MintedIdentity { test.claim.roadmap.roadmap_leaf_in_flight_witness.item() }
+
+fn in_flight_whole() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let first = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_item(),
+    author: test.claim.roadmap.roadmap_history_missing_parent_witness.author(),
+    parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: test.claim.roadmap.roadmap_history_missing_parent_witness.author(), return_to: test.claim.roadmap.roadmap_history_missing_parent_witness.author(), grain: gunbc.roadmap.roadmap_model.Pathless },
+    recorded_at: "t1",
+  })
+  let second = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_item(),
+    author: test.claim.roadmap.roadmap_history_missing_parent_witness.author(),
+    parent: std.optional.Present { value: first.id },
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: "one" as std.types.NonEmptyStr },
+    recorded_at: "t2",
+  })
+  [first, second]
+}
+
+fn lines_of(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  map(envs, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e))
+}
+
+fn is_no_chain(read: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>?) -> Bool {
+  match read { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+fn is_one_chain_of(read: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>?, wanted: Int) -> Bool {
+  match read {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } => count(chain) == wanted
+  }
+}
+
+fn is_unordered(read: gunbc.roadmap.roadmap_event_log.LeafInFlightRead) -> Bool {
+  match read {
+    gunbc.roadmap.roadmap_event_log.InFlightRefused { cause: gunbc.roadmap.roadmap_event_log.InFlightHistoryUnordered {} } => true
+    _ => false
+  }
+}
+
+fn is_leaves(read: gunbc.roadmap.roadmap_event_log.LeafInFlightRead) -> Bool {
+  match read {
+    gunbc.roadmap.roadmap_event_log.InFlightLeaves { leaves: _, closed: _, pathless_claims: _, absorbed_claims: _ } => true
+    _ => false
+  }
+}
+
+fn names_id(ids: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventId>, wanted: String) -> Bool {
+  any(ids, id => (id as String) == wanted)
+}
+
+fn id_of(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  match envs.first() {
+    std.optional.Absent => ""
+    std.optional.Present { value: e } => e.id as String
+  }
+}
+
+test fn a_whole_history_of_one_item_is_one_causal_chain() -> Bool {
+  let whole = test.claim.roadmap.roadmap_history_missing_parent_witness.whole_history()
+  test.claim.roadmap.roadmap_history_missing_parent_witness.is_one_chain_of(read: gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: whole), wanted: count(whole))
+    && count(gunbc.roadmap.roadmap_event_log.roadmap_event_missing_parents(envs: whole)) == 0
+}
+
+test fn a_history_whose_oldest_event_names_a_parent_it_does_not_hold_is_no_chain() -> Bool {
+  let whole = test.claim.roadmap.roadmap_history_missing_parent_witness.whole_history()
+  let cut = test.claim.roadmap.roadmap_history_missing_parent_witness.cut_history()
+  let dropped = test.claim.roadmap.roadmap_history_missing_parent_witness.id_of(envs: whole)
+  let named = gunbc.roadmap.roadmap_event_log.roadmap_event_missing_parents(envs: cut)
+  count(whole) == 3
+    && count(cut) == 2
+    && count(named) == 1
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.names_id(ids: named, wanted: dropped)
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.is_no_chain(read: gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: cut))
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.is_one_chain_of(read: gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: whole), wanted: 3)
+}
+
+test fn two_parents_missing_from_what_was_read_are_both_answered_as_missing() -> Bool {
+  let first_line = test.claim.roadmap.roadmap_history_missing_parent_witness.whole_history()
+  let other = test.claim.roadmap.roadmap_history_missing_parent_witness.other_line()
+  let tails = concat(first_line.skip(n: 2), other.skip(n: 1))
+  let named = gunbc.roadmap.roadmap_event_log.roadmap_event_missing_parents(envs: tails)
+  count(tails) == 2
+    && count(named) == 2
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.names_id(ids: named, wanted: test.claim.roadmap.roadmap_history_missing_parent_witness.id_of(envs: first_line.skip(n: 1)))
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.names_id(ids: named, wanted: test.claim.roadmap.roadmap_history_missing_parent_witness.id_of(envs: other))
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.is_no_chain(read: gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: tails))
+}
+
+test fn a_cut_off_history_is_unreadable_in_a_pieces_state_and_the_whole_history_is_not() -> Bool {
+  let cut_state = gunbc.roadmap.piece_history.history(events: test.claim.roadmap.roadmap_history_missing_parent_witness.cut_history()).state
+  let whole_state = gunbc.roadmap.piece_history.history(events: test.claim.roadmap.roadmap_history_missing_parent_witness.whole_history()).state
+  cut_state == "unreadable" && whole_state == "started"
+}
+
+test fn a_cut_off_history_is_answered_as_unordered_by_both_in_flight_readings() -> Bool {
+  let whole = test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_whole()
+  let whole_lines = test.claim.roadmap.roadmap_history_missing_parent_witness.lines_of(envs: whole)
+  test.claim.roadmap.roadmap_history_missing_parent_witness.is_leaves(read: gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_from_envs(identity: test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_item(), envs: whole))
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.is_unordered(read: gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_from_envs(identity: test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_item(), envs: whole.skip(n: 1)))
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.is_leaves(read: gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_item(), lines: whole_lines))
+    && count(whole_lines) == 2
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.is_unordered(read: gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: test.claim.roadmap.roadmap_history_missing_parent_witness.in_flight_item(), lines: whole_lines.skip(n: 1)))
+}
+
+test fn a_cut_off_history_leaves_the_acceptance_rows_answering_nothing_readable() -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: test.claim.roadmap.roadmap_history_missing_parent_witness.whole_history()) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: test.claim.roadmap.roadmap_history_missing_parent_witness.cut_history()) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+  }
+}
+
+test fn a_cut_off_history_refuses_the_projection_row_as_not_a_single_causal_chain() -> Bool {
+  let node = gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure")
+  let item = test.claim.roadmap.roadmap_work_item_projection_witness.real_identity(node: "namespace-reference-derived-closure")
+  let who = test.claim.roadmap.roadmap_work_item_projection_witness.principal(email: "alice@example.invalid")
+  let first = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: item,
+    author: who,
+    parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: who, return_to: who, grain: gunbc.roadmap.roadmap_model.Pathless },
+    recorded_at: "2026-11-17T09:00:00Z",
+  })
+  let second = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: item,
+    author: who,
+    parent: std.optional.Present { value: first.id },
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: "one" as std.types.NonEmptyStr },
+    recorded_at: "2026-11-18T09:00:00Z",
+  })
+  let findings = match std.checked_arithmetic.checked_int_to_nat(n: 1) {
+    std.optional.Absent => 0
+    std.optional.Present { value: n } => n
+  }
+  let read_whole = gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+    node: node,
+    read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 }),
+    workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }),
+    findings_count: findings,
+    standings: test.claim.roadmap.roadmap_work_item_projection_witness.open_standings(),
+    envs: [first, second])
+  let read_cut = gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+    node: node,
+    read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 }),
+    workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }),
+    findings_count: findings,
+    standings: test.claim.roadmap.roadmap_work_item_projection_witness.open_standings(),
+    envs: [second])
+  match read_whole {
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: _, day_priors: _ } => match read_cut {
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal } => string_contains(
+        s: gunbc.roadmap.roadmap_work_item_projection.projection_refusal_reason(refusal: refusal),
+        pattern: "causal chain")
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: _, day_priors: _ } => false
+    }
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
+  }
+}
+
+fn planned_piece() -> gunbc.planning.piece.MintedIdentity {
+  gunbc.planning.piece.a_result_after_a_recorded_failure_is_that_attempts_answer.a_result_after_a_recorded_failure_is_that_attempts_answer.identity
+}
+
+fn planned_step(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_history_missing_parent_witness.planned_piece(),
+    author: test.claim.roadmap.roadmap_history_missing_parent_witness.author(),
+    parent: parent,
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a step of a planned piece" as std.types.NonEmptyStr },
+    recorded_at: at,
+  })
+}
+
+fn planned_whole() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let first = test.claim.roadmap.roadmap_history_missing_parent_witness.planned_step(parent: none, at: "t1")
+  let second = test.claim.roadmap.roadmap_history_missing_parent_witness.planned_step(parent: std.optional.Present { value: first.id }, at: "t2")
+  [first, second]
+}
+
+fn snapshot_answer(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, main: String) -> String {
+  match gunbc.roadmap.piece_snapshot.snapshot_of(
+    main: main,
+    head: "fedcba9876543210fedcba9876543210fedcba98",
+    events: events,
+    pulls: []) {
+    gunbc.roadmap.piece_snapshot.Loaded { snapshot: _ } => "loaded"
+    gunbc.roadmap.piece_snapshot.Unavailable { reason } => reason
+  }
+}
+
+fn snapshot_holds_a_document(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_answer(events: events, main: "0123456789abcdef0123456789abcdef01234567") == "loaded"
+}
+
+test fn a_cut_off_history_of_a_planned_piece_leaves_the_snapshot_reading_no_document() -> Bool {
+  let planned = test.claim.roadmap.roadmap_history_missing_parent_witness.planned_whole()
+  !test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_holds_a_document(events: planned.skip(n: 1))
+    && test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_holds_a_document(events: planned)
+}
+
+test fn an_unreadable_snapshot_names_the_broken_piece_and_every_other_fault() -> Bool {
+  let cut = test.claim.roadmap.roadmap_history_missing_parent_witness.planned_whole().skip(n: 1)
+  let named = concat("unreadable history of ", gunbc.planning.piece.a_result_after_a_recorded_failure_is_that_attempts_answer.a_result_after_a_recorded_failure_is_that_attempts_answer.id as String)
+  test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_answer(events: cut, main: "") == concat(named, "; invalid main commit")
+}

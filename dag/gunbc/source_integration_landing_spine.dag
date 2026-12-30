@@ -490,7 +490,7 @@ fn landing_alternative_for_choice(
     gunbc.native_scm_interaction_contract.NativeScmAdditionalContinuationOption { index } =>
       match std.algebra.list_at_optional(
         xs: options.additional_options,
-        index: index,
+        index: std.integer.nat_to_int(n: index),
       ) {
         std.optional.Present { value: option } => std.optional.Present { value: option.alternative }
         std.optional.Absent => std.optional.Absent {}
@@ -973,6 +973,53 @@ fn landing_projection_status_fold<R>(
   }
 }
 
+fn landing_ready_evidence_agrees_except_admission_functions(
+  left: gunbc.source_integration_landing_spine.LandingReadyEvidenceReceipt,
+  right: gunbc.source_integration_landing_spine.LandingReadyEvidenceReceipt,
+) -> Bool {
+  left.proposal == right.proposal
+    && left.policy == right.policy
+    && left.readiness.policy.first_required == right.readiness.policy.first_required
+    && left.readiness.policy.remaining_required == right.readiness.policy.remaining_required
+    && left.readiness.first_required == right.readiness.first_required
+    && left.readiness.remaining_required == right.readiness.remaining_required
+    && left.readiness.submitted_links == right.readiness.submitted_links
+}
+
+fn landing_closed_spaces_agree_except_admission_functions(
+  left: gunbc.source_integration_landing_spine.LandingClosedResultSpaceReceipt,
+  right: gunbc.source_integration_landing_spine.LandingClosedResultSpaceReceipt,
+) -> Bool {
+  gunbc.source_integration_landing_spine.landing_ready_evidence_agrees_except_admission_functions(
+    left: left.subject.ready_evidence,
+    right: right.subject.ready_evidence,
+  )
+    && left.subject.admission_contract == right.subject.admission_contract
+    && left.subject.read_back_authority == right.subject.read_back_authority
+    && left.subject.equivalence == right.subject.equivalence
+    && left.subject.candidates == right.subject.candidates
+    && left.closure == right.closure
+}
+
+fn landing_transitions_agree_except_admission_functions(
+  left: gunbc.source_integration_landing_spine.LandingTransitionReceipt,
+  right: gunbc.source_integration_landing_spine.LandingTransitionReceipt,
+) -> Bool {
+  left.identity == right.identity
+    && left.resulting_state == right.resulting_state
+    && left.transition_authority == right.transition_authority
+    && left.admitted.admission.authority == right.admitted.admission.authority
+    && std.content_hash.content_hash_equal(
+      left: left.admitted.admission.receipt,
+      right: right.admitted.admission.receipt,
+    )
+    && left.admitted.admission.semantic.unique == right.admitted.admission.semantic.unique
+    && gunbc.source_integration_landing_spine.landing_closed_spaces_agree_except_admission_functions(
+      left: left.admitted.admission.semantic.closed_space,
+      right: right.admitted.admission.semantic.closed_space,
+    )
+}
+
 fn landing_projection_status_matches(
   status: LandingProjectionStatus,
   transition: LandingTransitionReceipt,
@@ -981,13 +1028,13 @@ fn landing_projection_status_matches(
     status: status,
     fold: LandingProjectionStatusFold {
       projected: fn(receipt) {
-        receipt.transition == transition
+        gunbc.source_integration_landing_spine.landing_transitions_agree_except_admission_functions(left: receipt.transition, right: transition)
       },
       pending: fn(projected, _, _, _) {
-        projected == transition
+        gunbc.source_integration_landing_spine.landing_transitions_agree_except_admission_functions(left: projected, right: transition)
       },
       failed: fn(projected, _, _, _) {
-        projected == transition
+        gunbc.source_integration_landing_spine.landing_transitions_agree_except_admission_functions(left: projected, right: transition)
       },
     },
   )

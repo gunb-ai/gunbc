@@ -1,0 +1,348 @@
+module gunbc.bmc.supermicro_lan_mode_control
+
+
+type LanCommandObservation {
+  manufacturer_id: Int
+  product_id: Int
+  firmware: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFirmwareRevision
+  form: extdeps.bmc.supermicro_lan_mode.SupermicroLanCommandForm
+  verified_writes: std.types.List<extdeps.bmc.supermicro_lan_mode.SupermicroLanMode>
+  grounds: std.types.NonEmptyStr
+}
+
+data lan_command_observations: std.types.List<LanCommandObservation> = [
+  LanCommandObservation {
+    manufacturer_id: 10876,
+    product_id: 6659,
+    firmware: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFirmwareRevision { major: 1, minor: 52 },
+    form: extdeps.bmc.supermicro_lan_mode.AtenLanCommand,
+    verified_writes: [],
+    grounds: "john, ken and dan (H11SSL) each answered the read with 02 on 2026-12-28; no write that changes the mode has been read back on this firmware",
+  },
+  LanCommandObservation {
+    manufacturer_id: 47488,
+    product_id: 48145,
+    firmware: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFirmwareRevision { major: 3, minor: 16 },
+    form: extdeps.bmc.supermicro_lan_mode.AtenLanCommand,
+    verified_writes: [extdeps.bmc.supermicro_lan_mode.LanDedicated, extdeps.bmc.supermicro_lan_mode.LanOnboard, extdeps.bmc.supermicro_lan_mode.LanFailover],
+    grounds: "lionel (H8DG6-F) was written 02, 01, 00 and 01 on 2026-12-28 from 02:55 to 02:57; each read back, and bobo lost the controller only in 00, whose jack was empty, and saw its own MAC again in 01",
+  },
+]
+
+type LanModeReading
+  = LanModeRead { command: LanCommandObservation, mode: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, bmc_address: extdeps.network.ipv4.Ipv4Address, bmc_mac: extdeps.network.mac.Eui48Address }
+  | LanModeUnread { cause: std.types.NonEmptyStr }
+
+type LegReply
+  = LegExited { code: Int, stdout: String, stderr: String }
+  | LegUnanswered { cause: std.types.NonEmptyStr }
+
+type ControllerReach
+  = ControllerReached
+  | ControllerUnreached { cause: std.types.NonEmptyStr }
+  | ReachUnobservable { cause: std.types.NonEmptyStr }
+
+type ObserverPath
+  = ObserverPathFound { device: String, gateway: String }
+  | ObserverPathRefused { cause: std.types.NonEmptyStr }
+
+type RestoreStanding
+  = NoRestorePending
+  | RestorePending
+  | RestoreUnread { cause: std.types.NonEmptyStr }
+
+fn lan_command_of(mc_info: String) -> LanCommandObservation? {
+  let f = extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_fields_of(stdout: mc_info)
+  match f.manufacturer_id {
+    std.optional.Absent => none
+    std.optional.Present { value: m } => match f.product_id {
+      std.optional.Absent => none
+      std.optional.Present { value: p } => match f.firmware {
+        std.optional.Absent => none
+        std.optional.Present { value: v } => first(filter(lan_command_observations, o => o.manufacturer_id == m && o.product_id == p && o.firmware.major == v.major && o.firmware.minor == v.minor))
+      }
+    }
+  }
+}
+
+fn lan_mode_reading(mc_info: String, mode_reply: String, lan_print: String) -> LanModeReading {
+  match lan_command_of(mc_info: mc_info) {
+    std.optional.Absent => LanModeUnread { cause: "this controller's manufacturer, product and firmware have no observed LAN command" }
+    std.optional.Present { value: command } => match extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_answer(stdout: mode_reply) {
+      std.optional.Absent => LanModeUnread { cause: concat("the LAN mode reply is not one known mode byte: ", std.algebra.trim(s: mode_reply)) as std.types.NonEmptyStr }
+      std.optional.Present { value: mode } => match extdeps.network.mac.parse_mac_address_any_case(text: lan_print_value(lan_print: lan_print, label: "MAC Address")) {
+        extdeps.network.mac.MacParseFailed { error: _ } => LanModeUnread { cause: "lan print names no controller MAC" }
+        extdeps.network.mac.MacParsed { address: mac } => match extdeps.network.ipv4.parse_ipv4_address(text: lan_print_value(lan_print: lan_print, label: "IP Address")) {
+          extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => LanModeUnread { cause: "lan print names no controller address" }
+          extdeps.network.ipv4.Ipv4Parsed { address: a } => LanModeRead { command: command, mode: mode, bmc_address: a, bmc_mac: mac }
+        }
+      }
+    }
+  }
+}
+
+fn lan_print_value(lan_print: String, label: String) -> String {
+  match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: lan_print, label: label) {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => v
+  }
+}
+
+fn controller_has_no_address(address: extdeps.network.ipv4.Ipv4Address) -> Bool {
+  extdeps.network.ipv4.render_ipv4_address(addr: address) as String == "0.0.0.0"
+}
+
+fn leg_succeeded(leg: LegReply) -> Bool {
+  match leg {
+    LegExited { code: c, stdout: _, stderr: _ } => c == 0
+    LegUnanswered { cause: _ } => false
+  }
+}
+
+fn leg_records(leg: LegReply) -> std.types.List<std.types.List<String>> {
+  match leg {
+    LegUnanswered { cause: _ } => []
+    LegExited { code: c, stdout: out, stderr: _ } => if c == 0 { extdeps.iproute2.ip_show.ip_oneline_records(stdout: out) } else { [] }
+  }
+}
+
+fn on_link_device(route: LegReply) -> String? {
+  match first(leg_records(leg: route)) {
+    std.optional.Absent => none
+    std.optional.Present { value: words } => if extdeps.iproute2.ip_show.ip_word_after(words: words, keyword: "via") == none { extdeps.iproute2.ip_show.ip_word_after(words: words, keyword: "dev") } else { none }
+  }
+}
+
+fn default_routes(defaults: LegReply) -> std.types.List<extdeps.iproute2.ip_show.IpDefaultRoute4Record> {
+  flat_map(leg_records(leg: defaults), words => match extdeps.iproute2.ip_show.ip_default_route4_record(words: words) {
+    std.optional.Absent => []
+    std.optional.Present { value: r } => [r]
+  })
+}
+
+fn observer_path_on(routes: std.types.List<extdeps.iproute2.ip_show.IpDefaultRoute4Record>) -> ObserverPath {
+  match first(routes) {
+    std.optional.Absent => ObserverPathRefused { cause: "the observer has no gateway to check on the interface that faces the controller" }
+    std.optional.Present { value: r } => ObserverPathFound { device: r.device as String, gateway: r.gateway }
+  }
+}
+
+fn observer_path(address: extdeps.network.ipv4.Ipv4Address, observe: fn(std.types.List<String>) -> LegReply) -> ObserverPath {
+  let routes = default_routes(defaults: observe(["ip"] + extdeps.iproute2.ip_show.ip_show_ipv4_default_route_args))
+  if controller_has_no_address(address: address) { observer_path_on(routes: routes) }
+  else {
+    match on_link_device(route: observe(["ip"] + extdeps.iproute2.ip_show.ip_show_ipv4_route_get_args(address: extdeps.network.ipv4.render_ipv4_address(addr: address) as String))) {
+      std.optional.Absent => ObserverPathRefused { cause: "the observer does not share the controller's network segment" }
+      std.optional.Present { value: device } => observer_path_on(routes: filter(routes, r => (r.device as String) == device))
+    }
+  }
+}
+
+fn ping_reading(leg: LegReply) -> extdeps.iputils.ping.PingOnceResult {
+  match leg {
+    LegUnanswered { cause: _ } => extdeps.iputils.ping.PingUnanswerable
+    LegExited { code: c, stdout: out, stderr: err } => extdeps.iputils.ping.ping_once_result(exit_code: c, stdout: out, stderr: err)
+  }
+}
+
+fn controller_reach(reading: LanModeReading, observe: fn(std.types.List<String>) -> LegReply) -> ControllerReach {
+  match reading {
+    LanModeUnread { cause: c } => ReachUnobservable { cause: c }
+    LanModeRead { command: _, mode: _, bmc_address: address, bmc_mac: own } => match observer_path(address: address, observe: observe) {
+      ObserverPathRefused { cause: c } => ReachUnobservable { cause: c }
+      ObserverPathFound { device: device, gateway: gateway } => {
+        let a = extdeps.network.ipv4.render_ipv4_address(addr: address) as String
+        if ping_reading(leg: observe(extdeps.iputils.ping.ping_once_argv(address: gateway, device: device))) != extdeps.iputils.ping.PingReplied { ReachUnobservable { cause: "the observer does not reach its own gateway" } }
+        else if controller_has_no_address(address: address) { ControllerUnreached { cause: "the controller holds no address" } }
+        else if !leg_succeeded(leg: observe(extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_flush_command(address: a, device: device)))) { ReachUnobservable { cause: "the observer's neighbour entry could not be cleared" } }
+        else {
+          match ping_reading(leg: observe(extdeps.iputils.ping.ping_once_argv(address: a, device: device))) {
+            extdeps.iputils.ping.PingUnanswerable => ReachUnobservable { cause: "ping gave no reading on the observer" }
+            extdeps.iputils.ping.PingReplied => controller_neighbour(own: own, replied: true, neighbours: observe(extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_show_command(address: a, device: device))))
+            extdeps.iputils.ping.PingSilent => controller_neighbour(own: own, replied: false, neighbours: observe(extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_show_command(address: a, device: device))))
+          }
+        }
+      }
+    }
+  }
+}
+
+fn controller_neighbour(own: extdeps.network.mac.Eui48Address, replied: Bool, neighbours: LegReply) -> ControllerReach {
+  if !leg_succeeded(leg: neighbours) { ReachUnobservable { cause: "the observer's neighbour table could not be read" } }
+  else {
+    let macs = flat_map(flat_map(leg_records(leg: neighbours), r => r), w => match extdeps.network.mac.parse_mac_address_any_case(text: w) {
+      extdeps.network.mac.MacParsed { address: m } => [m]
+      extdeps.network.mac.MacParseFailed { error: _ } => []
+    })
+    if !replied {
+      if length(macs) == 0 { ControllerUnreached { cause: "the controller did not answer the observer" } }
+      else { ReachUnobservable { cause: "a MAC answers at the controller's address, but ping does not" } }
+    }
+    else if length(macs) != 1 { ReachUnobservable { cause: "the observer's neighbour table does not name one MAC for the controller" } }
+    else if all(macs, m => extdeps.network.mac.mac_addresses_are_equal(left: own, right: m)) { ControllerReached }
+    else { ReachUnobservable { cause: "another MAC answers at the controller's address" } }
+  }
+}
+
+fn controller_is_reached(reach: ControllerReach) -> Bool {
+  match reach {
+    ControllerReached => true
+    ControllerUnreached { cause: _ } => false
+    ReachUnobservable { cause: _ } => false
+  }
+}
+
+fn restore_standing(units: LegReply) -> RestoreStanding {
+  match units {
+    LegUnanswered { cause: c } => RestoreUnread { cause: c }
+    LegExited { code: code, stdout: out, stderr: _ } => {
+      let key = concat(extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ActiveState) as String, "=")
+      let states = flat_map(filter(split(s: out, delimiter: "\n"), l => starts_with(s: l, prefix: key)), l => match extdeps.systemd.parse_systemd_unit_active_state(raw: replace(s: l, from: key, to: "")) {
+        std.optional.Absent => []
+        std.optional.Present { value: a } => [a]
+      })
+      if code != 0 || length(states) != 2 { RestoreUnread { cause: "the host did not report the restore timer and its service" } }
+      else if all(states, a => a == extdeps.systemd.Inactive || a == extdeps.systemd.Failed) { NoRestorePending }
+      else { RestorePending }
+    }
+  }
+}
+
+fn restore_refusal(standing: RestoreStanding) -> std.types.NonEmptyStr? {
+  match standing {
+    NoRestorePending => none
+    RestorePending => std.optional.Present { value: "a timed restore from another attempt is still pending on the host; retry after it has run" }
+    RestoreUnread { cause: c } => std.optional.Present { value: c }
+  }
+}
+
+type LanSwitchPolicy = SwitchWhileReached | RecoverUnreached
+
+type LanModeSwitch {
+  from: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode
+  apply: std.types.List<String>
+  restore: std.types.List<String>
+}
+
+fn verified_write(command: LanCommandObservation, mode: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode) -> std.types.List<String>? {
+  if any(command.verified_writes, w => w == mode) { extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_set_argv(form: command.form, mode: mode) } else { none }
+}
+
+fn lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, reading: LanModeReading, reach: ControllerReach, restore: RestoreStanding, policy: LanSwitchPolicy) -> std.upsert_decision.UpsertDecision<LanModeSwitch> {
+  match restore_refusal(standing: restore) {
+    std.optional.Present { value: why } => std.upsert_decision.Refuse { reason: why }
+    std.optional.Absent => match reading {
+      LanModeUnread { cause: c } => std.upsert_decision.Refuse { reason: c }
+      LanModeRead { command: command, mode: mode, bmc_address: _, bmc_mac: _ } => match reach {
+        ReachUnobservable { cause: c } => std.upsert_decision.Refuse { reason: c }
+        ControllerReached =>
+          if mode == desired { std.upsert_decision.Noop }
+          else if policy == RecoverUnreached { std.upsert_decision.Refuse { reason: "the observer already reaches the controller, so there is nothing to recover; ask for a switch" } }
+          else { lan_mode_switch_plan(command: command, from: mode, to: desired) }
+        ControllerUnreached { cause: _ } =>
+          if mode == desired { std.upsert_decision.Refuse { reason: "the controller already holds this mode and the observer does not reach it; recover it into another mode" } }
+          else if policy == RecoverUnreached { lan_mode_switch_plan(command: command, from: mode, to: desired) }
+          else { std.upsert_decision.Refuse { reason: "the observer does not reach the controller before the switch; ask for recovery to switch it anyway" } }
+      }
+    }
+  }
+}
+
+fn lan_mode_switch_plan(command: LanCommandObservation, from: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, to: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode) -> std.upsert_decision.UpsertDecision<LanModeSwitch> {
+  match verified_write(command: command, mode: to) {
+    std.optional.Absent => std.upsert_decision.Refuse { reason: "writing this mode has not been verified on this controller firmware" }
+    std.optional.Present { value: apply } => match verified_write(command: command, mode: from) {
+      std.optional.Absent => std.upsert_decision.Refuse { reason: "restoring the current mode has not been verified on this controller firmware" }
+      std.optional.Present { value: restore } => std.upsert_decision.Apply { plan: LanModeSwitch { from: from, apply: apply, restore: restore } }
+    }
+  }
+}
+
+fn lan_mode_holds(desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, after: LanModeReading, reach: ControllerReach) -> Bool {
+  match after {
+    LanModeUnread { cause: _ } => false
+    LanModeRead { command: _, mode: m, bmc_address: _, bmc_mac: _ } => m == desired && controller_is_reached(reach: reach)
+  }
+}
+
+type LanModeOutcome
+  = LanModeAlreadyHeld
+  | LanModeRefused { reason: std.types.NonEmptyStr }
+  | LanModeSwitched { from: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, to: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode }
+  | LanModeRestored { to: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode }
+  | LanModeRestoreUnconfirmed { to: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode }
+
+type LanSettleStage = BeforeRestoreCancelled | AfterRestoreCancelled | AfterRestoreWritten | HeldFromTheStart
+
+type LanModePorts {
+  arm: fn(std.types.List<String>) -> Bool
+  write: fn(std.types.List<String>) -> Bool
+  settles: fn(LanSettleStage, extdeps.bmc.supermicro_lan_mode.SupermicroLanMode) -> Bool
+  cancel: fn() -> Bool
+  restore: fn() -> RestoreStanding
+}
+
+fn switch_lan_mode_over(desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, decision: std.upsert_decision.UpsertDecision<LanModeSwitch>, ports: LanModePorts) -> LanModeOutcome {
+  let settles = ports.settles
+  match decision {
+    std.upsert_decision.Refuse { reason: r } => LanModeRefused { reason: r }
+    std.upsert_decision.Noop => {
+      let restore = ports.restore
+      if !settles(HeldFromTheStart, desired) { LanModeRefused { reason: "the controller did not stay in this mode and reached" } }
+      else {
+        match restore_refusal(standing: restore()) {
+          std.optional.Present { value: why } => LanModeRefused { reason: why }
+          std.optional.Absent => LanModeAlreadyHeld
+        }
+      }
+    }
+    std.upsert_decision.Apply { plan: p } => {
+      let arm = ports.arm
+      let write = ports.write
+      let cancel = ports.cancel
+      if !arm(p.restore) { LanModeRefused { reason: "the timed restore could not be armed on the host, so nothing was switched" } }
+      else if write(p.apply) && settles(BeforeRestoreCancelled, desired) && cancel() && settles(AfterRestoreCancelled, desired) { LanModeSwitched { from: p.from, to: desired } }
+      else if write(p.restore) && settles(AfterRestoreWritten, p.from) && cancel() { LanModeRestored { to: p.from } }
+      else { LanModeRestoreUnconfirmed { to: p.from } }
+    }
+  }
+}
+
+fn lan_mode_reading_text(reading: LanModeReading, restore: RestoreStanding) -> String {
+  match reading {
+    LanModeUnread { cause: c } => concat("unread: ", c as String)
+    LanModeRead { command: _, mode: m, bmc_address: a, bmc_mac: mac } => join([
+      "mode ", extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_name(mode: m),
+      ", address ", extdeps.network.ipv4.render_ipv4_address(addr: a) as String,
+      ", MAC ", extdeps.network.mac.render_mac_address(addr: mac) as String,
+      match restore { NoRestorePending => ""  RestorePending => ", timed restore pending"  RestoreUnread { cause: c } => concat(", timed restore unread: ", c as String) },
+    ], "")
+  }
+}
+
+fn lan_mode_was_read(reading: LanModeReading) -> Bool {
+  match reading {
+    LanModeRead { command: _, mode: _, bmc_address: _, bmc_mac: _ } => true
+    LanModeUnread { cause: _ } => false
+  }
+}
+
+fn lan_mode_outcome_text(o: LanModeOutcome) -> String {
+  match o {
+    LanModeAlreadyHeld => "already in the requested mode, and the observer reaches the controller at its own MAC"
+    LanModeRefused { reason: r } => concat("refused: ", r as String)
+    LanModeSwitched { from: f, to: t } => join(["switched from ", extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_name(mode: f), " to ", extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_name(mode: t), ", and the observer reaches the controller at its own MAC"], "")
+    LanModeRestored { to: t } => join(["the switch did not hold; ", extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_name(mode: t), " was restored and the observer reaches the controller at its own MAC"], "")
+    LanModeRestoreUnconfirmed { to: t } => join(["the switch did not hold, and restoring ", extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_name(mode: t), " is unconfirmed"], "")
+  }
+}
+
+fn lan_mode_outcome_settled(o: LanModeOutcome) -> Bool {
+  match o {
+    LanModeAlreadyHeld => true
+    LanModeSwitched { from: _, to: _ } => true
+    LanModeRefused { reason: _ } => false
+    LanModeRestored { to: _ } => false
+    LanModeRestoreUnconfirmed { to: _ } => false
+  }
+}

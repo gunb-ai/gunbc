@@ -218,8 +218,11 @@ fn runner_host_wide_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -
   let job = spec.job_user
   gunbc.executor_privileged_operation.executor_privileged_plan_with_rows(
     plan: gunbc.executor_privileged_operation.executor_privileged_plan_merge(
-      a: unit_hold_store_plan(spec: spec),
-      b: install_media_store_plan(spec: spec),
+      a: gunbc.executor_privileged_operation.executor_privileged_plan_merge(
+        a: unit_hold_store_plan(spec: spec),
+        b: install_media_store_plan(spec: spec),
+      ),
+      b: network_install_store_plan(spec: spec),
     ),
     rows: [
       gunbc.executor_privileged_operation.EnsureOwnedDirectory {
@@ -247,7 +250,7 @@ fn runner_host_wide_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -
 }
 
 fn runner_host_declared_directory_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
-  unit_hold_store_targets(spec: spec) + install_media_store_targets(spec: spec) + printer_state_store_targets(spec: spec)
+  unit_hold_store_targets(spec: spec) + install_media_store_targets(spec: spec) + printer_state_store_targets(spec: spec) + network_install_store_targets(spec: spec)
 }
 
 fn runner_host_provisioning_plan_refusals(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.OwnedDirectoryPlanRefusal> {
@@ -280,6 +283,23 @@ fn unit_hold_store_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec)
 
 fn unit_hold_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
   gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: unit_hold_store_targets(spec: spec))
+}
+
+fn network_install_store_edge_admits(host: product.host_identity.HostIdentity) -> Bool {
+  (host as String) == (gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as String)
+}
+
+fn network_install_store_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  if network_install_store_edge_admits(host: spec.host) {
+    let owner = extdeps.posix.identity.PosixOwnerNames { user: spec.job_user, group: spec.job_user }
+    [gunbc.host.network_install_store.network_install_store_directory(tree: gunbc.host_state_root.host_state_tree(), owner: owner)]
+  } else {
+    []
+  }
+}
+
+fn network_install_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
+  gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: network_install_store_targets(spec: spec))
 }
 
 fn workspace_host_launch_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {

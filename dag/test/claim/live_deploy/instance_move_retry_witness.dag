@@ -166,16 +166,16 @@ test fn the_worker_report_carries_the_observation_of_its_own_attempt() -> Bool {
 
 test fn a_move_to_the_verified_current_release_changes_nothing() -> Bool {
   let touched = fn() { std.process.ExitFailure { code: 99, reason: "an effect step ran" } }
-  gunbc.live_deploy.instance_release_move.instance_move_route(verified: true, paused: []) == gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent
+  gunbc.live_deploy.instance_release_move.instance_move_route(verified: true, confirmed: true, paused: []) == gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent
     && gunbc.live_deploy.instance_release_move.instance_move_routed(route: gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent, converge_step: touched, full_step: touched) == std.process.ExitSuccess
 }
 
 test fn a_verified_release_with_paused_triggers_converges_forward_and_an_unverified_one_moves_in_full() -> Bool {
   let converge = fn() { std.process.ExitFailure { code: 97, reason: "converged forward" } }
   let full = fn() { std.process.ExitFailure { code: 96, reason: "moved in full" } }
-  gunbc.live_deploy.instance_release_move.instance_move_route(verified: true, paused: ["t-exit.path"]) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: ["t-exit.path"] })
-    && gunbc.live_deploy.instance_release_move.instance_move_route(verified: false, paused: []) == gunbc.live_deploy.instance_release_move.MoveFull
-    && gunbc.live_deploy.instance_release_move.instance_move_route(verified: false, paused: ["t-exit.path"]) == gunbc.live_deploy.instance_release_move.MoveFull
+  gunbc.live_deploy.instance_release_move.instance_move_route(verified: true, confirmed: true, paused: ["t-exit.path"]) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: ["t-exit.path"] })
+    && gunbc.live_deploy.instance_release_move.instance_move_route(verified: false, confirmed: true, paused: []) == gunbc.live_deploy.instance_release_move.MoveFull
+    && gunbc.live_deploy.instance_release_move.instance_move_route(verified: false, confirmed: true, paused: ["t-exit.path"]) == gunbc.live_deploy.instance_release_move.MoveFull
     && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_routed(route: gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: ["t-exit.path"] }, converge_step: converge, full_step: full)) == 97
     && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_routed(route: gunbc.live_deploy.instance_release_move.MoveFull, converge_step: converge, full_step: full)) == 96
 }
@@ -228,4 +228,17 @@ test fn a_new_path_or_timer_unit_in_the_emitted_legs_is_a_trigger_by_constructio
     gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "enable-again", action: gunbc.live_deploy.apply_legs.Enable, unit: "gunbc-x-new-work.timer"),
   ]
   gunbc.live_deploy.instance_release_move.instance_move_trigger_units_of(legs: legs) == ["gunbc-x-new-work.timer", "gunbc-x-watch.path"]
+}
+
+test fn a_move_whose_confirmation_never_finished_is_confirmed_again() -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_route(verified: true, confirmed: false, paused: []) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: [] })
+    && gunbc.live_deploy.instance_release_move.instance_move_report_accepts(text: "service accepted; publication current") && !gunbc.live_deploy.instance_release_move.instance_move_report_accepts(text: "confirm refused: x")
+}
+
+test fn a_confirm_from_another_checkout_is_refused_before_any_change() -> Bool {
+  let here = test.claim.live_deploy.fleet_request_witness.candidate()
+  let read = gunbc.live_deploy.candidate.CandidateObserved { candidate: here }
+  gunbc.live_deploy.instance_release_move.instance_move_wrong_checkout(target: here.revision as String, reading: read) == std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_wrong_checkout(target: "cccccccccccccccccccccccccccccccccccccccc", reading: read) != std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_wrong_checkout(target: here.revision as String, reading: gunbc.live_deploy.candidate.CandidateUnobservable { cause: gunbc.live_deploy.candidate.CandidateRevisionEmpty }) != std.optional.Absent
 }

@@ -264,20 +264,20 @@ data operation_declaration_index: std.types.Map<v2.std.qualified_name.QualifiedN
   }
 )
 
-data host_seam_projection_index: std.types.Map<v2.std.qualified_name.QualifiedName, std.decl_ref.DeclarationRef> = std.algebra.fold_list(
+data host_seam_projection_index: std.types.Map<v2.std.qualified_name.QualifiedName, std.primitive_projection.PrimitiveProjection> = std.algebra.fold_list(
   xs: std.primitive_projection.primitive_projection_roster(),
   empty: std.algebra.empty_map(),
   cons: fn(m, row) {
     match row.fidelity {
-      std.primitive_projection.HostRealizedSeam => std.algebra.map_insert(m: m, key: operation_declaration_path(declaration: row.declaration), value: row.declaration)
+      std.primitive_projection.HostRealizedSeam => std.algebra.map_insert(m: m, key: v2.std.operation_declaration.operation_declaration_path(declaration: row.declaration), value: row)
       std.primitive_projection.ModeledProjection => m
       std.primitive_projection.DivergentProjection { divergence: _ } => m
     }
   }
 )
 
-fn operation_declaration_projected_host_seam_at(declaration: std.decl_ref.DeclarationRef) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
-  std.algebra.map_lookup(m: host_seam_projection_index, key: operation_declaration_path(declaration: declaration))
+fn operation_declaration_projected_host_seam_at(declaration: std.decl_ref.DeclarationRef) -> std.optional.Optional<std.primitive_projection.PrimitiveProjection> {
+  std.algebra.map_lookup(m: v2.std.operation_declaration.host_seam_projection_index, key: v2.std.operation_declaration.operation_declaration_path(declaration: declaration))
 }
 
 fn operation_declaration_rows_at(

@@ -69,7 +69,7 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
         demand_acquire::CustomRootDuplicate::Refuse,
         v1_compiler_compile::default_compile_pipeline_options(),
     )
-    .and_then(|(sources, result)| strict_graph_from_resolved_sources(&sources, &result))
+    .and_then(|(_, result)| strict_graph_from_resolved_sources(&result))
     .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     match v1_interpreter::evaluate_entry(&ctx, "compile_clean_unlisted_import_use_blocks", &[]) {
@@ -250,22 +250,6 @@ pub(crate) fn compile_clean_internal_error_histogram_name(message: &str) -> Stri
         }
     }
     truncate_histogram_label(message, 80)
-}
-
-pub(crate) fn compile_clean_diags_from_resolved_stages(
-    resolve_diags: &Rc<im::Vector<Rc<ErrorNode>>>,
-    norm_diags: &Rc<im::Vector<Rc<ErrorNode>>>,
-    typed: &Rc<v1_compiler_compile::ResolvedGraph>,
-) -> Rc<im::Vector<Rc<ErrorNode>>> {
-    let mut acc = im::Vector::new();
-    for d in resolve_diags.iter() {
-        acc.push_back(d.clone());
-    }
-    acc.extend(norm_diags.iter().cloned());
-    for d in typed.diagnostics.iter() {
-        acc.push_back(d.clone());
-    }
-    Rc::new(acc)
 }
 
 #[cfg(test)]
