@@ -10,6 +10,10 @@ data forged_product_literal_source: String = "module probe_ntr_forged_product_li
 
 data lawful_source_with_injected_defect: String = "module probe_ntr_lawful_injected\nfn sealed_records_admitted(s: std.native_test_realization.CompositionStanding) -> Bool {\n  match s {\n    std.native_test_realization.CompositionIndependenceUnadmitted => false\n    std.native_test_realization.CompositionIndependenceAdmitted { evidence: _ } => 0\n  }\n}\n"
 
+data lawful_baseline_source: String = "module probe_ntr_lawful_baseline\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn idle(s: Bool) -> Bool { s }\n"
+
+data arms_int_vs_declared_return_source: String = "module probe_ntr_arms_int_return\nfn admitted(s: std.native_test_realization.CompositionStanding) -> Bool {\n  match s {\n    std.native_test_realization.CompositionIndependenceUnadmitted => 0 - 1\n    std.native_test_realization.CompositionIndependenceAdmitted { evidence: _ } => 0\n  }\n}\nfn passes(p: std.native_test_realization.RealizationProductIdentity) -> std.native_test_realization.RealizationProductIdentity { p }\n"
+
 test fn ntr_RED_a_hand_written_independence_evidence_literal_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.native_test_realization_seal_witness.forged_evidence_literal_source)), "src/probe_ntr_forged_evidence_literal.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "CompositionIndependenceEvidence")])
 }
@@ -71,9 +75,16 @@ test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is
 }
 
 test fn ntr_comparator_sees_the_planted_type_mismatch_on_the_broken_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.native_test_realization_seal_witness.lawful_source_with_injected_defect)),
-    "src/probe_ntr_lawful_injected.rs",
-    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "match arms produce proven-disjoint types: Primitive(Bool) vs Primitive(Int)")]
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.native_test_realization_seal_witness.lawful_source_with_injected_defect)),
+      "src/probe_ntr_lawful_injected.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "match arms produce proven-disjoint types: Primitive(Bool) vs Primitive(Int)")]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.native_test_realization_seal_witness.arms_int_vs_declared_return_source)),
+      "src/probe_ntr_arms_int_return.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+    )
+  ])
 }
