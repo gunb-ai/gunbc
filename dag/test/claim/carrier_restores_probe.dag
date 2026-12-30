@@ -1,39 +1,75 @@
 module test.claim.carrier_restores_probe
 
-fn red_native_key_pair_collapse() -> Bool {
-  let primary = v2.test.claim.execution.emit_host_field_access_equals_eval.emit_field_eval_producer_program()
-  match primary {
-    v2.std.diagnostic.Accepted { value: p, diagnostics: _ } =>
-      std.emit_on_demand.emit_on_demand_key(
-        closure_digest: v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: p)),
-        emitter_identity: "v2.compiler.emit",
-        target_language: "rust",
-        grain: std.emit_on_demand.NativeArtifact
-      ) != std.emit_on_demand.emit_on_demand_key(
-        closure_digest: v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: p)),
-        emitter_identity: "v2.compiler.emit",
-        target_language: "rust",
-        grain: std.emit_on_demand.NativeArtifact
-      )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+fn door(tag: String, verdict: String) -> std.process.ProcessExit {
+  std.process.ExitFailure {
+    code: 42,
+    reason: v2.std.text.string_join(fields: ["DOOR", tag, verdict], separator: " ")
   }
 }
 
-fn red_rostered_callee_not_refused() -> Bool {
+fn key_of(program: v2.compiler.checked_program.CheckedProgram) -> std.content_hash.ContentHash {
+  std.emit_on_demand.emit_on_demand_key(
+    closure_digest: v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
+    emitter_identity: "v2.compiler.emit",
+    target_language: "rust",
+    grain: std.emit_on_demand.NativeArtifact
+  )
+}
+
+fn d_field_keys() -> std.process.ProcessExit {
+  let primary = v2.test.claim.execution.emit_host_field_access_equals_eval.emit_field_eval_producer_program()
+  let alt = v2.extdeps.languages.dag.dag_field_access_declared_inhabitants_root()
+  let alt_admitted = v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: alt)
+  match primary {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      door("primary", v2.std.text.string_join(fields: ["REJECTED ", v2.std.node.symbol_lexeme(sym: d.head.reason)], separator: " "))
+    v2.std.diagnostic.Accepted { value: p, diagnostics: _ } =>
+      match alt_admitted {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          door("alt", v2.std.text.string_join(fields: ["REJECTED ", v2.std.node.symbol_lexeme(sym: d.head.reason)], separator: " "))
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          if key_of(program: p) == key_of(program: a) {
+            door("keys", "EQUAL")
+          } else {
+            door("keys", "DIFFER")
+          }
+      }
+  }
+}
+
+fn d_unrostered() -> std.process.ProcessExit {
+  let callee = test.claim.host_seam_eval_realization.unrostered_callee()
   match test.claim.host_seam_eval_realization.dynamic_call(
-    callee: test.claim.host_seam_eval_realization.bytes_octets_callee(),
+    callee: callee,
     arrow: test.claim.host_seam_eval_realization.seam_arrow(
       param_type: test.claim.host_seam_eval_realization.bytes_carrier_type(),
       body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 97)
     ),
     args: [test.claim.host_seam_eval_realization.bytes_carrier_value(octets: [104])]
   ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      if d.head.at == v2.std.diagnostic.node_locus(node: callee) {
+        door(
+          "unrostered",
+          v2.std.text.string_join(
+            fields: ["REJECTED reason=", v2.std.node.symbol_lexeme(sym: d.head.reason), " AT_CALLEE"],
+            separator: " "
+          )
+        )
+      } else {
+        door(
+          "unrostered",
+          v2.std.text.string_join(
+            fields: ["REJECTED reason=", v2.std.node.symbol_lexeme(sym: d.head.reason), " NOT_AT_CALLEE"],
+            separator: " "
+          )
+        )
+      }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => door("unrostered", "ADMITTED")
   }
 }
 
-fn red_facts_digest_collapse() -> Bool {
+fn d_facts_digest() -> std.process.ProcessExit {
   let tree_a = v2.test.lens_common.infer_fixture.claim_inferred_tree(
     root: test.claim.host_seam_eval_realization.unrostered_callee(),
     facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
@@ -42,5 +78,17 @@ fn red_facts_digest_collapse() -> Bool {
       descent_symbol: ^probe_facts_descent_sym
     )
   )
-  v2.compiler.eval.inferred_tree_digest(tree: tree_a) != v2.compiler.eval.inferred_tree_digest(tree: tree_a)
+  let tree_b = v2.test.lens_common.infer_fixture.claim_inferred_tree(
+    root: test.claim.host_seam_eval_realization.unrostered_callee(),
+    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
+      type_symbol: ^probe_facts_sym_b,
+      algebra_symbol: ^probe_facts_algebra_sym,
+      descent_symbol: ^probe_facts_descent_sym
+    )
+  )
+  if v2.compiler.eval.inferred_tree_digest(tree: tree_a) != v2.compiler.eval.inferred_tree_digest(tree: tree_b) {
+    door("facts_digest", "DIFFERENT")
+  } else {
+    door("facts_digest", "SAME")
+  }
 }
