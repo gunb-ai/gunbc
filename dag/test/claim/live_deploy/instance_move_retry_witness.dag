@@ -136,7 +136,7 @@ test fn a_failure_after_the_restart_keeps_the_triggers_paused_and_names_them() -
   let ended = gunbc.live_deploy.instance_release_move.instance_move_switch_exit(move: move, run: run)
   run.end == (gunbc.live_deploy.instance_release_move.SwitchFailedAfterChange { step: gunbc.live_deploy.instance_release_move.SwitchActivate, why: "refused at activate" })
     && run.state.record == ["t-exit.path", "t-belt.timer"]
-    && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "these triggers are still paused: t-exit.path, t-belt.timer")
+    && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "these triggers stay recorded until a confirm finishes: t-exit.path, t-belt.timer")
     && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "LeaveRefused")
 }
 
@@ -222,6 +222,17 @@ test fn an_install_that_did_not_finish_is_never_confirmed_by_a_later_attempt() -
     && routed_to(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_b }, head: rev_a) == gunbc.live_deploy.instance_release_move.MoveFull && routed_to(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_a }, head: rev_a) == forward
     && gunbc.live_deploy.instance_release_move.instance_move_route_from(record: held_record(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_a }, units: []), head: rev_a, verification: gunbc.live_deploy.instance_release_move.MoveVerified, confirmed: true) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: [] })
     && gunbc.live_deploy.instance_release_move.instance_move_route_from(record: held_record(install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: []), head: rev_a, verification: gunbc.live_deploy.instance_release_move.MoveVerified, confirmed: true) == gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent
+}
+
+test fn an_unsettled_confirm_is_refused_before_an_approval_is_filed() -> Bool {
+  let move = move_from(current: rev_a)
+  let other = if (move.target.head as String) == rev_a { rev_b } else { rev_a }
+  let said = fn(install) { exit_reason(e: gunbc.live_deploy.instance_release_move.instance_move_filed(
+    legs: gunbc.live_deploy.instance_release_move.instance_move_approved_legs_over(move: move, action: "confirm", route: gunbc.live_deploy.instance_release_move.MoveFull, record: held_record(install: install, units: [])),
+    file: fn(legs) { std.process.exit_failure(reason: "filed") })) }
+  let refused = fn(text) { text != "filed" && std.algebra.string_contains(s: text, pattern: "nothing was filed") }
+  refused(said(gunbc.live_deploy.instance_release_move.InstallBegun { revision: other })) && refused(said(gunbc.live_deploy.instance_release_move.InstallBegun { revision: move.target.head as String })) && refused(said(gunbc.live_deploy.instance_release_move.InstallFinished { revision: other }))
+    && said(gunbc.live_deploy.instance_release_move.InstallFinished { revision: move.target.head as String }) == "filed" && said(gunbc.live_deploy.instance_release_move.NoInstallBegun) == "filed"
 }
 
 fn kept_after(step: gunbc.live_deploy.instance_release_move.MoveStepResult) -> String {

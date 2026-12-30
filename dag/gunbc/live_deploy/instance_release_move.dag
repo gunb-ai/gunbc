@@ -1903,8 +1903,8 @@ fn instance_move_owed_in_order(accept: fn() -> std.optional.Optional<String>, re
 }
 
 fn instance_move_paused_text(row: gunbc.live_deploy.desired.DesiredDeployment, units: std.types.List<String>) -> String {
-  if count(units) == 0 { "no trigger is paused" }
-  else { join(["these triggers are still paused: ", join(units, ", "), " (recorded in ", instance_move_paused_path(row: row), "; confirm resumes them)"], "") }
+  if count(units) == 0 { "no trigger is recorded as paused" }
+  else { join(["these triggers stay recorded until a confirm finishes: ", join(units, ", "), " (in ", instance_move_paused_path(row: row), "; some may already run again)"], "") }
 }
 
 fn instance_move_restart_script(move: InstanceMove) -> String {
@@ -2394,8 +2394,8 @@ fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.P
       std.optional.Present { value: why } => std.process.exit_failure(reason: join([why, "; nothing was changed; ", instance_move_paused_now_text(move: move)], ""))
       std.optional.Absent => match instance_move_paused_reading(move: move) {
       PausedUnreadable { why } => std.process.exit_failure(reason: concat(why, "; nothing was changed"))
-      PausedRecorded { record } => if !instance_move_install_settled(install: record.install, head: move.target.head as String) {
-        std.process.exit_failure(reason: join(["the last install is not one whole ", move.target.head as String, " (", instance_move_install_line(install: record.install), "); nothing was changed, run move again"], ""))
+      PausedRecorded { record } => if instance_move_unsettled_text(record: record, head: move.target.head as String) != std.optional.Absent {
+        instance_move_step_exit(outcome: instance_move_unsettled_text(record: record, head: move.target.head as String))
       } else if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; nothing was changed") } else {
       let refreshed = instance_move_owed_in_order(
         accept: fn() { instance_move_run_legs(move: move, legs: instance_move_acceptor_legs(row: move.row, mode: gunbc.roadmap.piece_switch.mode), source_root: candidate) },
@@ -2911,11 +2911,23 @@ fn instance_move_confirm_legs(move: InstanceMove, kept: std.types.List<String>, 
 fn instance_move_approved_legs(move: InstanceMove, action: String, route: MoveRoute) -> MoveApprovedLegs {
   match instance_move_paused_reading(move: move) {
     PausedUnreadable { why } => MoveLegsRefused { reason: why }
-    PausedRecorded { record } => instance_move_approved_legs_over(move: move, action: action, route: route, paused: record.units)
+    PausedRecorded { record } => instance_move_approved_legs_over(move: move, action: action, route: route, record: record)
   }
 }
 
-fn instance_move_approved_legs_over(move: InstanceMove, action: String, route: MoveRoute, paused: std.types.List<String>) -> MoveApprovedLegs {
+fn instance_move_unsettled_text(record: MovePausedRecord, head: String) -> std.optional.Optional<String> {
+  if instance_move_install_settled(install: record.install, head: head) { std.optional.Absent }
+  else { std.optional.Present { value: join(["the last install is not one whole ", head, " (", instance_move_install_line(install: record.install), "); run move again"], "") } }
+}
+
+fn instance_move_approved_legs_over(move: InstanceMove, action: String, route: MoveRoute, record: MovePausedRecord) -> MoveApprovedLegs {
+  match if action == "confirm" { instance_move_unsettled_text(record: record, head: move.target.head as String) } else { std.optional.Absent } {
+    std.optional.Present { value: why } => MoveLegsRefused { reason: why }
+    std.optional.Absent => instance_move_settled_legs(move: move, action: action, route: route, paused: record.units)
+  }
+}
+
+fn instance_move_settled_legs(move: InstanceMove, action: String, route: MoveRoute, paused: std.types.List<String>) -> MoveApprovedLegs {
   let converging = match route { MoveConvergeForward { paused: _ } => true  _ => false }
   if action == "rollback" {
     MoveLegsDerived { legs: instance_move_restart_legs(row: move.row, revision: move.current.head) }
@@ -2955,11 +2967,25 @@ fn instance_move_spent(root: std.types.NonEmptyStr, exit: std.process.ProcessExi
   }
 }
 
+fn instance_move_step_exit(outcome: std.optional.Optional<String>) -> std.process.ProcessExit {
+  match outcome {
+    std.optional.Absent => std.process.ExitSuccess
+    std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+  }
+}
+
+fn instance_move_filed(legs: MoveApprovedLegs, file: fn(std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match legs {
+    MoveLegsRefused { reason } => std.process.exit_failure(reason: concat(reason, "; nothing was filed and nothing ran"))
+    MoveLegsDerived { legs: owed } => file(owed)
+  }
+}
+
 fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, run: fn(InstanceMove) -> std.process.ProcessExit) -> std.process.ProcessExit {
   match move.approval {
-    MoveOwesCapability { selection: _ } => match instance_move_approved_legs(move: move, action: action, route: route) {
-      MoveLegsRefused { reason } => std.process.exit_failure(reason: concat(reason, "; nothing was filed and nothing ran"))
-      MoveLegsDerived { legs } => {
+    MoveOwesCapability { selection: _ } => instance_move_filed(
+      legs: instance_move_approved_legs(move: move, action: action, route: route),
+      file: fn(legs) {
         let root = move.row.instance.instance_root as String as std.types.NonEmptyStr
         match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(
           intent: gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
@@ -2979,8 +3005,8 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
             approval: MoveHoldsCapability { capability: capability },
           }))
         }
-      }
-    }
+      },
+    )
     _ => run(move)
   }
 }
