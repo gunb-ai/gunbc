@@ -893,3 +893,26 @@ test fn admit_grounded_program_refuses_a_masked_entry_under_an_owed_edge() -> Bo
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
+
+fn cpa_binder_default_root() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.BinderDefaultEdge } },
+        target: v2.test.claim.checked_program_admission.cpa_leaf(),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn grounded_mint_refuses_ungrounded_node_under_binder_default_edge() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_verdict_refused_with(
+    v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
+      root: v2.test.claim.checked_program_admission.cpa_binder_default_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_facts_leaf_not_derived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
