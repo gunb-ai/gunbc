@@ -325,7 +325,9 @@ fn stop_all(act: fn(Step) -> Outcome, b: Bench, units: std.types.List<String>) -
   })
 }
 
-fn taken_units(b: Bench) -> std.types.List<String> { [concat(rescue_stop, ".timer"), concat(rescue_stop, ".service"), b.bench_unit] }
+data stop_units: std.types.List<String> = [concat(rescue_stop, ".timer"), concat(rescue_stop, ".service")]
+
+fn taken_units(b: Bench) -> std.types.List<String> { concat(stop_units, [b.bench_unit]) }
 
 fn no_earlier_hold(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
   fold([rescue_start, rescue_stop], init: Done { output: "" }, f: (acc, u) => match acc {
@@ -357,7 +359,7 @@ fn not_restored(o: Outcome) -> Outcome {
 fn give_back(act: fn(Step) -> Outcome, b: Bench, hold: HostHold) -> Outcome {
   let cleared = match hold {
     EngineTaken => stop_all(act: act, b: b, units: taken_units(b: b))
-    EngineUntouched => Done { output: "" }
+    EngineUntouched => stop_all(act: act, b: b, units: stop_units)
     HoldUnread => Stopped { step: concat("could not read ", rescue_start), reason: "whether this run took the engine is unknown" }
   }
   match cleared {

@@ -130,6 +130,12 @@ test fn traffic_stays_away_while_either_timer_is_still_armed() -> Bool {
   given_back(stop_timer) == concat("could not stop ", stop_timer) && given_back(start_timer) == concat("could not stop ", start_timer) && given_back("none") == "ROW RETURNED"
 }
 
+test fn recovery_confirms_the_stop_timer_even_when_the_engine_was_never_taken() -> Bool {
+  let restored = fn(stuck) { ending(o: gunbc.instruments.compute_benchmark_run.restore(act: host(stuck: stuck), b: bench())) }
+  all(gunbc.instruments.compute_benchmark_run.stop_units, u => restored(u) == concat("NOT RESTORED: could not stop ", u) && all(gunbc.instruments.compute_benchmark_run.benches, b => u != b.serving_unit && u != b.bench_unit))
+    && restored("none") == "NOT RESTORED: ROW RETURNED"
+}
+
 test fn a_machine_an_earlier_run_still_holds_is_not_taken() -> Bool {
   let started = fn(stuck) { ending(o: gunbc.instruments.compute_benchmark_run.run_bench(act: host(stuck: stuck), b: bench(), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, owed: [], kit: "")) }
   all([gunbc.instruments.compute_benchmark_run.rescue_start, gunbc.instruments.compute_benchmark_run.rescue_stop], u => started(concat(u, ".timer")) == concat("an earlier run still holds this machine: ", u)) && started("none") == "ROW WITHDRAWN"
