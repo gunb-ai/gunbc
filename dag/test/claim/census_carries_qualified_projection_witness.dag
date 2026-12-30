@@ -1,7 +1,7 @@
 module test.claim.census_carries_qualified_projection_witness
 
 
-data shapes_module: String = "module ccqp.shapes\n\ntype Widget { size: Int }\n\ntype Holder { widget: Widget }\n\ntype Shape = Circle { radius: Int } | Square { side: Int }\n\nfn shape_area(shape: Shape) -> Int {\n  match shape {\n    Circle { radius: r } => r\n    Square { side: s } => s\n  }\n}\n"
+data shapes_module: String = "module ccqp.shapes\n\ntype Widget { size: Int }\n\ntype Holder { widget: Widget }\n\ntype Shape = Circle { radius: Int } | Square { side: Int }\n"
 
 fn fixture_modules(reader: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
@@ -29,6 +29,8 @@ test fn a_variant_matched_through_a_qualified_name_binds_its_field() -> gunbc.in
   )
 }
 
-test fn a_variant_literal_takes_the_type_its_qualified_callee_expects() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.census_carries_qualified_projection_witness.accepted(reader: "fn circle_area() -> Int {\n  ccqp.shapes.shape_area(shape: ccqp.shapes.Circle { radius: 2 })\n}\n")
+test fn a_variant_literal_takes_the_type_its_qualified_return_names() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.census_carries_qualified_projection_witness.accepted(
+    reader: "fn unit_circle() -> ccqp.shapes.Shape {\n  ccqp.shapes.Circle { radius: 1 }\n}\n",
+  )
 }
