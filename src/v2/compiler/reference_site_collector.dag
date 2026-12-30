@@ -102,6 +102,17 @@ fn reference_site_positional_slot(parent_synthetic: Bool, edge: v2.std.node.Edge
   }
 }
 
+fn is_grammar_operator_head(head: v2.std.node.Node) -> Bool {
+  match head.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      match head.occurrence_id {
+        std.occurrence_identity.OccurrenceSynthetic => true
+        _ => false
+      }
+    _ => false
+  }
+}
+
 fn reference_sites_in_children(
   acc: ScopedReferenceSiteCollection,
   position: std.types.List<v2.std.node.EdgeLabel>,
@@ -110,11 +121,11 @@ fn reference_sites_in_children(
   node: v2.std.node.Node
 ) -> ScopedReferenceSiteCollection {
   let frame = v2.compiler.lexical_scope.node_value_frame(n: node)
-  let parent_is_synthetic_transform = match node.kind {
+  let head_is_operator = match node.kind {
     v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
-      match node.occurrence_id {
-        std.occurrence_identity.OccurrenceSynthetic => true
-        _ => false
+      match std.algebra.list_at_optional(xs: node.children, index: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: child0 } => v2.compiler.reference_site_collector.is_grammar_operator_head(head: child0.target)
       }
     _ => false
   }
@@ -142,7 +153,7 @@ fn reference_sites_in_children(
           scope: scope,
           seen: v2.compiler.lexical_scope.child_value_scope(frame: frame, edge: edge, ordinal: walk.ordinal, positional_ordinal: walk.positional_ordinal)
         ),
-        operator_slot: reference_site_positional_slot(parent_synthetic: parent_is_synthetic_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
+        operator_slot: v2.compiler.reference_site_collector.reference_site_positional_slot(parent_synthetic: head_is_operator, edge: edge, positional_ordinal: walk.positional_ordinal),
         cast_slot: reference_site_positional_slot(parent_synthetic: parent_is_cast_transform, edge: edge, positional_ordinal: walk.positional_ordinal),
         edge: edge
       )
