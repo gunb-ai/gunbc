@@ -5612,19 +5612,6 @@ fn target_value_expr_primitive_apply_wire_schema_valid(wire: v2.std.node.Node) -
   }
 }
 
-fn target_value_expr_operand_wire_binding_ref_check(operand_wire: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Bool> {
-  match operand_wire.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-      if id == ^target_value_expression_binding_ref_atom {
-        v2.std.compilers.target_model.target_value_expr_binding_ref_wire_schema_valid(wire: operand_wire)
-      } else {
-        v2.std.diagnostic.outcome_accepted(true)
-      }
-    v2.std.node.TypeNode { connective: _ } => v2.std.diagnostic.outcome_accepted(true)
-    v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_accepted(true)
-  }
-}
-
 fn target_value_expr_primitive_apply_operands(
   wire: v2.std.node.Node
 ) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.TargetValueExpression>> {
@@ -5644,15 +5631,10 @@ fn target_value_expr_primitive_apply_operands(
                     acc
                   } else if n == ^target_value_expr_field_operand {
                     v2.std.diagnostic.bind_outcome(
-                      o: v2.std.compilers.target_model.target_value_expr_operand_wire_binding_ref_check(operand_wire: edge.target),
-                      f: fn(_) {
-                        v2.std.diagnostic.bind_outcome(
-                          o: v2.std.compilers.target_model.target_value_expression_reify_from_wire(wire: edge.target),
-                          f: fn(operand) {
-                            v2.std.diagnostic.outcome_accepted(
-                              std.algebra.list_snoc_item(xs: operands, item: operand)
-                            )
-                          }
+                      o: v2.std.compilers.target_model.target_value_expression_reify_from_wire(wire: edge.target),
+                      f: fn(operand) {
+                        v2.std.diagnostic.outcome_accepted(
+                          std.algebra.list_snoc_item(xs: operands, item: operand)
                         )
                       }
                     )
