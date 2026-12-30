@@ -18,9 +18,11 @@ fn red_commit() -> String { "dddddddddddddddddddddddddddddddddddddddd" }
 
 fn pr_head() -> String { "3333333333333333333333333333333333333333" }
 
-fn good_now() -> Int { 999 }
+fn good_now() -> Int { 500 }
 
 fn good_expires() -> Int { 1000 }
+
+fn the_time() -> String { "2026-12-11T09:07:00Z" }
 
 fn string_member(key: String, value: String) -> extdeps.languages.json.emit.JsonKeyValue {
   gunbc.roadmap.piece_history.string_member(key: key, value: value)
@@ -67,6 +69,16 @@ fn request_doc(kind: String, id: String, token: String, backlog: Bool, verdict_b
     test.claim.roadmap.piece_recorder_decide_witness.string_member(key: "main", value: main)])
 }
 
+fn naming_head() -> String { "4444444444444444444444444444444444444444" }
+
+fn pull_naming(number: Int, commit: String, merged: Int) -> gunbc.roadmap.piece_snapshot.Pull {
+  let body = concat("Piece: ", test.claim.roadmap.piece_recorder_decide_witness.piece.id as String)
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: test.claim.roadmap.piece_recorder_decide_witness.naming_head(),
+    body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: merged, at: "2026-12-01T00:00:00Z",
+    commit: commit, exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
+}
+
 fn the_check(check: gunbc.planning.piece.Check) -> String { gunbc.planning.piece.check_text(check: check) }
 
 fn one_result(name: String) -> extdeps.languages.json.emit.JsonValue {
@@ -96,14 +108,14 @@ fn other_requirements() -> gunbc.planning.piece.Piece {
     identity: test.claim.roadmap.piece_recorder_decide_witness.piece.identity, owner: test.claim.roadmap.piece_recorder_decide_witness.piece.owner,
     name: test.claim.roadmap.piece_recorder_decide_witness.piece.name,
     produces: [gunbc.planning.piece.changes(module_path: "gunbc.roadmap.piece_recorder", decl_name: "decide_and_record")],
-    delivers: test.claim.roadmap.piece_recorder_decide_witness.piece.delivers, needs: [], checks: test.claim.roadmap.piece_recorder_decide_witness.piece.checks }
+    delivers: test.claim.roadmap.piece_recorder_decide_witness.piece.delivers, needs: test.claim.roadmap.piece_recorder_decide_witness.piece.needs, checks: test.claim.roadmap.piece_recorder_decide_witness.piece.checks }
 }
 
 fn other_name() -> gunbc.planning.piece.Piece {
   gunbc.planning.piece.Piece { id: test.claim.roadmap.piece_recorder_decide_witness.piece.id,
     identity: test.claim.roadmap.piece_recorder_decide_witness.piece.identity, owner: test.claim.roadmap.piece_recorder_decide_witness.piece.owner,
     name: "An earlier goal nobody wrote down", produces: test.claim.roadmap.piece_recorder_decide_witness.piece.produces,
-    delivers: test.claim.roadmap.piece_recorder_decide_witness.piece.delivers, needs: [], checks: test.claim.roadmap.piece_recorder_decide_witness.piece.checks }
+    delivers: test.claim.roadmap.piece_recorder_decide_witness.piece.delivers, needs: test.claim.roadmap.piece_recorder_decide_witness.piece.needs, checks: test.claim.roadmap.piece_recorder_decide_witness.piece.checks }
 }
 
 fn moved(identity: gunbc.planning.piece.MintedIdentity, action: String, body: extdeps.languages.json.emit.JsonValue,
@@ -146,7 +158,7 @@ fn context_over(token: String, verdict_body: extdeps.languages.json.emit.JsonVal
     request: test.claim.roadmap.piece_recorder_decide_witness.request_doc(kind: "verdict", id: request_id,
       token: token, backlog: backlog, verdict_body: verdict_body, head: request_head,
       main: test.claim.roadmap.piece_recorder_decide_witness.main_tip()),
-    principal: principal, now: now, at: "2026-12-11T09:02:00Z", day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" }
+    principal: principal, now: now, at: test.claim.roadmap.piece_recorder_decide_witness.the_time(), day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" }
 }
 
 fn asked_at(token: String, verdict_body: extdeps.languages.json.emit.JsonValue, item: gunbc.roadmap.piece_snapshot.Item, now: Int,
@@ -224,7 +236,7 @@ fn transition(action: String, verdict_body: extdeps.languages.json.emit.JsonValu
     parent: test.claim.roadmap.piece_recorder_decide_witness.judging_parent(item: item),
     kind: gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr,
       payload: extdeps.languages.json.emit.serialize_json(v: verdict_body) as std.types.NonEmptyStr },
-    recorded_at: "2026-12-11T09:02:00Z" })
+    recorded_at: test.claim.roadmap.piece_recorder_decide_witness.the_time() })
 }
 
 fn records_one_whole(d: gunbc.roadmap.piece_recorder.Decision, action: String,
@@ -233,6 +245,11 @@ fn records_one_whole(d: gunbc.roadmap.piece_recorder.Decision, action: String,
   match events.first() {
     std.optional.Absent => false
     std.optional.Present { value: e } => count(events) == 1
+      && (match e.event.author {
+        gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => gunbc.principal_projection.principal_ref_eq(a: ref,
+          b: gunbc.principal_projection.PrincipalRef { authority: gunbc.principal_projection.gunbc_principal_authority,
+            namespace: gunbc.principal_projection.gunbc_workflows_principal_namespace, subject: "acceptor" as std.types.NonEmptyStr })
+        gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => false })
       && gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)
         == gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: test.claim.roadmap.piece_recorder_decide_witness.transition(action: action, verdict_body: verdict_body, item: item))
   }
@@ -380,7 +397,7 @@ test fn a_recorded_verdict_naming_a_piece_that_is_not_in_the_plan_is_refused() -
   let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.two_reasons())
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
     d: test.claim.roadmap.piece_recorder_decide_witness.recorded(token: "t1", verdict_body: v, item: item, principal: "acceptor",
-      request_head: test.claim.roadmap.piece_recorder_decide_witness.log_head(), request_id: "")) == "NotInPlan "
+      request_head: test.claim.roadmap.piece_recorder_decide_witness.log_head(), request_id: "a-piece-nobody-plans")) == "NotInPlan a-piece-nobody-plans"
 }
 
 test fn a_verdict_without_a_reason_or_with_an_unknown_word_is_refused() -> Bool {
@@ -410,4 +427,37 @@ test fn a_verdict_whose_requirements_digest_is_not_the_pieces_is_refused() -> Bo
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
     d: test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: test.claim.roadmap.piece_recorder_decide_witness.good_item()))
     == "requirements or commit changed"
+}
+
+test fn a_verdict_past_the_lease_expiry_through_the_caller_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.item_over(frozen: test.claim.roadmap.piece_recorder_decide_witness.piece,
+    merges: [test.claim.roadmap.piece_recorder_decide_witness.merge_commit()], expires: test.claim.roadmap.piece_recorder_decide_witness.good_now())
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.two_reasons())
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
+    d: test.claim.roadmap.piece_recorder_decide_witness.recorded(token: "t1", verdict_body: v, item: item, principal: "acceptor",
+      request_head: test.claim.roadmap.piece_recorder_decide_witness.log_head(),
+      request_id: test.claim.roadmap.piece_recorder_decide_witness.piece.id as String)) == "invalid judging lease"
+}
+
+test fn a_verdict_while_another_pull_request_that_only_names_the_piece_is_open_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.two_reasons())
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: test.claim.roadmap.piece_recorder_decide_witness.asked_with_pulls(token: "t1", verdict_body: v, item: item,
+    pulls: [test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18001, commit: test.claim.roadmap.piece_recorder_decide_witness.merge_commit(), merged: 80),
+      test.claim.roadmap.piece_recorder_decide_witness.pull_naming(number: 18002, commit: test.claim.roadmap.piece_recorder_decide_witness.main_tip(), merged: 0)]))
+    == "invalid judging lease"
+}
+
+test fn a_reject_whose_only_reason_is_blanks_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: ["   "])
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
+    d: test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: item)) == "verdict or missing list invalid"
+}
+
+test fn a_cannot_tell_whose_only_reason_is_blanks_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "cannot_tell", missing: ["   "])
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
+    d: test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: item)) == "verdict or missing list invalid"
 }
