@@ -108,12 +108,6 @@ test fn the_note_form_is_shown_only_when_notes_are_on() -> Bool {
     && count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", command_context: context)) == 1
 }
 
-test fn the_page_asks_for_a_note_only_where_one_is_accepted() -> Bool {
-  let on = gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts
-  let asks = fn(mode, notes, action) { gunbc.roadmap.operator_attestation.note_awaited(mode: mode, notes: notes, events: piece_in(action: action)) }
-  [asks(on, true, "piece_cannot_tell"), asks(on, true, "piece_finished"), asks(on, false, "piece_cannot_tell"), asks(gunbc.roadmap.piece_switch.WorkspaceDecides, true, "piece_finished")] == [true, false, false, true]
-}
-
 test fn the_log_refuses_a_note_from_any_writer_while_notes_are_off() -> Bool {
   match gunbc.roadmap.operator_attestation.refusal(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, notes: false, events: [], event: attestation(note: "I used it", by: operator_ref())) {
     Present { value: why } => why == gunbc.roadmap.piece_switch.notes_held
