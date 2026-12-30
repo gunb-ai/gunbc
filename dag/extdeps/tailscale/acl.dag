@@ -38,9 +38,6 @@ data ssh_tcp_port: std.types.NonEmptyStr = "tcp:22"
 
 data dusk_serving_ip: std.types.NonEmptyStr = "100.127.39.77"
 data dusk_serving_api_tcp_port: std.types.NonEmptyStr = "tcp:8080"
-fn tcp_port_spec(port: std.types.Port) -> std.types.NonEmptyStr {
-  concat("tcp:", std.integer.int_to_decimal_string(value: port as Int)) as std.types.NonEmptyStr
-}
 
 type TailscaleAclSelector
   = AclTag { label: std.types.NonEmptyStr }
@@ -149,27 +146,23 @@ fn member_baseline_grant() -> TailscaleGrant {
   }
 }
 
-fn tag_ci_quarantine_grant() -> TailscaleGrant {
-  TailscaleGrant {
-    src: [sel_tag_ci()],
-    dst: [sel_ipv4(address: dashboard_cutover_mac_ip), sel_tag_dashboard()],
-    ip: [sel_proto_port(spec: dashboard_tcp_port)],
-  }
+fn fleet_machine_selectors() -> std.types.List<TailscaleAclSelector> {
+  [sel_tag_ci(), sel_tag_dashboard(), sel_tag_serving()]
 }
 
-fn tag_dashboard_self_grant() -> TailscaleGrant {
+fn fleet_machines_grant() -> TailscaleGrant {
   TailscaleGrant {
-    src: [sel_tag_dashboard()],
-    dst: [sel_tag_dashboard()],
+    src: fleet_machine_selectors(),
+    dst: fleet_machine_selectors(),
     ip: [sel_wildcard()],
   }
 }
 
-fn tag_dashboard_to_ci_ssh_grant() -> TailscaleGrant {
+fn tag_ci_to_cutover_mac_grant() -> TailscaleGrant {
   TailscaleGrant {
-    src: [sel_tag_dashboard()],
-    dst: [sel_tag_ci()],
-    ip: [sel_proto_port(spec: ssh_tcp_port)],
+    src: [sel_tag_ci()],
+    dst: [sel_ipv4(address: dashboard_cutover_mac_ip)],
+    ip: [sel_proto_port(spec: dashboard_tcp_port)],
   }
 }
 
@@ -178,14 +171,6 @@ fn tag_dashboard_to_dusk_serving_api_grant() -> TailscaleGrant {
     src: [sel_tag_dashboard()],
     dst: [sel_ipv4(address: dusk_serving_ip)],
     ip: [sel_proto_port(spec: dusk_serving_api_tcp_port)],
-  }
-}
-
-fn tag_dashboard_to_serving_grant(ports: std.types.List<std.types.Port>) -> TailscaleGrant {
-  TailscaleGrant {
-    src: [sel_tag_dashboard()],
-    dst: [sel_tag_serving()],
-    ip: map(ports, p => sel_proto_port(spec: tcp_port_spec(port: p))),
   }
 }
 
@@ -251,57 +236,6 @@ fn grants_admit_tagged_port(
       && selector_list_admits_any(items: g.ip, names: [port, wildcard]))
 }
 
-fn grant_src_is_tag_ci(g: TailscaleGrant) -> Bool {
-  selector_list_contains(items: g.src, needle: sel_tag_ci())
-}
-
-fn grant_is_tag_ci_quarantine(g: TailscaleGrant) -> Bool {
-  grant_src_is_tag_ci(g: g)
-    && selector_list_contains(items: g.dst, needle: sel_ipv4(address: dashboard_cutover_mac_ip))
-    && selector_list_contains(items: g.dst, needle: sel_tag_dashboard())
-    && (length(g.dst) == 2)
-    && selector_list_contains(items: g.ip, needle: sel_proto_port(spec: dashboard_tcp_port))
-    && (length(g.ip) == 1)
-}
-
-fn tag_ci_quarantine_holds(policy: TailscaleAclPolicy) -> Bool {
-  let ci_grants = policy.grants |> filter(g => grant_src_is_tag_ci(g: g))
-  match first(ci_grants) {
-    Present { value: g } => (length(ci_grants) == 1) && grant_is_tag_ci_quarantine(g: g)
-    Absent => false
-  }
-}
-
-fn grant_is_tag_dashboard_self_all_ports(g: TailscaleGrant) -> Bool {
-  selector_list_contains(items: g.src, needle: sel_tag_dashboard())
-    && selector_list_contains(items: g.dst, needle: sel_tag_dashboard())
-    && (length(g.dst) == 1)
-    && selector_list_contains(items: g.ip, needle: sel_wildcard())
-    && (length(g.ip) == 1)
-}
-
-fn grant_is_tag_dashboard_to_ci_ssh(g: TailscaleGrant) -> Bool {
-  selector_list_contains(items: g.src, needle: sel_tag_dashboard())
-    && selector_list_contains(items: g.dst, needle: sel_tag_ci())
-    && (length(g.dst) == 1)
-    && selector_list_contains(items: g.ip, needle: sel_proto_port(spec: ssh_tcp_port))
-    && (length(g.ip) == 1)
-}
-
-fn tag_dashboard_admin_plane_holds(policy: TailscaleAclPolicy) -> Bool {
-  let self_grants = policy.grants |> filter(g => grant_is_tag_dashboard_self_all_ports(g: g))
-  let ssh_grants = policy.grants |> filter(g => grant_is_tag_dashboard_to_ci_ssh(g: g))
-  (length(self_grants) == 1) && (length(ssh_grants) == 1)
-}
-
-fn dashboard_cutover_ip_is_transient_in_tag_ci_grant(policy: TailscaleAclPolicy) -> Bool {
-  let ci_grants = policy.grants |> filter(g => grant_src_is_tag_ci(g: g))
-  match first(ci_grants) {
-    Present { value: g } => (length(ci_grants) == 1) && selector_list_contains(items: g.dst, needle: sel_ipv4(address: dashboard_cutover_mac_ip))
-    Absent => false
-  }
-}
-
 fn ssh_rule_matches(
   rule: TailscaleSshRule,
   src: std.types.List<TailscaleAclSelector>,
@@ -352,13 +286,4 @@ fn dusk_serving_reached_by_dashboard_api_only(policy: TailscaleAclPolicy) -> Boo
         && (g.ip == [sel_proto_port(spec: dusk_serving_api_tcp_port)])
     Absent => false
   }
-}
-
-fn operator_acl_security_spine_holds(policy: TailscaleAclPolicy) -> Bool {
-  tag_ci_quarantine_holds(policy: policy)
-    && tag_dashboard_admin_plane_holds(policy: policy)
-    && dashboard_cutover_ip_is_transient_in_tag_ci_grant(policy: policy)
-    && ssh_members_reach_ci_nonroot_only(policy: policy)
-    && ssh_dashboard_reaches_ci_root_and_nonroot(policy: policy)
-    && dusk_serving_reached_by_dashboard_api_only(policy: policy)
 }

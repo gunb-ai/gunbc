@@ -5,35 +5,43 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 fn witness_operator_policy_row_counts() -> Bool {
   let policy = gunbc.tailscale_operator_acl.operator_tailscale_acl_policy
-  (length(policy.grants) == 6)
+  (length(policy.grants) == 4)
     && (length(policy.ssh) == 3)
     && (length(policy.node_attrs) == 1)
     && (length(policy.tag_owners) == 4)
 }
 
-fn witness_tag_ci_quarantine_spine() -> Bool {
-  extdeps.tailscale.acl.tag_ci_quarantine_holds(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
+fn fleet_tags() -> std.types.List<std.types.NonEmptyStr> { [extdeps.tailscale.acl.tag_ci, extdeps.tailscale.acl.tag_dashboard, extdeps.tailscale.acl.tag_serving] }
+
+fn every_fleet_pair_opens(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, port: std.types.NonEmptyStr) -> Bool {
+  all(fleet_tags(), a => all(fleet_tags(), b => extdeps.tailscale.acl.grants_admit_tagged_port(grants: grants, source_tags: [a], destination_tags: [b], port: port)))
 }
 
-fn witness_tag_dashboard_admin_exception() -> Bool {
-  extdeps.tailscale.acl.tag_dashboard_admin_plane_holds(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
+fn witness_every_fleet_machine_opens_every_port_of_every_other() -> Bool {
+  let grants = gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants
+  let without = filter(grants, g => g != extdeps.tailscale.acl.fleet_machines_grant())
+  every_fleet_pair_opens(grants: grants, port: extdeps.tailscale.acl.ssh_tcp_port)
+    && every_fleet_pair_opens(grants: grants, port: "tcp:18081" as std.types.NonEmptyStr)
+    && !every_fleet_pair_opens(grants: without, port: extdeps.tailscale.acl.ssh_tcp_port)
 }
 
-fn witness_dashboard_cutover_ip_transient() -> Bool {
-  extdeps.tailscale.acl.dashboard_cutover_ip_is_transient_in_tag_ci_grant(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
-    && match extdeps.tailscale.acl.dashboard_cutover_mac_dissolution_trigger {
-      std.disposition.Scaffold { dissolves_to: _, bind: _ } => true
-      std.disposition.Terminal { reason: _ } => false
-    }
+fn witness_fleet_machines_open_nothing_outside_the_fleet_but_the_two_named_addresses() -> Bool {
+  let from_fleet = filter(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g => extdeps.tailscale.acl.selector_list_admits_any(items: g.src, names: fleet_tags()))
+  let outside = std.algebra.list_flat_map(from_fleet, g => filter(g.dst, d => !any(fleet_tags(), t => (t as String) == (extdeps.tailscale.acl.render_tailscale_acl_selector(s: d) as String))))
+  map(outside, d => extdeps.tailscale.acl.render_tailscale_acl_selector(s: d) as String) == [extdeps.tailscale.acl.dashboard_cutover_mac_ip as String, extdeps.tailscale.acl.dusk_serving_ip as String]
+    && !any(from_fleet, g => extdeps.tailscale.acl.selector_list_admits_any(items: g.src, names: [extdeps.tailscale.acl.render_tailscale_acl_selector(s: extdeps.tailscale.acl.sel_wildcard())]))
+}
+
+fn witness_the_cutover_address_is_temporary() -> Bool {
+  match extdeps.tailscale.acl.dashboard_cutover_mac_dissolution_trigger {
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => true
+    std.disposition.Terminal { reason: _ } => false
+  }
 }
 
 fn witness_ssh_principal_spine() -> Bool {
   extdeps.tailscale.acl.ssh_members_reach_ci_nonroot_only(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
     && extdeps.tailscale.acl.ssh_dashboard_reaches_ci_root_and_nonroot(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
-}
-
-fn witness_security_spine() -> Bool {
-  extdeps.tailscale.acl.operator_acl_security_spine_holds(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
 }
 
 fn witness_dusk_serving_api_only() -> Bool {
@@ -61,11 +69,10 @@ fn witness_dashboard_tag_not_ci_in_acl_model() -> Bool {
 test fn tailscale_acl_witnesses() -> Bool {
   extdeps.tailscale.acl.tailscale_grants_external_authority_holds()
     && witness_operator_policy_row_counts()
-    && witness_tag_ci_quarantine_spine()
-    && witness_tag_dashboard_admin_exception()
-    && witness_dashboard_cutover_ip_transient()
+    && witness_every_fleet_machine_opens_every_port_of_every_other()
+    && witness_fleet_machines_open_nothing_outside_the_fleet_but_the_two_named_addresses()
+    && witness_the_cutover_address_is_temporary()
     && witness_ssh_principal_spine()
-    && witness_security_spine()
     && witness_dashboard_tag_not_ci_in_acl_model()
     && witness_dusk_serving_api_only()
 }
