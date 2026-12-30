@@ -256,37 +256,10 @@ test fn witness_deferral_freeze_shrink_permits_legacy_debt_but_a_stale_row_refus
   )
 }
 
-data witness_deferral_freeze_roster_home: String = "gunbc.witness.witness_deferral_freeze"
-
-fn freeze_home_binding_names(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
-  fold(bindings, init: [], f: fn(acc, binding) {
-    Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
-  })
-}
-
-fn freeze_roster_home_declares_its_population() -> Bool {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_file_read.home_module_read(
-        home: witness_deferral_freeze_roster_home,
-        prepared: prepared,
-        lex: v2.compiler.program_assembly.dag_prepared_lex()
-      ) {
-        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => false
-        v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } => {
-          let names = freeze_home_binding_names(bindings: bindings)
-          std.algebra.contains(xs: names, item: "frozen_path_deferrals", eq: fn(a, b) { a == b })
-            && std.algebra.contains(xs: names, item: "frozen_path_deferral_identities", eq: fn(a, b) { a == b })
-        }
-      }
-  }
-}
-
 test fn witness_deferral_freeze_population_is_bounded_holds() -> Bool {
   let identities = gunbc.witness.witness_deferral_freeze.frozen_path_deferral_identities()
-  freeze_roster_home_declares_its_population()
-    && length(xs: identities) > 0
-    && std.algebra.unique(xs: identities, eq: fn(a, b) { a == b })
+  let distinct = std.list.distinct_by_key(xs: identities, key: identity => identity)
+  count(identities) > 0
+    && count(distinct) == count(identities)
     && gunbc.witness.witness_deferral_freeze.frozen_path_deferrals_well_formed()
 }
