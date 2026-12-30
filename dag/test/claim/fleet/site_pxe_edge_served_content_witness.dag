@@ -10,11 +10,11 @@ data served_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_addr
 data fixture_grub_cfg: String = "set timeout=1\nmenuentry \"gunbc autoinstall\" {\n  linux /vmlinuz ip=dhcp autoinstall ---\n  initrd /initrd\n}\n"
 
 fn fleet_key_lines() -> std.types.List<String> {
-  map(gunbc.fleet.fleet_ssh_access.fleet_access_principals, p => extdeps.ssh.keys.ssh_public_key_line(k: p.public_key))
+  map(gunbc.fleet.fleet_ssh_access.fleet_access_principals, p => extdeps.ssh.keys.ssh_public_key_canonical_line(k: p.public_key))
 }
 
 fn fleet_account_names() -> std.types.List<String> {
-  map(gunbc.fleet.fleet_ssh_access.fleet_access_principals, p => p.principal as String)
+  map(gunbc.fleet.fleet_ssh_access.fleet_access_principals, p => join(split(s: p.principal as String, delimiter: "-"), ""))
 }
 
 fn fixture_user_data() -> extdeps.languages.yaml.types.YamlValue {
