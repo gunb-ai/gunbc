@@ -8041,7 +8041,7 @@ pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResul
     let Some(body) = node.body.as_ref() else {
         return Ok(None);
     };
-    Ok(Some(eval_expr(body, &Env::empty(), ctx)?))
+    Ok(Some(eval_declaration_expr(body, &Env::empty(), ctx)?))
 }
 
 thread_local! {
@@ -8170,6 +8170,7 @@ enum TailIdent {
     Fn(usize),
     /// A closure application, keyed by (body node, closure capture env) pointers.
     Clos(usize, usize),
+    DeclarationValue,
 }
 
 enum TailArgs {
@@ -8234,6 +8235,40 @@ fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Interp
     let r = eval_expr(node, env, ctx);
     TAIL_ARMED.with(|a| a.set(prev));
     r
+}
+
+fn eval_branch_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+    tail: bool,
+) -> InterpResult<Value> {
+    if tail {
+        eval_tail_expr(node, env, ctx)
+    } else {
+        eval_expr(node, env, ctx)
+    }
+}
+
+fn eval_declaration_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().push(TailCapture {
+            ident: TailIdent::DeclarationValue,
+            taken: std::cell::RefCell::new(None),
+        })
+    });
+    let evaluated = eval_expr(node, env, ctx);
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().pop();
+    });
+    match evaluated {
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
+        other => other,
+    }
 }
 
 fn call_function(
@@ -8674,7 +8709,7 @@ fn bind_call_arguments(
             if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                let default_val = eval_expr(default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(default_node, &default_env, ctx)?;
                 bindings.insert(psym, default_val);
             }
         }
@@ -9327,7 +9362,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         ExprData::ExprSlice => eval_slice(node, env, ctx),
 
         ExprData::ExprReturn => {
-            let val = eval_expr(&return_value(node.clone()), env, ctx)?;
+            let val = eval_tail_expr(&return_value(node.clone()), env, ctx)?;
             Err(InterpError::EarlyReturn {
                 value: ReturnedValue(val),
             })
@@ -10106,28 +10141,31 @@ mod eval_unaryop_overflow_tests {
 }
 
 fn eval_if(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let cond = eval_expr(&if_condition(node.clone()), env, ctx)?;
     if cond.is_truthy() {
-        eval_tail_expr(&if_then_branch(node.clone()), env, ctx)
+        eval_branch_expr(&if_then_branch(node.clone()), env, ctx, tail)
     } else {
         match if_else_branch(node.clone()) {
-            Some(else_branch) => eval_tail_expr(&else_branch, env, ctx),
+            Some(else_branch) => eval_branch_expr(&else_branch, env, ctx, tail),
             None => Ok(Value::Unit),
         }
     }
 }
 
 fn eval_let(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let name = let_binding_name_at(node.clone(), ctx.si());
     let val = eval_expr(&let_value(node.clone()), env, ctx)?;
     let new_env = Env::with_binding(env, ctx.sym(&name), val);
     match let_body(node.clone()) {
-        Some(body) => eval_tail_expr(&body, &new_env, ctx),
+        Some(body) => eval_branch_expr(&body, &new_env, ctx, tail),
         None => Ok(Value::Unit),
     }
 }
 
 fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let stmts = block_stmts(node.clone());
     let mut current_env = env.clone();
     let mut last_val = Value::Unit;
@@ -10146,7 +10184,7 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 // only it -- is a tail position. A trailing `let` keeps today's semantics (its
                 // value is not admitted here; the emitter's walk admits no more either).
                 last_val = if stmt_index + 1 == stmt_count {
-                    eval_tail_expr(stmt, &current_env, ctx)?
+                    eval_branch_expr(stmt, &current_env, ctx, tail)?
                 } else {
                     eval_expr(stmt, &current_env, ctx)?
                 };
@@ -10217,6 +10255,7 @@ fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
 }
 
 fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let scrutinee = match_scrutinee(node.clone());
     let scrutinee_val = eval_expr(&scrutinee, env, ctx)?;
     let facts = match_arm_facts(ctx, node);
@@ -10305,7 +10344,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     }
                 }
             }
-            return eval_tail_expr(&arm_body(arm.clone()), &arm_env, ctx);
+            return eval_branch_expr(&arm_body(arm.clone()), &arm_env, ctx, tail);
         }
     }
 
@@ -12928,7 +12967,7 @@ fn eval_data_declaration(
     if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
         return Ok(v);
     }
-    let v = eval_expr(body, &Env::empty(), ctx)?;
+    let v = eval_declaration_expr(body, &Env::empty(), ctx)?;
     if data_value_reach_is_pure(ctx, fn_node, body) {
         ctx.data_cache.borrow_mut().insert(key, v.clone());
     }
@@ -17518,7 +17557,7 @@ fn build_service_param_env(
             if let Some(default_node) = param_node_default_value(param.clone()) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
-                let default_val = eval_expr(&default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(&name), default_val);
             }
         }
@@ -18150,10 +18189,6 @@ fn operation_ref_value(path: &str, service: &str, operation: &str, ctx: &InterpC
     }
 }
 
-/// Projects a host diagnostic census into the `gunbc.compile_diagnostic_census` coproduct.
-/// The two arms stay distinct to the substrate — `CensusNotRunnable` must never arrive as
-/// `CensusObserved` with an empty row list, byte-identical to a clean compile, letting
-/// could-not-measure read as the subject passing (gunbc.design_argument::fail_closed).
 /// Encode one `ReferenceDerivedClosureAdmission` as an interpreter value.
 ///
 /// Pure encoding. The judgement was made by
@@ -24052,7 +24087,7 @@ pub(crate) fn resolve_published_mock_keys(
         let Some(body) = node.body.as_ref() else {
             continue;
         };
-        let val = eval_expr(body, &Env::empty(), ctx)?;
+        let val = eval_declaration_expr(body, &Env::empty(), ctx)?;
         let Value::List(items) = &val else {
             continue;
         };
@@ -30566,7 +30601,7 @@ mod opaque_host_call_reach_tests {
     fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
         set_opaque_host_call_surface(Some(vec![
             "compile_dag_multi_module_fixture".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
+            "parse_stage0_cargo_manifest_bins".to_string(),
         ]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_ne!(
@@ -30626,17 +30661,17 @@ mod opaque_host_call_reach_tests {
     fn multiple_reached_operations_are_all_carried_and_deduplicated() {
         set_opaque_host_call_surface(Some(vec![
             "compile_dag_multi_module_fixture".to_string(),
-            "compile_dag_diagnostic_census".to_string(),
+            "parse_stage0_cargo_manifest_bins".to_string(),
         ]));
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
-        note_opaque_host_call_reach("compile_dag_diagnostic_census");
+        note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
         note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
                 operations: vec![
                     "compile_dag_multi_module_fixture".to_string(),
-                    "compile_dag_diagnostic_census".to_string(),
+                    "parse_stage0_cargo_manifest_bins".to_string(),
                 ],
             },
             "both operations must appear, in first-reach order, without the repeat"

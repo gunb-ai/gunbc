@@ -1,0 +1,32 @@
+module gunbc.fleet.fleet_ssh_reach
+
+
+type TaggedMachine {
+  host: product.host_identity.HostIdentity
+  tags: std.types.List<std.types.NonEmptyStr>
+}
+
+fn enrolled_tagged_machines() -> std.types.List<TaggedMachine> {
+  let subjects = gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(
+    hosts: map(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host),
+    intents: gunbc.fleet.fleet_enrollment.fleet_enrollments,
+    dashboards: gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(),
+  )
+  map(subjects, s => TaggedMachine {
+    host: s.host,
+    tags: gunbc.tailscale_fleet_auth_key.tailscale_desired_tags_for_roles(participation: s.participation, dashboard_instances: s.dashboard_instances),
+  })
+}
+
+fn machine_reaches_by_ssh(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, from: TaggedMachine, to: TaggedMachine) -> Bool {
+  (from.host as String) == (to.host as String)
+    || extdeps.tailscale.acl.grants_admit_tagged_port(grants: grants, source_tags: from.tags, destination_tags: to.tags, port: extdeps.tailscale.acl.ssh_tcp_port)
+}
+
+fn hosts_reaching_every_machine(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, machines: std.types.List<TaggedMachine>) -> std.types.List<product.host_identity.HostIdentity> {
+  map(filter(machines, from => all(machines, to => machine_reaches_by_ssh(grants: grants, from: from, to: to))), m => m.host)
+}
+
+fn fleet_ssh_reach_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  hosts_reaching_every_machine(grants: gunbc.tailscale_operator_acl.operator_tailscale_acl_grants(), machines: enrolled_tagged_machines())
+}

@@ -1130,18 +1130,15 @@ fn send_remote_operand(
             println!();
         }
     }
-    match super::classify_exit(&value, ctx) {
-        super::ExitClass::Success => Ok(0),
-        super::ExitClass::Failure { code, reason } => {
-            if let Some(text) = reason.filter(|text| !text.is_empty()) {
-                eprintln!("{text}");
-            }
-            Ok(crate::std_process::failure_exit_status(code.into()) as i32)
-        }
-        super::ExitClass::NotProcessExit { type_name } => {
-            Err(RemoteClientUnavailable::ClientNotProcessExit { type_name })
-        }
+    let terminal = super::classify_exit(&value, ctx);
+    if let super::ExitClass::NotProcessExit { type_name } = terminal {
+        return Err(RemoteClientUnavailable::ClientNotProcessExit { type_name });
     }
+    let (status, reason) = super::exit_status_for_class(terminal, declaration);
+    if let Some(text) = reason.filter(|text| !text.is_empty()) {
+        eprintln!("{text}");
+    }
+    Ok(status)
 }
 
 #[cfg(test)]
