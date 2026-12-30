@@ -195,34 +195,34 @@ type SurfaceOperatorPosition
   = PrefixPosition
   | BetweenOperandsPosition
 
-fn dag_surface_operator_position_of_child_count(child_count: Int) -> SurfaceOperatorPosition {
+fn dag_surface_operator_position_of_child_count(child_count: Int) -> v2.extdeps.languages.dag.SurfaceOperatorPosition {
   if child_count == 2 {
-    PrefixPosition
+    v2.extdeps.languages.dag.PrefixPosition
   } else {
-    BetweenOperandsPosition
+    v2.extdeps.languages.dag.BetweenOperandsPosition
   }
 }
 
-fn dag_surface_operator_position_is_prefix(position: SurfaceOperatorPosition) -> Bool {
+fn dag_surface_operator_position_is_prefix(position: v2.extdeps.languages.dag.SurfaceOperatorPosition) -> Bool {
   match position {
-    PrefixPosition => true
-    BetweenOperandsPosition => false
+    v2.extdeps.languages.dag.PrefixPosition => true
+    v2.extdeps.languages.dag.BetweenOperandsPosition => false
   }
 }
 
-fn dag_surface_operator_position_is_between(position: SurfaceOperatorPosition) -> Bool {
+fn dag_surface_operator_position_is_between(position: v2.extdeps.languages.dag.SurfaceOperatorPosition) -> Bool {
   match position {
-    PrefixPosition => false
-    BetweenOperandsPosition => true
+    v2.extdeps.languages.dag.PrefixPosition => false
+    v2.extdeps.languages.dag.BetweenOperandsPosition => true
   }
 }
 
 fn dag_surface_operator_sign_token(surface_token: v2.std.node.Symbol) -> Bool {
-  !std.optional.optional_is_absent(opt: v2.std.diagnostic.outcome_accepted_value(o: dag_surface_operator_canonicalization_member(surface_token: surface_token, position: PrefixPosition)))
-    || !std.optional.optional_is_absent(opt: v2.std.diagnostic.outcome_accepted_value(o: dag_surface_operator_canonicalization_member(surface_token: surface_token, position: BetweenOperandsPosition)))
+  !std.optional.optional_is_absent(opt: v2.std.diagnostic.outcome_accepted_value(o: v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: surface_token, position: v2.extdeps.languages.dag.PrefixPosition)))
+    || !std.optional.optional_is_absent(opt: v2.std.diagnostic.outcome_accepted_value(o: v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: surface_token, position: v2.extdeps.languages.dag.BetweenOperandsPosition)))
 }
 
-fn dag_surface_operator_canonicalization_member(surface_token: v2.std.node.Symbol, position: SurfaceOperatorPosition) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.CanonicalOperation> {
+fn dag_surface_operator_canonicalization_member(surface_token: v2.std.node.Symbol, position: v2.extdeps.languages.dag.SurfaceOperatorPosition) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.CanonicalOperation> {
   if surface_token == ^dag_token_minus && v2.extdeps.languages.dag.dag_surface_operator_position_is_prefix(position: position) {
     v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.canonical_operation_op_negate())
   } else if surface_token == ^dag_token_or_or && v2.extdeps.languages.dag.dag_surface_operator_position_is_between(position: position) {
@@ -263,7 +263,7 @@ fn dag_surface_operator_canonicalization_member(surface_token: v2.std.node.Symbo
 fn dag_surface_operator_canonicalization_lookup(
   lm: v2.std.language_model.LanguageModel,
   surface_token: v2.std.node.Symbol,
-  position: SurfaceOperatorPosition
+  position: v2.extdeps.languages.dag.SurfaceOperatorPosition
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.CanonicalOperation> {
   v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: surface_token, position: position)
 }
