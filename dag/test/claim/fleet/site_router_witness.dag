@@ -1239,3 +1239,52 @@ test fn witness_a_pool_range_with_an_empty_between_two_ends_is_unread() -> Bool 
 test fn witness_a_pool_range_with_an_empty_segment_between_two_ranges_is_unread() -> Bool {
   pool_unread_claim(ranges: "10.0.0.1,,10.0.0.9")
 }
+
+test fn witness_converged_line_active_address_alone_marks_pool_in_use() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "stale", ranges: "10.57.200.100-10.57.200.110")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease_with_active(address: "10.57.200.50", active: std.optional.Present { value: "10.57.200.105" })],
+  }
+  let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24", "10.57.200.1/24"], lan: lan)))
+  contains(line, "CONVERGED") && contains(line, "10.57.200.100-10.57.200.110") && contains(line, "in use by 10.57.200.105")
+}
+
+test fn witness_converged_line_malformed_active_address_is_usage_unread() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "stale", ranges: "10.57.200.100-10.57.200.110")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease_with_active(address: "10.57.200.50", active: std.optional.Present { value: "not-an-ip" })],
+  }
+  let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24", "10.57.200.1/24"], lan: lan)))
+  contains(line, "CONVERGED") && contains(line, "10.57.200.100-10.57.200.110") && contains(line, "usage unread")
+}
+
+test fn witness_converged_line_free_pool_says_no_lease_was_read() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "stale", ranges: "10.57.200.100-10.57.200.110")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "10.57.200.50")],
+  }
+  let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24", "10.57.200.1/24"], lan: lan)))
+  contains(line, "CONVERGED") && contains(line, "10.57.200.100-10.57.200.110") && contains(line, "no lease and no active address was read; check it yourself")
+}
+
+test fn witness_missing_pool_overlapping_foreign_pool_is_collision_not_converged() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*PX", name: "foreign", ranges: "10.57.165.100-10.57.165.120")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan)))
+  contains(line, "DIVERGED") && contains(line, "the pool to be added") && contains(line, "collides")
+}
+
+test fn witness_an_unread_value_names_the_kind_without_the_router_text() -> Bool {
+  let line = gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: "ZQXV-raw-router-value", router_id: "not-a-checked-id" as std.types.NonEmptyStr }) as String
+  line == "the LAN: a pool value cannot be read" && !contains(line, "ZQXV") && !contains(line, "not-a-checked-id")
+}
