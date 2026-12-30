@@ -665,6 +665,22 @@ test fn reader_equal_submitted_at_two_reviews_answer_unreadable() -> Bool {
   }
 }
 
+test fn reader_three_reviews_two_older_tie_newer_approval_lifts() -> Bool {
+  test.claim.roadmap.factory_merge_reader_witness.reader_decision_is_merge(answer: test.claim.roadmap.factory_merge_reader_witness.reader_answer_with_reviews(reviews: [
+    test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 70, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.ChangesRequested, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 }),
+    test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 71, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 }),
+    test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 72, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t2 })
+  ]))
+}
+
+test fn reader_three_reviews_two_older_tie_newer_approval_lifts_swapped() -> Bool {
+  test.claim.roadmap.factory_merge_reader_witness.reader_decision_is_merge(answer: test.claim.roadmap.factory_merge_reader_witness.reader_answer_with_reviews(reviews: [
+    test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 73, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 }),
+    test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 74, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.ChangesRequested, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 }),
+    test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 75, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t2 })
+  ]))
+}
+
 test fn reader_missing_submitted_at_answers_unreadable() -> Bool {
   let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with_reviews(reviews: [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 43, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.ChangesRequested, submitted_at: std.optional.Absent)])
   match answer {
