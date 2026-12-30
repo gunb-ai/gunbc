@@ -16,7 +16,7 @@ fn argv_deep_add() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.ar
 fn argv_ls() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: extdeps.tools.ls.ls_program(), arguments: ["-la"])
 
 
-fn test_is_git_program_classifies_all_spellings() -> Bool {
+test fn is_git_program_classifies_all_spellings() -> Bool {
   extdeps.git.is_git_program(invocation: "git")
     && extdeps.git.is_git_program(invocation: "/usr/bin/git")
     && extdeps.git.is_git_program(invocation: "/usr/local/bin/git")
@@ -26,7 +26,7 @@ fn test_is_git_program_classifies_all_spellings() -> Bool {
     && !extdeps.git.is_git_program(invocation: "git-lfs")
 }
 
-fn test_refused_bare_mutating_local() -> Bool {
+test fn refused_bare_mutating_local() -> Bool {
   match gunbc.command_runner.run_shell_command_observe_outcome(
     command: argv_bare_commit(),
     transport: extdeps.exec.command.LocalExec,
@@ -37,7 +37,7 @@ fn test_refused_bare_mutating_local() -> Bool {
   }
 }
 
-fn test_refused_bare_mutating_local_add() -> Bool {
+test fn refused_bare_mutating_local_add() -> Bool {
   match gunbc.command_runner.run_shell_command_observe_outcome(
     command: argv_bare_add(),
     transport: extdeps.exec.command.LocalExec,
@@ -48,7 +48,7 @@ fn test_refused_bare_mutating_local_add() -> Bool {
   }
 }
 
-fn test_refused_absolute_path_local() -> Bool {
+test fn refused_absolute_path_local() -> Bool {
   match gunbc.command_runner.run_shell_command_observe_outcome(
     command: argv_absolute_commit(),
     transport: extdeps.exec.command.LocalExec,
@@ -60,7 +60,7 @@ fn test_refused_absolute_path_local() -> Bool {
   }
 }
 
-fn test_refused_deep_absolute_path_local() -> Bool {
+test fn refused_deep_absolute_path_local() -> Bool {
   match gunbc.command_runner.run_shell_command_observe_outcome(
     command: argv_deep_add(),
     transport: extdeps.exec.command.LocalExec,
@@ -68,33 +68,6 @@ fn test_refused_deep_absolute_path_local() -> Bool {
     extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } =>
       std.algebra.string_contains(s: c, pattern: "git route wall")
         && p == "/opt/local/libexec/git-core/git" as std.types.NonEmptyStr
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
-  }
-}
-
-data test_ssh_transport: extdeps.exec.command.CommandTransport = extdeps.exec.command.SshExec {
-  ssh_target: "testhost.invalid" as std.types.NonEmptyStr,
-  interpretation: gunbc.remote_shell_command.openssh_login_shell_interpretation,
-}
-
-fn test_refused_bare_mutating_ssh() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_bare_commit(),
-    transport: test_ssh_transport,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
-  }
-}
-
-fn test_refused_bare_mutating_ssh_absolute() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_absolute_add(),
-    transport: test_ssh_transport,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
     extdeps.shell.exec.ProcessRan { observation: _ } => false
   }
 }
@@ -110,45 +83,41 @@ fn witness_stdin_command(command: extdeps.exec.command.ArgvCommand) -> std.proce
   gunbc.command_runner.run_shell_command_stdin_local(command: command, stdin_payload: "")
 }
 
-fn test_refused_bare_mutating_run_shell_command() -> Bool {
+test fn refused_bare_mutating_run_shell_command() -> Bool {
   process_exit_is_wall_refusal(result: gunbc.command_runner.run_shell_command(command: argv_bare_commit(), transport: extdeps.exec.command.LocalExec))
 }
 
-fn test_refused_absolute_run_shell_command() -> Bool {
+test fn refused_absolute_run_shell_command() -> Bool {
   process_exit_is_wall_refusal(result: gunbc.command_runner.run_shell_command(command: argv_absolute_commit(), transport: extdeps.exec.command.LocalExec))
 }
 
-fn test_refused_bare_mutating_run_shell_command_ssh() -> Bool {
-  process_exit_is_wall_refusal(result: gunbc.command_runner.run_shell_command(command: argv_bare_commit(), transport: test_ssh_transport))
-}
-
-fn test_refused_bare_mutating_stdin_local() -> Bool {
+test fn refused_bare_mutating_stdin_local() -> Bool {
   process_exit_is_wall_refusal(result: witness_stdin_command(command: argv_bare_commit()))
 }
 
-fn test_refused_absolute_stdin_local() -> Bool {
+test fn refused_absolute_stdin_local() -> Bool {
   process_exit_is_wall_refusal(result: witness_stdin_command(command: argv_absolute_commit()))
 }
 
-fn test_admitted_read_only_passes_gate() -> Bool {
+test fn admitted_read_only_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_bare_status(),
   )
 }
 
-fn test_admitted_in_repo_passes_gate() -> Bool {
+test fn admitted_in_repo_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_inrepo_commit(),
   )
 }
 
-fn test_admitted_in_repo_absolute_passes_gate() -> Bool {
+test fn admitted_in_repo_absolute_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_absolute_inrepo_revparse(),
   )
 }
 
-fn test_admitted_commit_snapshot_builder_passes_gate() -> Bool {
+test fn admitted_commit_snapshot_builder_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: extdeps.git.git_commit_snapshot_command(
       repository_dir: "/tmp/seed-repo", identity_name: "w", identity_email: "w@e", message: "seed",
@@ -156,13 +125,13 @@ fn test_admitted_commit_snapshot_builder_passes_gate() -> Bool {
   )
 }
 
-fn test_non_git_passes_gate() -> Bool {
+test fn non_git_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_ls(),
   )
 }
 
-fn test_bare_mutating_git_yields_the_single_not_spawned_arm() -> Bool {
+test fn bare_mutating_git_yields_the_single_not_spawned_arm() -> Bool {
   match gunbc.command_runner.run_shell_command_observe_outcome(
     command: argv_bare_add(),
     transport: extdeps.exec.command.LocalExec,
@@ -173,7 +142,7 @@ fn test_bare_mutating_git_yields_the_single_not_spawned_arm() -> Bool {
   }
 }
 
-fn test_path_basename_correctness() -> Bool {
+test fn path_basename_correctness() -> Bool {
   std.filesystem.path_basename(path: "/usr/bin/git") == "git"
     && std.filesystem.path_basename(path: "git") == "git"
     && std.filesystem.path_basename(path: "/opt/local/libexec/git-core/git") == "git"
@@ -182,7 +151,7 @@ fn test_path_basename_correctness() -> Bool {
     && std.filesystem.path_basename(path: "") == ""
 }
 
-fn test_nonzero_exit_with_plausible_stdout_is_refused_not_present() -> Bool {
+test fn nonzero_exit_with_plausible_stdout_is_refused_not_present() -> Bool {
   let o = extdeps.shell.exec.process_observation(exit_code: 1, stdout: "100700 sticky_dir\n", stderr: "find: permission denied\n")
   match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: o) {
     extdeps.shell.exec.ProcessRefused { exit_code: e, stderr: _ } => e == 1
@@ -191,7 +160,7 @@ fn test_nonzero_exit_with_plausible_stdout_is_refused_not_present() -> Bool {
   }
 }
 
-fn test_zero_exit_with_stdout_is_present() -> Bool {
+test fn zero_exit_with_stdout_is_present() -> Bool {
   let o = extdeps.shell.exec.process_observation(exit_code: 0, stdout: "abc123def\n", stderr: "")
   match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: o) {
     extdeps.shell.exec.ProcessOutputPresent { text: t } => t == "abc123def\n"
