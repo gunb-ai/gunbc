@@ -23,17 +23,36 @@ fn install_refusing_native_probe(root: &Path) {
     )
     .unwrap();
     std::fs::write(
+        gunbc.join("instruments/native_serve_unix_fixture.dag"),
+        "module gunbc.instruments.native_serve_unix_fixture\n",
+    )
+    .unwrap();
+    std::fs::write(
         gunbc.join("instrument_targets.dag"),
         r#"module gunbc.instrument_targets
-import std.optional { Optional, Present }
-fn native_serve_probe_reader_for_entry(entry: String) -> Optional<String> {
-  Present { value: "dag/gunbc/fixture_probe.dag" }
+import std.optional { Optional, Present, Absent }
+type NativeServeProbeReading {
+  reader: String
+  declared: List<String>
+  peer_instance: Bool
+  refused_launch: Bool
+  deadline_exit: Bool
+  unix_socket: Bool
 }
-fn native_serve_probe_declared_names_for_entry(entry: String) -> List<String> { ["unjudged phase"] }
-fn native_serve_probe_runs_peer(entry: String) -> Bool { false }
-fn native_serve_probe_runs_refused_launch(entry: String) -> Bool { false }
-fn native_serve_probe_runs_deadline_exit(entry: String) -> Bool { false }
-fn native_serve_probe_runs_unix_socket(entry: String) -> Bool { false }
+fn native_serve_binding_for_entry(entry: String) -> Optional<NativeServeProbeReading> {
+  if entry == "dag/gunbc/instruments/native_serve_fixture.dag" {
+    Present { value: NativeServeProbeReading {
+      reader: "dag/gunbc/fixture_probe.dag"
+      declared: ["unjudged phase", "second phase"]
+      peer_instance: false
+      refused_launch: false
+      deadline_exit: false
+      unix_socket: false
+    } }
+  } else {
+    Absent
+  }
+}
 "#,
     )
     .unwrap();
@@ -95,7 +114,10 @@ fn interpreted_bindings_keep_their_result_contracts() {
     std::env::set_current_dir(&root).unwrap();
     let instrument = |name, expected, detail: &str| {
         let label = format!("//gunbc/instruments:{name}");
-        let result = test_verb(&TestInvocationOptions::single_operand(&label));
+        let result = test_verb(&TestInvocationOptions {
+            operands: vec![label.clone()],
+            ..Default::default()
+        });
         assert_eq!(result.termination, expected, "{}", result.message);
         assert!(result.message.contains(detail), "{}", result.message);
     };
@@ -118,7 +140,13 @@ fn interpreted_bindings_keep_their_result_contracts() {
     instrument(
         "native-serve",
         InvocationTermination::InvocationRefused,
-        "cause=PhaseUnsatisfied",
+        "cause=PhaseUnsatisfied entry=dag/gunbc/instruments/native_serve_fixture.dag \
+         reader=dag/gunbc/fixture_probe.dag — unjudged phase; second phase",
+    );
+    instrument(
+        "native-serve-unix",
+        InvocationTermination::InvocationRefused,
+        "no NativeServeProgramProducer binding names the entry dag/gunbc/instruments/native_serve_unix_fixture.dag",
     );
     let run = |entry: &Path, functions: &[&str], status, expected: &[&str]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_gunbc"));

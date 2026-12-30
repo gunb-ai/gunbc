@@ -16,96 +16,42 @@ data foreign_store_clear_source: String = "module probe_transition_foreign_store
 data root_out_of_store_source: String = "module probe_transition_root_out_of_store\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(s: TransitionInhibitionStore) -> NonEmptyStr {\n  s.root\n}\n"
 data chosen_instance_root_context_source: String = "module probe_transition_chosen_instance_root_context\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(subject: TransitionSubject, holder: TransitionActor) -> LeaseAcquisition {\n  match transition_context(instance: isolated_dashboard_instance(deployment: deployment_id(name: \"any\" as NonEmptyStr), instance_id: \"any\" as NonEmptyStr, stage: Dev, layout: srv1_host_layout(), root: \"/any/chosen/dir\" as FilePath, serve_function: \"roadmap_serve_handle_srv1_lab\" as NonEmptyStr, listen_port: 18097, source_anchor_ref: \"refs/heads/main\" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity)) {\n    TransitionContextReady { context } => acquire_transition_lease(context: context, subject: subject, holder: holder)\n    TransitionContextUnready { detail } => LeaseUnobtainable { cause: detail }\n  }\n}\n"
 data lawful_mint_route_source: String = "module probe_transition_lawful_mint_route\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(i: HostDashboardInstance, subject: TransitionSubject, holder: TransitionActor) -> TransitionActuation {\n  match transition_context(instance: i) {\n    TransitionContextUnready { detail } => TransitionActuationRefused { cause: detail }\n    TransitionContextReady { context } =>\n      match acquire_transition_lease(context: context, subject: subject, holder: holder) {\n        LeaseAcquired(g) => {\n          let s1 = set_transition_inhibition(guard: g)\n          let m1 = mark_transition_partial(guard: g, detail: \"partial\")\n          clear_transition_records(basis: ClearedByHolder(g), readback_converged: true)\n        }\n        LeaseHeldBy { holder } => TransitionActuationRefused { cause: holder }\n        LeaseHeldUndecodable { cause } => TransitionActuationRefused { cause: cause }\n        LeaseAcquireLost { cause } => TransitionActuationRefused { cause: cause }\n        LeaseUnobtainable { cause } => TransitionActuationRefused { cause: cause }\n      }\n  }\n}\nfn e(c: TransitionContext) -> TransitionActuation {\n  match transition_residue(context: c, head_observed: true, observed_head: \"aaaa\", observation_detail: \"observed\") {\n    TransitionResidueObserved(r) => clear_transition_records(basis: ClearedByEvidence(r), readback_converged: false)\n    TransitionResidueUnobserved { cause } => TransitionActuationRefused { cause: cause }\n  }\n}\nfn h(i: HostDashboardInstance) -> ActuationStanding {\n  transition_actuation_standing(inhibition: transition_inhibition_store(instance: i))\n}\n"
-data closure_baseline_source: String = "module probe_transition_closure_baseline\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 test fn a_forged_inhibition_store_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: scs_fixture(content: forged_store_literal_source),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "TransitionInhibitionStore",
-    k: 1
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.forged_store_literal_source), rendered_path: "src/probe_transition_forged_store_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "TransitionInhibitionStore")])
 }
 test fn a_forged_inhibition_store_cast_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: scs_fixture(content: forged_store_cast_source),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "TransitionInhibitionStore",
-    k: 1
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.forged_store_cast_source), rendered_path: "src/probe_transition_forged_store_cast.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "TransitionInhibitionStore")])
 }
 test fn an_inhibition_store_over_a_literal_path_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: scs_fixture(content: literal_path_store_source),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "TransitionInhibitionStore",
-    k: 1
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.literal_path_store_source), rendered_path: "src/probe_transition_literal_path_store.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "TransitionInhibitionStore")])
 }
 test fn a_context_pairing_two_instances_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: scs_fixture(content: forged_context_source),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "TransitionContext",
-    k: 1
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.forged_context_source), rendered_path: "src/probe_transition_forged_context.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "TransitionContext")])
 }
 test fn a_guard_rebound_to_another_context_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: scs_fixture(content: rebound_guard_source),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "TransitionGuard",
-    k: 1
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.rebound_guard_source), rendered_path: "src/probe_transition_rebound_guard.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "TransitionGuard")])
 }
 test fn a_residue_pairing_a_context_with_foreign_evidence_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: scs_fixture(content: forged_residue_source),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "TransitionResidue",
-    k: 1
-  )
-}
-fn pair_delta(hostile: String, safe: String, delta_cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: scs_fixture(content: hostile), source_b: safe, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: delta_cmp, k: k))
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.forged_residue_source), rendered_path: "src/probe_transition_forged_residue.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "TransitionResidue")])
 }
 test fn no_root_taking_standing_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([pair_delta(hostile: root_standing_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: root_standing_source), diagnostic_class: "CallArgumentNameUnknown", subject_name: "instance_root", k: 1)])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.root_standing_source), rendered_path: "src/probe_transition_root_standing.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "instance_root")])
 }
 test fn no_set_takes_a_store_beside_the_guard() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    pair_delta(hostile: foreign_store_set_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: foreign_store_set_source), diagnostic_class: "CallArgumentNameUnknown", subject_name: "inhibition", k: 1),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.foreign_store_set_source), rendered_path: "src/probe_transition_foreign_store_set.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "inhibition")])
 }
 test fn no_mark_takes_a_store_beside_the_guard() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    pair_delta(hostile: foreign_store_mark_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: foreign_store_mark_source), diagnostic_class: "CallArgumentNameUnknown", subject_name: "inhibition", k: 1),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.foreign_store_mark_source), rendered_path: "src/probe_transition_foreign_store_mark.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "inhibition")])
 }
 test fn no_clear_takes_a_location_beside_its_basis() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    pair_delta(hostile: foreign_store_clear_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: foreign_store_clear_source), diagnostic_class: "CallArgumentNameUnknown", subject_name: "instance_root", k: 1),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: foreign_store_clear_source), diagnostic_class: "CallArgumentNameUnknown", subject_name: "inhibition", k: 1),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.foreign_store_clear_source), rendered_path: "src/probe_transition_foreign_store_clear.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "instance_root"),gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "inhibition")])
 }
 test fn a_root_is_readable_through_an_inhibition_store_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: root_out_of_store_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.root_out_of_store_source), emitted_file: "src/probe_transition_root_out_of_store.rs", includes: ["fn f"], excludes: [])
 }
 test fn a_transition_context_over_a_chosen_instance_root_is_accepted_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    pair_delta(hostile: chosen_instance_root_context_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: chosen_instance_root_context_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionContext", k: 0),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.chosen_instance_root_context_source), emitted_file: "src/probe_transition_chosen_instance_root_context.rs", includes: ["fn f"], excludes: [])
 }
 test fn the_lawful_mint_route_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    pair_delta(hostile: lawful_mint_route_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionInhibitionStore", k: 0),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionContext", k: 0),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionGuard", k: 0),
-    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionResidue", k: 0),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.transition_inhibition_store_seal_witness.scs_fixture(content: test.claim.transition_inhibition_store_seal_witness.lawful_mint_route_source), emitted_file: "src/probe_transition_lawful_mint_route.rs", includes: ["fn f"], excludes: [])
 }

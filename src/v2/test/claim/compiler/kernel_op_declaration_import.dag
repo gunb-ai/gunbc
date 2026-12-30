@@ -85,18 +85,16 @@ data kodi_seed_algebra: String = "module std.algebra\n\nfn collection_concat_sha
 
 data kodi_seed_green: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
-test fn seed_accepts_concat_with_collection_concat_shape_import() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-      modules: [
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: kodi_seed_algebra),
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p.dag", content: kodi_seed_green)
-      ],
-      entry: "p.dag"
-    ),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-  )
+fn kodi_seed_compiles(source: String) -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_fixture(fixture: (gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixture { sources: [gunbc.instruments.multi_module_compile_fixture.fixture_source("std/algebra.dag", kodi_seed_algebra), gunbc.instruments.multi_module_compile_fixture.fixture_source("p.dag", source)], entry: "p.dag" })) {
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
+  }
+}
+
+test fn seed_accepts_concat_with_collection_concat_shape_import() -> Bool {
+  kodi_seed_compiles(source: kodi_seed_green)
 }

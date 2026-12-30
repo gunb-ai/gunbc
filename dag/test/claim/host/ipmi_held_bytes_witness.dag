@@ -1,0 +1,217 @@
+module test.claim.host.ipmi_held_bytes_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data byte_a: gunbc.host.ipmi_held_bytes.HeldByte = gunbc.host.ipmi_held_bytes.HeldByte {
+  name: "byte a",
+  before: [],
+  admitted_by: [],
+  holds: gunbc.host.ipmi_held_bytes.ExpectedByte { read: ["ipmitool", "raw", "0x01"], byte: 4 },
+  write: ["ipmitool", "raw", "0x02", "0x04"],
+}
+
+data byte_b: gunbc.host.ipmi_held_bytes.HeldByte = gunbc.host.ipmi_held_bytes.HeldByte {
+  name: "byte b",
+  before: [["ipmitool", "raw", "0x09"]],
+  admitted_by: [byte_a.holds],
+  holds: gunbc.host.ipmi_held_bytes.ExpectedByte { read: ["ipmitool", "raw", "0x03"], byte: 100 },
+  write: ["ipmitool", "raw", "0x04", "0x64"],
+}
+
+fn designed_hold(schedule: gunbc.host.ipmi_held_bytes.HoldSchedule, bytes: std.types.List<gunbc.host.ipmi_held_bytes.HeldByte>) -> gunbc.host.ipmi_held_bytes.IpmiHold {
+  gunbc.host.ipmi_held_bytes.IpmiHold { unit: "designed", description: "designed", bytes: bytes, at_the_end: [], agreeing_reads: 2, writes_tried: 2, schedule: schedule }
+}
+
+data every_minute: gunbc.host.ipmi_held_bytes.HoldSchedule = gunbc.host.ipmi_held_bytes.HoldAtStartAndAfterEvery { pause: std.measure.second(count: 60) }
+
+fn unit_text(hold: gunbc.host.ipmi_held_bytes.IpmiHold, path: String) -> String {
+  join(map(filter(gunbc.host.ipmi_held_bytes.hold_unit_files(hold: hold), f => (f.path as String) == path), f => f.content), "")
+}
+
+fn has(text: String, part: String) -> Bool {
+  std.algebra.string_contains(s: text, pattern: part)
+}
+
+test fn w_a_setting_made_once_per_start_is_a_unit_and_a_repeated_one_a_timer() -> Bool {
+  let once = designed_hold(schedule: gunbc.host.ipmi_held_bytes.HoldOncePerStart { pause_after_a_failure: std.measure.second(count: 60) }, bytes: [byte_a])
+  let again = designed_hold(schedule: every_minute, bytes: [byte_a])
+  let once_unit = unit_text(hold: once, path: "/etc/systemd/system/designed.service")
+  let again_unit = unit_text(hold: again, path: "/etc/systemd/system/designed.service")
+  let timer = unit_text(hold: again, path: "/etc/systemd/system/designed.timer")
+  has(text: once_unit, part: "RemainAfterExit=") && has(text: once_unit, part: "Restart=on-failure") && !has(text: again_unit, part: "Restart=") && has(text: once_unit, part: "WantedBy=multi-user.target")
+    && !has(text: again_unit, part: "RemainAfterExit=") && !has(text: again_unit, part: "WantedBy=")
+    && has(text: timer, part: "OnUnitInactiveSec=60") && has(text: timer, part: "Unit=designed.service") && has(text: timer, part: "WantedBy=timers.target")
+    && unit_text(hold: once, path: "/etc/systemd/system/designed.timer") == ""
+}
+
+fn makes_a_script(bytes: std.types.List<gunbc.host.ipmi_held_bytes.HeldByte>) -> Bool {
+  match gunbc.host.ipmi_held_bytes.hold_statements(hold: designed_hold(schedule: every_minute, bytes: bytes)) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+test fn w_a_byte_that_cannot_be_spelled_makes_no_script() -> Bool {
+  let too_big = gunbc.host.ipmi_held_bytes.HeldByte { name: "byte c", before: [], admitted_by: [], holds: gunbc.host.ipmi_held_bytes.ExpectedByte { read: ["ipmitool"], byte: 256 }, write: ["ipmitool"] }
+  !makes_a_script(bytes: [byte_a, too_big]) && !makes_a_script(bytes: []) && makes_a_script(bytes: [byte_a])
+}
+
+fn command(words: std.types.List<String>) -> v2.std.node.Node {
+  gunbc.shell_command_text.shell_command_intent(words: words)
+}
+
+fn silent(words: std.types.List<String>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: command(words: words), path: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/dev/null"))
+}
+
+fn followed_by(first: v2.std.node.Node, second: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(left: first, right: second)
+}
+
+fn otherwise(first: v2.std.node.Node, second: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(left: first, right: second)
+}
+
+fn group(statements: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_brace_group_from_stmts(stmts: statements)
+}
+
+fn compared(read: std.types.List<String>, digits: String) -> std.types.List<v2.std.node.Node> {
+  match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_pipe(left: command(words: read), right: command(words: ["tr", "-d", "[:space:]"])))]) {
+    std.optional.Absent => []
+    std.optional.Present { value: answer } => [v2.extdeps.languages.bash_build.bash_build_test_bracket(
+      words: [answer, v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: digits)],
+      spelling: v2.extdeps.languages.bash_build.BracketQuoted,
+    )]
+  }
+}
+
+fn same(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  v2.std.node.node_equal_ignoring_provenance(a: a, b: b)
+}
+
+test fn w_a_byte_is_compared_with_what_the_controller_answers_after_its_page_is_set() -> Bool {
+  let wanted = compared(read: ["ipmitool", "raw", "0x03"], digits: "64")
+  count(wanted) == 1 && all(wanted, answer => same(
+    a: gunbc.host.ipmi_held_bytes.reading_statement(held: byte_b),
+    b: followed_by(first: silent(words: ["ipmitool", "raw", "0x09"]), second: answer),
+  ))
+}
+
+test fn w_a_byte_is_written_only_when_what_admits_it_was_read_first() -> Bool {
+  let admitted = compared(read: ["ipmitool", "raw", "0x01"], digits: "04")
+  count(admitted) == 1 && all(admitted, answer => same(
+    a: gunbc.host.ipmi_held_bytes.writing_statement(held: byte_b),
+    b: followed_by(
+      first: followed_by(first: followed_by(first: command(words: ["echo", "byte b"]), second: silent(words: ["ipmitool", "raw", "0x09"])), second: answer),
+      second: silent(words: ["ipmitool", "raw", "0x04", "0x64"]),
+    ),
+  ))
+}
+
+fn one_try_of(bytes: std.types.List<gunbc.host.ipmi_held_bytes.HeldByte>) -> gunbc.host.ipmi_held_bytes.IpmiHold {
+  gunbc.host.ipmi_held_bytes.IpmiHold { unit: "designed", description: "designed", bytes: bytes, at_the_end: [["ipmitool", "end"]], agreeing_reads: 1, writes_tried: 1, schedule: every_minute }
+}
+
+data one_try: gunbc.host.ipmi_held_bytes.IpmiHold = one_try_of(bytes: [byte_a])
+
+fn failing(said: String) -> v2.std.node.Node {
+  group(statements: [
+    v2.extdeps.languages.bash_build.bash_build_with_redir_stdout_to_stderr(inner: command(words: ["echo", said])),
+    silent(words: ["ipmitool", "end"]),
+    v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
+  ])
+}
+
+test fn w_a_byte_is_written_only_when_it_differs_and_a_write_that_does_not_take_fails_the_run() -> Bool {
+  same(
+    a: gunbc.host.ipmi_held_bytes.hold_statement(held: byte_a, reads: "read_1", writes: "write_1", hold: one_try),
+    b: otherwise(
+      first: otherwise(first: command(words: ["read_1"]), second: group(statements: [command(words: ["write_1"]), command(words: ["read_1"])])),
+      second: failing(said: "byte a did not take"),
+    ),
+  )
+}
+
+test fn w_every_byte_is_read_once_more_at_the_end_of_a_run() -> Bool {
+  same(
+    a: gunbc.host.ipmi_held_bytes.read_again_statement(number: 1, hold: one_try),
+    b: otherwise(
+      first: otherwise(first: command(words: ["read_1"]), second: group(statements: [command(words: ["read_1"])])),
+      second: failing(said: "a byte changed again during this run"),
+    ),
+  )
+}
+
+fn statement_is(statements: std.types.List<v2.std.node.Node>, at: Int, expected: v2.std.node.Node) -> Bool {
+  match statements.skip(n: at).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: found } => same(a: found, b: expected)
+  }
+}
+
+test fn w_a_script_holds_every_byte_then_reads_each_again_then_ends() -> Bool {
+  match gunbc.host.ipmi_held_bytes.hold_statements(hold: one_try_of(bytes: [byte_a, byte_b])) {
+    std.optional.Absent => false
+    std.optional.Present { value: statements } => count(statements) == 9
+      && statement_is(statements: statements, at: 2, expected: gunbc.host.ipmi_held_bytes.hold_statement(held: byte_a, reads: "read_1", writes: "write_1", hold: one_try))
+      && statement_is(statements: statements, at: 6, expected: gunbc.host.ipmi_held_bytes.read_again_statement(number: 1, hold: one_try))
+      && statement_is(statements: statements, at: 7, expected: gunbc.host.ipmi_held_bytes.read_again_statement(number: 2, hold: one_try))
+      && statement_is(statements: statements, at: 8, expected: gunbc.host.ipmi_held_bytes.quiet(argv: ["ipmitool", "end"]))
+  }
+}
+
+type DesignedMachine {
+  script: String?
+  files_written: Bool
+  byte_b_reads: String
+  old_unit: String
+  fails: std.types.List<String>
+}
+
+data a_good_machine: DesignedMachine = DesignedMachine { script: std.optional.Present { value: "designed" }, files_written: true, byte_b_reads: " 64\n", old_unit: "loaded\n", fails: [] }
+
+fn answer(code: Int, out: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: "" }
+}
+
+fn designed_ports(m: DesignedMachine) -> gunbc.host.ipmi_held_bytes.HoldPorts {
+  gunbc.host.ipmi_held_bytes.HoldPorts {
+    place: fn(_) { m.files_written },
+    run: fn(argv) {
+      let line = join(argv, " ")
+      if any(m.fails, f => f == line) { answer(code: 1, out: "") }
+      else if line == "ipmitool raw 0x01" { answer(code: 0, out: " 04\n") }
+      else if line == "ipmitool raw 0x03" { answer(code: 0, out: m.byte_b_reads) }
+      else if has(text: line, part: "LoadState") { answer(code: 0, out: m.old_unit) }
+      else { answer(code: 0, out: "") }
+    },
+  }
+}
+
+fn stopped_at(m: DesignedMachine) -> String {
+  match gunbc.host.ipmi_held_bytes.hold_apply_steps(
+    ports: designed_ports(m: m),
+    hold: designed_hold(schedule: every_minute, bytes: [byte_a, byte_b]),
+    script: m.script,
+    superseded: [gunbc.host.ipmi_held_bytes.SupersededUnit { unit: "old.service", files: ["/old"] }],
+  ) {
+    gunbc.host.ipmi_held_bytes.HoldInForce => "in force"
+    gunbc.host.ipmi_held_bytes.HoldRefused { step: s, cause: c } => join([s as String, ": ", c], "")
+  }
+}
+
+test fn w_the_setting_is_in_force_only_after_it_was_read_back() -> Bool {
+  stopped_at(m: a_good_machine) == "in force"
+    && stopped_at(m: DesignedMachine { script: std.optional.Present { value: "designed" }, files_written: true, byte_b_reads: " 43\n", old_unit: "loaded\n", fails: [] }) == "byte b: reads 0x43, wanted 0x64"
+    && stopped_at(m: DesignedMachine { script: std.optional.Present { value: "designed" }, files_written: true, byte_b_reads: "", old_unit: "loaded\n", fails: [] }) == "byte b: not one byte: "
+    && has(text: stopped_at(m: DesignedMachine { script: std.optional.Absent, files_written: true, byte_b_reads: " 64\n", old_unit: "loaded\n", fails: [] }), part: "designed: no script")
+    && has(text: stopped_at(m: DesignedMachine { script: std.optional.Present { value: "designed" }, files_written: false, byte_b_reads: " 64\n", old_unit: "loaded\n", fails: [] }), part: "/usr/local/sbin/designed: ")
+}
+
+test fn w_an_old_unit_is_stopped_and_one_that_is_not_there_is_left() -> Bool {
+  let stop_fails = ["systemctl disable --now old.service"]
+  has(text: stopped_at(m: DesignedMachine { script: std.optional.Present { value: "designed" }, files_written: true, byte_b_reads: " 64\n", old_unit: "loaded\n", fails: stop_fails }), part: "old.service: exit=1")
+    && stopped_at(m: DesignedMachine { script: std.optional.Present { value: "designed" }, files_written: true, byte_b_reads: " 64\n", old_unit: "not-found\n", fails: stop_fails }) == "in force"
+}

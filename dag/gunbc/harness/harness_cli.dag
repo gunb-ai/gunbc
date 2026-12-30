@@ -140,9 +140,7 @@ type HarnessSeatWait {
   waits: Int
 }
 
-data harness_cli_demand_objective: product.fabric.demand.DemandObjective = product.fabric.demand.debt_payoff_objective
-
-fn harness_cli_admission() -> product.fabric.demand.AdmissionTerms {
+fn harness_cli_admission(class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> product.fabric.demand.AdmissionTerms {
   product.fabric.demand.admission_terms(
     buy: product.fabric.demand.BuyTerms {
       budget_account: "harness-cli",
@@ -151,12 +149,12 @@ fn harness_cli_admission() -> product.fabric.demand.AdmissionTerms {
       maximum_buy_order: std.measure.money_amount_micro(count: 0),
     },
     deadline: none,
-    objective: harness_cli_demand_objective,
+    objective: gunbc.serving.turn_admission.serving_co_tenancy_class_demand_objective(class: class),
   )
 }
 
 fn harness_bind_belt_seat(role: String, system_prompt: String, brief: String, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, turn: gunbc.harness.harness_seat.HarnessCallerTurn?, validation: gunbc.harness.harness_tool.HarnessValidationRoute) -> gunbc.harness.harness_seat.HarnessSeatBinding {
-  gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: role, shape: harness_default_wire_shape, system_prompt: system_prompt, user_input: brief, validation: validation), actor: actor, attempt: attempt, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: turn)
+  gunbc.harness.harness_seat.harness_bind_seat(short_hostname: gunbc.harness.harness_cli.harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_cli.harness_default_wire_shape, inputs: gunbc.harness.harness_cli.harness_model_request_inputs(role: role, shape: gunbc.harness.harness_cli.harness_default_wire_shape, system_prompt: system_prompt, user_input: brief, validation: validation), actor: actor, attempt: attempt, policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.BatchQualityTolerant), turn: turn)
 }
 
 fn harness_bind_seat_waiting(
@@ -238,7 +236,7 @@ fn harness_place_cli(request: String, attempt: String, receipt: String) -> std.p
 
 fn harness_place_for(request: String, attempt: String, receipt: String) -> std.process.ProcessExit {
   let caller = gunbc.auth.request_authentication.fabric_service_principal()
-  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.InteractiveQualitySensitive, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: ["place", request], actor: gunbc.principal_projection.principal_ref_label(p: caller) as std.types.NonEmptyStr, attempt: attempt as std.types.NonEmptyStr, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: gunbc.harness.harness_cli.harness_executor_short_hostname(), class: gunbc.serving.turn_admission.InteractiveQualitySensitive, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_cli.harness_default_wire_shape, inputs: ["place", request], actor: gunbc.principal_projection.principal_ref_label(p: caller) as std.types.NonEmptyStr, attempt: attempt as std.types.NonEmptyStr, policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.InteractiveQualitySensitive), turn: none)
   match binding {
     gunbc.harness.harness_seat.HarnessSeatRefused { detail } => harness_backend_refusal_exit(detail: detail)
     gunbc.harness.harness_seat.HarnessSeatPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -326,7 +324,7 @@ fn harness_release_admitted(partition: String, reference: String, grant: String,
 }
 
 fn harness_probe_cli() -> std.process.ProcessExit {
-  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: "probe", shape: harness_default_wire_shape, system_prompt: harness_default_system_prompt, user_input: harness_probe_prompt, validation: gunbc.harness.harness_tool.ValidationNotOffered), actor: "probe" as std.types.NonEmptyStr, attempt: harness_probe_attempt(label: "probe"), policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: gunbc.harness.harness_cli.harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_cli.harness_default_wire_shape, inputs: gunbc.harness.harness_cli.harness_model_request_inputs(role: "probe", shape: gunbc.harness.harness_cli.harness_default_wire_shape, system_prompt: gunbc.harness.harness_cli.harness_default_system_prompt, user_input: gunbc.harness.harness_cli.harness_probe_prompt, validation: gunbc.harness.harness_tool.ValidationNotOffered), actor: "probe" as std.types.NonEmptyStr, attempt: gunbc.harness.harness_cli.harness_probe_attempt(label: "probe"), policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.BatchQualityTolerant), turn: none)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -786,7 +784,7 @@ fn harness_auditor_cli(
 }
 
 fn harness_probe_report() -> String {
-  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: "probe", shape: harness_default_wire_shape, system_prompt: harness_default_system_prompt, user_input: harness_probe_prompt, validation: gunbc.harness.harness_tool.ValidationNotOffered), actor: "probe-report" as std.types.NonEmptyStr, attempt: harness_probe_attempt(label: "probe-report"), policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: gunbc.harness.harness_cli.harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_cli.harness_default_wire_shape, inputs: gunbc.harness.harness_cli.harness_model_request_inputs(role: "probe", shape: gunbc.harness.harness_cli.harness_default_wire_shape, system_prompt: gunbc.harness.harness_cli.harness_default_system_prompt, user_input: gunbc.harness.harness_cli.harness_probe_prompt, validation: gunbc.harness.harness_tool.ValidationNotOffered), actor: "probe-report" as std.types.NonEmptyStr, attempt: gunbc.harness.harness_cli.harness_probe_attempt(label: "probe-report"), policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.BatchQualityTolerant), turn: none)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => join(["harness probe refused before the turn: ", detail, "\n"], "")
     BindingPending { detail } => join(["harness probe is pending placement: ", detail, "\n"], "")

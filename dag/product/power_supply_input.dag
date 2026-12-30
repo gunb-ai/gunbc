@@ -1,0 +1,67 @@
+module product.power_supply_input
+
+
+type SupplyInputBasis
+  = InputTested { points: std.types.List<extdeps.power.types.SupplyTestPoint> }
+  | InputEstimated { efficiency: std.measure.Percent, power_factor: std.measure.Percent }
+
+type SupplyInput { real: std.measure.Milliwatt, apparent: std.measure.VoltAmpere }
+
+type InputAtOutput { output: std.nat.Nat, real: std.nat.Nat, apparent: std.nat.Nat }
+
+fn divided_up(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { std.nat.nat_ceil_div_by_succ(a: a, divisor_prev: std.nat.nat_saturating_sub(a: b, b: 1)) }
+
+fn input_at_test(t: extdeps.power.types.SupplyTestPoint) -> InputAtOutput {
+  let real = divided_up(a: std.measure.milliwatt_count(w: t.output) * 1000000, b: std.measure.parts_per_million_count(m: t.efficiency))
+  InputAtOutput { output: std.measure.milliwatt_count(w: t.output), real: real, apparent: divided_up(a: real * 1000000, b: std.measure.parts_per_million_count(m: t.power_factor)) }
+}
+
+fn on_the_line(x: std.nat.Nat, x0: std.nat.Nat, y0: std.nat.Nat, x1: std.nat.Nat, y1: std.nat.Nat) -> std.nat.Nat {
+  y0 + divided_up(a: std.nat.nat_saturating_sub(a: y1, b: y0) * std.nat.nat_saturating_sub(a: x, b: x0), b: std.nat.nat_saturating_sub(a: x1, b: x0))
+}
+
+fn in_proportion(output: std.nat.Nat, to: InputAtOutput) -> InputAtOutput {
+  InputAtOutput { output: output, real: divided_up(a: to.real * output, b: to.output), apparent: divided_up(a: to.apparent * output, b: to.output) }
+}
+
+fn between(output: std.nat.Nat, below: InputAtOutput, above: InputAtOutput) -> InputAtOutput {
+  InputAtOutput {
+    output: output,
+    real: on_the_line(x: output, x0: below.output, y0: below.real, x1: above.output, y1: above.real),
+    apparent: on_the_line(x: output, x0: below.output, y0: below.apparent, x1: above.output, y1: above.apparent),
+  }
+}
+
+fn last_of(xs: std.types.List<InputAtOutput>) -> InputAtOutput? {
+  fold(xs, init: std.optional.Absent, f: (acc, x) => std.optional.Present { value: x })
+}
+
+fn tested_input(points: std.types.List<extdeps.power.types.SupplyTestPoint>, output: std.nat.Nat) -> InputAtOutput? {
+  let tests = map(sort_by(points, fn(t) { std.measure.milliwatt_count(w: t.output) }), t => input_at_test(t: t))
+  let below = last_of(xs: filter(tests, t => t.output <= output))
+  match filter(tests, t => t.output > output).first() {
+    std.optional.Present { value: above } => match below {
+      std.optional.Present { value: b } => std.optional.Present { value: between(output: output, below: b, above: above) }
+      std.optional.Absent => std.optional.Present { value: in_proportion(output: output, to: above) }
+    }
+    std.optional.Absent => match below {
+      std.optional.Present { value: b } => std.optional.Present { value: in_proportion(output: output, to: b) }
+      std.optional.Absent => std.optional.Absent
+    }
+  }
+}
+
+fn supply_input(basis: SupplyInputBasis, output: std.measure.Milliwatt) -> SupplyInput {
+  let given = std.measure.milliwatt_count(w: output)
+  let at = match basis {
+    InputTested { points: ps } => match tested_input(points: ps, output: given) {
+      std.optional.Present { value: x } => x
+      std.optional.Absent => InputAtOutput { output: given, real: given, apparent: given }
+    }
+    InputEstimated { efficiency: e, power_factor: f } => {
+      let real = divided_up(a: given * 100, b: std.measure.percent_count(p: e))
+      InputAtOutput { output: given, real: real, apparent: divided_up(a: real * 100, b: std.measure.percent_count(p: f)) }
+    }
+  }
+  SupplyInput { real: std.measure.milliwatt(count: at.real), apparent: std.measure.volt_ampere(count: divided_up(a: at.apparent, b: 1000)) }
+}

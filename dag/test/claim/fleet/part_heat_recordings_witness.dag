@@ -1,0 +1,57 @@
+module test.claim.fleet.part_heat_recordings_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data two_windows: String = "# a comment\nfitted,a machine,board-1 board-2,a source\nmean,a machine,2026-12-27T22:00Z,board-1,90000,700,55,counts\nmean,a machine,2026-12-27T22:10Z,board-1,120000,650,,its thirds differ by 40 %\nmean,a machine,2026-12-27T22:00Z,board-2,12000,450,,\nrest,a machine,board-1,18000,40 readings at 0 % busy\nrest,another machine,board-1,50000,40 readings at 0 % busy\n\nmean,a machine,2026-12-27T22:00Z,board-3,60000,700,55,counts\nmean,a machine,2026-12-27T22:10Z,board-3,90000,700,,counts\nmean,a machine,2026-12-27T22:20Z,board-3,70000,700,50,counts"
+
+fn read() -> std.types.List<gunbc.fleet.part_heat_recordings.RecordedMachine> { gunbc.fleet.part_heat_recordings.recorded_machines_of(text: two_windows) }
+
+fn set_aside(r: product.part_power_rule.PartReading) -> String {
+  match r.standing { product.part_power_rule.WindowCounts => ""  product.part_power_rule.WindowSetAside { because: b } => b }
+}
+
+fn fan_percent(r: product.part_power_rule.PartReading) -> std.nat.Nat {
+  match r.fan { product.part_power_rule.FanNotRead => 0  product.part_power_rule.FanTurnedAtMost { share: s } => std.measure.percent_count(p: s) }
+}
+
+fn chosen(part: String) -> String {
+  match gunbc.fleet.part_heat_recordings.reading_at_most_work(recorded: read(), part: part) {
+    std.optional.Absent => "none"
+    std.optional.Present { value: r } => join([std.nat.nat_to_decimal_string(value: std.measure.milliwatt_count(w: r.mean_draw)), " mW, fan ", std.nat.nat_to_decimal_string(value: fan_percent(r: r)), " %, ", set_aside(r: r)], "")
+  }
+}
+
+test fn a_window_that_counts_comes_before_a_warmer_one_that_was_set_aside() -> Bool { chosen(part: "board-1") == "90000 mW, fan 55 %, " }
+
+test fn a_window_that_tells_the_fan_comes_before_one_with_more_work_that_does_not() -> Bool { chosen(part: "board-3") == "70000 mW, fan 50 %, " }
+
+test fn a_window_whose_standing_was_not_written_down_does_not_count() -> Bool { chosen(part: "board-2") == "12000 mW, fan 0 %, the recording does not say whether this window counts" }
+
+test fn the_draw_at_rest_is_read_for_the_machine_it_was_read_on() -> Bool {
+  match gunbc.fleet.part_heat_recordings.read_at_rest(recorded: read(), part: "board-1") { std.optional.Present { value: w } => std.measure.milliwatt_count(w: w) == 18000  std.optional.Absent => false }
+}
+
+test fn no_window_of_a_card_under_20_watts_counts_in_the_committed_recording() -> Bool {
+  let cards = filter(flat_map(gunbc.fleet.part_heat_recordings.recorded_machines(), m => m.means), m => starts_with(s: m.part, prefix: "gpu-board-"))
+  let faint = filter(cards, m => std.measure.milliwatt_count(w: m.reading.mean_draw) < 20000)
+  cards.length() > faint.length() && faint.length() > 0 && all(faint, m => set_aside(r: m.reading) != "") && any(cards, m => set_aside(r: m.reading) == "")
+}
+
+fn window(watts: std.nat.Nat, tenths: std.nat.Nat) -> gunbc.fleet.fleet_cpu_cooling_subject.CoolerTemperatureWindow {
+  gunbc.fleet.fleet_cpu_cooling_subject.CoolerTemperatureWindow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: watts * 1000), mean_chip_tenths_celsius: tenths,
+    fan: gunbc.fleet.fleet_cpu_cooling_subject.FanHeldAt { duty: std.measure.percent(count: 100) }, observed_on: "a made-up window" as std.types.NonEmptyStr,
+  }
+}
+
+fn estimated_from(windows: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerTemperatureWindow>) -> std.measure.MillikelvinPerWatt? {
+  gunbc.fleet.fleet_cpu_cooling_subject.estimated_resistance(e: gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimate { assumed_inlet: std.measure.celsius(count: 20), windows: windows, basis: "made up" as std.types.NonEmptyStr })
+}
+
+test fn a_cooler_is_estimated_from_the_window_with_the_most_work_wherever_it_stands_in_the_list() -> Bool {
+  all([[window(watts: 80, tenths: 520), window(watts: 30, tenths: 440)], [window(watts: 30, tenths: 440), window(watts: 80, tenths: 520)]], w => match estimated_from(windows: w) {
+    std.optional.Present { value: r } => std.measure.millikelvin_per_watt_count(r: r) == 400
+    std.optional.Absent => false
+  })
+}

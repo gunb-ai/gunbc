@@ -32,20 +32,24 @@ fn native_serve_phase_refusals(declared: std.types.List<String>, judged: std.typ
   )
 }
 
-fn native_serve_declares_peer(probe: NativeServeProbe) -> Bool {
-  any(probe.phases, p => p == NativeServePeerInstance)
+type NativeServeProbeReading {
+  reader: String
+  declared: std.types.List<String>
+  peer_instance: Bool
+  refused_launch: Bool
+  deadline_exit: Bool
+  unix_socket: Bool
 }
 
-fn native_serve_declares_refused_launch(probe: NativeServeProbe) -> Bool {
-  any(probe.phases, p => p == NativeServeRefusedLaunch)
-}
-
-fn native_serve_declares_deadline_exit(probe: NativeServeProbe) -> Bool {
-  any(probe.phases, p => p == NativeServeDeadlineExit)
-}
-
-fn native_serve_declares_unix_socket(probe: NativeServeProbe) -> Bool {
-  any(probe.phases, p => p == NativeServeUnixSocket)
+fn native_serve_probe_reading(probe: NativeServeProbe) -> NativeServeProbeReading {
+  NativeServeProbeReading {
+    reader: probe.reader
+    declared: native_serve_phase_names(phases: probe.phases)
+    peer_instance: any(probe.phases, p => p == NativeServePeerInstance)
+    refused_launch: any(probe.phases, p => p == NativeServeRefusedLaunch)
+    deadline_exit: any(probe.phases, p => p == NativeServeDeadlineExit)
+    unix_socket: any(probe.phases, p => p == NativeServeUnixSocket)
+  }
 }
 
 data native_serve_probe_not_held_code: Int = 1

@@ -36,12 +36,24 @@ test fn decode_of_the_wire_is_the_receipt() -> Bool {
   }
 }
 
+test fn material_made_for_one_run_has_no_export_to_publish() -> Bool {
+  match gunbc.fleet.host_credential_custody_converge.plan_host_custody_export(
+    placement_settled: true,
+    row: cursor_row,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    sm_version: Absent,
+    placed_material: placed_material,
+  ) {
+    gunbc.fleet.host_credential_custody_converge.CustodyExportUnplannable { reason: r } => r == "the material was made for this run, so there is no stored version to report"
+    _ => false
+  }
+}
+
 test fn the_composition_is_the_converge_rows() -> Bool {
   let cursor_decl = gunbc.worker_turn_snapshot_custody.cursor_worker_turn_snapshot_custody
   let claude_decl = gunbc.worker_turn_snapshot_custody.claude_worker_turn_snapshot_custody
   (cursor_decl.path as String) == (cursor_row.path as String)
-    && (cursor_decl.secret.secret as String) == (cursor_row.secret.secret as String)
-    && (cursor_decl.secret.version as String) == (cursor_row.secret.version as String)
+    && cursor_row.secret == Present { value: cursor_decl.secret }
     && match cursor_row.host_scope {
          gunbc.fleet.host_credential_custody_roster.CustodyOnlyOnHost { host } => (cursor_decl.host as String) == (host as String)
          _ => false
@@ -50,8 +62,7 @@ test fn the_composition_is_the_converge_rows() -> Bool {
     && cursor_decl.publisher == cursor_row.dir_ownership.user
     && (cursor_decl.path as String) == (gunbc.worker_turn_snapshot_custody.cursor_worker_turn_snapshot_custody.path as String)
     && (claude_decl.path as String) == (claude_row.path as String)
-    && (claude_decl.secret.secret as String) == (claude_row.secret.secret as String)
-    && (claude_decl.secret.version as String) == (claude_row.secret.version as String)
+    && claude_row.secret == Present { value: claude_decl.secret }
     && match claude_row.host_scope {
          gunbc.fleet.host_credential_custody_roster.CustodyOnlyOnHost { host } => (claude_decl.host as String) == (host as String)
          _ => false
@@ -86,7 +97,7 @@ test fn an_identical_settled_placement_plans_a_publication() -> Bool {
     placement_settled: true,
     row: cursor_row,
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    sm_version: supplied_version,
+    sm_version: Present { value: supplied_version },
     placed_material: placed_material,
   ) {
     gunbc.fleet.host_credential_custody_converge.CustodyExportPublication { path: p, body: body, ownership: o, receipt: rec, metadata_legs: legs } =>
@@ -94,7 +105,7 @@ test fn an_identical_settled_placement_plans_a_publication() -> Bool {
         && legs.kind == "f"
         && legs.exact_perm == gunbc.fleet.host_credential_custody_converge.custody_file_legs(row: cursor_row).exact_perm
         && (rec.sm_version as String) == (supplied_version as String)
-        && (rec.host as String) == "srv2"
+        && (rec.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
         && rec.placement == cursor_row.path
         && rec.reader == cursor_row.file_ownership.group
         && rec.publisher == cursor_row.dir_ownership.user
@@ -112,7 +123,7 @@ test fn a_run_that_is_not_settled_publishes_nothing() -> Bool {
     placement_settled: false,
     row: cursor_row,
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    sm_version: supplied_version,
+    sm_version: Present { value: supplied_version },
     placed_material: placed_material,
   ) {
     gunbc.fleet.host_credential_custody_converge.CustodyExportWithheld { reason: r } =>
@@ -130,7 +141,7 @@ test fn a_receipt_is_published_only_when_custody_metadata_is_as_declared() -> Bo
     placement_settled: true,
     row: cursor_row,
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    sm_version: supplied_version,
+    sm_version: Present { value: supplied_version },
     placed_material: placed_material,
   )
   match planned {
@@ -173,7 +184,7 @@ test fn a_failed_or_interrupted_publication_reports_no_successful_export() -> Bo
     placement_settled: true,
     row: claude_row,
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-    sm_version: supplied_version,
+    sm_version: Present { value: supplied_version },
     placed_material: placed_material,
   )
   let interrupted = gunbc.fleet.host_credential_custody_converge.classify_host_custody_export(plan: planned, convergence: none, owner_refusal: none, receipt_metadata: none)
@@ -255,7 +266,7 @@ test fn a_codex_row_does_not_plan_an_export() -> Bool {
     placement_settled: true,
     row: gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: gunbc.fleet.host_credential_custody_roster.CodexWorkerTurnAuth),
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    sm_version: supplied_version,
+    sm_version: Present { value: supplied_version },
     placed_material: placed_material,
   ) {
     gunbc.fleet.host_credential_custody_converge.CustodyExportNotOwed =>

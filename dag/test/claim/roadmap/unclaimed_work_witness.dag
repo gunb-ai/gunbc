@@ -1,0 +1,248 @@
+module test.claim.roadmap.unclaimed_work_witness
+
+
+data piece: gunbc.planning.piece.Piece = gunbc.planning.piece.merged_work_nobody_claimed_is_judged.merged_work_nobody_claimed_is_judged
+
+fn pull(merged: Int, line: String) -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: 18001, head: test.claim.roadmap.piece_latest_delivery_witness.head_old(), body: concat(line, piece.id as String), url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(),
+    merged: merged, at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: concat(line, piece.id as String)), finishes: gunbc.roadmap.piece_snapshot.finish_names(body: concat(line, piece.id as String)) }
+}
+
+fn order(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> Int {
+  gunbc.roadmap.piece_snapshot.finish_order(item: gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events), pulls: pulls)
+}
+
+fn followed(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let parent = match events.first() { Present { value: e } => Present { value: e.id } Absent => none }
+  concat([test.claim.roadmap.roadmap_claim_balance_witness.cb_ev(identity: piece.identity, kind: kind, parent: parent, at: "2026-12-11T09:01:00Z")], events)
+}
+
+fn moved(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, action: String, body: extdeps.languages.json.emit.JsonValue) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  followed(events: events, kind: gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr, payload: extdeps.languages.json.emit.serialize_json(v: body) as std.types.NonEmptyStr })
+}
+
+fn claimed() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> { [test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: piece.identity, parent: none, at: "2026-12-11T09:00:00Z")] }
+
+fn judged(start: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, action: String) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let frozen = moved(events: start, action: "piece_backlog", body: gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: true))
+  let done = moved(events: frozen, action: "piece_finished", body: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: 70)]))
+  moved(events: done, action: action, body: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.list_member(key: "missing", values: ["a test"])]))
+}
+
+fn state(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String { gunbc.roadmap.piece_history.history(events: events).state }
+
+fn again(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<Int> {
+  [order(events: events, pulls: [pull(merged: 70, line: "Finishes: ")]), order(events: events, pulls: [pull(merged: 80, line: "Finishes: ")])]
+}
+
+test fn merged_work_nobody_claimed_is_finished() -> Bool {
+  order(events: [], pulls: [pull(merged: 70, line: "Finishes: ")]) == 70
+}
+
+test fn a_part_or_an_open_pull_request_does_not_finish_it() -> Bool {
+  order(events: [], pulls: [pull(merged: 70, line: "Piece: ")]) == 0
+    && order(events: [], pulls: [pull(merged: 0, line: "Finishes: ")]) == 0
+    && order(events: [], pulls: [pull(merged: 70, line: "Finishes: "), pull(merged: 0, line: "Piece: ")]) == 0
+}
+
+test fn a_retired_piece_is_not_finished() -> Bool {
+  order(events: followed(events: [], kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "gone" as std.types.NonEmptyStr }), pulls: [pull(merged: 70, line: "Finishes: ")]) == 0
+}
+
+test fn a_rejection_nobody_holds_can_be_claimed_and_waits_for_a_new_merge() -> Bool {
+  let events = judged(start: [], action: "piece_rejected")
+  state(events: events) == "open" && again(events: events) == [0, 80]
+}
+
+test fn a_rejection_its_worker_holds_stays_started() -> Bool {
+  let events = judged(start: claimed(), action: "piece_rejected")
+  state(events: events) == "started" && again(events: events) == [0, 80]
+}
+
+test fn letting_go_or_claiming_again_never_requeues_a_judged_merge() -> Bool {
+  let released = followed(events: judged(start: claimed(), action: "piece_rejected"), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let failed = moved(events: released, action: "piece_spawn_failed", body: extdeps.languages.json.emit.json_object(members: []))
+  let head = match released.first() { Present { value: e } => Present { value: e.id } Absent => none }
+  let reclaimed = concat([test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: piece.identity, parent: head, at: "2026-12-11T09:05:00Z")], released)
+  again(events: released) == [0, 80] && again(events: failed) == [0, 80] && gunbc.roadmap.piece_history.history(events: reclaimed).after_merge == 70
+}
+
+fn context(item: gunbc.roadmap.piece_snapshot.Item, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_recorder.Context {
+  gunbc.roadmap.piece_recorder.Context {
+    layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/nonexistent")),
+    snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), head: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), items: [item], pulls: merged },
+    request: extdeps.languages.json.emit.JsonNull, principal: "acceptor", now: 0, at: "2026-12-11T09:02:00Z", day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" }
+}
+
+fn finished_from(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.piece_history.History {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let merged = [pull(merged: 80, line: "Finishes: ")]
+  let written = gunbc.roadmap.piece_recorder.finished_events(ctx: context(item: item, merged: merged), item: item, order: 80, merged: merged, before_start: [], index: 0)
+  gunbc.roadmap.piece_history.history(events: concat(written, events))
+}
+
+fn started_with(p: gunbc.planning.piece.Piece, main: String = test.claim.roadmap.piece_latest_delivery_witness.sha_old()) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  moved(events: claimed(), action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: p, main: main, backlog: false))
+}
+
+fn other_requirements() -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: piece.id, identity: piece.identity, owner: piece.owner, name: "An earlier goal", produces: piece.produces, delivers: [], needs: [], checks: piece.checks }
+}
+
+fn waits_with_todays_requirements(h: gunbc.roadmap.piece_history.History) -> Bool {
+  h.state == "finished" && gunbc.roadmap.piece_history.text(doc: h.saved, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: piece)
+}
+
+fn referred(p: gunbc.planning.piece.Piece, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  gunbc.roadmap.piece_acceptor.request_of(item: gunbc.roadmap.piece_snapshot.item_for(p: p, events: events), main: test.claim.roadmap.piece_latest_delivery_witness.sha_new()).referrals
+}
+
+fn needing_approval() -> gunbc.planning.piece.Piece {
+  let approval = gunbc.planning.piece.operator_controller_reader_grant.operator_controller_reader_grant
+  gunbc.planning.piece.Piece { id: piece.id, identity: piece.identity, owner: piece.owner, name: piece.name, produces: piece.produces, delivers: piece.delivers, needs: piece.needs, checks: concat(piece.checks, approval.checks) }
+}
+
+fn answered(p: gunbc.planning.piece.Piece, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  let request = gunbc.roadmap.piece_acceptor.request_of(item: gunbc.roadmap.piece_snapshot.item_for(p: p, events: events), main: test.claim.roadmap.piece_latest_delivery_witness.sha_new())
+  gunbc.roadmap.piece_history.text(doc: gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: [], reading: gunbc.roadmap.piece_reading.Accepts, red_at: "", base: ""), key: "verdict")
+}
+
+fn marked_record() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let body = extdeps.languages.json.emit.json_object(members: concat(gunbc.roadmap.piece_history.requirements(p: piece), [
+    gunbc.roadmap.piece_history.string_member(key: "main", value: test.claim.roadmap.piece_latest_delivery_witness.sha_new()),
+    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: false)), extdeps.languages.json.emit.json_kv(key: "fixed_at_finish", value: extdeps.languages.json.emit.json_bool(b: true))]))
+  moved(events: moved(events: [], action: "piece_backlog", body: body), action: "piece_finished", body: extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.integer_member(key: "sequence", n: 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: 80), gunbc.roadmap.piece_history.list_member(key: "merges", values: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()])]))
+}
+
+fn finished_as(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [])
+  let merged = [pull(merged: 80, line: "Finishes: ")]
+  gunbc.roadmap.piece_recorder.finished_events(ctx: context(item: item, merged: merged), item: item, order: 80, merged: merged, before_start: [], index: 0)
+}
+
+fn judged_as(p: gunbc.planning.piece.Piece, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: events)
+  if gunbc.roadmap.piece_snapshot.judgeable(items: [item], pulls: [pull(merged: 80, line: "Finishes: ")], item: item) { answered(p: p, events: events) } else { "not judgeable" }
+}
+
+test fn the_judge_decides_unclaimed_work_and_refers_only_a_named_approval() -> Bool {
+  let approved = needing_approval()
+  [judged_as(p: piece, events: finished_as(p: piece)), judged_as(p: approved, events: finished_as(p: approved)), judged_as(p: approved, events: finished_as(p: piece))]
+      == ["accept", "cannot_tell", "not judgeable"]
+    && referred(p: piece, events: finished_as(p: piece)) == [] && count(referred(p: approved, events: finished_as(p: approved))) == 1
+    && !gunbc.roadmap.piece_history.needs_the_operator(p: piece) && gunbc.roadmap.piece_history.needs_the_operator(p: approved)
+}
+
+test fn an_older_record_marked_as_fixed_at_its_finish_is_judged_the_same() -> Bool {
+  judged_as(p: piece, events: marked_record()) == "accept" && gunbc.roadmap.piece_history.history(events: marked_record()).state == "finished"
+}
+
+test fn finishing_unclaimed_work_fixes_its_requirements_first() -> Bool {
+  let h = finished_from(events: [])
+  waits_with_todays_requirements(h: h) && !gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog")
+    && gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges") == [test.claim.roadmap.piece_latest_delivery_witness.sha_old()]
+}
+
+test fn letting_go_of_a_start_never_swaps_in_new_requirements_unseen() -> Bool {
+  let changed = followed(events: started_with(p: other_requirements()), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let same = followed(events: started_with(p: piece), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let rejected = judged(start: [], action: "piece_rejected")
+  waits_with_todays_requirements(h: finished_from(events: changed)) && waits_with_todays_requirements(h: finished_from(events: same)) && waits_with_todays_requirements(h: finished_from(events: rejected))
+}
+
+test fn a_recorded_start_keeps_its_requirements() -> Bool {
+  let h = finished_from(events: started_with(p: piece))
+  waits_with_todays_requirements(h: h)
+}
+
+test fn a_start_whose_requirements_changed_does_not_finish() -> Bool {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: started_with(p: other_requirements()))
+  match gunbc.roadmap.piece_recorder.finish(ctx: context(item: item, merged: [pull(merged: 80, line: "Finishes: ")]), item: item, index: 0) {
+    gunbc.roadmap.piece_recorder.Refuse { reason: _ } => true
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => false
+    gunbc.roadmap.piece_recorder.Append { events: _, token: _ } => false
+  }
+}
+
+test fn a_new_start_after_a_release_still_waits_for_a_new_merge() -> Bool {
+  let released = followed(events: judged(start: claimed(), action: "piece_rejected"), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let head = match released.first() { Present { value: e } => Present { value: e.id } Absent => none }
+  let reclaimed = concat([test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: piece.identity, parent: head, at: "2026-12-11T09:05:00Z")], released)
+  again(events: moved(events: reclaimed, action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false))) == [0, 80]
+}
+
+test fn a_piece_with_no_checks_is_not_finished() -> Bool {
+  let bare = gunbc.planning.piece.Piece { id: piece.id, identity: piece.identity, owner: piece.owner, name: piece.name, produces: piece.produces, delivers: [], needs: [], checks: [] }
+  gunbc.roadmap.piece_snapshot.finish_order(item: gunbc.roadmap.piece_snapshot.item_for(p: bare, events: []), pulls: [pull(merged: 70, line: "Finishes: ")]) == 0
+}
+
+fn started_over(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, backlog: Bool, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> String {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let base = context(item: item, merged: merged)
+  let asked = extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "worker", value: gunbc.roadmap.piece_history.worker(events: events)),
+    extdeps.languages.json.emit.json_kv(key: "starts", value: extdeps.languages.json.emit.json_array(elements: [gunbc.roadmap.piece_history.freeze(p: piece, main: base.snapshot.main, backlog: backlog)]))])
+  match gunbc.roadmap.piece_recorder.start_one(ctx: gunbc.roadmap.piece_recorder.Context { layout: base.layout, snapshot: base.snapshot, request: asked, principal: base.principal, now: base.now, at: base.at, day: base.day, probe_store: "" }, item: item, backlog: backlog) {
+    gunbc.roadmap.piece_recorder.Refuse { reason } => reason
+    gunbc.roadmap.piece_recorder.Later { reason } => reason
+    gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => {
+      let h = gunbc.roadmap.piece_history.history(events: concat(written, events))
+      if gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog") { "backlog" } else { h.state }
+    }
+  }
+}
+
+test fn a_claim_after_the_merge_is_not_a_legacy_start() -> Bool {
+  [started_over(events: claimed(), backlog: true, merged: [pull(merged: 80, line: "Finishes: ")]),
+    started_over(events: claimed(), backlog: true, merged: [pull(merged: 80, line: "Piece: ")]),
+    started_over(events: claimed(), backlog: true, merged: [pull(merged: 0, line: "Finishes: ")])]
+    == ["started", "backlog", "backlog"]
+}
+
+fn finished_again(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, before_start: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_history.History {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let merged = [pull(merged: 80, line: "Finishes: ")]
+  gunbc.roadmap.piece_history.history(events: concat(gunbc.roadmap.piece_recorder.finished_events(ctx: context(item: item, merged: merged), item: item, order: 80, merged: merged, before_start: before_start, index: 0), events))
+}
+
+test fn a_merge_older_than_the_start_fixes_the_requirements_again_at_its_finish() -> Bool {
+  let fixed_on = fn(before_start) { gunbc.roadmap.piece_history.text(doc: finished_again(events: started_with(p: piece), before_start: before_start).saved, key: "main") }
+  [fixed_on([pull(merged: 80, line: "Finishes: ")]), fixed_on([pull(merged: 80, line: "Piece: ")]), fixed_on([])] == [test.claim.roadmap.piece_latest_delivery_witness.sha_new(), test.claim.roadmap.piece_latest_delivery_witness.sha_old(), test.claim.roadmap.piece_latest_delivery_witness.sha_old()]
+}
+
+fn queued_with(start: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let frozen = moved(events: start, action: "piece_backlog", body: gunbc.roadmap.piece_history.freeze(p: other_requirements(), main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false))
+  moved(events: frozen, action: "piece_finished", body: extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.integer_member(key: "sequence", n: 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: 80),
+    gunbc.roadmap.piece_history.list_member(key: "merges", values: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()])]))
+}
+
+test fn finished_work_nobody_holds_takes_new_requirements_without_a_restart() -> Bool {
+  let merged = [pull(merged: 80, line: "Finishes: ")]
+  let h = finished_again(events: queued_with(start: []), before_start: [])
+  order(events: queued_with(start: []), pulls: merged) == 80 && order(events: queued_with(start: claimed()), pulls: merged) == 0
+    && waits_with_todays_requirements(h: h)
+}
+
+fn cancelled(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_history.History {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let base = context(item: item, merged: merged)
+  let asked = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "worker", value: gunbc.roadmap.piece_history.worker(events: events))])
+  match gunbc.roadmap.piece_recorder.cancel(ctx: gunbc.roadmap.piece_recorder.Context { layout: base.layout, snapshot: base.snapshot, request: asked, principal: base.principal, now: base.now, at: base.at, day: base.day, probe_store: "" }, item: item) {
+    gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_history.empty(state: reason)
+    gunbc.roadmap.piece_recorder.Later { reason } => gunbc.roadmap.piece_history.empty(state: reason)
+    gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => gunbc.roadmap.piece_history.history(events: concat(written, events))
+  }
+}
+
+test fn a_start_that_failed_after_a_rejection_can_be_cancelled() -> Bool {
+  let rejected = judged(start: [], action: "piece_rejected")
+  let head = match rejected.first() { Present { value: e } => Present { value: e.id } Absent => none }
+  let reclaimed = concat([test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: piece.identity, parent: head, at: "2026-12-11T09:05:00Z")], rejected)
+  let restarted = moved(events: reclaimed, action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false))
+  let old = cancelled(events: restarted, merged: [pull(merged: 70, line: "Finishes: ")])
+  let new = cancelled(events: restarted, merged: [pull(merged: 70, line: "Finishes: "), pull(merged: 80, line: "Piece: ")])
+  old.state == "open" && old.after_merge == 70 && new.state != "open"
+}

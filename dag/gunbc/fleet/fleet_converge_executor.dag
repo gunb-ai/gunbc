@@ -1,0 +1,109 @@
+module gunbc.fleet.fleet_converge_executor
+
+
+type ExecutorNeed
+  = ApprovalBrokerAccess
+  | PrinterAccess
+  | ArrivalStore
+  | MtCollinsUnitHoldStore
+  | FleetSshReach
+  | DispatchedMachine
+  | SlotUnderQualification
+  | OutsideTheFleet
+
+type ExecutorNeedStanding
+  = MetBy { hosts: std.types.List<product.host_identity.HostIdentity> }
+  | NamedByTheDispatch
+  | MetOutsideTheFleet
+  | NeedUnresolved { cause: std.types.NonEmptyStr }
+
+type ExecutorPlacement
+  = AnyFleetRunner
+  | DerivedMachine { host: product.host_identity.HostIdentity }
+  | DispatchChoosesMachine
+  | GithubHostedMachine
+  | ExecutorPlacementRefused { cause: std.types.NonEmptyStr }
+
+data mtcollins_unit_hold: gunbc.host.managed_host_unit_hold.UnitHoldHostAdmission = gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr)
+
+fn executor_need_standing(need: ExecutorNeed) -> ExecutorNeedStanding {
+  match need {
+    ApprovalBrokerAccess => match gunbc.auth.approval_broker_placement.approval_broker_host() {
+      gunbc.auth.approval_broker_placement.ApprovalBrokerHostResolved { host: h } => MetBy { hosts: [h as product.host_identity.HostIdentity] }
+      gunbc.auth.approval_broker_placement.ApprovalBrokerHostRefused { cause: c } => NeedUnresolved { cause: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: c) as std.types.NonEmptyStr }
+    }
+    PrinterAccess => MetBy { hosts: gunbc.fleet.printer_federation.printer_access_hosts }
+    ArrivalStore => MetBy { hosts: [gunbc.hostname_allocation.fleet_machine_srv1.fleet_slot] }
+    MtCollinsUnitHoldStore => match mtcollins_unit_hold {
+      gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject: s } => MetBy { hosts: [(s.store_host as String) as product.host_identity.HostIdentity] }
+      _ => NeedUnresolved { cause: "the mtcollins1 unit hold names no store host" }
+    }
+    FleetSshReach => MetBy { hosts: gunbc.fleet.fleet_ssh_reach.fleet_ssh_reach_hosts() }
+    DispatchedMachine => NamedByTheDispatch
+    SlotUnderQualification => NamedByTheDispatch
+    OutsideTheFleet => MetOutsideTheFleet
+  }
+}
+
+fn standing_admits(standing: ExecutorNeedStanding, host: product.host_identity.HostIdentity) -> Bool {
+  match standing {
+    MetBy { hosts: hs } => any(hs, h => (h as String) == (host as String))
+    NamedByTheDispatch => true
+    MetOutsideTheFleet => false
+    NeedUnresolved { cause: _ } => false
+  }
+}
+
+fn executor_placement_of(standings: std.types.List<ExecutorNeedStanding>, runners: std.types.List<product.host_identity.HostIdentity>) -> ExecutorPlacement {
+  let unresolved = std.algebra.list_flat_map(standings, s => match s { NeedUnresolved { cause: c } => [c] _ => [] })
+  let eligible = filter(runners, r => all(standings, s => standing_admits(standing: s, host: r)))
+  match unresolved.first() {
+    std.optional.Present { value: c } => ExecutorPlacementRefused { cause: c }
+    std.optional.Absent =>
+      if count(standings) == 0 {
+        AnyFleetRunner
+      } else if all(standings, s => match s { MetOutsideTheFleet => true _ => false }) {
+        GithubHostedMachine
+      } else if count(eligible) == 0 {
+        ExecutorPlacementRefused { cause: "no fleet runner machine meets every need" }
+      } else if any(standings, s => match s { NamedByTheDispatch => true _ => false }) {
+        if count(eligible) == count(runners) {
+          DispatchChoosesMachine
+        } else {
+          ExecutorPlacementRefused { cause: join(["the dispatch may name any machine with runners, and only these meet every need: ", join(map(eligible, e => e as String), ", ")], "") as std.types.NonEmptyStr }
+        }
+      } else if count(eligible) == count(runners) {
+        AnyFleetRunner
+      } else {
+        match eligible.first() {
+          std.optional.Present { value: h } =>
+            if count(eligible) == 1 {
+              DerivedMachine { host: h }
+            } else {
+              ExecutorPlacementRefused { cause: join(["several machines meet every need and no runner label names exactly them: ", join(map(eligible, e => e as String), ", ")], "") as std.types.NonEmptyStr }
+            }
+          std.optional.Absent => ExecutorPlacementRefused { cause: "no fleet runner machine meets every need" }
+        }
+      }
+  }
+}
+
+fn executor_placement(needs: std.types.List<ExecutorNeed>) -> ExecutorPlacement {
+  executor_placement_of(standings: map(needs, n => executor_need_standing(need: n)), runners: gunbc.fleet.fleet_runner_connectivity.machines_with_runners())
+}
+
+fn need_admits_host(need: ExecutorNeed, host: String) -> Bool {
+  match executor_need_standing(need: need) {
+    MetBy { hosts: hs } => any(hs, h => (h as String) == host)
+    _ => false
+  }
+}
+
+fn need_hosts_text(need: ExecutorNeed) -> String {
+  match executor_need_standing(need: need) {
+    MetBy { hosts: hs } => join(map(hs, h => h as String), ", ")
+    NamedByTheDispatch => "the dispatched machine"
+    MetOutsideTheFleet => "a machine outside the fleet"
+    NeedUnresolved { cause: c } => concat("no machine: ", c as String)
+  }
+}

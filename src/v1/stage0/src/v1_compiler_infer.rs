@@ -32673,6 +32673,7 @@ pub fn infer_items(
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<TypedItemResult>>> {
     infer_items_demanded(
+        v1_rt::rc_empty_map::<String, Rc<Node>>(),
         items,
         scope,
         Rc::new(DeclarationDemand::AllDeclarations),
@@ -32681,6 +32682,7 @@ pub fn infer_items(
 }
 
 pub fn infer_items_demanded(
+    retained: Rc<HashMap<String, Rc<Node>>>,
     items: Rc<Vec<Rc<Node>>>,
     scope: Rc<InferScope>,
     demand: Rc<DeclarationDemand>,
@@ -32725,31 +32727,38 @@ pub fn infer_items_demanded(
                             emissions: infer_emissions_concat_all(Rc::new(vec![])),
                         })
                     } else {
-                        {
-                            let r = infer_item(item.clone(), scope.clone(), data_values.clone());
-                            if !equality_key_census.clone() {
-                                r.clone()
-                            } else {
-                                Rc::new(TypedItemResult {
-                                    item: r.item.clone(),
-                                    emissions: infer_emissions_concat(
-                                        r.emissions.clone(),
-                                        infer_emissions_concat(
-                                            infer_emissions_of_diagnostics(
-                                                equality_item_collection_key_rows(
-                                                    item.clone(),
-                                                    scope.clone(),
+                        match v1_rt::map_get(&retained, item.name.clone()) {
+                            Some(checked) => Rc::new(TypedItemResult {
+                                item: checked.clone(),
+                                emissions: infer_emissions_concat_all(Rc::new(vec![])),
+                            }),
+                            std::option::Option::None => {
+                                let r =
+                                    infer_item(item.clone(), scope.clone(), data_values.clone());
+                                if !equality_key_census.clone() {
+                                    r.clone()
+                                } else {
+                                    Rc::new(TypedItemResult {
+                                        item: r.item.clone(),
+                                        emissions: infer_emissions_concat(
+                                            r.emissions.clone(),
+                                            infer_emissions_concat(
+                                                infer_emissions_of_diagnostics(
+                                                    equality_item_collection_key_rows(
+                                                        item.clone(),
+                                                        scope.clone(),
+                                                    ),
                                                 ),
-                                            ),
-                                            infer_emissions_of_diagnostics(
-                                                equality_item_body_key_rows(
-                                                    r.item.clone(),
-                                                    scope.clone(),
+                                                infer_emissions_of_diagnostics(
+                                                    equality_item_body_key_rows(
+                                                        r.item.clone(),
+                                                        scope.clone(),
+                                                    ),
                                                 ),
                                             ),
                                         ),
-                                    ),
-                                })
+                                    })
+                                }
                             }
                         }
                     },
@@ -36592,6 +36601,87 @@ pub fn census_duplicate_provider_diagnostics(
                         .iter()
                         .cloned(),
                 );
+            }
+            __result
+        })
+    }
+}
+
+pub fn service_providers(
+    module_nodes: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>> {
+    module_nodes.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<ProviderEntry>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, module_node: Rc<Node>| {
+            let module_path =
+                crate::v1_std_core::authored_name_at(source_indices.clone(), module_node.clone());
+            crate::v1_std_core::module_items(module_node.clone())
+                .iter()
+                .cloned()
+                .fold(
+                    acc,
+                    |a: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, item: Rc<Node>| {
+                        let name = if (item.name.clone() == "".to_string()) {
+                            crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                item.clone(),
+                            )
+                        } else {
+                            item.name.clone()
+                        };
+                        if ((item.module_item_kind.clone()
+                            != ParsedModuleItemKind::ModuleItemService)
+                            || (name.clone() == "".to_string()))
+                        {
+                            a.clone()
+                        } else {
+                            {
+                                let entry = Rc::new(ProviderEntry {
+                                    module_path: module_path.clone(),
+                                    name: name.clone(),
+                                    span: item.span.clone(),
+                                });
+                                match v1_rt::map_get(&a, name.clone()) {
+                                    std::option::Option::None => v1_rt::rc_map_insert(
+                                        a.clone(),
+                                        name.clone(),
+                                        Rc::new(vec![entry.clone()]),
+                                    ),
+                                    Some(xs) => v1_rt::rc_map_insert(
+                                        a.clone(),
+                                        name.clone(),
+                                        v1_rt::rc_list_push(xs.clone(), entry.clone()),
+                                    ),
+                                }
+                            }
+                        }
+                    },
+                )
+        },
+    )
+}
+
+pub fn service_name_diagnostics(
+    module_nodes: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let providers = service_providers(module_nodes, source_indices);
+        Rc::new({
+            let mut __result = Vec::new();
+            for name in Rc::new(v1_rt::sorted_map_keys(&providers)).iter().cloned() {
+                __result.extend((*match v1_rt::map_get(&providers, name.clone()) {
+    std::option::Option::None => Rc::new(vec![]),
+    Some(xs) => if !has_two_distinct_providers(xs.clone()) {
+            Rc::new(vec![])
+        } else {
+            {
+                let owners = Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(p.module_path.clone()); } __result }).join(&", ".to_string());
+Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(inference_error(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service '".to_string(), name.clone()), "' is declared more than once in this program, by: ".to_string()), owners.clone()), "; two services of one name cannot be loaded together yet".to_string()), p.span.clone(), p.module_path.clone())); } __result })
+}
+        },
+}).iter().cloned());
             }
             __result
         })
@@ -43986,6 +44076,38 @@ pub fn typecheck_module_demanded(
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
 ) -> Rc<TypecheckModuleResult> {
+    typecheck_module_reusing(
+        resolved,
+        parent_index,
+        variant_surfaces,
+        source_indices,
+        intern_table,
+        symbol_index,
+        global_variant_base,
+        equality_by_target,
+        demand,
+        service_census,
+        equality_key_census,
+        program_source_closure,
+        v1_rt::rc_empty_map::<String, Rc<Node>>(),
+    )
+}
+
+pub fn typecheck_module_reusing(
+    resolved: Rc<ResolvedModule>,
+    parent_index: Rc<HashMap<String, Rc<TypedModule>>>,
+    variant_surfaces: Rc<HashMap<String, Rc<VariantExportSurface>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    intern_table: Rc<InternTable>,
+    symbol_index: Rc<SymbolIndex>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
+    equality_by_target: Rc<HashMap<String, bool>>,
+    demand: Rc<DeclarationDemand>,
+    service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
+    equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    retained: Rc<HashMap<String, Rc<Node>>>,
+) -> Rc<TypecheckModuleResult> {
     {
         let realization = declaration_demand_realization(demand.clone());
         let realized_items = realized_declaration_items(
@@ -44188,6 +44310,7 @@ pub fn typecheck_module_demanded(
             enclosing_declared_type_param_names: Rc::new(vec![]),
         });
         let typed_item_results = infer_items_demanded(
+            retained,
             ctx.resolved_items.clone(),
             infer_scope,
             demand.clone(),
@@ -45468,10 +45591,12 @@ pub fn typecheck(
 #[serde(tag = "_variant")]
 pub enum DeclarationScope {
     EveryDeclaration,
-    ReachableFrom { requested: Rc<Vec<String>> },
+    ReachableFrom {
+        requested: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
+    },
 }
 impl DeclarationScope {
-    pub fn requested(&self) -> Rc<Vec<String>> {
+    pub fn requested(&self) -> Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>> {
         match self {
             DeclarationScope::EveryDeclaration => panic!("no requested on unit variant"),
             DeclarationScope::ReachableFrom {
@@ -45488,6 +45613,26 @@ pub fn typecheck_scoped(
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
+) -> Rc<TypecheckPass> {
+    typecheck_reusing(
+        graph,
+        source_indices,
+        intern_table,
+        scope,
+        equality_key_census,
+        program_source_closure,
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+    )
+}
+
+pub fn typecheck_reusing(
+    graph: Rc<ModuleGraph>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    intern_table: Rc<InternTable>,
+    scope: Rc<DeclarationScope>,
+    equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
 ) -> Rc<TypecheckPass> {
     {
         let intern_table = seed_kernel_intern_table(intern_table.clone());
@@ -45526,6 +45671,7 @@ pub fn typecheck_scoped(
                 }),
                 |st: Rc<RealizeState>, rm: Rc<crate::v1_compiler_resolve::ResolvedModule>| {
                     realize_module(
+                        retained.clone(),
                         crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             rm.module.clone(),
@@ -45623,20 +45769,24 @@ pub fn typecheck_scoped(
             }
             __result
         });
+        let module_nodes = Rc::new({
+            let mut __result = Vec::new();
+            for rm in graph.modules.clone().iter().cloned() {
+                __result.push(rm.module.clone());
+            }
+            __result
+        });
         Rc::new(TypecheckPass {
             graph: Rc::new(crate::v1_compiler_infer_items::TypedGraph {
                 modules: modules.clone(),
                 item_registry: analysed_registry.clone(),
                 diagnostics: v1_rt::concat(
-                    census_duplicate_provider_diagnostics(
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for rm in graph.modules.clone().iter().cloned() {
-                                __result.push(rm.module.clone());
-                            }
-                            __result
-                        }),
-                        source_indices.clone(),
+                    v1_rt::concat(
+                        census_duplicate_provider_diagnostics(
+                            module_nodes.clone(),
+                            source_indices.clone(),
+                        ),
+                        service_name_diagnostics(module_nodes.clone(), source_indices.clone()),
                     ),
                     v1_rt::concat(
                         v1_rt::concat(
@@ -45879,6 +46029,7 @@ pub fn effect_incompleteness_diagnostics(
 }
 
 pub fn realize_module(
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
     name: String,
     resolved_by_name: Rc<HashMap<String, Rc<ResolvedModule>>>,
     state: Rc<RealizeState>,
@@ -45896,13 +46047,17 @@ pub fn realize_module(
             std::option::Option::None => match v1_rt::map_get(&resolved_by_name, name.clone()) {
                 std::option::Option::None => state,
                 Some(resolved) => {
-                    let dep_state = resolved.resolved_imports.clone().iter().cloned().fold(state, |st: Rc<RealizeState>, imp: Rc<crate::v1_compiler_resolve::ResolvedImport>| realize_module(imp.module_path.clone(), resolved_by_name.clone(), st, source_indices.clone(), intern_table.clone(), symbol_index.clone(), global_variant_base.clone(), service_census.clone(), equality_key_census.clone(), program_source_closure.clone()));
+                    let dep_state = resolved.resolved_imports.clone().iter().cloned().fold(state, |st: Rc<RealizeState>, imp: Rc<crate::v1_compiler_resolve::ResolvedImport>| realize_module(retained.clone(), imp.module_path.clone(), resolved_by_name.clone(), st, source_indices.clone(), intern_table.clone(), symbol_index.clone(), global_variant_base.clone(), service_census.clone(), equality_key_census.clone(), program_source_closure.clone()));
                     let parent_diagnostics = missing_parent_env_diagnostics(
                         resolved.clone(),
                         dep_state.module_index.clone(),
                         source_indices.clone(),
                     );
-                    let tc_result = typecheck_module_demanded(
+                    let previous = match v1_rt::map_get(&retained, name.clone()) {
+                        Some(checked) => checked.clone(),
+                        std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                    };
+                    let tc_result = typecheck_module_reusing(
                         resolved.clone(),
                         dep_state.module_index.clone(),
                         dep_state.variant_surfaces.clone(),
@@ -45915,6 +46070,7 @@ pub fn realize_module(
                         Some(service_census.clone()),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
+                        previous,
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -46341,14 +46497,35 @@ pub fn reconcile_scoped(
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
 ) -> Rc<ReconciledPass> {
+    reconcile_reusing(
+        graph,
+        source_indices,
+        intern_table,
+        scope,
+        equality_key_census,
+        program_source_closure,
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+    )
+}
+
+pub fn reconcile_reusing(
+    graph: Rc<ModuleGraph>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    intern_table: Rc<InternTable>,
+    scope: Rc<DeclarationScope>,
+    equality_key_census: bool,
+    program_source_closure: Rc<Vec<String>>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+) -> Rc<ReconciledPass> {
     {
-        let pass = typecheck_scoped(
+        let pass = typecheck_reusing(
             graph,
             source_indices.clone(),
             intern_table,
             scope,
             equality_key_census,
             program_source_closure,
+            retained,
         );
         let typed = pass.graph.clone();
         let index_seed = v1_rt::rc_empty_map::<String, Rc<TypedModule>>();

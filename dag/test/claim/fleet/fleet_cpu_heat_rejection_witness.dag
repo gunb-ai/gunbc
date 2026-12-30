@@ -107,17 +107,26 @@ test fn the_w1_needs_5258_rpm_for_101_watts_and_cannot_carry_300() -> Bool {
 
 fn derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.HostCpuHeatRejection, bound: Int, expected: Int) -> Bool {
   match r {
-    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: _, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
+    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, cooler: _, heat: _, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
       speed_of(r: b) == bound && speed_of(r: x) == expected
     gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: _ } => false
   }
 }
 
+data host_without_a_clock_ceiling: product.host_identity.HostIdentity = "supplied-host-without-a-clock-ceiling"
+
 test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
   let subject = gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject {
-    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    host: host_without_a_clock_ceiling,
     processor: gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog },
-    cooler: gunbc.fleet.fleet_cpu_cooling_subject.epyc_two_u_cooler_candidates,
+    cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerOneOf {
+      candidates: [
+        gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: extdeps.cooling.dynatron.dynatron_a26_resistance_curve, fan_count: 1 },
+        gunbc.fleet.fleet_cpu_cooling_subject.a38_law_source,
+      ],
+      unresolved_because: "supplied" as std.types.NonEmptyStr,
+      evidence: [],
+    },
     bound_on: "supplied" as std.types.NonEmptyStr,
   }
   derived_speeds_are(r: gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
@@ -137,7 +146,7 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
     observed_on: "supplied for this claim" as std.types.NonEmptyStr,
   }
   match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection(subject: subject, readings: [reading], target: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target) {
-    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
+    gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, cooler: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
       speed_of(r: b) == 4164 && speed_of(r: x) == 4164
     _ => false
   }
@@ -145,7 +154,7 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
 
 test fn srv3_is_answered_through_its_ceiling_the_usage_anchor_and_the_w1_law() -> Bool {
   match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
-    std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatFromCatalogPower { power: product.node_power_envelope.CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
+    std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, cooler: _, heat: gunbc.fleet.fleet_cpu_heat_rejection.HeatFromCatalogPower { power: product.node_power_envelope.CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
       std.measure.watt_count(w: pb) == 119 && std.measure.watt_count(w: px) == 47
         && speed_of(r: b) == 6191 && speed_of(r: x) == 2445 && n == 1
     _ => false
@@ -157,7 +166,7 @@ test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
     std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
     _ => false
   })
-    && (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+    && (match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) {
       std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionUnresolved { host: _, gap: gunbc.fleet.fleet_cpu_heat_rejection.ProcessorNotRead { read_obligation: _ } } } => true
       _ => false
     })
@@ -168,4 +177,21 @@ test fn butch_at_its_1600_megahertz_cap_asks_the_w1_for_5675_and_2341_rpm() -> B
     std.optional.Present { value: r } => derived_speeds_are(r: r, bound: 5675, expected: 2341)
     std.optional.Absent => false
   }
+}
+
+fn heat_answer_says(host: product.host_identity.HostIdentity, inferred: Bool) -> Bool {
+  match gunbc.fleet.fleet_cpu_heat_rejection.host_heat_rejection_on(host: host) {
+    std.optional.Present { value: gunbc.fleet.fleet_cpu_heat_rejection.HostHeatRejectionDerived { host: _, cooler: c, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } } =>
+      match c {
+        gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityInferred { from: _, read_obligation: _ } => inferred
+        gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStated => !inferred
+        gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityUndecided { because: _ } => false
+      }
+    _ => false
+  }
+}
+
+test fn kens_heat_answer_says_that_its_cooler_is_inferred_and_johns_that_it_is_stated() -> Bool {
+  heat_answer_says(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, inferred: true)
+    && heat_answer_says(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, inferred: false)
 }

@@ -20,6 +20,7 @@ type PricedActuation {
 type ActuationAdmission
   = ActuationPriced { actuation: PricedActuation }
   | NoDemonstratedConstraint { request: ActuationRequest, warrant: std.types.NonEmptyStr }
+  | HostCircuitUnreadRefused { request: ActuationRequest, read_obligation: std.types.NonEmptyStr }
   | UnpricedActuationRefused {
       request: ActuationRequest,
       circuits: std.types.List<std.types.NonEmptyStr>,
@@ -65,7 +66,10 @@ fn circuit_demonstrates_constraint(c: gunbc.fleet.fleet_power_circuit.SharedPowe
 }
 
 fn demonstrated_constraints_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
-  filter(gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host), c => circuit_demonstrates_constraint(c: c))
+  filter(
+    gunbc.fleet.fleet_power_circuit.limits_above(host: host),
+    c => circuit_demonstrates_constraint(c: c),
+  )
 }
 
 fn under_demonstrated_constraint(host: product.host_identity.HostIdentity) -> Bool {
@@ -175,14 +179,15 @@ fn price_the_actuation_against(
   constraints: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
 ) -> ActuationAdmission {
   match constraints.first() {
-    std.optional.Absent => NoDemonstratedConstraint {
-      request: request,
-      warrant: no_constraint_warrant(host: request.host),
+    std.optional.Absent => if gunbc.fleet.fleet_power_circuit.circuits_carrying(host: request.host).length() == 0 {
+      HostCircuitUnreadRefused { request: request, read_obligation: circuit_unread_obligation(host: request.host) }
+    } else {
+      NoDemonstratedConstraint { request: request, warrant: no_constraint_warrant(host: request.host) }
     }
     std.optional.Present { value: _ } => match candidate {
       std.optional.Absent => UnpricedActuationRefused {
         request: request,
-        circuits: map(constraints, c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c)),
+        circuits: map(constraints, c => gunbc.fleet.fleet_power_circuit.limit_text(c: c)),
         missing: unpriced_missing(request: request),
       }
       std.optional.Present { value: c } =>
@@ -205,7 +210,7 @@ fn price_the_actuation_against(
                     request: request,
                     candidate_label: c.label,
                     asked_for: gunbc.fleet.fleet_power_circuit.circuit_label(c: asked_for),
-                    demonstrated: map(constraints, x => gunbc.fleet.fleet_power_circuit.circuit_label(c: x)),
+                    demonstrated: map(constraints, x => gunbc.fleet.fleet_power_circuit.limit_text(c: x)),
                   }
                   std.optional.Present { value: served } =>
                     let mismatches = candidate_mismatches(request: request, candidate: c)
@@ -344,6 +349,7 @@ fn actuation_admits(a: ActuationAdmission) -> Bool {
   match a {
     ActuationPriced { actuation: _ } => true
     NoDemonstratedConstraint { request: _, warrant: _ } => true
+    HostCircuitUnreadRefused { request: _, read_obligation: _ } => false
     UnpricedActuationRefused { request: _, circuits: _, missing: _ } => false
     ActuationValueMismatchRefused { request: _, candidate_label: _, mismatches: _ } => false
     ActuationConsequenceUnreadRefused { request: _, owed: _ } => false
@@ -357,6 +363,7 @@ fn actuation_admits(a: ActuationAdmission) -> Bool {
 
 fn actuation_refusal_text(a: ActuationAdmission) -> String {
   match a {
+    HostCircuitUnreadRefused { request: _, read_obligation: o } => o as String
     UnpricedActuationRefused { request: r, circuits: cs, missing: ms } => join([
       "no priced candidate beside it; it serves ", join(map(cs, c => c as String), " and "),
       "; owed: ", join(map(ms, m => m as String), " | "),
@@ -402,17 +409,16 @@ fn actuation_still_owed(a: ActuationAdmission) -> std.types.List<std.types.NonEm
   }
 }
 
+fn circuit_unread_obligation(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  join(["the circuit feeding ", host as String, " is unread: no row of gunbc.fleet.fleet_power_circuit fleet_power_circuits carries it, so what this value would draw on is unknown; record which breaker it is on"], "") as std.types.NonEmptyStr
+}
+
 fn no_constraint_warrant(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
-  let carriers = gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host)
-  if carriers.length() == 0 {
-    join(["no modeled circuit carries this host, so no shared electrical constraint is modeled for it and this value is not a power ask; a circuit row that carries it puts it under the pricing obligation"], "") as std.types.NonEmptyStr
-  } else {
-    join([
-      "the circuit(s) carrying this host (",
-      join(map(carriers, c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c) as String), ", "),
-      ") have never opened and state no per-member draw bound, so no constraint is demonstrated; the obligation attaches the moment a trip is recorded or a bound is stated",
-    ], "") as std.types.NonEmptyStr
-  }
+  join([
+    "no trip is on record for the circuit(s) carrying this host (",
+    join(map(gunbc.fleet.fleet_power_circuit.limits_above(host: host), c => gunbc.fleet.fleet_power_circuit.limit_text(c: c) as String), ", "),
+    ") and no per-member draw bound is stated for them, so no constraint is demonstrated; that no trip is on record does not say that none has opened, and the obligation attaches the moment a trip is recorded or a bound is stated",
+  ], "") as std.types.NonEmptyStr
 }
 
 fn unpriced_missing(request: ActuationRequest) -> std.types.List<std.types.NonEmptyStr> {

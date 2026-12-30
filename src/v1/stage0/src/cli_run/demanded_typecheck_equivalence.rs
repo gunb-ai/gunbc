@@ -262,8 +262,34 @@ fn route_messages(
     let scope = if requested.is_empty() {
         Rc::new(infer::DeclarationScope::EveryDeclaration)
     } else {
+        // A root names the module that declares it, never a split of the spelling. A seed that
+        // names no declaration (a bare service-op spelling such as `RestReplay`) selects through
+        // the projection below and is no root; typecheck_scoped reads only the scope's variant.
+        let owner_of = |name: &str| {
+            graph.modules.iter().find_map(|m| {
+                crate::v1_std_core::module_items(m.module.clone())
+                    .iter()
+                    .any(|item| {
+                        crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()) == name
+                    })
+                    .then(|| crate::v1_std_core::authored_name_at(si.clone(), m.module.clone()))
+            })
+        };
         Rc::new(infer::DeclarationScope::ReachableFrom {
-            requested: Rc::new(requested.iter().map(|s| s.to_string()).collect()),
+            requested: Rc::new({
+                let roots: im::Vector<_> = requested
+                    .iter()
+                    .filter_map(|name| {
+                        owner_of(name)
+                            .map(|owner| crate::std_decl_ref::decl_ref(owner, name.to_string()))
+                    })
+                    .collect();
+                assert!(
+                    !roots.is_empty(),
+                    "no requested seed names a declaration of the graph: {requested:?}"
+                );
+                roots
+            }),
         })
     };
     let graph = if requested.is_empty() {
@@ -517,27 +543,6 @@ fn a_read_outside_the_realized_set_refuses_typed() {
     );
 }
 
-/// THE PRODUCER CONTROL. The hand-built-edge witnesses above only prove the AUDIT discriminates on
-/// realization: they hand `realization_audit` an `edges` vector they typed by hand, so they would still
-/// pass if `realization_edges` returned `[]` -- they never touch the code the read-inventory hoist
-/// touched. This test closes that gap. It drives `v1.compiler.infer.realization_edges` (the real
-/// PRODUCER) on a controlled declaration and feeds ITS output to an ACTIVE `realization_audit`
-/// (`inactive_realization` would make the audit read nothing, which is exactly the hole a default
-/// `compile_dag_diagnostic_census` witness falls into).
-///
-/// The declaration's field extent reaches a name only by the deep walk (`GhostDeepName`, no alias row,
-/// so the seven-family block is the sole producer of its edges) and a row that is realized by another
-/// path (`RealizedRow`, realized through `producer_entry`). The audit, active, must keep the realized
-/// read silent and refuse the declared-but-unrealized one -- same seven-family reads, opposite verdicts.
-///
-/// The last two blocks are the load-bearing proof. Drop the produced edges and the refusal vanishes
-/// (so the refusal is genuinely the producer's work, not a fixture artifact); drop one reader family
-/// and the seven-family coverage collapses (so a producer that lost a family trips the coverage
-/// assert above). Concretely, the asserts go RED on: a reader family omitted from the producer, an
-/// emitted family list that is empty, a produced edge missing the deep-only read, or an extra row-edge
-/// reader appearing on the deep-only name. (The producer-level "drop all edges" mutant is NOT a red --
-/// a bare early `return` before the fold is rejected by the crate's `deny(warnings)` as an unreachable
-/// statement, so it does not compile; the executed reds are the family-drop and the in-test drops.)
 #[test]
 fn realization_edges_producer_drives_active_audit_for_a_deep_only_read() {
     // Same 256 MB stack the sibling tests run on: the resolver and the deep extent walk recurse deeply,
@@ -1328,7 +1333,7 @@ fn declared_key_row_names() -> std::collections::BTreeSet<String> {
     let text = std::fs::read_to_string(corpus_root().join("dag/gunbc/http_ingress.dag"))
         .expect("the declaring .dag file must exist");
     let start = text
-        .find("data http_ingress_host_read_folds: List<String> = [")
+        .find("data http_ingress_host_read_folds: std.types.List<String> = [")
         .expect("the declared key row must exist in the .dag");
     let end = text[start..]
         .find(']')
@@ -2141,7 +2146,7 @@ fn witness_frame_host_reads_row() -> std::collections::BTreeSet<String> {
     let text = std::fs::read_to_string(corpus_root().join("src/v2/std/witness_evaluation.dag"))
         .expect("the frame module must exist");
     let start = text
-        .find("data witness_frame_host_reads: List<String> = [")
+        .find("data witness_frame_host_reads: std.types.List<String> = [")
         .expect("the frame module must declare its host reads");
     let end = start + text[start..].find(']').expect("the row must close");
     text[start..end]

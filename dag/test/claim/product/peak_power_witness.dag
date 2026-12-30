@@ -1,0 +1,119 @@
+module test.claim.product.peak_power_witness
+
+
+fn watts(n: std.nat.Nat) -> std.measure.Milliwatt { std.measure.milliwatt(count: n * 1000) }
+fn ms(n: std.nat.Nat) -> std.measure.Millisecond { std.measure.millisecond(count: n) }
+
+fn over(time: std.nat.Nat, highest: std.nat.Nat) -> product.peak_power.HighestMean { product.peak_power.HighestMean { averaged_over: ms(n: time), limit: watts(n: 200), highest: watts(n: highest) } }
+
+fn card(name: String, limit: std.nat.Nat, readings: std.types.List<product.peak_power.HighestMean>) -> product.peak_power.PeakCard { product.peak_power.PeakCard { name: name, limit: watts(n: limit), readings: readings } }
+
+fn by_the_guide(lasts: std.measure.Microsecond) -> std.measure.Milliwatt {
+  watts(n: std.measure.watt_count(w: extdeps.power.atx_power_excursion.output_for(rated: std.measure.watt(count: 1000), column: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector, lasts: lasts)))
+}
+
+fn no_more_than_rated(lasts: std.measure.Microsecond) -> std.measure.Milliwatt { watts(n: 1000) }
+
+fn supply(carried: fn(std.measure.Microsecond) -> std.measure.Milliwatt, terms_not_shown: std.types.List<String>) -> product.peak_power.SupplyOutput {
+  product.peak_power.SupplyOutput { rated: watts(n: 1000), carried: carried, terms_not_shown: terms_not_shown }
+}
+
+fn built_to_the_guide() -> product.peak_power.SupplyOutput { supply(carried: by_the_guide, terms_not_shown: []) }
+
+fn peaks(cards: std.types.List<product.peak_power.PeakCard>, supply: product.peak_power.SupplyOutput) -> product.peak_power.MachinePeaks {
+  product.peak_power.machine_peaks(
+    cards: cards,
+    readings: product.peak_power.PeakReadings { lengths: [ms(n: 10), ms(n: 100), ms(n: 1000)], on_any_card: flat_map(cards, c => c.readings) },
+    rest: watts(n: 300),
+    supply: supply,
+    estimated_besides: [],
+  )
+}
+
+fn big() -> product.peak_power.PeakCard { card(name: "big", limit: 200, readings: [over(time: 3, highest: 700), over(time: 10, highest: 500), over(time: 100, highest: 400), over(time: 1000, highest: 200)]) }
+fn small(brief: std.nat.Nat) -> product.peak_power.PeakCard { card(name: "small", limit: 100, readings: [over(time: 3, highest: brief), over(time: 10, highest: 200), over(time: 100, highest: 150), over(time: 1000, highest: 100)]) }
+
+fn standing(p: product.peak_power.MachinePeaks) -> String {
+  match p.standing {
+    product.peak_power.PeaksFit => "fit"
+    product.peak_power.PeaksFitByEstimate => concat("fit by estimate: ", join(p.estimated, ", "))
+    product.peak_power.PeaksNotShownToFit { at: m, rated: _, terms_not_shown: _ } => join([std.nat.nat_to_decimal_string(value: std.measure.milliwatt_count(w: m.draws_at_most) / 1000), match m.side { product.peak_power.AtThatLength => " W over "  product.peak_power.JustOverThatLength => " W just over " }, std.nat.nat_to_decimal_string(value: std.measure.millisecond_count(m: m.averaged_over)), " ms"], "")
+    product.peak_power.PeakNotKnown { cards: cs } => concat("not known: ", join(cs, ", "))
+  }
+}
+
+fn gives(column: extdeps.power.atx_power_excursion.SupplyColumn) -> std.types.List<std.nat.Nat> {
+  map([100, 1000, 3000, 10000, 20000, 100000, 100001], t => std.measure.watt_count(w: extdeps.power.atx_power_excursion.output_for(rated: std.measure.watt(count: 1000), column: column, lasts: std.measure.microsecond(count: t))))
+}
+
+test fn the_supply_columns_are_the_ones_intel_prints() -> Bool {
+  gives(column: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector) == [2000, 1800, 1600, 1600, 1200, 1200, 1000]
+    && gives(column: extdeps.power.atx_power_excursion.UpTo450WattsOrWithoutTheConnector) == [1500, 1450, 1350, 1350, 1100, 1100, 1000]
+}
+
+test fn unlike_cards_fit_when_each_averaging_time_is_held_against_what_the_supply_gives_for_that_long() -> Bool {
+  let p = peaks(cards: [big(), small(brief: 300)], supply: built_to_the_guide())
+  standing(p: p) == "fit" && product.peak_power.a_clock_may_go_up(peaks: p)
+    && map(p.moments, m => std.measure.millisecond_count(m: m.averaged_over)) == [3, 10, 10, 100, 100, 1000]
+}
+
+test fn the_same_cards_do_not_fit_a_supply_that_gives_no_more_than_its_rating() -> Bool {
+  let p = peaks(cards: [big(), small(brief: 300)], supply: supply(carried: no_more_than_rated, terms_not_shown: []))
+  standing(p: p) == "1300 W over 3 ms" && !product.peak_power.a_clock_may_go_up(peaks: p)
+}
+
+test fn a_peak_above_what_the_supply_gives_for_that_long_is_named_with_its_averaging_time() -> Bool {
+  let p = peaks(cards: [big(), small(brief: 650)], supply: built_to_the_guide())
+  standing(p: p) == "1650 W over 3 ms" && !product.peak_power.a_clock_may_go_up(peaks: p)
+}
+
+fn slow() -> product.peak_power.PeakCard { card(name: "slow", limit: 100, readings: [over(time: 1000, highest: 100)]) }
+
+test fn a_card_without_short_readings_takes_the_worst_ratio_read_on_any_card_and_is_called_an_estimate() -> Bool {
+  let p = peaks(cards: [big(), slow()], supply: built_to_the_guide())
+  standing(p: p) == "fit by estimate: slow" && !product.peak_power.a_clock_may_go_up(peaks: p)
+    && map(p.moments, m => std.measure.milliwatt_count(w: m.draws_at_most) / 1000) == [1350, 1050, 1050, 900, 900, 600]
+}
+
+test fn without_a_short_reading_on_any_card_the_peak_is_not_known() -> Bool {
+  let p = peaks(cards: [slow()], supply: built_to_the_guide())
+  standing(p: p) == "not known: slow" && !product.peak_power.a_clock_may_go_up(peaks: p)
+}
+
+test fn a_reading_at_a_lower_limit_says_nothing_about_a_higher_one() -> Bool {
+  standing(p: peaks(cards: [card(name: "raised", limit: 250, readings: [over(time: 3, highest: 300)])], supply: built_to_the_guide())) == "fit by estimate: raised"
+}
+
+test fn a_machine_without_cards_has_nothing_unknown() -> Bool { product.peak_power.a_clock_may_go_up(peaks: peaks(cards: [], supply: built_to_the_guide())) }
+
+fn small_over_10_ms(highest: std.nat.Nat) -> product.peak_power.PeakCard {
+  card(name: "small", limit: 100, readings: [over(time: 3, highest: 300), over(time: 10, highest: highest), over(time: 20, highest: 150), over(time: 100, highest: 150), over(time: 1000, highest: 100)])
+}
+
+test fn the_moment_just_after_a_step_is_held_against_what_the_supply_gives_from_then_on() -> Bool {
+  let p = peaks(cards: [big(), small_over_10_ms(highest: 450)], supply: built_to_the_guide())
+  standing(p: p) == "1250 W just over 10 ms" && !product.peak_power.a_clock_may_go_up(peaks: p)
+    && standing(p: peaks(cards: [big(), small_over_10_ms(highest: 400)], supply: built_to_the_guide())) == "fit"
+}
+
+test fn more_than_the_rated_output_counts_only_while_every_term_of_the_guide_is_shown() -> Bool {
+  let unread = supply(carried: by_the_guide, terms_not_shown: ["nobody read its RMS output"])
+  standing(p: peaks(cards: [big(), small(brief: 300)], supply: unread)) == "1300 W over 3 ms"
+    && standing(p: peaks(cards: [card(name: "calm", limit: 200, readings: [over(time: 3, highest: 700), over(time: 1000, highest: 200)])], supply: unread)) == "fit"
+}
+
+fn terms(cards: std.nat.Nat, share_of_time: std.measure.Permille?, rms: std.measure.Watt?) -> std.types.List<String> {
+  map(extdeps.power.atx_power_excursion.terms_not_shown(rated: std.measure.watt(count: 1000), read: extdeps.power.atx_power_excursion.ExcursionsRead { verified_for_cards: 1, share_of_time: share_of_time, rms: rms }, cards: cards), t => t as String)
+}
+
+test fn the_guide_asks_for_one_card_a_short_share_of_time_and_no_more_than_the_rating_on_average() -> Bool {
+  let share = std.optional.Present { value: std.measure.permille(count: 50) }
+  let rated = std.optional.Present { value: std.measure.watt(count: 1000) }
+  terms(cards: 1, share_of_time: share, rms: rated).length() == 0
+    && terms(cards: 2, share_of_time: share, rms: rated) == ["2 cards can peak, and the supply is verified for 1"]
+    && terms(cards: 1, share_of_time: std.optional.Absent, rms: rated) == ["nobody read for how much of the time it gives more than its rating"]
+    && terms(cards: 1, share_of_time: std.optional.Present { value: std.measure.permille(count: 51) }, rms: rated).length() == 1
+    && terms(cards: 1, share_of_time: share, rms: std.optional.Absent) == ["nobody read its RMS output"]
+    && terms(cards: 1, share_of_time: share, rms: std.optional.Present { value: std.measure.watt(count: 1001) }).length() == 1
+    && extdeps.power.atx_power_excursion.no_excursions_read.verified_for_cards == 1
+}

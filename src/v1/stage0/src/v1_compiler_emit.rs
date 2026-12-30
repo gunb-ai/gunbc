@@ -6828,7 +6828,10 @@ pub fn representation_carrier(
 })); },
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => { break declared_representation_carrier(n.clone(), d.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: _, .. } => { break std::option::Option::None; },
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => { break unidentified_representation_carrier(n.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => { match crate::v1_compiler_infer_env::declaration_named_where_authored(n.clone(), env.source_indices.clone(), env.clone()) {
+    Some(d) => { break declared_representation_carrier(n.clone(), d.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
+    std::option::Option::None => { break unidentified_representation_carrier(n.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
+} },
 }
                             }
                         }
@@ -6909,7 +6912,15 @@ pub fn declared_representation_carrier(
 pub fn declaration_edge(n: Rc<Node>, d: Rc<DeclarationRef>, env: Rc<TypeEnv>) -> Option<Rc<Node>> {
     match crate::v1_compiler_infer_env::alias_rhs_of_declaration(d.clone(), env.clone()) {
         Some(rhs) => Some(rhs.clone()),
-        std::option::Option::None => non_alias_declaration_edge(n, d.clone(), env.clone()),
+        std::option::Option::None => {
+            match crate::v1_compiler_infer_env::refinement_rhs_of_declaration(
+                d.clone(),
+                env.clone(),
+            ) {
+                Some(refined) => Some(refined.clone()),
+                std::option::Option::None => non_alias_declaration_edge(n, d.clone(), env.clone()),
+            }
+        }
     }
 }
 

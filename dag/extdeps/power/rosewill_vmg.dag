@@ -1,0 +1,55 @@
+module extdeps.power.rosewill_vmg
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.techpowerup.com/338695/rosewill-launches-vmg-series-atx-3-1-gold-power-supplies"
+  }
+}
+
+data rosewill_vmg1000_reseller_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.newegg.com/rosewill-atx-3-1-compatible-1000-w-80-plus-gold-certified-power-supply-vmg1000/p/N82E16817182469"
+  }
+}
+
+data rosewill_vmg850_reseller_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.newegg.com/rosewill-atx-3-1-compatible-850-w-80-plus-gold-certified-power-supply-vmg850/p/N82E16817182468"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.power.rosewill_vmg",
+      decl_name: "rosewill_vmg1000_catalog",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [rosewill_vmg1000_reseller_authority, rosewill_vmg850_reseller_authority]
+}
+
+data rosewill_vmg1000_catalog: extdeps.power.types.PowerSupplyCatalogRow = extdeps.power.types.PowerSupplyCatalogRow {
+  model: "VMG1000",
+  manufacturer: extdeps.vendor.rosewill.rosewill,
+  rated_output: std.measure.watt(count: 1000),
+  efficiency_certifications: [extdeps.power.types.EightyPlusCertified { level: extdeps.power.eighty_plus.Gold }],
+}
+
+data rosewill_vmg850_catalog: extdeps.power.types.PowerSupplyCatalogRow = extdeps.power.types.PowerSupplyCatalogRow {
+  model: "VMG850",
+  manufacturer: extdeps.vendor.rosewill.rosewill,
+  rated_output: std.measure.watt(count: 850),
+  efficiency_certifications: [extdeps.power.types.EightyPlusCertified { level: extdeps.power.eighty_plus.Gold }],
+}
+
+data rosewill_vmg1000_built_to_the_guide: extdeps.power.atx_power_excursion.SupplyBuiltToTheGuide = extdeps.power.atx_power_excursion.SupplyBuiltToTheGuide {
+  supply: std.decl_ref.decl_ref(module_path: "extdeps.power.rosewill_vmg", decl_name: "rosewill_vmg1000_catalog"),
+  column: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector,
+  claimed_by: extdeps_external_authority_anchor,
+}
