@@ -216,9 +216,9 @@ test fn witness_only_the_administrator_edge_job_selects_the_deploy_slot() -> Boo
         host_pinned != ""
           && !string_contains(s: host_pinned, pattern: gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String)
           && runs_on_text(spec: jd.runner) == host_pinned
-          && string_contains(s: install, pattern: "github.event.inputs.host == 'srv1'")
+          && string_contains(s: install, pattern: join(["github.event.inputs.host == '", gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, "' && fromJSON("], ""))
           && string_contains(s: install, pattern: concat("\"", concat(gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String, "\"")))
-          && string_contains(s: install, pattern: "|| fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', github.event.inputs.host))")
+          && string_contains(s: install, pattern: concat("|| ", gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression_body))
       std.optional.Absent => false
     }
     std.optional.Absent => false
