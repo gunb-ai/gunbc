@@ -1,0 +1,18 @@
+module gunbc.planning.piece.tracker_login_uses_its_own_domain
+
+
+data tracker_login_uses_its_own_domain_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.auth.tracker_web_owned_domain_witness")
+
+data tracker_login_uses_its_own_domain: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "tracker-login-uses-its-own-domain"),
+  identity: gunbc.planning.piece.minted(s: "rn_WKNXXP3NB6WCWDR3MX1W4P8DR1"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "The tracker test login answers at tracker-dev.gunb.ai",
+  produces: [
+    gunbc.planning.piece.creates(module_path: tracker_login_uses_its_own_domain_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.auth.tracker_web_oauth_client", decl_name: "tracker_web_test_lab_redirect_uri"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.fleet_names_are_published_to_our_zone.fleet_names_are_published_to_our_zone.id, gunbc.planning.piece.a_name_in_our_zone_gets_its_own_certificate.a_name_in_our_zone_gets_its_own_certificate.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: tracker_login_uses_its_own_domain_witness_module)],
+}

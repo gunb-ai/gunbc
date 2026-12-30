@@ -1,0 +1,21 @@
+module gunbc.planning.piece.each_bringup_phase_declares_what_it_reaches
+
+
+data each_bringup_phase_declares_what_it_reaches_bringup_dependency_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.host.bringup_dependency")
+data each_bringup_phase_declares_what_it_reaches_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.host.bringup_dependency_witness")
+
+data each_bringup_phase_declares_what_it_reaches: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-bringup-phase-declares-what-it-reaches"),
+  identity: gunbc.planning.piece.minted(s: "rn_5NCRQXKEKDKB221CMYK8X37R2P"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Each bring-up phase names what it needs from outside, internet included",
+  produces: [
+    gunbc.planning.piece.creates(module_path: each_bringup_phase_declares_what_it_reaches_bringup_dependency_module),
+    gunbc.planning.piece.creates(module_path: each_bringup_phase_declares_what_it_reaches_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.host.host_standup", decl_name: "HostStandupStep"),
+    gunbc.planning.piece.changes(module_path: "gunbc.host.host_standup", decl_name: "host_standup_spine"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [gunbc.planning.piece.owed_tests(module_path: each_bringup_phase_declares_what_it_reaches_witness_module)],
+}

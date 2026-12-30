@@ -39,6 +39,10 @@ fn heat_limited_percent(flags: String, cards: std.types.List<std.nat.Nat>) -> st
   }
 }
 
+fn mean_reading(rows: std.types.List<std.types.List<String>>, i: std.nat.Nat) -> std.nat.Nat {
+  if count(rows) == 0 { 0 } else { gunbc.serving.compute_benchmark.total(xs: map(rows, r => reading(cells: r, i: i))) / count(rows) }
+}
+
 fn card_readings(dmon: String, heat: String) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
   let rows = map(filter(split(s: dmon, delimiter: "\n"), l => l != "" && !starts_with(s: l, prefix: "#")), l => filter(split(s: l, delimiter: " "), w => w != ""))
   let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
@@ -49,15 +53,11 @@ fn card_readings(dmon: String, heat: String) -> gunbc.serving.compute_benchmark_
       let working = filter(own, r => reading(cells: r, i: 6) >= 50)
       gunbc.serving.compute_benchmark.at_percent(values: map(if count(working) == 0 { own } else { working }, r => reading(cells: r, i: i)), percent: 50)
     }
-    let power_limited = fn(card) {
-      let own = map(filter(busy, r => reading(cells: r, i: 2) == card), r => reading(cells: r, i: 14))
-      if count(own) == 0 { 0 } else { gunbc.serving.compute_benchmark.total(xs: own) / count(own) }
-    }
     std.optional.Present { value: gunbc.serving.compute_benchmark_coverage.CardReadings {
       watts: gunbc.serving.compute_benchmark.total(xs: map(cards, c => median(c, 3))),
       hottest: gunbc.serving.compute_benchmark.at_percent(values: map(busy, r => reading(cells: r, i: 4)), percent: 100),
       megahertz: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => median(c, 13)), percent: 1),
-      power_limited_percent: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => power_limited(c)), percent: 100),
+      power_limited_percent: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => mean_reading(rows: filter(busy, r => reading(cells: r, i: 2) == c), i: 14)), percent: 100),
       heat_limited_percent: heat_limited_percent(flags: heat, cards: cards),
     } }
   }
