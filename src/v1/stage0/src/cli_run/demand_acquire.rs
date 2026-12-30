@@ -1297,19 +1297,6 @@ impl DemandAcquisition {
         &self.source_roots
     }
 
-    pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
-        let fresh = !self.reads.borrow().contains_key(module);
-        let source = self.read(module)?;
-        if fresh {
-            if let Some(source) = &source {
-                use std::sync::atomic::Ordering::Relaxed;
-                super::CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
-                super::CENSUS_COST_DISK_READ_BYTES.fetch_add(source.content.len() as u64, Relaxed);
-            }
-        }
-        Ok(source)
-    }
-
     fn build_demand_acquired_index(
         &self,
         module: &str,

@@ -27,3 +27,209 @@ test fn two_starts_cannot_consume_one_revision() -> Bool {
   let second = gunbc.roadmap.piece_rules.current(expected: "h", actual: "h2", expected_main: "m", main: "m")
   first && !second
 }
+fn made_up(id: String, needs: std.types.List<String>) -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece {
+    id: gunbc.planning.piece.pid(s: id),
+    identity: gunbc.planning.piece.minted(s: concat("identity-", id)),
+    owner: gunbc.planning.piece.PlanningOwner,
+    name: concat("made-up piece ", id),
+    produces: [],
+    delivers: [],
+    needs: map(needs, n => gunbc.planning.piece.pid(s: n)),
+    checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.roadmap.roadmap_merged_unaccepted_bound_witness"))],
+  }
+}
+
+data made_up_start: gunbc.planning.piece.Piece = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up(id: "made-up-start", needs: ["made-up-middle"])
+data made_up_middle: gunbc.planning.piece.Piece = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up(id: "made-up-middle", needs: ["made-up-bottom"])
+data made_up_bottom: gunbc.planning.piece.Piece = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up(id: "made-up-bottom", needs: [])
+
+fn active_root_id() -> String {
+  match gunbc.planning.plan.active_roots().first() { std.optional.Present { value: r } => r std.optional.Absent => "no-active-root" }
+}
+
+fn root_stand_in() -> gunbc.planning.piece.Piece {
+  let wanted = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.active_root_id()
+  match filter(gunbc.planning.plan.plan.pieces, p => (p.id as String) == wanted).first() {
+    std.optional.Present { value: p } => gunbc.planning.piece.Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces,
+      delivers: p.delivers, needs: [gunbc.planning.piece.pid(s: "made-up-start")], checks: p.checks }
+    std.optional.Absent => test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up(id: wanted, needs: ["made-up-start"])
+  }
+}
+
+fn moved(p: gunbc.planning.piece.Piece, action: String, body: extdeps.languages.json.emit.JsonValue,
+         parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_claim_balance_witness.cb_ev(identity: p.identity,
+    kind: gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr,
+      payload: extdeps.languages.json.emit.serialize_json(v: body) as std.types.NonEmptyStr }, parent: parent, at: at)
+}
+
+fn started_and_finished(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let start = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.moved(p: p, action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: p, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false), parent: none, at: "2026-12-11T09:00:00Z")
+  [start, test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.moved(p: p, action: "piece_finished", body: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: 70)]),
+    parent: std.optional.Present { value: start.id }, at: "2026-12-11T09:01:00Z")]
+}
+
+fn receipt_for(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: identity, criteria_digest: std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" as std.content_hash.Fnv1a64StructuralDigestHex },
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_merged_unaccepted_bound_witness" as std.types.NonEmptyStr,
+      witness_fn: "a_finished_grandparent_is_two_steps_ahead" as std.types.NonEmptyStr, executed_on: "2026-12-11" as std.types.NonEmptyStr,
+      observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" } },
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "dag/gunbc/roadmap/piece_rules.dag" as std.types.NonEmptyStr,
+      further_artifacts: [] as std.types.List<std.types.NonEmptyStr> },
+    accepted_by: "operator" as std.types.NonEmptyStr, accepted_on: "2026-12-11" as std.types.NonEmptyStr,
+  }
+}
+
+fn accepted_log(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let chain = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.started_and_finished(p: p)
+  concat(chain, [test.claim.roadmap.roadmap_claim_balance_witness.cb_ev(identity: p.identity,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.receipt_for(identity: p.identity), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest },
+    parent: match chain.last() { std.optional.Present { value: e } => std.optional.Present { value: e.id } std.optional.Absent => none }, at: "2026-12-11T09:02:00Z")])
+}
+
+fn items_for(accepted: Bool, with_root: Bool) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
+  let chain = [
+    gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start, events: []),
+    gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_middle, events: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.started_and_finished(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_middle)),
+    gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_bottom, events: if accepted { test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.accepted_log(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_bottom) } else { test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.started_and_finished(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_bottom) }),
+  ]
+  if with_root { concat(chain, [gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.root_stand_in(), events: [])]) } else { chain }
+}
+
+fn asked(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> gunbc.roadmap.piece_recorder.Decision {
+  let main = test.claim.roadmap.piece_latest_delivery_witness.sha_new()
+  let item = match filter(items, i => (i.piece.id as String) == "made-up-start").first() {
+    std.optional.Present { value: i } => i std.optional.Absent => gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start, events: []) }
+  let request = extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "worker", value: "factorysession"),
+    extdeps.languages.json.emit.json_kv(key: "starts", value: extdeps.languages.json.emit.json_array(elements: [
+      gunbc.roadmap.piece_history.freeze(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start, main: main, backlog: false)]))])
+  gunbc.roadmap.piece_recorder.start_one(ctx: gunbc.roadmap.piece_recorder.Context {
+    layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/nonexistent")),
+    snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: main, head: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), items: items, pulls: [] },
+    request: request, principal: "acceptor", now: 0, at: "2026-12-11T09:03:00Z", day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" },
+    item: item, backlog: false)
+}
+
+fn refusal_of(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> String {
+  match test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.asked(items: items) {
+    gunbc.roadmap.piece_recorder.Refuse { reason } => concat("refused ", reason)
+    gunbc.roadmap.piece_recorder.Later { reason } => concat("later ", reason)
+    gunbc.roadmap.piece_recorder.Append { events: _, token: _ } => "appended"
+  }
+}
+
+fn principal_is_authenticated(p: gunbc.roadmap.roadmap_event_log.EventPrincipal) -> Bool {
+  match p {
+    gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: _ } => true
+    gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => false
+  }
+}
+
+fn start_principals_are_authenticated(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  all(events, e => test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.principal_is_authenticated(p: e.event.author)) &&
+  match events.first() {
+    std.optional.Present { value: e } => match e.event.kind {
+      gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to, grain: _ } =>
+        test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.principal_is_authenticated(p: assignee) &&
+        test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.principal_is_authenticated(p: return_to)
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn acceptor_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "gunbc" as std.types.NonEmptyStr, namespace: "workflows" as std.types.NonEmptyStr, subject: "acceptor" as std.types.NonEmptyStr } }
+}
+
+fn worker_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "gunbc" as std.types.NonEmptyStr, namespace: "workflows" as std.types.NonEmptyStr, subject: "factorysession" as std.types.NonEmptyStr } }
+}
+
+fn expected_start_events() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let claim = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start.identity,
+    parent: none,
+    author: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.acceptor_principal(),
+    recorded_at: "2026-12-11T09:03:00Z",
+    kind: gunbc.roadmap.roadmap_event_log.Claimed {
+      assignee: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.worker_principal(),
+      return_to: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.acceptor_principal(),
+      grain: gunbc.roadmap.roadmap_model.Pathless } })
+  [claim, gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start.identity,
+    parent: std.optional.Present { value: claim.id },
+    author: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.acceptor_principal(),
+    recorded_at: "2026-12-11T09:03:00Z",
+    kind: gunbc.roadmap.roadmap_event_log.PieceTransition {
+      action: "piece_started" as std.types.NonEmptyStr,
+      payload: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_history.freeze(
+        p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start,
+        main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false)) as std.types.NonEmptyStr } })]
+}
+
+fn start_events_written(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  join(map(events, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)), "\n")
+}
+
+test fn a_start_two_steps_past_unaccepted_work_is_refused_by_the_start_itself() -> Bool {
+  test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.refusal_of(items: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.items_for(accepted: false, with_root: true)) == "refused DependencyNotReady made-up-middle made-up-bottom"
+}
+
+test fn the_same_start_one_step_past_accepted_work_is_appended() -> Bool {
+  let items = test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.items_for(accepted: true, with_root: true)
+  match test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.asked(items: items) {
+    gunbc.roadmap.piece_recorder.Append { events: events, token: _ } =>
+      test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.start_events_written(events: events) ==
+        test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.start_events_written(events: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.expected_start_events()) &&
+      test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.start_principals_are_authenticated(events: events)
+    _ => false
+  }
+}
+
+test fn a_start_of_a_piece_outside_the_active_results_is_refused_by_the_start_itself() -> Bool {
+  test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.refusal_of(items: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.items_for(accepted: true, with_root: false)) == "refused NotActive made-up-start"
+}
+
+test fn a_root_two_steps_above_the_piece_counts_as_reached() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "dep", state: "accepted", needs: ["start"]),
+    test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "root", state: "started", needs: ["dep"])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["root"], id: "start", limit: 5)) == 0
+    && gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["nowhere"], id: "start", limit: 5) == ["NotActive", "start"]
+}
+
+test fn only_the_second_root_needs_the_piece_and_every_root_is_asked() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "r1", state: "started", needs: ["elsewhere"]),
+    test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "r2", state: "started", needs: ["start"]), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "elsewhere", state: "accepted", needs: [])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["r1", "r2"], id: "start", limit: 5)) == 0
+    && gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["r1"], id: "start", limit: 5) == ["NotActive", "start"]
+}
+
+test fn the_piece_itself_being_a_root_counts_as_reached() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "unrelated", state: "accepted", needs: [])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["start"], id: "start", limit: 1)) == 0
+}
+
+test fn a_circle_in_needs_ends_and_answers() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "round", state: "accepted", needs: ["start", "ring"]),
+    test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "ring", state: "accepted", needs: ["round"])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["ring"], id: "start", limit: 5)) == 0
+    && gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["nowhere"], id: "start", limit: 5) == ["NotActive", "start"]
+}
+
+test fn an_id_that_is_not_in_the_plan_still_says_not_in_plan() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: [])]
+  gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["start"], id: "elsewhere", limit: 1) == ["NotInPlan", "elsewhere"]
+}
+
+test fn a_start_with_no_active_root_at_all_is_refused() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "anyone", state: "accepted", needs: [])]
+  gunbc.roadmap.piece_rules.blockers(rows: rows, roots: [], id: "start", limit: 1) == ["NotActive", "start"]
+}
