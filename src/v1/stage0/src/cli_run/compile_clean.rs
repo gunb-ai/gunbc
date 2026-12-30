@@ -206,6 +206,10 @@ pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
             format!("{entry}: {}", refusals.iter().cloned().collect::<Vec<_>>().join("; "));
         NativeIngressProgramRefused { program, reasons, .. } =>
             format!("{program}: {}", reasons.iter().cloned().collect::<Vec<_>>().join("; "));
+        CompilerPipelineEntryAmbiguous { modules, .. } =>
+            modules.iter().cloned().collect::<Vec<_>>().join(", ");
+        CompilerPipelineEntryDriverUnrecognised { module, driver_reading, .. } =>
+            format!("{module}: {driver_reading}");
         EffectSummaryIncompleteAtFunctionValue { caller, .. } => caller.clone();
         EffectSummaryIncompleteAtLocalBinding { caller, .. } => caller.clone();
         CallArgumentNameUnknown { argument, .. } => argument.clone();

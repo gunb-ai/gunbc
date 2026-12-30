@@ -691,6 +691,46 @@ fn parse_gpu_power_state(text: String) -> NvidiaGpuPowerStateRead {
   }
 }
 
+fn nvidia_smi_power_limits_argv() -> std.types.List<String> {
+  ["nvidia-smi", "--query-gpu=uuid,pci.bus_id,power.limit", "--format=csv,noheader,nounits"]
+}
+
+type NvidiaPowerLimitRow {
+  uuid: std.types.NonEmptyStr
+  pci_bus_id: std.types.NonEmptyStr
+  limit: SmiReading<std.measure.Milliwatt>
+}
+
+type NvidiaPowerLimits {
+  rows: std.types.List<NvidiaPowerLimitRow>
+  other_lines: std.types.List<String>
+}
+
+fn nvidia_power_limit_row(line: String) -> NvidiaPowerLimitRow? {
+  match nvidia_smi_cells(line: line) {
+    Cons { head: uuid, tail: Cons { head: bus, tail: Cons { head: limit, tail: Empty } } } =>
+      if !starts_with(s: uuid, prefix: "GPU-") || bus == "" { none } else {
+        match smi_reading(raw: limit, parse: parse_watts_as_milliwatt) {
+          std.optional.Absent => none
+          std.optional.Present { value: l } => std.optional.Present { value: NvidiaPowerLimitRow { uuid: uuid as std.types.NonEmptyStr, pci_bus_id: bus as std.types.NonEmptyStr, limit: l } }
+        }
+      }
+    _ => none
+  }
+}
+
+fn nvidia_power_limits_of(text: String) -> NvidiaPowerLimits {
+  let lines = nvidia_smi_data_lines(text: text)
+  NvidiaPowerLimits {
+    rows: flat_map(lines, l => match nvidia_power_limit_row(line: l) { std.optional.Present { value: r } => [r]  std.optional.Absent => [] as std.types.List<NvidiaPowerLimitRow> }),
+    other_lines: filter(lines, l => match nvidia_power_limit_row(line: l) { std.optional.Present { value: _ } => false  std.optional.Absent => true }),
+  }
+}
+
+fn nvidia_bus_id_is(bus_id: std.types.NonEmptyStr, pci: extdeps.pci.identity.PciAddress) -> Bool {
+  std.unicode.scalar.ascii_lowercase(s: bus_id as String) == concat("0000", std.unicode.scalar.ascii_lowercase(s: pci as String))
+}
+
 type NvidiaSupportedClockPair { memory: std.measure.Hertz, graphics: std.measure.Hertz }
 
 type NvidiaSupportedClocksRead
