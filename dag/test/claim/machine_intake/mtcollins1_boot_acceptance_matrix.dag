@@ -463,7 +463,7 @@ fn held_unit_other_running() -> gunbc.machine_intake.mtcollins1_boot_dry_realiza
 
 fn held_unit_prior_acquire(key: std.types.NonEmptyStr) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
   v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: matrix_frame(world: held_unit_other_running()),
+    frame: matrix_frame_over(realization: ui_frame_bindings_of_ui_calls(realization: gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: held_unit_other_running(), epoch: v2.std.operation_realization.virtual_clock_origin()))),
     subject: fn(_scope) { gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()), slot_key: key, requested_owner: gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "4141" as std.types.NonEmptyStr, process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: worker_boot_id as std.types.NonEmptyStr, pid: 2900, start_time: "100" as std.types.NonEmptyStr }, pid_namespace: worker_pid_namespace as std.types.NonEmptyStr)) }
   )
 }
@@ -2749,25 +2749,13 @@ fn run_ui_claim(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCo
   run_ui_claim_over(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: world)))
 }
 
+data ui_called_operations: std.types.List<String> = ["megarac.Media.OpenSession", "megarac.Media.GetUiResource", "megarac.Media.CloseSession", "Filesystem.Read", "Filesystem.List", "Filesystem.Delete", "Filesystem.Write", "Filesystem.WriteOwnerOnly", "Filesystem.WriteCreateNew", "Filesystem.WriteCreateNewWithMode", "shell.Env.Get", "shell.Exec.RunArgv", "os.Hostname.ReadShort", "shell.Mktemp.DirWithTemplate", "shell.Remove.FileForce", "shell.Remove.EmptyDirectory"]
+
 fn ui_frame_bindings_of_ui_calls(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
   v2.std.operation_realization.OperationRealization {
     identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
-    bindings: concat(concat(concat(
-      gunbc.bmc_dry_realization.megarac_bindings(get: fn(w) { w.media }, put: with_media, fs: fn(w) { w.fs }, cwd: fn(w) { dry_worker_checkout }),
-      concat(
-        gunbc.filesystem_model.filesystem_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }),
-        gunbc.filesystem_model.filesystem_ownership_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }, principal: fn(w) { w.worker.principal }),
-        gunbc.filesystem_model.private_secret_file_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }, mktemp_refused: fn(w) { w.mktemp_refused }),
-      ),
-      gunbc.process_environment_model.environment_binding(get: mtcollins1_boot_world_environment),
-    ),
-    [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource"), handler: megarac_ui_resource_get_handler }, gunbc.host_command_model.exact_invocation_binding(at: gunbc.host_command_model.shell_exec_run_argv_operation, inputs: ["program", "arguments"], table: [gunbc.host_command_model.ModeledInvocation { words: gunbc.host_command_model.local_command_words(command: extdeps.ssh.openssh_client_commands.ssh_add_list_identities_command()), answer: fn(w) { agent_listing(agent: w.agent) } }])],
-    gunbc.remote_host_model.remote_host_binding(get: mtcollins1_boot_world_remote_hosts),
-  )
-}
-
-fn megarac_ui_resource_get_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
-  gunbc.bmc_dry_realization.curl_answer(state: state, exit_code: 0, stdout: "page chosen:" as String, stderr: "")
+    bindings: filter(realization.bindings, b => any(ui_called_operations, o => o == concat(concat(b.at.service, "."), b.at.operation))),
+  }
 }
 
 fn run_ui_claim_over(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
@@ -2867,3 +2855,5 @@ test fn a_ui_asset_observation_with_no_branch_and_a_lost_receipt_names_both() ->
     _ => false
   }
 }
+
+
