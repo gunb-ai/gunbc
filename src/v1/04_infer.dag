@@ -9880,6 +9880,15 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       let binop_info = v1.compiler.infer_types.infer_binop_type_node(op: op, left_type: v1.compiler.infer_types.resolved_type(n: left_typed), right_type: Present { value: v1.compiler.infer_types.resolved_type(n: right_typed) }, source_indices: scope.type_env.source_indices, env: scope.type_env)
       let eq_admission = equality_admission(op: op, left_typed: left_typed, right_typed: right_typed, scope: scope, span: span)
       let eq_wall_diags = eq_admission.diags
+      let operand_bool_diags = match op {
+        std.syntax.And => concat(
+          condition_obligation_diags(label: "left operand of &&", typed: left_typed, scope: scope),
+          condition_obligation_diags(label: "right operand of &&", typed: right_typed, scope: scope))
+        std.syntax.Or => concat(
+          condition_obligation_diags(label: "left operand of ||", typed: left_typed, scope: scope),
+          condition_obligation_diags(label: "right operand of ||", typed: right_typed, scope: scope))
+        _ => []
+      }
       let refinement_diags = match v1.compiler.infer_types.arithmetic_requirement(op: op) {
         Absent => []
         Present { value: req } =>
@@ -9912,7 +9921,7 @@ let bo_texpr = match eq_admission.derived {
 }
       InferResult {
         typed: bo_texpr,
-        emissions: infer_emissions_concat_all(chunks: [left_emissions, right_emissions, infer_emissions_of_diagnostics(diagnostics: concat(eq_wall_diags, refinement_diags))])
+        emissions: infer_emissions_concat_all(chunks: [left_emissions, right_emissions, infer_emissions_of_diagnostics(diagnostics: concat(concat(eq_wall_diags, refinement_diags), operand_bool_diags))])
       }
 
     v1.std.core.ExprUnaryOp { op: op } =>
@@ -9926,7 +9935,7 @@ let bo_texpr = match eq_admission.derived {
         v1.std.core.Neg => v1.compiler.infer_types.infer_neg_type_node(operand_type: v1.compiler.infer_types.resolved_type(n: operand_typed), source_indices: scope.type_env.source_indices, env: scope.type_env)
       }
       let neg_diags = match op {
-        v1.std.core.Not => []
+        v1.std.core.Not => condition_obligation_diags(label: "operand of !", typed: operand_typed, scope: scope)
         v1.std.core.Neg =>
           match v1.compiler.infer_types.unary_arithmetic_requirement(op: op) {
             Absent => []
