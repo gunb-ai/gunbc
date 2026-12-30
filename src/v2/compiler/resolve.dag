@@ -2211,9 +2211,10 @@ fn resolve_atom_category_mismatch(n: v2.std.node.Node, pending: v2.std.diagnosti
 fn resolve_surface_operator_atom(
   ctx: ResolveContext,
   n: v2.std.node.Node,
-  identity: v2.std.node.Symbol
+  identity: v2.std.node.Symbol,
+  position: v2.extdeps.languages.dag.SurfaceOperatorPosition
 ) -> v2.std.diagnostic.Outcome<ResolvedAtom> {
-  match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_lookup(lm: ctx.lm, surface_token: identity) {
+  match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_lookup(lm: ctx.lm, surface_token: identity, position: position) {
     v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: pending } => {
       let wire = v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: canonical_op)
       resolved_atom_plain(o: v2.std.diagnostic.Accepted {
@@ -2226,7 +2227,13 @@ fn resolve_surface_operator_atom(
       })
     }
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
-      resolve_atom_answer(ctx: ctx, n: n, identity: identity)
+      if v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: identity) {
+        v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.extdeps.languages.dag.dag_surface_operator_canonicalization_miss_diagnostic(surface_token: identity))
+        }
+      } else {
+        v2.compiler.resolve.resolve_atom_answer(ctx: ctx, n: n, identity: identity)
+      }
   }
 }
 
@@ -2435,11 +2442,12 @@ fn child_walk_node(w: ChildWalk, n: v2.std.node.Node) -> ResolveNodeWalk {
 
 fn resolve_transform_operator_child(
   ctx: ResolveContext,
-  n: v2.std.node.Node
+  n: v2.std.node.Node,
+  position: v2.extdeps.languages.dag.SurfaceOperatorPosition
 ) -> ResolveNodeWalk {
   match n.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-      resolve_walk_of_atom(o: resolve_surface_operator_atom(ctx: ctx, n: n, identity: id))
+      v2.compiler.resolve.resolve_walk_of_atom(o: v2.compiler.resolve.resolve_surface_operator_atom(ctx: ctx, n: n, identity: id, position: position))
     v2.std.node.TypeNode { connective: v2.std.node.Conj } => resolve_node_walk(ctx: ctx, n: n)
     v2.std.node.TypeNode { connective: v2.std.node.Disj } => resolve_node_walk(ctx: ctx, n: n)
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } => resolve_node_walk(ctx: ctx, n: n)
@@ -2464,7 +2472,11 @@ fn resolve_transform_children(
       r: match e.label {
         v2.std.node.Positional =>
           if acc.ordinal == 0 {
-            resolve_transform_operator_child(ctx: ctx, n: e.target)
+            v2.compiler.resolve.resolve_transform_operator_child(
+              ctx: ctx,
+              n: e.target,
+              position: v2.extdeps.languages.dag.dag_surface_operator_position_of_child_count(child_count: std.algebra.length(xs: v2.std.node.positional_child_target_nodes(node: n)))
+            )
           } else {
             resolve_node_walk(ctx: ctx, n: e.target)
           }

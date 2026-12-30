@@ -338,13 +338,6 @@ fn mib(units: u64) -> u128 {
     u128::from(units) * u128::from(REMOTE_CLIENT_MEMORY_UNIT_KIB) / 1024
 }
 
-fn now_nanos() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
-}
-
 /// Block until `charge` holds the footprint of `mode`, against a budget of `budget` units in `dir`.
 /// A charge that already covers the footprint returns at once: a later label reuses it. A charge that
 /// must grow -- a stored load found evicted, upgraded to a resolve -- first releases the units it
@@ -1272,7 +1265,10 @@ mod tests {
         let d = std::env::temp_dir().join(format!(
             "gunbc-memory-admission-test-{name}-{}-{}",
             std::process::id(),
-            now_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
