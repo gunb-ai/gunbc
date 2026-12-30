@@ -7,17 +7,8 @@ data mtcollins1_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCapture
   label: mtcollins1_boot_label,
   endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value),
   host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
-  controller_host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
   cipher_suite: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.ipmi_cipher_suite,
-  retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound(),
-  client_suffix: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_suffix,
-  incident_suffix: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_suffix,
-  workflow_suffix: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_suffix,
-  workflow_event_prefix: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_event_prefix,
-  activation_suffix: mtcollins1_sol_activation_suffix,
-  pre_teardown_suffix: mtcollins1_sol_pre_teardown_suffix,
   release_proof_label: "mtcollins1 SOL release",
-  release_observe_allowance: mtcollins1_sol_release_observe_allowance,
 }
 
 
@@ -93,8 +84,6 @@ fn mtcollins1_boot_step_timeout_minutes() -> std.measure.Minute {
 data mtcollins1_sol_teardown_act: String = "SOL deactivate requested by this run's teardown"
 
 
-data mtcollins1_sol_pre_teardown_suffix: String = ".pre-teardown"
-
 fn mtcollins1_sol_acquire_under_unit_hold(
   proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
   password_file: std.types.NonEmptyStr,
@@ -112,7 +101,7 @@ fn mtcollins1_sol_acquire_under_unit_hold(
       match gunbc.machine_intake.sol_capture.sol_acquire_plan(
         subject: mtcollins1_sol_capture_subject,
         verdict: std.temporal_effect.held_lease_observed_verdict(
-          observed: gunbc.machine_intake.sol_capture.held_lease_of_collector(observation: gunbc.machine_intake.sol_capture.sol_collector_observe(subject: mtcollins1_sol_capture_subject, pid_path: pid_path)),
+          observed: gunbc.machine_intake.sol_capture.held_lease_of_collector(observation: gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path)),
         ),
         pid_path: pid_path,
         capture_path: capture_path,
@@ -122,7 +111,7 @@ fn mtcollins1_sol_acquire_under_unit_hold(
           match mtcollins1_sol_adopted_activation(pid_path: pid_path) {
             SolNotEstablished { failure: f } => std.process.exit_failure(reason: concat(gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: mtcollins1_sol_capture_subject, failure: f), "; not binding the capture to an unproven collector"))
             SolEstablished { at: _ } =>
-          if gunbc.machine_intake.sol_capture.bind_capture_to_attempt(subject: mtcollins1_sol_capture_subject, capture_path: capture_path) {
+          if gunbc.machine_intake.sol_capture.bind_capture_to_attempt(capture_path: capture_path) {
             std.process.ExitSuccess
           } else {
             std.process.exit_failure(reason: concat("mtcollins1 boot: a collector is held but the capture at ", capture_path, " could not be bound to this attempt; refusing rather than reading another attempt's lines"))
@@ -163,12 +152,12 @@ fn mtcollins1_sol_activate_held(
   if capture_path == "" {
     return std.process.exit_failure(reason: "mtcollins1 boot: SOL capture path unset; refusing acquire")
   }
-  if !gunbc.machine_intake.sol_capture.bind_capture_to_attempt(subject: mtcollins1_sol_capture_subject, capture_path: capture_path) {
+  if !gunbc.machine_intake.sol_capture.bind_capture_to_attempt(capture_path: capture_path) {
     return std.process.exit_failure(reason: concat("mtcollins1 boot: could not establish an attempt-owned SOL capture at ", capture_path, "; refusing acquire"))
   }
   let client_diagnostic_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path)
-  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_activation_receipt_path(subject: mtcollins1_sol_capture_subject, pid_path: pid_path), content: "").success {
-    return std.process.exit_failure(reason: concat("mtcollins1 boot: could not clear the activation receipt at ", concat(gunbc.machine_intake.sol_capture.sol_activation_receipt_path(subject: mtcollins1_sol_capture_subject, pid_path: pid_path), "; refusing acquire")))
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_activation_receipt_path(pid_path: pid_path), content: "").success {
+    return std.process.exit_failure(reason: concat("mtcollins1 boot: could not clear the activation receipt at ", concat(gunbc.machine_intake.sol_capture.sol_activation_receipt_path(pid_path: pid_path), "; refusing acquire")))
   }
   spawned = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ActivateHeld(
     bmc_host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
@@ -208,7 +197,7 @@ fn mtcollins1_sol_await_establishment(pid_path: String, capture_path: String, al
 
 fn sol_await_establishment_until(pid_path: String, capture_path: String, allowance: std.measure.Second, deadline: std.measure.Millisecond, previous: std.measure.Millisecond, paced: Bool, first: Bool) -> SolEstablishment {
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
-  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(subject: mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path)
   let banner_seen = match collector {
     gunbc.machine_intake.sol_capture.SolCollectorHeld => {
       let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
@@ -249,7 +238,7 @@ fn sol_await_establishment_until(pid_path: String, capture_path: String, allowan
   }
 }
 
-data mtcollins1_sol_activation_suffix: String = ".activated"
+data mtcollins1_sol_activation_suffix: String = gunbc.machine_intake.sol_capture.sol_activation_suffix
 
 fn sol_published_identity(pid_path: String) -> String {
   let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path)
@@ -258,7 +247,7 @@ fn sol_published_identity(pid_path: String) -> String {
 
 fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEstablishment {
   let identity = sol_published_identity(pid_path: pid_path)
-  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_activation_receipt_path(subject: mtcollins1_sol_capture_subject, pid_path: pid_path), content: concat(identity, concat(" at=", concat(at as String, "\n"))))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_activation_receipt_path(pid_path: pid_path), content: concat(identity, concat(" at=", concat(at as String, "\n"))))
   if identity != "" && w.success {
     SolEstablished { at: at }
   } else {
@@ -267,8 +256,8 @@ fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEsta
 }
 
 fn mtcollins1_sol_adopted_activation(pid_path: String) -> SolEstablishment {
-  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(subject: mtcollins1_sol_capture_subject, pid_path: pid_path)
-  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_activation_receipt_path(subject: mtcollins1_sol_capture_subject, pid_path: pid_path))
+  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path)
+  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_activation_receipt_path(pid_path: pid_path))
   let identity = sol_published_identity(pid_path: pid_path)
   match collector {
     gunbc.machine_intake.sol_capture.SolCollectorHeld =>
@@ -829,7 +818,7 @@ type SolWatchObservation {
 
 fn mtcollins1_sol_watch_observe(pid_path: String, capture_path: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> SolWatchObservation {
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
-  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(subject: mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path)
   let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
   let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
   SolWatchObservation {
@@ -961,7 +950,7 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
     std.optional.Present { value: why } => return SolLostAt { outcome: std.process.exit_failure(reason: why) }
     std.optional.Absent => {}
   }
-  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(subject: mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let collector = gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path)
   match collector {
     gunbc.machine_intake.sol_capture.SolCollectorHeld => SolHeldAt { at: at }
     other => {
@@ -1410,7 +1399,7 @@ fn power_after_phase_result(p: gunbc.host.boot_attempt.HostPowerReading) -> gunb
 }
 
 fn sol_release_phase_result(t: gunbc.machine_intake.sol_capture.SolReleaseOutcome) -> gunbc.host.managed_host_boot_phase_timing.BootPhaseRunResult {
-  if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: t) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: gunbc.machine_intake.sol_capture.sol_release_outcome_text(subject: mtcollins1_sol_capture_subject, outcome: t) } }
+  if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: t) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: t) } }
 }
 
 type ActuationWatch {
@@ -1573,8 +1562,6 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
   }
 }
 
-data mtcollins1_sol_release_observe_allowance: std.measure.Second = std.measure.second(count: 5)
-
 fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, password_file: String, pid_path: String, capture_path: String) -> gunbc.machine_intake.sol_capture.SolReleaseOutcome
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
@@ -1583,9 +1570,9 @@ fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHold
   match mtcollins1_bmc_username {
     std.optional.Absent => gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
     std.optional.Present { value: user } => {
-      let _recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(subject: mtcollins1_sol_capture_subject, capture_path: capture_path, act: mtcollins1_sol_teardown_act)
+      let _recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: mtcollins1_sol_teardown_act)
       let _attempted = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
-      gunbc.machine_intake.sol_capture.sol_release_owned(subject: mtcollins1_sol_capture_subject, pid_path: pid_path)
+      gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
     }
   }
 }
@@ -1947,7 +1934,7 @@ fn mtcollins1_boot_actuate(
         outcome: gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_with_end_release(
           outcome: match observed.outcome {
             std.process.ExitSuccess =>
-              if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: teardown) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_outcome_text(subject: mtcollins1_sol_capture_subject, outcome: teardown))) }
+              if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: teardown) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: teardown))) }
             other => gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_attributing_media_loss(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: other, loss: gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_loss_after_handoff(handoff: gated.media, end: end_media))
           },
           end: end_media,

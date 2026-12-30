@@ -62,7 +62,7 @@ test fn a_held_collector_is_the_recorded_live_process() -> Bool {
   (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "stdbuf\x00-oL\x00ipmitool\x00-H")) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false })
     && (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "bash")) { gunbc.machine_intake.sol_capture.SolCollectorHeld => false  _ => true })
     && (match gunbc.machine_intake.sol_capture.sol_collector_observation_of(pid_path_set: false, pid_file: read_ok(content: recorded), stat: read_ok(content: ""), cmdline: read_ok(content: "")) { gunbc.machine_intake.sol_capture.SolCollectorPathUnset => true  _ => false })
-    && !gunbc.machine_intake.sol_capture.sol_is_held(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: "")
+    && !gunbc.machine_intake.sol_capture.sol_is_held(pid_path: "")
 }
 
 test fn an_exit_is_established_only_by_evidence_that_the_process_ended() -> Bool {
@@ -1094,17 +1094,8 @@ data witness_second_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCap
   label: "second board",
   endpoint: "192.0.2.9" as std.types.NonEmptyStr,
   host: "host-ba61f9",
-  controller_host: "192.0.2.9" as std.types.NonEmptyStr,
   cipher_suite: Absent,
-  retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound(),
-  client_suffix: ".client-probe",
-  incident_suffix: ".loss-probe",
-  workflow_suffix: ".workflow-probe",
-  workflow_event_prefix: "probe-workflow: ",
-  activation_suffix: ".activated-probe",
-  pre_teardown_suffix: ".pre-teardown-probe",
   release_proof_label: "second board SOL release",
-  release_observe_allowance: std.measure.second(count: 7),
 }
 
 test fn the_mtcollins1_sol_capture_subject_names_its_label_and_endpoint() -> Bool {
@@ -1130,28 +1121,24 @@ test fn a_live_foreign_sol_session_is_refused_under_either_subject_and_never_rel
       _ => false })
 }
 
-test fn the_still_held_reason_counts_the_subjects_own_allowance() -> Bool {
-  let second_text = gunbc.machine_intake.sol_capture.sol_release_outcome_text(subject: witness_second_sol_capture_subject, outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld)
-  let own_text = gunbc.machine_intake.sol_capture.sol_release_outcome_text(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld)
-  string_contains(s: second_text, pattern: "still held 7 s after release")
-    && !string_contains(s: second_text, pattern: "5 s")
-    && string_contains(s: own_text, pattern: "still held 5 s after release")
-    && !string_contains(s: second_text, pattern: "mtcollins1")
+test fn the_still_held_reason_names_the_recorded_allowance() -> Bool {
+  let text = gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld)
+  string_contains(s: text, pattern: "still held 5 s after release")
+    && !string_contains(s: text, pattern: "mtcollins1")
 }
 
-test fn the_capture_side_paths_follow_the_subjects_suffixes() -> Bool {
-  gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(subject: witness_second_sol_capture_subject, capture_path: "c") == "c.client-probe"
-    && gunbc.machine_intake.sol_capture.sol_incident_path(subject: witness_second_sol_capture_subject, capture_path: "c") == "c.loss-probe"
-    && gunbc.machine_intake.sol_capture.sol_workflow_events_path(subject: witness_second_sol_capture_subject, capture_path: "c") == "c.workflow-probe"
-    && gunbc.machine_intake.sol_capture.sol_activation_receipt_path(subject: witness_second_sol_capture_subject, pid_path: "p") == "p.activated-probe"
-    && gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, capture_path: "c") == gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: "c")
-    && gunbc.machine_intake.sol_capture.sol_workflow_events_path(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, capture_path: "c") == gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: "c")
-    && gunbc.machine_intake.sol_capture.sol_activation_receipt_path(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: "p") == "p.activated"
+test fn the_capture_side_paths_follow_the_one_recording_rule() -> Bool {
+  gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: "c") == "c.client"
+    && gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: "c") == "c.loss"
+    && gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: "c") == "c.workflow"
+    && gunbc.machine_intake.sol_capture.sol_activation_receipt_path(pid_path: "p") == "p.activated"
+    && gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: "c") == gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: "c")
+    && gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: "c") == gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: "c")
+    && gunbc.machine_intake.sol_capture.sol_activation_receipt_path(pid_path: "p") == concat("p", gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_activation_suffix)
 }
 
-test fn an_empty_pid_path_is_not_held_under_either_subject() -> Bool {
-  !gunbc.machine_intake.sol_capture.sol_is_held(subject: witness_second_sol_capture_subject, pid_path: "")
-    && !gunbc.machine_intake.sol_capture.sol_is_held(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: "")
+test fn an_empty_pid_path_is_not_held() -> Bool {
+  !gunbc.machine_intake.sol_capture.sol_is_held(pid_path: "")
 }
 
 test fn the_capture_rules_answer_for_a_second_subject_too() -> Bool {

@@ -4,18 +4,23 @@ type SolCaptureSubject {
   label: String,
   endpoint: std.types.NonEmptyStr,
   host: product.host_identity.HostIdentity,
-  controller_host: std.types.NonEmptyStr,
   cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
-  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound,
-  client_suffix: String,
-  incident_suffix: String,
-  workflow_suffix: String,
-  workflow_event_prefix: String,
-  activation_suffix: String,
-  pre_teardown_suffix: String,
   release_proof_label: std.types.NonEmptyStr,
-  release_observe_allowance: std.measure.Second,
 }
+
+data sol_client_suffix: String = ".client"
+
+data sol_incident_suffix: String = ".loss"
+
+data sol_workflow_suffix: String = ".workflow"
+
+data sol_workflow_event_prefix: String = "gunbc-workflow: "
+
+data sol_activation_suffix: String = ".activated"
+
+data sol_pre_teardown_suffix: String = ".pre-teardown"
+
+data sol_release_observe_allowance: std.measure.Second = std.measure.second(count: 5)
 
 fn proc_stat_after_comm(stat: String) -> List<String> {
   match split(s: stat, delimiter: ") ").last() {
@@ -232,23 +237,23 @@ fn sol_establishment_pace(paced: Bool, previous: std.measure.Millisecond, now: s
   }
 }
 
-fn sol_client_diagnostic_path(subject: SolCaptureSubject, capture_path: String) -> String {
-  concat(capture_path, subject.client_suffix)
+fn sol_client_diagnostic_path(capture_path: String) -> String {
+  concat(capture_path, sol_client_suffix)
 }
 
-fn sol_incident_path(subject: SolCaptureSubject, capture_path: String) -> String {
-  concat(capture_path, subject.incident_suffix)
+fn sol_incident_path(capture_path: String) -> String {
+  concat(capture_path, sol_incident_suffix)
 }
 
-fn sol_workflow_events_path(subject: SolCaptureSubject, capture_path: String) -> String {
-  concat(capture_path, subject.workflow_suffix)
+fn sol_workflow_events_path(capture_path: String) -> String {
+  concat(capture_path, sol_workflow_suffix)
 }
 
-fn sol_activation_receipt_path(subject: SolCaptureSubject, pid_path: String) -> String {
-  concat(pid_path, subject.activation_suffix)
+fn sol_activation_receipt_path(pid_path: String) -> String {
+  concat(pid_path, sol_activation_suffix)
 }
 
-fn sol_collector_observe(subject: SolCaptureSubject, pid_path: String) -> SolCollectorProcessStanding {
+fn sol_collector_observe(pid_path: String) -> SolCollectorProcessStanding {
   if pid_path == "" {
     SolCollectorPathUnset
   } else {
@@ -275,8 +280,8 @@ fn sol_collector_observe(subject: SolCaptureSubject, pid_path: String) -> SolCol
   }
 }
 
-fn sol_is_held(subject: SolCaptureSubject, pid_path: String) -> Bool {
-  match sol_collector_observe(subject: subject, pid_path: pid_path) {
+fn sol_is_held(pid_path: String) -> Bool {
+  match sol_collector_observe(pid_path: pid_path) {
     SolCollectorHeld => true
     _ => false
   }
@@ -298,30 +303,30 @@ fn sol_release(
     std.optional.Absent => {}
   }
   dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
-    bmc_host: subject.controller_host,
+    bmc_host: subject.endpoint,
     username: username,
     password_file: password_file,
-    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: subject.retry_bound), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: subject.retry_bound), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
   )
   dropped.success
 }
 
-fn bind_capture_to_attempt(subject: SolCaptureSubject, capture_path: String) -> Bool {
+fn bind_capture_to_attempt(capture_path: String) -> Bool {
   extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_client_diagnostic_path(subject: subject, capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_incident_path(subject: subject, capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_workflow_events_path(subject: subject, capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_client_diagnostic_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_incident_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_workflow_events_path(capture_path: capture_path), content: "").success
 }
 
-fn sol_teardown_record(subject: SolCaptureSubject, capture_path: String, act: String) -> Bool {
-  let client_path = sol_client_diagnostic_path(subject: subject, capture_path: capture_path)
+fn sol_teardown_record(capture_path: String, act: String) -> Bool {
+  let client_path = sol_client_diagnostic_path(capture_path: capture_path)
   let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
   let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: client_path)
-  let events_path = sol_workflow_events_path(subject: subject, capture_path: capture_path)
+  let events_path = sol_workflow_events_path(capture_path: capture_path)
   let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, subject.pre_teardown_suffix), content: if capture.success { capture.content } else { "" }).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, subject.pre_teardown_suffix), content: if client.success { client.content } else { "" }).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(subject.workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, sol_pre_teardown_suffix), content: if capture.success { capture.content } else { "" }).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, sol_pre_teardown_suffix), content: if client.success { client.content } else { "" }).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(sol_workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
 }
 
 type SolReleaseOutcome
@@ -332,12 +337,12 @@ type SolReleaseOutcome
   | SolReleaseUnobservable { cause: String }
   | SolReleaseRetireFailed { detail: String }
 
-fn sol_release_outcome_text(subject: SolCaptureSubject, outcome: SolReleaseOutcome) -> String {
+fn sol_release_outcome_text(outcome: SolReleaseOutcome) -> String {
   match outcome {
     SolReleased { evidence: _ } => "released: our collector was observed gone and its record retired"
     SolReleaseNoRecord => "released: no collector record was held"
     SolReleaseForeignRecord { record: r, receipt: c } => concat("SOL pid record is not this attempt's collector (record ", concat(r, concat(", activation receipt ", concat(if c == "" { "(none)" } else { c }, "); nothing signalled or retired"))))
-    SolReleaseStillHeld => concat("SOL collector still held ", concat(to_string(std.measure.second_count(s: subject.release_observe_allowance)), " s after release"))
+    SolReleaseStillHeld => concat("SOL collector still held ", concat(to_string(std.measure.second_count(s: sol_release_observe_allowance)), " s after release"))
     SolReleaseUnobservable { cause: c } => concat("SOL collector state unobservable after release: ", c)
     SolReleaseRetireFailed { detail: d } => concat("SOL collector observed gone but its record could not be retired: ", d)
   }
@@ -358,7 +363,7 @@ fn sol_activation_receipt_names(receipt: String, identity: String) -> Bool {
   identity != "" && starts_with(s: receipt, prefix: concat(identity, " at="))
 }
 
-fn sol_record_is_ours(subject: SolCaptureSubject, record: String, receipt: String) -> Bool {
+fn sol_record_is_ours(record: String, receipt: String) -> Bool {
   sol_activation_receipt_names(receipt: receipt, identity: std.algebra.trim(s: record))
 }
 
@@ -366,8 +371,8 @@ fn sol_release_no_record() -> SolReleaseOutcome {
   SolReleaseNoRecord
 }
 
-fn sol_release_await_gone(subject: SolCaptureSubject, pid_path: String, remaining: Int) -> SolReleaseOutcome {
-  match sol_collector_observe(subject: subject, pid_path: pid_path) {
+fn sol_release_await_gone(pid_path: String, remaining: Int) -> SolReleaseOutcome {
+  match sol_collector_observe(pid_path: pid_path) {
     SolCollectorExited { evidence: e } => SolReleased { evidence: e }
     SolCollectorUnrecorded => sol_release_no_record()
     SolCollectorPathUnset => sol_release_no_record()
@@ -377,23 +382,23 @@ fn sol_release_await_gone(subject: SolCaptureSubject, pid_path: String, remainin
         SolReleaseStillHeld
       } else {
         let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
-        sol_release_await_gone(subject: subject, pid_path: pid_path, remaining: remaining - 1)
+        sol_release_await_gone(pid_path: pid_path, remaining: remaining - 1)
       }
   }
 }
 
-fn sol_release_retire(subject: SolCaptureSubject, pid_path: String, released: SolReleaseOutcome) -> SolReleaseOutcome {
+fn sol_release_retire(pid_path: String, released: SolReleaseOutcome) -> SolReleaseOutcome {
   match released {
     SolReleased { evidence: _ } => {
       let pid = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: pid_path)
-      let receipt = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: sol_activation_receipt_path(subject: subject, pid_path: pid_path))
+      let receipt = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: sol_activation_receipt_path(pid_path: pid_path))
       if pid.success && receipt.success { released } else { SolReleaseRetireFailed { detail: concat(pid.error, concat(" ", receipt.error)) } }
     }
     other => other
   }
 }
 
-fn sol_release_owned(subject: SolCaptureSubject, pid_path: String) -> SolReleaseOutcome {
+fn sol_release_owned(pid_path: String) -> SolReleaseOutcome {
   if pid_path == "" {
     return sol_release_no_record()
   }
@@ -404,13 +409,13 @@ fn sol_release_owned(subject: SolCaptureSubject, pid_path: String) -> SolRelease
   if !record.success {
     return SolReleaseUnobservable { cause: proc_read_refused_text(what: "the pid file", kind: record.error_kind, error: record.error) }
   }
-  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_activation_receipt_path(subject: subject, pid_path: pid_path))
+  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_activation_receipt_path(pid_path: pid_path))
   let receipt_text = if receipt.success { std.algebra.trim(s: receipt.content) } else { "" }
-  if !sol_record_is_ours(subject: subject, record: record.content, receipt: receipt_text) {
+  if !sol_record_is_ours(record: record.content, receipt: receipt_text) {
     return SolReleaseForeignRecord { record: std.algebra.trim(s: record.content), receipt: receipt_text }
   }
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
-  sol_release_retire(subject: subject, pid_path: pid_path, released: sol_release_await_gone(subject: subject, pid_path: pid_path, remaining: std.measure.second_count(s: subject.release_observe_allowance) as Int))
+  sol_release_retire(pid_path: pid_path, released: sol_release_await_gone(pid_path: pid_path, remaining: std.measure.second_count(s: sol_release_observe_allowance) as Int))
 }
 
 data non_fold_residue_frontier: List<std.roster_frontier.FrontierRow> = [
