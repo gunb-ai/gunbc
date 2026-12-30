@@ -1743,10 +1743,6 @@ fn stale_record(kind: String, path: String) -> String {
   join([kind, "|", path, "|", "\n"], "")
 }
 
-fn stale_read_back_absent() -> gunbc.host_command_binding.HostLeg {
-  stale_listing(records: [stale_record(kind: "d", path: stale_served_root)])
-}
-
 fn stale_listing(records: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
   stale_leg_answered(
     exit_code: 0,
@@ -1825,8 +1821,7 @@ fn stale_legs(
     listed_files: fn() { files }
     listed_directories: fn() { directories }
     removed_file: fn(path) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", path], "")) }
-    emptied_dir: fn(dir) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", dir], "")) }
-    read_back_files: stale_read_back_absent,
+    emptied_dir: fn(dir) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", dir], "")) },
   }
 }
 
@@ -1842,8 +1837,7 @@ fn stale_removal_legs(
     listed_files: fn() { files }
     listed_directories: fn() { directories }
     removed_file: removed_file
-    emptied_dir: emptied_dir
-    read_back_files: stale_read_back_absent,
+    emptied_dir: emptied_dir,
   }
 }
 
@@ -1873,6 +1867,7 @@ fn stale_applied_standing(
   desired: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>,
   removed_file: fn(String) -> gunbc.host_command_binding.HostLeg,
   emptied_dir: fn(String) -> gunbc.host_command_binding.HostLeg,
+  witness_name: String,
 ) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding> {
   stale_applied_standing_of(
     files: files,
@@ -1881,7 +1876,18 @@ fn stale_applied_standing(
     desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: desired },
     removed_file: removed_file,
     emptied_dir: emptied_dir,
-  )
+            unreadable_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+            keep_files: [],
+            witness_name: witness_name,
+          )
+}
+
+fn stale_tree_records_of(leg: gunbc.host_command_binding.HostLeg) -> std.types.List<String> {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: stdout, stderr: _ } =>
+      filter(split(s: stdout, delimiter: "\n"), r => r != "")
+    _ => []
+  }
 }
 
 fn stale_applied_standing_of(
@@ -1891,24 +1897,42 @@ fn stale_applied_standing_of(
   desired_set: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeDesiredSet,
   removed_file: fn(String) -> gunbc.host_command_binding.HostLeg,
   emptied_dir: fn(String) -> gunbc.host_command_binding.HostLeg,
+  unreadable_from_call: Int,
+  keep_files: std.types.List<String>,
+  witness_name: String,
 ) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding> {
   match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: context } => std.optional.Present {
-      value: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_files(
-        target: stale_target(),
-        context: context,
-        mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-        desired_set: desired_set,
-        legs: stale_removal_legs(
-          files: files,
-          directories: directories,
-          entry: entry,
-          removed_file: removed_file,
-          emptied_dir: emptied_dir,
+    std.optional.Present { value: context } =>
+      match v2.std.witness_evaluation.evaluate_in_witness_frame(
+        frame: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_frame(
+          files_records: stale_tree_records_of(leg: files),
+          dirs_records: stale_tree_records_of(leg: directories),
+          appearing_records: [],
+          appearing_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+          unreadable_from_call: unreadable_from_call,
+          name: witness_name,
         ),
-      ),
-    }
+        subject: fn(_scope) {
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_files(
+            target: stale_target(),
+            context: context,
+            mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+            desired_set: desired_set,
+            legs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
+              root_entry: fn() { entry }
+              listed_files: fn() { test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_listing_read(key: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_files_key) }
+              listed_directories: fn() { test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_listing_read(key: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_dirs_key) }
+              removed_file: fn(path) { test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_removal_leg(answer: removed_file(path), keep: keep_files, path: path) }
+              emptied_dir: fn(dir) { test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_removal_leg(answer: emptied_dir(dir), keep: [], path: dir) }
+            },
+          )
+        },
+      ) {
+        v2.std.witness_evaluation.WitnessReturned { value: value, route: _ } => std.optional.Present { value: value }
+        v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+        v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+      }
   }
 }
 
@@ -2219,6 +2243,166 @@ fn unverified_withdrawal_body(
   }
 }
 
+fn journal_withdrawal_arms() -> std.types.List<gunbc.host.network_install.NetworkInstallWithdrawal> {
+  [
+    gunbc.host.network_install.BindingWithdrawnVerified,
+    gunbc.host.network_install.BindingWithdrawnJournalHeld {
+      detail: "witness: the emptied install folder was not removed" as std.types.NonEmptyStr,
+    },
+    gunbc.host.network_install.BindingWithdrawalRefused {
+      detail: "witness: the binding still stands" as std.types.NonEmptyStr,
+    },
+    gunbc.host.network_install.BindingWithdrawalUnverified {
+      detail: "witness: the edge could not tell whether the binding is gone" as std.types.NonEmptyStr,
+    },
+  ]
+}
+
+fn journal_expected_for_withdrawal(arm: gunbc.host.network_install.NetworkInstallWithdrawal) -> String {
+  match arm {
+    gunbc.host.network_install.BindingWithdrawnVerified => "completed|1"
+    gunbc.host.network_install.BindingWithdrawnJournalHeld { detail: _ } => "withheld|0"
+    gunbc.host.network_install.BindingWithdrawalRefused { detail: _ } => "withheld|0"
+    gunbc.host.network_install.BindingWithdrawalUnverified { detail: _ } => "withheld|0"
+  }
+}
+
+test fn every_withdrawal_arm_but_the_verified_one_writes_no_journal() -> Bool {
+  all(journal_withdrawal_arms(), arm =>
+    journal_commit_progress_is(
+      answer: gunbc.host.network_install.JournalCommitted,
+      withdrawal: arm,
+      observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+      expected: journal_expected_for_withdrawal(arm: arm),
+    )
+  )
+}
+
+fn withdrawing_committing_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
+    read_hold: _ => gunbc.host.network_install.HoldFree,
+    acquire_hold: _ => gunbc.host.network_install.HoldAcquired { fence: acquired_fence },
+    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack {
+      client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+      path: seed_path,
+    },
+    withdraw_binding: _ => {
+      let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: "/binding/withdraw" as std.types.NonEmptyStr,
+        content: "withdraw" as std.types.NonEmptyStr,
+      )
+      gunbc.host.network_install.BindingWithdrawalRefused {
+        detail: "witness: the withdrawal was not consulted" as std.types.NonEmptyStr,
+      }
+    },
+    observe_install: _ => good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+    commit_completion: _ => gunbc.host.network_install.JournalCommitted,
+    release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
+  }
+}
+
+fn left_binding_dispatch_progress(
+  cause: gunbc.host.network_install.NetworkInstallDispatchRefusalCause,
+) -> std.optional.Optional<String> {
+  match subject() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: test.claim.fleet.site_pxe_edge_converge_witness.live_reads_frame(),
+      subject: fn(_scope) {
+        let receipt = match gunbc.host.network_install.network_install_after_binding(
+          dispatch: gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause },
+          ports: withdrawing_committing_ports(),
+          provision_subject: s,
+          host: witness_host,
+          serial: root_serial,
+          password_file_raw: "",
+          decided_at: installed,
+        ) {
+          gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } => receipt
+          _ => gunbc.host.network_install.network_install_cause_refused_receipt(
+            host: witness_host, serial: root_serial, decided_at: installed, cause: cause
+          )
+        }
+        let body = gunbc.host.network_install_ci.network_install_ci_receipt_body(receipt: receipt)
+        if std.algebra.string_contains(s: body, pattern: "left as it was") { "left" } else { "other" }
+      },
+    ) {
+      v2.std.witness_evaluation.WitnessReturned { value: word, route: route } =>
+        std.optional.Present {
+          value: concat(word, "|", std.integer.int_to_decimal_string(value: length(test.claim.fleet.site_pxe_edge_converge_witness.live_read_route(route: route)))),
+        }
+      v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+    }
+  }
+}
+
+test fn a_dispatch_refused_for_a_left_binding_never_calls_the_withdrawal_port() -> Bool {
+  match left_binding_dispatch_progress(
+    cause: gunbc.host.network_install.EdgeBindingLeftAsItWas {
+      host: witness_host,
+      client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+      reason: "witness: the desired install set is unknown",
+    }
+  ) {
+    std.optional.Present { value: progress } => progress == "left|0"
+    std.optional.Absent => false
+  }
+    && match left_binding_dispatch_progress(cause: gunbc.host.network_install.BootCredentialMissing { host: witness_host }) {
+      std.optional.Present { value: progress } => progress == "other|1"
+      std.optional.Absent => false
+    }
+}
+
+fn unreadable_files_refused_folder_withdrawal() -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
+  let known = gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] }
+  match stale_applied_standing_of(
+    files: stale_files_of_two_clients(),
+    directories: stale_directories_of_the_install_dir(),
+    entry: stale_parent_kind(kind: "d"),
+    desired_set: known,
+    removed_file: stale_removal_for_each(
+      names: [stale_owned_stale_file, stale_second_client_cfg],
+      answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: ""),
+    ),
+    emptied_dir: stale_emptied_dir_only_for(
+      name: stale_owned_stale_dir,
+      answer: stale_leg_answered(exit_code: 1, stdout: "", stderr: "Directory not empty"),
+    ),
+    unreadable_from_call: 2,
+    keep_files: [],
+  
+    witness_name: "irr-unreadable_files_refused_folder_withdrawal-1",) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: standing } => match standing {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: _, subject: _, reason: _ },
+        dirs: _,
+        removed: _,
+        not_tried: _,
+      } => std.optional.Present {
+        value: gunbc.host.network_install_store.network_install_store_binding_withdrawal_of(
+          run: withdrawal_run(standing: standing),
+          mac: client,
+        ),
+      }
+      _ => std.optional.Absent
+    }
+  }
+}
+
+test fn a_refused_folder_over_unreadable_files_keeps_the_withdrawal_unverified_and_names_both() -> Bool {
+  match unreadable_files_refused_folder_withdrawal() {
+    std.optional.Present {
+      value: gunbc.host.network_install.BindingWithdrawalUnverified { detail: detail },
+    } =>
+      std.algebra.string_contains(s: detail, pattern: "the second reading of the served install tree")
+        && std.algebra.string_contains(s: detail, pattern: "install folder")
+    _ => false
+  }
+}
+
 test fn a_parent_that_could_not_be_read_journals_nothing_and_says_the_withdrawal_was_not_verified() -> Bool {
   match unverified_withdrawal_body(
     files: stale_files_ordinary(),
@@ -2374,7 +2558,9 @@ test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding
     desired: [],
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding_and_records_one_completion-2",)
+    witness_name: "irr-a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding_and_records_one_completion-1", {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -2432,7 +2618,9 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
       answer: stale_leg_answered(exit_code: 1, stdout: "", stderr: stale_removal_failure_stderr),
     ),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path_and_the_exit-3",)
+    witness_name: "irr-a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path_and_the_exit-2", {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -2489,7 +2677,9 @@ test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_rec
     desired: [],
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_no_reply(cause: stale_removal_no_reply_cause)),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_records_nothing-4",)
+    witness_name: "irr-a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_records_nothing-3", {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -2541,7 +2731,9 @@ test fn a_stale_name_carrying_a_trailing_space_is_removed_under_that_exact_name(
     desired: [],
     removed_file: stale_removal_only_for(name: stale_padded_stale_name(), answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-a_stale_name_carrying_a_trailing_space_is_removed_under_that_exact_name-5",)
+    witness_name: "irr-a_stale_name_carrying_a_trailing_space_is_removed_under_that_exact_name-4", {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -2904,7 +3096,9 @@ test fn an_empty_owned_install_directory_is_emptied_by_the_edge_command_and_stil
     desired: [],
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_answered(exit_code: 0),
-  ) {
+  
+    witness_name: "irr-an_empty_owned_install_directory_is_emptied_by_the_edge_command_and_still_withdraws-6",)
+    witness_name: "irr-an_empty_owned_install_directory_is_emptied_by_the_edge_command_and_still_withdraws-5", {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -3186,7 +3380,9 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
     desired: [],
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_removal_lost_reply(exit_code: 255)),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal-7",)
+    witness_name: "irr-a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal-6", {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -3242,7 +3438,8 @@ test fn an_unanswered_removal_of_the_emptied_folder_records_no_completion() -> B
       name: stale_owned_stale_dir,
       answer: stale_leg_no_reply(cause: stale_removal_no_reply_cause),
     ),
-  ) {
+  
+    witness_name: "irr-an_unanswered_removal_of_the_emptied_folder_records_no_completion-8",) {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
@@ -3306,7 +3503,9 @@ test fn a_refused_cleanup_writes_nothing_stages_nothing_and_activates_nothing() 
       answer: stale_leg_answered(exit_code: 1, stdout: "", stderr: stale_removal_failure_stderr),
     ),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-a_refused_cleanup_writes_nothing_stages_nothing_and_activates_nothing-9",)
+    witness_name: "irr-an_unanswered_removal_of_the_emptied_folder_records_no_completion-7", {
     std.optional.Absent => false
     std.optional.Present { value: standing } =>
       match standing {
@@ -3347,7 +3546,9 @@ test fn an_unanswered_cleanup_writes_nothing_stages_nothing_and_activates_nothin
     desired: [],
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_no_reply(cause: stale_removal_no_reply_cause)),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-an_unanswered_cleanup_writes_nothing_stages_nothing_and_activates_nothing-10",)
+    witness_name: "irr-an_unanswered_cleanup_writes_nothing_stages_nothing_and_activates_nothing-8", {
     std.optional.Absent => false
     std.optional.Present { value: standing } =>
       !serving_permits(standing: standing)
@@ -3373,7 +3574,10 @@ test fn an_unknown_desired_set_calls_no_file_stale_and_removes_nothing() -> Bool
     desired_set: unknown_desired_set(),
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_only_for(name: stale_owned_stale_dir, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
-  ) {
+            unreadable_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+            keep_files: [],
+          
+    witness_name: "irr-an_unknown_desired_set_calls_no_file_stale_and_removes_nothing-11",) {
     std.optional.Absent => false
     std.optional.Present { value: standing } => match standing {
       gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: reason } =>
@@ -3450,7 +3654,10 @@ test fn a_known_desired_set_dispatches_exactly_the_modelled_removals() -> Bool {
               name: stale_owned_stale_dir,
               answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: ""),
             ),
-          ) {
+            unreadable_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+            keep_files: [],
+          
+    witness_name: "irr-a_known_desired_set_dispatches_exactly_the_modelled_removals-12",) {
             std.optional.Absent => false
             std.optional.Present { value: standing } => match standing {
               gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: removed, not_tried: not_tried, outcome: outcome, dirs: dirs } =>
@@ -3480,7 +3687,10 @@ test fn an_unknown_desired_set_withdraws_nothing_and_records_nothing() -> Bool {
     desired_set: unknown_desired_set(),
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_only_for(name: stale_owned_stale_dir, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
-  ) {
+            unreadable_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+            keep_files: [],
+          
+    witness_name: "irr-an_unknown_desired_set_withdraws_nothing_and_records_nothing-13",) {
     std.optional.Absent => false
     std.optional.Present { value: standing } => match stale_withdrawal_receipt_after_boot(
       standing: standing,
@@ -3508,7 +3718,9 @@ test fn the_desired_set_keeps_the_file_it_names_from_the_stale_list() -> Bool {
     desired: [wanted],
     removed_file: stale_removal_only_for(name: wanted_path, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_never_answered(),
-  ) {
+  
+    witness_name: "irr-the_desired_set_keeps_the_file_it_names_from_the_stale_list-14",)
+    witness_name: "irr-the_desired_set_keeps_the_file_it_names_from_the_stale_list-9", {
     std.optional.Absent => false
     std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone } => true
     _ => false
@@ -4161,7 +4373,10 @@ test fn an_absent_root_with_an_unknown_desired_set_still_withdraws() -> Bool {
     desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetUnknown { reason: "no servable chain for this client" },
     removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
     emptied_dir: stale_emptied_dir_answered(exit_code: 0),
-  )
+            unreadable_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+            keep_files: [],
+          
+    witness_name: "irr-an_absent_root_with_an_unknown_desired_set_still_withdraws-15",)
   match reading {
     std.optional.Present { value: r } =>
       gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_root_is_absent(reading: r)

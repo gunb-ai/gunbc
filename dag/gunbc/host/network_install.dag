@@ -1524,6 +1524,9 @@ fn network_install_after_binding(
 ) -> NetworkInstallRunOutcome {
   match dispatch {
     NetworkInstallDispatchRefused { cause: cause } => match cause {
+      EdgeBindingLeftAsItWas { host: _, client: _, reason: _ } => NetworkInstallRunWithheld {
+        receipt: network_install_cause_refused_receipt(host: host, serial: serial, decided_at: decided_at, cause: cause),
+      }
       _ => NetworkInstallRunWithheld {
         receipt: network_install_withdrawn_refusal(
           ports: ports, host: host, serial: serial, decided_at: decided_at, cause: cause

@@ -2807,7 +2807,6 @@ type SitePxeEdgeStaleLegs {
   listed_directories: fn() -> gunbc.host_command_binding.HostLeg
   removed_file: fn(String) -> gunbc.host_command_binding.HostLeg
   emptied_dir: fn(String) -> gunbc.host_command_binding.HostLeg
-  read_back_files: fn() -> gunbc.host_command_binding.HostLeg
 }
 
 fn site_pxe_edge_served_root_probe_refusal(root: std.types.NonEmptyStr) -> std.optional.Optional<String> {
@@ -2857,7 +2856,6 @@ fn site_pxe_edge_stale_legs(
     listed_directories: fn() { site_pxe_edge_stale_leg(target: target, context: context, argv: extdeps.tools.findutils.find_typed_directory_entries_argv(root: root as std.types.NonEmptyStr)) }
     removed_file: fn(path) { site_pxe_edge_stale_leg(target: target, context: context, argv: site_pxe_edge_remove_stale_argv(path: path as String)) }
     emptied_dir: fn(dir) { site_pxe_edge_stale_leg(target: target, context: context, argv: site_pxe_edge_remove_empty_install_dir_argv(dir: dir as String)) }
-    read_back_files: fn() { site_pxe_edge_stale_leg(target: target, context: context, argv: extdeps.tools.findutils.find_typed_tree_entries_argv(root: root as std.types.NonEmptyStr)) }
   }
 }
 
@@ -3042,34 +3040,6 @@ fn site_pxe_edge_placement_block_reason(reading: SitePxeEdgeTreeReading) -> std.
   }
 }
 
-type SitePxeEdgeRemovalReadBack
-  = ReadBackConfirmed
-  | ReadBackStands { path: String }
-  | ReadBackUnreadable { path: String, reason: String }
-
-fn site_pxe_edge_removal_read_back(
-  legs: SitePxeEdgeStaleLegs,
-  removed: std.types.List<String>,
-) -> SitePxeEdgeRemovalReadBack {
-  match removed.first() {
-    std.optional.Absent => ReadBackConfirmed
-    std.optional.Present { value: first_removed } =>
-      match site_pxe_edge_listing_reading(
-        answer: legs.read_back_files(),
-        step: "read-back",
-        root: site_pxe_edge_served_root(),
-        only_kind: "",
-      ) {
-        ListingUnobservable { reason: reason } => ReadBackUnreadable { path: first_removed, reason: reason }
-        ListingRead { entries: entries } =>
-          match filter(removed, p => any(entries, e => e.path == p)).first() {
-            std.optional.Present { value: stands } => ReadBackStands { path: stands }
-            std.optional.Absent => ReadBackConfirmed
-          }
-      }
-  }
-}
-
 type SitePxeEdgeCleanupAnswer {
   files: SitePxeEdgeStaleOutcome
   dirs: SitePxeEdgeRemovalRun
@@ -3080,6 +3050,7 @@ type SitePxeEdgeCleanupAnswer {
 fn site_pxe_edge_cleanup_answer(
   legs: SitePxeEdgeStaleLegs,
   mode: SitePxeEdgeMode,
+  desired_set: SitePxeEdgeDesiredSet,
   stale: std.types.List<String>,
   emptied: std.types.List<String>,
 ) -> SitePxeEdgeCleanupAnswer {
@@ -3099,28 +3070,69 @@ fn site_pxe_edge_cleanup_answer(
       match files.outcome {
         RemovalRemoved =>
           let dirs = site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: emptied)
-          match site_pxe_edge_removal_read_back(legs: legs, removed: files.removed) {
-            ReadBackConfirmed => SitePxeEdgeCleanupAnswer {
+          let second = site_pxe_edge_tree_reading(legs: legs)
+          match site_pxe_edge_stale_judgement(reading: second, desired_set: desired_set) {
+            JudgementClean => SitePxeEdgeCleanupAnswer {
               files: StaleRemoved,
               dirs: dirs,
               removed: files.removed,
               not_tried: files.not_tried,
             }
-            ReadBackStands { path: stands } => SitePxeEdgeCleanupAnswer {
+            JudgementStays { stale: still_stale, emptied: still_emptied } => SitePxeEdgeCleanupAnswer {
+              files: (
+                if length(still_stale) == 0 {
+                  StaleRemoved
+                } else {
+                  StaleRemovalRefused {
+                    path: site_pxe_edge_first_path(paths: still_stale),
+                    subject: "stale install file" as std.types.NonEmptyStr,
+                    reason: "the removal answered success but the second reading of the served install tree still finds it",
+                  }
+                }
+              ),
+              dirs: (
+                if length(still_emptied) > 0 && dirs.outcome == RemovalRemoved {
+                  SitePxeEdgeRemovalRun {
+                    outcome: RemovalRefused {
+                      path: site_pxe_edge_first_path(paths: still_emptied),
+                      subject: "install folder" as std.types.NonEmptyStr,
+                      reason: "the removal answered success but the second reading of the served install tree still finds the folder",
+                    },
+                    removed: dirs.removed,
+                    not_tried: [],
+                  }
+                } else {
+                  dirs
+                }
+              ),
+              removed: filter(files.removed, r => !site_pxe_edge_listed_in(reading: second, path: r)),
+              not_tried: files.not_tried,
+            }
+            JudgementPathRefused { path: stands, kind: kind } => SitePxeEdgeCleanupAnswer {
               files: StaleRemovalRefused {
                 path: stands,
                 subject: "stale install file" as std.types.NonEmptyStr,
-                reason: "the removal answered success but the read-back still finds the file",
+                reason: join(["a ", kind, " stands in the served install tree after the removal"], ""),
               },
               dirs: dirs,
               removed: [],
               not_tried: files.not_tried,
             }
-            ReadBackUnreadable { path: unanswered, reason: why } => SitePxeEdgeCleanupAnswer {
+            JudgementUnobservable { reason: why } => SitePxeEdgeCleanupAnswer {
               files: StaleRemovalUnobservable {
-                path: unanswered,
+                path: site_pxe_edge_first_path(paths: files.removed),
                 subject: "stale install file" as std.types.NonEmptyStr,
-                reason: join(["the read-back after the removal: ", why], ""),
+                reason: join(["the second reading of the served install tree: ", why], ""),
+              },
+              dirs: dirs,
+              removed: [],
+              not_tried: files.not_tried,
+            }
+            JudgementSetUnknown { reason: why } => SitePxeEdgeCleanupAnswer {
+              files: StaleRemovalUnobservable {
+                path: site_pxe_edge_first_path(paths: files.removed),
+                subject: "stale install file" as std.types.NonEmptyStr,
+                reason: join(["the desired install set stopped being known after the removal: ", why], ""),
               },
               dirs: dirs,
               removed: [],
@@ -3195,31 +3207,66 @@ fn site_pxe_edge_removal_plan(
   }
 }
 
+type SitePxeEdgeStaleJudgement
+  = JudgementUnobservable { reason: String }
+  | JudgementPathRefused { path: String, kind: String }
+  | JudgementClean
+  | JudgementSetUnknown { reason: std.types.NonEmptyStr }
+  | JudgementStays { stale: std.types.List<String>, emptied: std.types.List<String> }
+
+fn site_pxe_edge_stale_judgement(
+  reading: SitePxeEdgeTreeReading,
+  desired_set: SitePxeEdgeDesiredSet,
+) -> SitePxeEdgeStaleJudgement {
+  match reading {
+    TreeReadingUnobservable { reason: reason } => JudgementUnobservable { reason: reason }
+    TreeReadingRefused { path: path, kind: kind } => JudgementPathRefused { path: path, kind: kind }
+    TreeReadingAbsent => match desired_set {
+      DesiredSetUnknown { reason: reason } => JudgementSetUnknown { reason: reason }
+      DesiredSetKnown { files: _ } => JudgementClean
+    }
+    TreeReadingRead { file_entries: _, directory_entries: _ } => match desired_set {
+      DesiredSetUnknown { reason: reason } => JudgementSetUnknown { reason: reason }
+      DesiredSetKnown { files: _ } => match site_pxe_edge_removal_plan(reading: reading, desired_set: desired_set) {
+        std.optional.Absent => JudgementClean
+        std.optional.Present { value: plan } => JudgementStays { stale: plan.stale, emptied: plan.emptied }
+      }
+    }
+  }
+}
+
+fn site_pxe_edge_first_path(paths: std.types.List<String>) -> String {
+  match paths.first() {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+fn site_pxe_edge_listed_in(reading: SitePxeEdgeTreeReading, path: String) -> Bool {
+  match reading {
+    TreeReadingRead { file_entries: file_entries, directory_entries: _ } => any(file_entries, e => e.path == path)
+    _ => true
+  }
+}
+
 fn site_pxe_edge_stale_decision(
   reading: SitePxeEdgeTreeReading,
   mode: SitePxeEdgeMode,
   desired_set: SitePxeEdgeDesiredSet,
   legs: SitePxeEdgeStaleLegs,
 ) -> SitePxeEdgeStaleStanding {
-  match reading {
-    TreeReadingUnobservable { reason: reason } => StaleInstallFilesUnobservable { reason: reason }
-    TreeReadingRefused { path: path, kind: kind } => StaleInstallPathRefused { path: path, kind: kind }
-    TreeReadingAbsent => match desired_set {
-      DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
-      DesiredSetKnown { files: _ } => StaleInstallFilesNone
-    }
-    TreeReadingRead { file_entries: _, directory_entries: _ } => match desired_set {
-      DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
-      DesiredSetKnown { files: _ } => match site_pxe_edge_removal_plan(reading: reading, desired_set: desired_set) {
-        std.optional.Absent => StaleInstallFilesNone
-        std.optional.Present { value: plan } =>
-          let cleanup = site_pxe_edge_cleanup_answer(legs: legs, mode: mode, stale: plan.stale, emptied: plan.emptied)
-          StaleInstallFilesFound {
-            removed: cleanup.removed,
-            not_tried: cleanup.not_tried,
-            outcome: cleanup.files,
-            dirs: cleanup.dirs,
-          }
+  match site_pxe_edge_stale_judgement(reading: reading, desired_set: desired_set) {
+    JudgementUnobservable { reason: reason } => StaleInstallFilesUnobservable { reason: reason }
+    JudgementPathRefused { path: path, kind: kind } => StaleInstallPathRefused { path: path, kind: kind }
+    JudgementClean => StaleInstallFilesNone
+    JudgementSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
+    JudgementStays { stale: stale, emptied: emptied } => {
+      let cleanup = site_pxe_edge_cleanup_answer(legs: legs, mode: mode, desired_set: desired_set, stale: stale, emptied: emptied)
+      StaleInstallFilesFound {
+        removed: cleanup.removed,
+        not_tried: cleanup.not_tried,
+        outcome: cleanup.files,
+        dirs: cleanup.dirs,
       }
     }
   }
