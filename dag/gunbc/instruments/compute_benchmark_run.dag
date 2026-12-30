@@ -411,14 +411,16 @@ fn with_known_hosts(run: fn(fn(Step) -> Outcome) -> Outcome) -> Outcome {
   }
 }
 
-fn cells_of(b: Bench) -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
+data latest: gunbc.serving.compute_benchmark_coverage.BenchmarkResults = gunbc.serving.compute_benchmark_20261230.results
+
+fn cells_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
   let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
-  gunbc.serving.compute_benchmark_coverage.coverage(setups: [b.setup], workload: workload, runs: gunbc.serving.compute_benchmark_records.recorded(setup: b.setup, workload: workload))
+  gunbc.serving.compute_benchmark_results.covered(results: latest, setup: setup, workload: workload, runs: gunbc.serving.compute_benchmark_records.recorded(setup: setup, workload: workload))
 }
 
 fn run_owed(b: Bench) -> Outcome {
   let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
-  let owed = gunbc.serving.compute_benchmark_records.owed_runs(cells: cells_of(b: b), workload: workload)
+  let owed = gunbc.serving.compute_benchmark_records.owed_runs(cells: cells_of(setup: b.setup), workload: workload)
   let kit = extdeps.gpu_bench.kit_source.exact_continuation_v4()
   if count(owed) == 0 { Done { output: "nothing owed" } }
   else if kit == "" { Stopped { step: "kit", reason: "the pinned kit could not be read or its digest differs" } }
@@ -464,8 +466,10 @@ fn check_setup(setup: String) -> std.process.ProcessExit {
 fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: act => restore(act: act, b: b))) }
 
 fn table() -> std.process.ProcessExit {
-  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
-  let setups = gunbc.serving.compute_benchmark_coverage.fleet_setups
-  let runs = flat_map(setups, s => gunbc.serving.compute_benchmark_records.recorded(setup: s, workload: workload))
-  exit_of(o: save(path: "target/compute-benchmark.md", content: gunbc.serving.compute_benchmark_coverage.coverage_table(cells: gunbc.serving.compute_benchmark_coverage.coverage(setups: setups, workload: workload, runs: runs))))
+  exit_of(o: save(path: "target/compute-benchmark.md", content: concat(gunbc.serving.compute_benchmark_coverage.coverage_table(cells: flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => cells_of(setup: s))), gunbc.serving.compute_benchmark_coverage.results_line(results: latest))))
+}
+
+fn publish_results(date: String, raw_runs: String, sha256: String) -> std.process.ProcessExit {
+  let setups = map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.compute_benchmark_results.setup_source(setup: s, cells: cells_of(setup: s)))
+  exit_of(o: save(path: join(["dag/gunbc/serving/compute_benchmark_", date, ".dag"], ""), content: gunbc.serving.compute_benchmark_results.results_source(date: date, raw_runs: raw_runs, sha256: sha256, setups: setups)))
 }

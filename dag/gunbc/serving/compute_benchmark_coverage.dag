@@ -81,6 +81,25 @@ type CellStanding
   | CellAwaitsAccess
   | CellOutOfService
 
+type SavedCell {
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  standing: CellStanding
+}
+
+type SavedSetup {
+  setup: std.types.NonEmptyStr
+  configuration: String
+  cells: std.types.List<SavedCell>
+}
+
+type BenchmarkResults {
+  date: String
+  raw_runs: String
+  raw_runs_sha256: String
+  setups: std.types.List<SavedSetup>
+}
+
 type CoverageCell {
   setup: ServingSetup
   prompt: std.measure.TokenCount
@@ -279,17 +298,27 @@ fn planned(cells: std.types.List<CoverageCell>, setup: ServingSetup, workload: S
   if warrants_middle(cells: cells, setup: setup, workload: workload) { concat(basis, [PlanPoint { prompt: workload.middle, width: 1 }]) } else { basis }
 }
 
-fn setup_coverage(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.List<SpeedRun>) -> std.types.List<CoverageCell> {
+fn is_measured(s: CellStanding) -> Bool {
+  match s {
+    CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: _ } => true
+    _ => false
+  }
+}
+
+fn saved_standing(saved: std.types.List<SavedCell>, prompt: std.measure.TokenCount, width: std.nat.Nat, otherwise: CellStanding) -> CellStanding {
+  match first(filter(saved, c => c.prompt == prompt && c.width == width)) {
+    std.optional.Present { value: c } => if otherwise == CellAwaitsRun { c.standing } else { otherwise }
+    std.optional.Absent => otherwise
+  }
+}
+
+fn setup_coverage(setup: ServingSetup, workload: SpeedWorkload, saved: std.types.List<SavedCell>, runs: std.types.List<SpeedRun>) -> std.types.List<CoverageCell> {
   let cells = flat_map(workload.prompts, p => map(workload.widths, w =>
-    CoverageCell { setup: setup, prompt: p, width: w, memory: gunbc.serving.setup_memory.memory_fit(memory: setup.memory, held_tokens: std.measure.token_count(count: context_needed(workload: workload, prompt: p, width: w))), standing: cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: w) }))
+    CoverageCell { setup: setup, prompt: p, width: w, memory: gunbc.serving.setup_memory.memory_fit(memory: setup.memory, held_tokens: std.measure.token_count(count: context_needed(workload: workload, prompt: p, width: w))), standing: saved_standing(saved: saved, prompt: p, width: w, otherwise: cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: w)) }))
   let plan = planned(cells: cells, setup: setup, workload: workload)
   map(cells, c => if c.standing == CellAwaitsRun && !any(plan, p => p.prompt == c.prompt && p.width == c.width) {
     CoverageCell { setup: c.setup, prompt: c.prompt, width: c.width, memory: c.memory, standing: CellNotNeeded }
   } else { c })
-}
-
-fn coverage(setups: std.types.List<ServingSetup>, workload: SpeedWorkload, runs: std.types.List<SpeedRun>) -> std.types.List<CoverageCell> {
-  flat_map(setups, s => setup_coverage(setup: s, workload: workload, runs: runs))
 }
 
 fn precision_text(p: Precision) -> String {
@@ -364,7 +393,7 @@ fn kept_text(cells: std.types.List<CoverageCell>, c: CoverageCell) -> String {
   match first(filter(cells, b => b.width == c.width && b.setup.name == c.setup.name)) {
     std.optional.Absent => ""
     std.optional.Present { value: shortest } => match total_rate(c: shortest) {
-     std.optional.Absent => if count(filter([c], x => match x.standing { CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: _ } => true, _ => false })) == 0 { "" } else { "no comparable baseline" }
+     std.optional.Absent => if !is_measured(s: c.standing) { "" } else { "no comparable baseline" }
      std.optional.Present { value: base } => match total_rate(c: c) {
       std.optional.Absent => ""
       std.optional.Present { value: r } => if reply_limit(c: shortest) != reply_limit(c: c) { "reply limits differ" } else if base == 0 { "" } else { concat(to_string((r * 100 + base / 2) / base), "%") }
@@ -413,13 +442,15 @@ fn evidence_text(e: ConfigurationEvidence) -> String {
 
 data excluded_runs: std.types.List<ExcludedRun> = [ExcludedRun {
   setup: srv1_blackwell.name, prompt: std.measure.token_count(count: 6300), width: 4,
-  path: "fixtures/gpu_bench/compute_excluded/srv1-RTX-PRO-6000-Blackwell-Max-Q-p6300-n4-o2048.jsonl",
+  path: "compute_excluded/srv1-RTX-PRO-6000-Blackwell-Max-Q-p6300-n4-o2048.jsonl",
   reason: "engine stalled 20 s while its cache stored an earlier conversation",
 }]
 
 fn excluded_text(c: CoverageCell) -> String {
   join(map(filter(excluded_runs, x => x.setup == c.setup.name && x.prompt == c.prompt && x.width == c.width), x => join([x.reason, ": ", x.path], "")), "; ")
 }
+
+fn results_line(results: BenchmarkResults) -> String { join(["\n\nResults of ", results.date, ". Raw runs: ", results.raw_runs, ", sha256 ", results.raw_runs_sha256, "\n"], "") }
 
 fn standing_columns(s: CellStanding) -> std.types.List<String> {
   let blank = fn(why) { [why, "", "", "", "", "", "", "", "", ""] }
