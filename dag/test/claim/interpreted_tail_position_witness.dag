@@ -272,10 +272,10 @@ fn asks_fixed_value_through_a_default() -> Int {
   a + 1000
 }
 
-fn asks_fixed_value_twice() -> Int {
+fn asks_fixed_value_twice() -> std.types.List<Int> {
   let a = test.claim.interpreted_tail_position_witness.d_ret
   let b = test.claim.interpreted_tail_position_witness.d_ret
-  a + b
+  [a, b]
 }
 
 service ReturnInDefault {
@@ -288,15 +288,50 @@ service ReturnInDefault {
       0 => Unit
       nonzero => String "unreachable: hermetic never dispatches wet"
     }
-    mock_response {
-      0 => { ok: "hermetic" } "mock"
+  }
+}
+
+data received_input_identity: std.types.NonEmptyStr = "received-input" as std.types.NonEmptyStr
+
+fn asks_service_default() -> String {
+  let rv = test.claim.interpreted_tail_position_witness.ReturnInDefault.WithDefault()
+  concat("received ", rv.ok)
+}
+
+fn answers_the_input_it_received(state: Int, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<Int> {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "n") {
+    std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: "the operation was called without n" as std.types.NonEmptyStr }
+    std.optional.Present { value: n } => v2.std.operation_realization.OperationObserved {
+      observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: n, stderr: "" } },
+      state: state,
+      elapsed: std.measure.second(count: 0),
     }
   }
 }
 
-fn asks_service_default() -> Int {
-  let rv = test.claim.interpreted_tail_position_witness.ReturnInDefault.WithDefault()
-  if rv.ok == "hermetic" { 1 } else { 2 }
+fn received_input_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Int> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "received-input", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "ReturnInDefault" }, path: [] }
+        binding: std.effect_grant.ModeledRealization { realization: test.claim.interpreted_tail_position_witness.received_input_identity as String }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.claim.interpreted_tail_position_witness.received_input_identity
+      initial: 0
+      epoch: v2.std.operation_realization.virtual_clock_origin()
+      bindings: [v2.std.operation_realization.OperationBinding {
+        at: std.operation_argv.OperationRef { path: "dag/test/claim/interpreted_tail_position_witness.dag", service: "ReturnInDefault", operation: "WithDefault" }
+        handler: test.claim.interpreted_tail_position_witness.answers_the_input_it_received
+      }]
+      advance: fn(state, _) { state }
+    } }
+  }
 }
 
 data coalesce_absent: std.optional.Optional<Int> = none
@@ -434,9 +469,12 @@ test fn w_a_return_in_a_fixed_value_read_from_a_default_is_that_value() -> Bool 
 }
 
 test fn w_a_return_in_a_service_parameter_default_is_that_parameter_s_value() -> Bool {
-  test.claim.interpreted_tail_position_witness.asks_service_default() == 1
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.claim.interpreted_tail_position_witness.received_input_frame(), subject: fn(_scope) { test.claim.interpreted_tail_position_witness.asks_service_default() }) {
+    v2.std.witness_evaluation.WitnessReturned { value, route: _ } => value == "received 7"
+    _ => false
+  }
 }
 
 test fn w_the_same_fixed_value_read_twice_in_one_function_answers_it_twice() -> Bool {
-  test.claim.interpreted_tail_position_witness.asks_fixed_value_twice() == 10
+  test.claim.interpreted_tail_position_witness.asks_fixed_value_twice() == [5, 5]
 }
