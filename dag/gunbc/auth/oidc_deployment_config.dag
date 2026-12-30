@@ -78,13 +78,12 @@ fn oidc_deployment_config_read() -> OidcDeploymentConfigRead {
         cause: join([oidc_config_env_var as String, " is not set in the serve process environment; drop the operator config file and name its path there"], ""),
       }
     Present { value: raw_path } =>
-      let path = std.algebra.trim(raw_path)
-      if path == "" {
-        OidcDeploymentConfigUnavailable {
-          cause: join([oidc_config_env_var as String, " names an empty path"], ""),
-        }
-      } else {
-        oidc_deployment_config_read_path(path: path)
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw_path }) {
+        std.optional.Absent =>
+          OidcDeploymentConfigUnavailable {
+            cause: join([oidc_config_env_var as String, " names an empty path"], ""),
+          }
+        std.optional.Present { value: path } => oidc_deployment_config_read_path(path: path)
       }
   }
 }

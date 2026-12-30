@@ -1,0 +1,376 @@
+module gunbc.frontend_eval.comparison
+
+
+type ComparedModel = FlashNext | Qwen4Compact
+
+fn compared_model_id(model: ComparedModel) -> String {
+  match model {
+    FlashNext => "Qwen3.8-Flash-Next"
+    Qwen4Compact => "qwen4-35b-a3b-compact"
+  }
+}
+
+fn compared_model_weights(model: ComparedModel) -> String {
+  match model {
+    FlashNext => "nvfp4"
+    Qwen4Compact => "q4_lite"
+  }
+}
+
+fn compared_model_configured_kv_cache(model: ComparedModel) -> String {
+  match model {
+    FlashNext => "fp8"
+    Qwen4Compact => "int8"
+  }
+}
+
+type ComparisonTask
+  = RepairTask { task: gunbc.frontend_eval.task.EvalTask }
+  | PrincipleTaskBare { task: gunbc.frontend_eval.principle_task.PrincipleTask }
+  | PrincipleTaskWithClaims { task: gunbc.frontend_eval.principle_task.PrincipleTask }
+  | PrincipleTaskWithDesign { task: gunbc.frontend_eval.principle_task.PrincipleTask }
+
+type ComparisonFamily = RepairFamily | PrincipleBareFamily | PrincipleClaimsFamily | PrincipleDesignFamily
+
+data comparison_families: std.types.List<ComparisonFamily> = [RepairFamily, PrincipleBareFamily, PrincipleClaimsFamily, PrincipleDesignFamily]
+
+fn family_key(family: ComparisonFamily) -> String {
+  match family {
+    RepairFamily => "repair"
+    PrincipleBareFamily => "principle_bare"
+    PrincipleClaimsFamily => "principle_with_claims"
+    PrincipleDesignFamily => "principle_with_design"
+  }
+}
+
+fn task_family(task: ComparisonTask) -> ComparisonFamily {
+  match task {
+    RepairTask { task: _ } => RepairFamily
+    PrincipleTaskBare { task: _ } => PrincipleBareFamily
+    PrincipleTaskWithClaims { task: _ } => PrincipleClaimsFamily
+    PrincipleTaskWithDesign { task: _ } => PrincipleDesignFamily
+  }
+}
+
+fn task_id(task: ComparisonTask) -> String {
+  match task {
+    RepairTask { task: t } => t.id as String
+    PrincipleTaskBare { task: t } => t.id as String
+    PrincipleTaskWithClaims { task: t } => t.id as String
+    PrincipleTaskWithDesign { task: t } => t.id as String
+  }
+}
+
+fn comparison_tasks() -> std.types.List<ComparisonTask> {
+  let repairs = map(gunbc.frontend_eval.task.frontend_eval_tasks, t => RepairTask { task: t })
+  let bare = map(gunbc.frontend_eval.principle_task.principle_tasks, t => PrincipleTaskBare { task: t })
+  let designed = map(gunbc.frontend_eval.principle_task.principle_tasks, t => PrincipleTaskWithDesign { task: t })
+  let claimed = map(gunbc.frontend_eval.principle_task.principle_tasks, t => PrincipleTaskWithClaims { task: t })
+  concat(repairs, concat(bare, concat(claimed, designed)))
+}
+
+type Grade
+  = Passed
+  | Failed { detail: String }
+  | NeedsCompile
+  | NoAnswer { detail: String }
+  | NotRun { detail: String }
+
+fn grade_key(grade: Grade) -> String {
+  match grade {
+    Passed => "passed"
+    Failed { detail: _ } => "failed"
+    NeedsCompile => "needs_compile"
+    NoAnswer { detail: _ } => "no_answer"
+    NotRun { detail: _ } => "not_run"
+  }
+}
+
+fn grade_detail(grade: Grade) -> String {
+  match grade {
+    Passed => ""
+    Failed { detail: d } => d
+    NeedsCompile => "the answer differs from the original declaration and has not been compiled"
+    NoAnswer { detail: d } => d
+    NotRun { detail: d } => d
+  }
+}
+
+fn text_after(source: String, marker: String) -> String? {
+  let parts = split(s: source, delimiter: marker)
+  if count(parts) == 2 { parts |> last } else { none }
+}
+
+fn declaration_from(source: String, head: String) -> String? {
+  match text_after(source: source, marker: concat("\n", head)) {
+    std.optional.Absent => none
+    std.optional.Present { value: rest } => {
+      let parts = split(s: rest, delimiter: "\n}")
+      if count(parts) < 2 { none }
+      else {
+        match parts |> first {
+          std.optional.Absent => none
+          std.optional.Present { value: body } => std.optional.Present { value: join([head, body, "\n}"], "") }
+        }
+      }
+    }
+  }
+}
+
+fn declaration_text(source: String, name: String) -> String? {
+  match declaration_from(source: source, head: join(["fn ", name, "("], "")) {
+    std.optional.Present { value: found } => std.optional.Present { value: found }
+    std.optional.Absent => declaration_from(source: source, head: join(["fn ", name, "<"], ""))
+  }
+}
+
+type LayoutEdit { old: String, new: String }
+
+data layout_edits: std.types.List<LayoutEdit> = [
+  LayoutEdit { old: "\n\n", new: "\n" },
+  LayoutEdit { old: "\n)", new: ")" },
+  LayoutEdit { old: " )", new: ")" },
+  LayoutEdit { old: "\n}", new: "}" },
+  LayoutEdit { old: " }", new: "}" },
+  LayoutEdit { old: "\n]", new: "]" },
+  LayoutEdit { old: " ]", new: "]" },
+  LayoutEdit { old: " ,", new: "," },
+  LayoutEdit { old: "(\n", new: "(" },
+  LayoutEdit { old: "( ", new: "(" },
+  LayoutEdit { old: "\{\n", new: "\{" },
+  LayoutEdit { old: "\{ ", new: "\{" },
+  LayoutEdit { old: "[\n", new: "[" },
+  LayoutEdit { old: "[ ", new: "[" },
+  LayoutEdit { old: ",\n", new: "," },
+  LayoutEdit { old: ", ", new: "," },
+]
+
+fn code_layout_free(code: String) -> String {
+  let lines = map(split(s: replace(code, "\t", " "), delimiter: "\n"), l => join(filter(split(s: l, delimiter: " "), w => w != ""), " "))
+  fold(layout_edits, init: join(lines, "\n"), f: (acc, e) => replace(acc, e.old, e.new))
+}
+
+type QuotedWalk { inside: Bool, out: std.types.List<String> }
+
+fn layout_free(text: String) -> String {
+  if contains(text, "\\\"") { text }
+  else {
+    let walk = fold(split(s: text, delimiter: "\""), init: QuotedWalk { inside: false, out: [] }, f: (acc, part) =>
+      QuotedWalk { inside: !acc.inside, out: concat(acc.out, [if acc.inside { part } else { code_layout_free(code: part) }]) })
+    join(walk.out, "\"")
+  }
+}
+
+fn unfenced(answer: String) -> String {
+  let whole = std.algebra.trim(s: answer)
+  let lines = split(s: whole, delimiter: "\n")
+  let opened = match lines |> first {
+    std.optional.Absent => false
+    std.optional.Present { value: line } => line.starts_with("```")
+  }
+  let closed = match lines |> last {
+    std.optional.Absent => false
+    std.optional.Present { value: line } => line == "```"
+  }
+  if opened && closed && count(lines) > 2 {
+    std.algebra.trim(s: join(lines |> skip(n: 1) |> take(n: count(lines) - 2), "\n"))
+  } else { whole }
+}
+
+fn answered_declaration(answer: String, name: String) -> String? {
+  let whole = unfenced(answer: answer)
+  match declaration_text(source: concat("\n", whole), name: name) {
+    std.optional.Absent => none
+    std.optional.Present { value: found } => if found == whole { std.optional.Present { value: found } } else { none }
+  }
+}
+
+fn grade_repair(original: String, name: String, answer: String) -> Grade {
+  match declaration_text(source: original, name: name) {
+    std.optional.Absent => NotRun { detail: concat("the source carries no single declaration named ", name) }
+    std.optional.Present { value: expected } =>
+      match answered_declaration(answer: answer, name: name) {
+        std.optional.Absent => NoAnswer { detail: concat("the answer is not exactly one declaration named ", name) }
+        std.optional.Present { value: given } =>
+          if layout_free(text: given) == layout_free(text: expected) { Passed } else { NeedsCompile }
+      }
+  }
+}
+
+fn last_written_line(text: String) -> String {
+  match filter(map(split(s: text, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "") |> last {
+    std.optional.Absent => ""
+    std.optional.Present { value: line } => line
+  }
+}
+
+fn without_emphasis(text: String) -> String {
+  fold(["*", "`", "_", "~"], init: text, f: (acc, mark) => replace(acc, mark, ""))
+}
+
+fn grade_principle(task: gunbc.frontend_eval.principle_task.PrincipleTask, answer: String) -> Grade {
+  let plain = without_emphasis(text: answer)
+  let line = if count(split(s: plain, delimiter: "ANSWER")) == 2 { last_written_line(text: plain) } else { "no single ANSWER line" }
+  let expected = gunbc.frontend_eval.principle_task.principle_choice_key(choice: task.answer)
+  match filter(["A", "B", "C", "D"], k => line == concat("ANSWER: ", k)) |> first {
+    std.optional.Absent => NoAnswer { detail: concat("the reply does not end with its one ANSWER line: ", line) }
+    std.optional.Present { value: given } =>
+      if given == expected { Passed } else { Failed { detail: join(["answered ", given, ", expected ", expected], "") } }
+  }
+}
+
+fn grade_answer(task: ComparisonTask, original: String, answer: String) -> Grade {
+  match task {
+    RepairTask { task: t } => grade_repair(original: original, name: t.subject.decl_name as String, answer: answer)
+    PrincipleTaskBare { task: t } => grade_principle(task: t, answer: answer)
+    PrincipleTaskWithClaims { task: t } => grade_principle(task: t, answer: answer)
+    PrincipleTaskWithDesign { task: t } => grade_principle(task: t, answer: answer)
+  }
+}
+
+type AnswerSpend {
+  usage: gunbc.harness.harness_wire.HarnessUsageRead
+  elapsed: std.observation.Measured<std.measure.Nanosecond>
+  elapsed_with_waits: std.observation.Measured<std.measure.Nanosecond>
+  refused_attempts: std.types.List<std.observation.Measured<std.measure.Nanosecond>>
+}
+
+fn nothing_spent(cause: std.types.NonEmptyStr) -> AnswerSpend {
+  AnswerSpend {
+    usage: gunbc.harness.harness_wire.UsageUnreadable { cause: cause as String },
+    elapsed: std.observation.MeasuredUnavailable { cause: cause },
+    elapsed_with_waits: std.observation.MeasuredUnavailable { cause: cause },
+    refused_attempts: [],
+  }
+}
+
+fn attempt_spend(usage: gunbc.harness.harness_wire.HarnessUsageRead, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> AnswerSpend {
+  AnswerSpend { usage: usage, elapsed: elapsed, elapsed_with_waits: elapsed, refused_attempts: [] }
+}
+
+fn row_with_waits(row: ComparisonRow, refused: std.types.List<std.observation.Measured<std.measure.Nanosecond>>, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> ComparisonRow {
+  ComparisonRow {
+    task: row.task,
+    grade: row.grade,
+    spend: AnswerSpend { usage: row.spend.usage, elapsed: row.spend.elapsed, elapsed_with_waits: elapsed, refused_attempts: refused },
+    answer: row.answer,
+    answered_by: row.answered_by,
+  }
+}
+
+type ComparisonRow {
+  task: ComparisonTask
+  grade: Grade
+  spend: AnswerSpend
+  answer: String
+  answered_by: String
+}
+
+type AnsweringServer
+  = ServedByAskedModel { identity: String }
+  | ServedByAnother { detail: String }
+
+fn header_or_unreported(dump: extdeps.http.header_dump.HttpHeaderDump, name: String) -> String {
+  match extdeps.http.header_dump.http_header_dump_field(dump: dump, name: name) {
+    std.optional.Present { value: v } => std.algebra.trim(s: v)
+    std.optional.Absent => "unreported"
+  }
+}
+
+fn answering_server(asked: ComparedModel, dump: extdeps.http.header_dump.HttpHeaderDump) -> AnsweringServer {
+  let served = header_or_unreported(dump: dump, name: "X-Gunbc-Model")
+  let weights = header_or_unreported(dump: dump, name: "X-Gunbc-Quantization")
+  if served == compared_model_id(model: asked) && weights == compared_model_weights(model: asked) {
+    ServedByAskedModel { identity: join([
+      header_or_unreported(dump: dump, name: "X-Gunbc-Upstream"),
+      " quantization=", weights,
+      " effort=", header_or_unreported(dump: dump, name: "X-Gunbc-Reasoning-Effort"),
+    ], "") }
+  } else {
+    ServedByAnother { detail: join(["asked for ", compared_model_id(model: asked), " with ", compared_model_weights(model: asked), " weights and the router reports ", served, " with ", weights], "") }
+  }
+}
+
+fn row_not_run(task: ComparisonTask, detail: String, spend: AnswerSpend, answered_by: String) -> ComparisonRow {
+  ComparisonRow { task: task, grade: NotRun { detail: detail }, spend: spend, answer: "", answered_by: answered_by }
+}
+
+fn count_grade(rows: std.types.List<ComparisonRow>, key: String) -> Int {
+  count(filter(rows, r => grade_key(grade: r.grade) == key))
+}
+
+fn spent_total(amounts: std.types.List<Int?>) -> String {
+  let read = flat_map(amounts, a => match a { std.optional.Absent => [] std.optional.Present { value: n } => [n] })
+  let total = to_string(fold(read, init: 0, f: (acc, n) => acc + n))
+  if count(read) == count(amounts) { total } else { join([total, " (", to_string(count(amounts) - count(read)), " unread)"], "") }
+}
+
+fn input_tokens(row: ComparisonRow) -> Int? {
+  match row.spend.usage {
+    gunbc.harness.harness_wire.UsageRead { input_tokens: n, output_tokens: _ } => std.optional.Present { value: std.measure.token_count_value(t: n) }
+    gunbc.harness.harness_wire.UsageUnreadable { cause: _ } => none
+  }
+}
+
+fn output_tokens(row: ComparisonRow) -> Int? {
+  match row.spend.usage {
+    gunbc.harness.harness_wire.UsageRead { input_tokens: _, output_tokens: n } => std.optional.Present { value: std.measure.token_count_value(t: n) }
+    gunbc.harness.harness_wire.UsageUnreadable { cause: _ } => none
+  }
+}
+
+fn measured_milliseconds(elapsed: std.observation.Measured<std.measure.Nanosecond>) -> Int? {
+  match elapsed {
+    std.observation.MeasuredValue { value: d } => std.optional.Present { value: std.measure.nanosecond_count(n: d) / 1000000 }
+    std.observation.MeasuredUnavailable { cause: _ } => none
+  }
+}
+
+fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) -> String {
+  let own = filter(rows, r => family_key(family: task_family(task: r.task)) == family_key(family: family))
+  join([
+    "| ", family_key(family: family),
+    " | ", to_string(count_grade(rows: own, key: "passed")), "/", to_string(count(own)),
+    " | ", to_string(count_grade(rows: own, key: "failed")),
+    " | ", to_string(count_grade(rows: own, key: "needs_compile")),
+    " | ", to_string(count_grade(rows: own, key: "no_answer")),
+    " | ", to_string(count_grade(rows: own, key: "not_run")),
+    " | ", spent_total(amounts: map(own, r => input_tokens(row: r))),
+    " | ", spent_total(amounts: map(own, r => output_tokens(row: r))),
+    " | ", spent_total(amounts: map(own, r => measured_milliseconds(elapsed: r.spend.elapsed))),
+    " | ", spent_total(amounts: map(own, r => measured_milliseconds(elapsed: r.spend.elapsed_with_waits))), " |",
+  ], "")
+}
+
+fn amount_text(amount: Int?) -> String {
+  match amount { std.optional.Absent => "unread" std.optional.Present { value: n } => to_string(n) }
+}
+
+fn spend_text(row: ComparisonRow) -> String {
+  join([
+    "input_tokens=", amount_text(amount: input_tokens(row: row)),
+    " output_tokens=", amount_text(amount: output_tokens(row: row)),
+    " elapsed_ms=", amount_text(amount: measured_milliseconds(elapsed: row.spend.elapsed)),
+    " elapsed_with_waits_ms=", amount_text(amount: measured_milliseconds(elapsed: row.spend.elapsed_with_waits)),
+    " refused_attempts_ms=[", join(map(row.spend.refused_attempts, e => amount_text(amount: measured_milliseconds(elapsed: e))), ","), "]",
+  ], "")
+}
+
+fn row_line(row: ComparisonRow) -> String {
+  join([
+    "- ", family_key(family: task_family(task: row.task)), " ", task_id(task: row.task), ": ", grade_key(grade: row.grade),
+    if grade_detail(grade: row.grade) == "" { "" } else { concat(" -- ", grade_detail(grade: row.grade)) },
+    if row.answered_by == "" { "" } else { join([" [", row.answered_by, "]"], "") },
+    " ", spend_text(row: row),
+  ], "")
+}
+
+fn comparison_report(model: ComparedModel, rows: std.types.List<ComparisonRow>) -> String {
+  join(concat(
+    concat([join(["# ", compared_model_id(model: model), " (", compared_model_weights(model: model), " weights)"], ""), "", join(["Weights: ", compared_model_weights(model: model), ", the router's label for this model name and not read from the serving engine. KV cache: ", compared_model_configured_kv_cache(model: model), ", from the serving configuration and not reported by the router."], ""), "", "| tasks | passed | failed | needs compile | no answer | not run | input tokens | output tokens | elapsed ms | elapsed ms with waits |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"], map(comparison_families, f => family_line(rows: rows, family: f))),
+    concat([""], map(rows, r => row_line(row: r)))), "\n")
+}
+
+fn answers_text(rows: std.types.List<ComparisonRow>) -> String {
+  join(map(rows, r => join(["## ", family_key(family: task_family(task: r.task)), " ", task_id(task: r.task), "\n\n", r.answer, "\n"], "")), "\n")
+}

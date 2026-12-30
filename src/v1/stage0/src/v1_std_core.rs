@@ -845,6 +845,11 @@ pub enum CompilerDiagnostic {
         driver_reading: String,
         span: Rc<crate::std_types::SourceSpan>,
     },
+    Stage0PartitionOwnerEmissionRefused {
+        module_basename: String,
+        packages: Rc<Vec<String>>,
+        span: Rc<crate::std_types::SourceSpan>,
+    },
     EffectSummaryIncompleteAtFunctionValue {
         caller: String,
         span: Rc<crate::std_types::SourceSpan>,
@@ -1212,6 +1217,10 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
             span: s,
             ..
         } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
+            span: s,
+            ..
+        } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue {
             span: s,
             ..
@@ -1355,6 +1364,7 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { program: p, reasons: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native ingress program refused for ".to_string(), p.clone()), ": ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit_rust native_ingress_program_resolution: a NativeIngressDriver names one NativeIngressProgram descriptor, and its binding constructor, handler and startup must each resolve to exactly one whole declaration of the declared kind and signature before any main is rendered)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous { modules: ms, .. } => v1_rt::concat(v1_rt::concat("REFUSED: the corpus declares more than one compiler pipeline entry (".to_string(), ms.clone().join(&", ".to_string())), ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them".to_string()),
     crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { module: m, driver_reading: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("REFUSED: the compiler pipeline entry in ".to_string(), m.clone()), " declares a driver this emitter does not recognise (read as [".to_string()), r.clone()), "]); std.compiler_entry CompilerEntryDriver declares the drivers this emitter renders, and an unrecognised reading is a defect in the declaration or in the name read off it -- never a reason to render one of the arms anyway".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { module_basename: m, packages: ps, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("stage0 partition owner emission refused for module '".to_string(), m.clone()), "': claimed by ".to_string()), ((ps.clone().len() as i64)).to_string()), " module-bearing partition packages [".to_string()), ps.clone().join(&", ".to_string())), "] — one relation decides which package owns a stage0 partition module (gunbc.stage0.stage0_emitted_edge_admission::stage0_partition_module_owner_package_name), and an ambiguous owner is refused at emission rather than rendered into the host shell twice".to_string()),
     crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { caller: c, .. } => v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer".to_string()),
     crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { caller: c, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls the local binding '".to_string()), n.clone()), "', whose effects this pass cannot join through the registry, so the caller's summary is a lower bound rather than the answer".to_string()),
     crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { callee: c, argument: a, declared: ds, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': no parameter named '".to_string()), a.clone()), "' (declared: [".to_string()), ds.clone().join(&", ".to_string())), "])".to_string()),
@@ -1680,6 +1690,10 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),

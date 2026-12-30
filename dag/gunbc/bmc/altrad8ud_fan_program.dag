@@ -161,14 +161,25 @@ fn emergency_stepwise_json(name: String, inputs: std.types.List<String>, full_at
 }
 
 fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, soc_full_at: std.measure.Celsius) -> String {
-  let resting = if std.measure.percent_count(duties.cpu) < std.measure.percent_count(duties.chassis) { duties.cpu } else { duties.chassis }
+  let resting = match duties.chassis {
+    std.optional.Absent => duties.cpu
+    std.optional.Present { value: chassis } => if std.measure.percent_count(duties.cpu) < std.measure.percent_count(chassis) { duties.cpu } else { chassis }
+  }
   let dimm_names = host.dimms |> map(d => dimm_sensor_name(slot: d))
   let cpu_controllers = if count(duties.cpu_headers) == 0 {
     []
   } else {
     [passthrough_controller_json(name: "CPU", inputs: duties.cpu_headers, program: program, minimum: duties.cpu, maximum: program.full_duty)]
   }
-  let dimm_backstop = if std.measure.percent_count(duties.chassis) < std.measure.percent_count(program.full_duty) {
+  let chassis_controllers = match duties.chassis {
+    std.optional.Absent => []
+    std.optional.Present { value: chassis } => [passthrough_controller_json(name: "CHASSIS", inputs: duties.chassis_headers, program: program, minimum: chassis, maximum: program.full_duty)]
+  }
+  let over_the_dimms = match duties.chassis {
+    std.optional.Absent => duties.cpu
+    std.optional.Present { value: chassis } => chassis
+  }
+  let dimm_backstop = if std.measure.percent_count(over_the_dimms) < std.measure.percent_count(program.full_duty) {
     [emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: resting, program: program)]
   } else {
     []
@@ -190,8 +201,7 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: gunbc.
         extdeps.languages.json.emit.json_kv(key: "failsafePercent", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(resting))),
         extdeps.languages.json.emit.json_kv(key: "cycleIntervalTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
         extdeps.languages.json.emit.json_kv(key: "updateThermalsTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
-        extdeps.languages.json.emit.json_kv(key: "pids", value: extdeps.languages.json.emit.json_array(elements: concat(cpu_controllers, concat([
-          passthrough_controller_json(name: "CHASSIS", inputs: duties.chassis_headers, program: program, minimum: duties.chassis, maximum: program.full_duty),
+        extdeps.languages.json.emit.json_kv(key: "pids", value: extdeps.languages.json.emit.json_array(elements: concat(concat(cpu_controllers, chassis_controllers), concat([
           emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: resting, program: program),
         ], dimm_backstop)))),
       ]),
@@ -200,10 +210,11 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: gunbc.
   concat(extdeps.languages.json.emit.serialize_json(v: doc), "\n")
 }
 
-fn fan_host_program(host: FanHost) -> String? {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host.host.identity) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: duties } => std.optional.Present { value: altrad8ud_fan_program_json(
+fn fan_program_under(host: FanHost, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> String? {
+  if count(duties.cpu_headers) + count(duties.chassis_headers) == 0 {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: altrad8ud_fan_program_json(
       program: altrad8ud_fleet_fan_program,
       host: host,
       duties: duties,
@@ -212,7 +223,14 @@ fn fan_host_program(host: FanHost) -> String? {
   }
 }
 
-data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, or an interim hold sits below a group's ceiling (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties)"
+fn fan_host_program(host: FanHost) -> String? {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host.host.identity) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: duties } => fan_program_under(host: host, duties: duties)
+  }
+}
+
+data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, or no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties)"
 
 fn fan_host_label(host: FanHost) -> String {
   concat(host.host.identity as String, concat(" (BMC ", concat(host.bmc_host as String, ")")))

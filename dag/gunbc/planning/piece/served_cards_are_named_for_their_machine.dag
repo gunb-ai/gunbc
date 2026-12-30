@@ -1,0 +1,23 @@
+module gunbc.planning.piece.served_cards_are_named_for_their_machine
+
+
+data serving_card_name_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.serving_card_name")
+
+data served_cards_are_named_for_their_machine: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "served-cards-are-named-for-their-machine"),
+  identity: gunbc.planning.piece.minted(s: "rn_S4K8J5BNW6C65G6W6QMA6MFJ94"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "Every served card is named by one rule from its hostname and card number",
+  produces: [
+    gunbc.planning.piece.creates(module_path: serving_card_name_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_h11_namings"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_card_naming"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_head_shaped"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.serving.router_host_keyed_witness", anchor: "witness_every_row_is_named_for_the_machine_it_runs_on"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.serving.router_host_keyed_witness", anchor: "witness_every_renamed_row_still_answers_for_its_old_name"),
+  ],
+}

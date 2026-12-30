@@ -10,18 +10,73 @@ type BmcNetworkAttachmentRow {
   attachment: BmcNetworkAttachment
 }
 
-data altrad8ud_operator_reading: std.types.NonEmptyStr = "the operator read on 2026-11-02 that every ALTRAD8UD-1L2T host's BMC cable is in the rightmost rear RJ-45, which the manual's panel order (extdeps.boards.asrock_rack asrock_altrad8ud_rear_io_ports) makes the dedicated IPMI LAN"
+data altrad8ud_operator_reading: std.types.NonEmptyStr = "the operator read on 2026-11-02 that every ALTRAD8UD-1L2T host's BMC cable is in the rightmost rear RJ-45, which the manual's panel order (extdeps.boards.asrock_rack::altra_physical_layout, rear order) makes the dedicated IPMI LAN"
 
 data bmc_network_attachment_rows: std.types.List<BmcNetworkAttachmentRow> = [
   BmcNetworkAttachmentRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-    attachment: BmcOnDedicatedPort {
-      grounds: "the operator's panel reading, and srv1's in-band read of 2026-11-02 (ipmitool lan print over /dev/ipmi0, no credential): LAN channel 1 holds the BMC's DHCP lease 192.168.1.183 at MAC 48:21:0b:81:c5:03, the MAC srv1's neighbour table holds for that address on enP3p6s0, while channel 2 holds no address (0.0.0.0, MAC 48:21:0b:81:c4:37); the BMC reports only these two channels",
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-28 after the operator unplugged the IPMI cable: LAN channel 2 (48:21:0b:81:c4:37) holds 192.168.0.87 and channel 1 holds none; before that, 192.168.0.87 and the dedicated port's 192.168.0.16 answered with one SSH host key, and 192.168.0.16 no longer answers; channel 2 took a lease only after a BMC cold reset",
     },
   },
   BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
-  BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
-  BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-28 after the operator unplugged the IPMI cable: LAN channel 2 holds 192.168.0.82 and channel 1 holds none; before that, 192.168.0.82 and the dedicated port's 192.168.0.23 answered with one Redfish UUID, and 192.168.0.23 no longer answers",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-28 after the operator unplugged the IPMI cable: LAN channel 2 holds 192.168.0.84 and channel 1 holds none; before that, 192.168.0.84 and the dedicated port's 192.168.0.24 answered with one Redfish UUID, and 192.168.0.24 no longer answers",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-27 after the operator unplugged one cable: enP3p3s0f0 is the only board port with carrier, the BMC answers at 192.168.0.21 (LAN channel 2, MAC 9c:6b:00:e7:c9:96) with the Redfish UUID it gave before, and 192.168.0.20 (channel 1) no longer answers; the manual names LAN1 as the one shared port",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1,
+      grounds: "read on 2026-12-27 after the operator unplugged the IPMI cable: 200 pings to the BMC at 192.168.0.33 raised eno1's management transmit counter (MGPTC) by 200; the BMC was in failover mode and kept its address, and no BMC reset was issued",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-27 after the operator unplugged the IPMI cable: LAN channel 2 holds 192.168.0.77 and channel 1 holds none; before that, 192.168.0.77 and the dedicated port's 192.168.0.48 answered with one Redfish UUID",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-28 after the operator unplugged the IPMI cable: LAN channel 2 holds 192.168.0.78 and channel 1 holds none; before that, 192.168.0.78 and the dedicated port's 192.168.0.49 answered with one Redfish UUID, and 192.168.0.49 no longer answers",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-28 after the operator unplugged the IPMI cable: LAN channel 2 holds 192.168.0.80 and channel 1 holds none; before that, 192.168.0.80 and the dedicated port's 192.168.0.55 answered with one Redfish UUID, and 192.168.0.55 no longer answers",
+    },
+  },
+  BmcNetworkAttachmentRow {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1,
+      grounds: "read on 2026-12-28 with the IPMI cable out: the BMC answers at 192.168.0.32 and eno1's MANC reads 0x70020003, receive to the BMC enabled; before the operator power cycled the machine MANC read 0x70000003, no reply to the BMC's DHCP requests reached it, and writing failover mode again changed nothing",
+    },
+  },
 ]
 
 fn bmc_network_attachment(host: product.host_identity.HostIdentity) -> BmcNetworkAttachment? {

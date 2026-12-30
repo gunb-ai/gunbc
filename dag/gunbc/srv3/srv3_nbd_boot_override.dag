@@ -26,7 +26,7 @@ fn srv3_nbd_boot_from_approval(approval_id: String, approval_deadline: String) -
   }
   let image = gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media_resolve()
   let digest = match image {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built } => built.output_digest
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built } => built.output_digest.hex
     _ => return std.process.exit_failure(reason: gunbc.nbd_proxy_virtual_media_install.actuator_image_unresolved_reason(image: image))
   }
   let standing = gunbc.nbd_proxy_virtual_media_install.srv3_os_install_actuator_plan_standing(image: image)
@@ -81,8 +81,12 @@ fn srv3_nbd_boot_while_claimed(stage: Srv3NbdOverrideStage, escalation_id: std.t
     _ => return std.process.exit_failure(reason: "cannot acquire the shared install hold for this board")
   }
   let result = srv3_nbd_boot_under_hold(stage: stage, started: started, deadline: deadline)
-  if gunbc.host.network_install_store.network_install_store_hold_release(store: store, slot: slot, owner: owner, authority: (gunbc.host.network_install.ReleaseAgainstAcquisition { fence: acquired_fence })) { result }
-  else { std.process.exit_failure(reason: "cannot release the NBD boot override install hold") }
+  match gunbc.host.network_install_store.network_install_store_hold_release(store: store, slot: slot, owner: owner, authority: (gunbc.host.network_install.ReleaseAgainstAcquisition { fence: acquired_fence })) {
+    gunbc.host.network_install.HoldReleased => result
+    gunbc.host.network_install.HoldReleaseRefused { reason: reason } => std.process.exit_failure(
+      reason: join(["cannot release the NBD boot override install hold: ", reason as String], "") as std.types.NonEmptyStr
+    )
+  }
 }
 
 fn srv3_nbd_boot_under_hold(stage: Srv3NbdOverrideStage, started: std.types.Timestamp, deadline: std.types.Timestamp) -> std.process.ProcessExit admit_callers: [

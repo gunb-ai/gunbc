@@ -69,8 +69,15 @@ fn lost_boot_current_joined(host: std.types.NonEmptyStr, recorded: gunbc.host.ho
   }
 }
 
-fn lost_boot_current_from_capture(host: std.types.NonEmptyStr, capture: String, observed: CurrentBootObservation) -> LostBootCurrentInput {
-  match gunbc.runner.runner_host_medium.runner_host_up_readback_of(capture: capture, machine: host, label: gunbc.runner.runner_host_medium.runner_host_medium_volume_id) {
+fn lost_boot_current_from_capture(host: std.types.NonEmptyStr, capture: String, observed: CurrentBootObservation, host_architecture: extdeps.toolchain.types.Architecture) -> LostBootCurrentInput {
+  match gunbc.host.managed_host_boot.boot_console_name_of_host(host: host as product.host_identity.HostIdentity) {
+    gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound")) }
+    gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } => lost_boot_current_over_machine(host: host, capture: capture, observed: observed, machine: machine, host_architecture: host_architecture)
+  }
+}
+
+fn lost_boot_current_over_machine(host: std.types.NonEmptyStr, capture: String, observed: CurrentBootObservation, machine: std.types.NonEmptyStr, host_architecture: extdeps.toolchain.types.Architecture) -> LostBootCurrentInput {
+  match gunbc.runner.runner_host_medium.runner_host_up_readback_of(capture: capture, machine: machine, label: gunbc.runner.runner_host_medium.runner_host_medium_volume_id, host_architecture: host_architecture) {
     gunbc.runner.runner_host_medium.RunnerHostUpPending { reason: r } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is not a closed envelope: ", r) }
     gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture does not establish runner-host-up: ", join(map(rs, x => gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: x)), "; ")) }
     gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: up } =>
@@ -81,14 +88,14 @@ fn lost_boot_current_from_capture(host: std.types.NonEmptyStr, capture: String, 
   }
 }
 
-fn lost_boot_current_input(host: String, capture_path: String, observed: CurrentBootObservation) -> LostBootCurrentInput {
+fn lost_boot_current_input(host: String, capture_path: String, observed: CurrentBootObservation, host_architecture: extdeps.toolchain.types.Architecture) -> LostBootCurrentInput {
   if host == "" || capture_path == "" {
     LostBootCurrentRefused { cause: join(["lost-boot sweep: ", lost_boot_sweep_host_env_name, " and ", lost_boot_sweep_capture_path_env_name, " are required and never defaulted"], "") }
   } else {
     let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
     match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
       extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is unreadable: ", e) }
-      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => lost_boot_current_from_capture(host: host as std.types.NonEmptyStr, capture: text, observed: observed)
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => lost_boot_current_from_capture(host: host as std.types.NonEmptyStr, capture: text, observed: observed, host_architecture: host_architecture)
     }
   }
 }
@@ -179,7 +186,7 @@ fn lost_boot_sweep_admission() -> LostBootSweepAdmission {
   if host_name == "" || capture_path == "" {
     SweepNotAdmitted { cause: join(["lost-boot sweep: ", lost_boot_sweep_host_env_name, " and ", lost_boot_sweep_capture_path_env_name, " are required and never defaulted"], "") }
   } else {
-    match lost_boot_current_input(host: host_name, capture_path: capture_path, observed: lost_boot_live_observation(host: host_name, token: extdeps.shell.credentials.env_credential(env_var: lost_boot_sweep_github_token_env_name).token)) {
+    match lost_boot_current_input(host: host_name, capture_path: capture_path, observed: lost_boot_live_observation(host: host_name, token: extdeps.shell.credentials.env_credential(env_var: lost_boot_sweep_github_token_env_name).token), host_architecture: gunbc.host.host_image_manifest.host_image_arch_of_media(arch: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64.architecture)) {
       LostBootCurrentRefused { cause } => SweepNotAdmitted { cause: cause }
       LostBootCurrentPresent { host: admitted, boot } => {
         let wif = gunbc.actions_run_binding.actions_variable_trimmed(name: lost_boot_sweep_wif_access_token_env_name)
