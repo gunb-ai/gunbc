@@ -149,6 +149,7 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         UnresolvedType { name, .. } => name.clone(), None;
         UnresolvedQualifiedReference { path, .. } => path.clone(), None;
         TypeRefMeasureBindingDisagreement { name, .. } => name.clone(), None;
+        QualifiedProjectionRefused { qualified_name, .. } => qualified_name.clone(), None;
         UnitVariantPhantomIdentityEvidenceUnavailable { name, .. } => name.clone(), None;
         TypeMismatch { expected, got, .. } => got.clone(), Some((expected.as_str(), got.as_str()));
         ArityMismatch { name, .. } => name.clone(), None;

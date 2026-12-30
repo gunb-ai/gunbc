@@ -205,6 +205,7 @@ type CompilerDiagnostic
   | UnresolvedType     { name: String, span: std.types.SourceSpan }
   | UnresolvedQualifiedReference { path: String, span: std.types.SourceSpan }
   | TypeRefMeasureBindingDisagreement { name: String, production_route: String, span: std.types.SourceSpan }
+  | QualifiedProjectionRefused { qualified_name: String, cause: QualifiedProjectionRefusalCause, span: std.types.SourceSpan }
   | UnitVariantPhantomIdentityEvidenceUnavailable { name: String, span: std.types.SourceSpan }
   | TypeMismatch       { expected: String, got: String, span: std.types.SourceSpan }
   | ArityMismatch      { name: String, expected: Int, got: Int, span: std.types.SourceSpan }
@@ -331,6 +332,32 @@ type CompilerDiagnostic
       span: std.types.SourceSpan
     }
 
+type ProjectionUnderivedCause
+  = ProjectionCensusNotFilled
+  | ProjectionInsertProjects { entry_key: String }
+  | ProjectionInsertReplacesReadEntry { entry_key: String }
+  | ProjectionInsertBindsReadName { bare_name: String }
+
+type QualifiedProjectionRefusalCause
+  = ProjectionCensusUnderived { underived: ProjectionUnderivedCause }
+  | ProjectionCensusLacksEntry
+
+fn projection_underived_cause_text(cause: ProjectionUnderivedCause) -> String {
+  match cause {
+    ProjectionCensusNotFilled => "the census was read before symbol_index_with_qualified_projections filled it"
+    ProjectionInsertProjects { entry_key: k } => concat("inserting '", k, "' after the fill added an entry that projects")
+    ProjectionInsertReplacesReadEntry { entry_key: k } => concat("inserting '", k, "' after the fill replaced an entry a carried projection read")
+    ProjectionInsertBindsReadName { bare_name: b } => concat("inserting a binding for '", b, "' after the fill bound a bare name a carried projection read")
+  }
+}
+
+fn qualified_projection_refusal_cause_text(cause: QualifiedProjectionRefusalCause) -> String {
+  match cause {
+    ProjectionCensusUnderived { underived: u } => concat("the census is underived: ", projection_underived_cause_text(cause: u))
+    ProjectionCensusLacksEntry => "the census is filled but carries no projection for this entry"
+  }
+}
+
 type DiagnosticSeverity
   = SeverityError
   | SeverityNonError
@@ -435,6 +462,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     UnresolvedType     { name: _, span: s }                    => s
     UnresolvedQualifiedReference { path: _, span: s } => s
     TypeRefMeasureBindingDisagreement { name: _, production_route: _, span: s } => s
+    QualifiedProjectionRefused { qualified_name: _, cause: _, span: s } => s
     UnitVariantPhantomIdentityEvidenceUnavailable { name: _, span: s } => s
     TypeMismatch       { expected: _, got: _, span: s }        => s
     ArityMismatch      { name: _, expected: _, got: _, span: s } => s
@@ -538,6 +566,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     UnresolvedType     { name: n, span: _ }                       => concat("unresolved type '", n, "'")
     UnresolvedQualifiedReference { path: p, span: _ } => concat("unresolved qualified reference '", p, "': nothing in scope binds its root and no loaded module declares the path")
     TypeRefMeasureBindingDisagreement { name: n, production_route: r, span: _ } => concat("type reference '", n, "' resolves in production through ", r, ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.")
+    QualifiedProjectionRefused { qualified_name: q, cause: c, span: _ } => concat("the qualified reference '", q, "' is refused: ", qualified_projection_refusal_cause_text(cause: c), ". A lookup reads the projection the census carries and never derives one, so this reference has no declaration to resolve to.")
     UnitVariantPhantomIdentityEvidenceUnavailable { name: n, span: _ } => concat("unit-variant marker identity evidence unavailable for '", n, "'")
     TypeMismatch       { expected: e, got: g, span: _ }           => concat("type mismatch: expected '", e, "', got '", g, "'")
     ArityMismatch      { name: n, expected: e, got: g, span: _ }  => concat("type ", n, " expects ", to_string(value: e), " type arguments, got ", to_string(value: g))
@@ -710,6 +739,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     UnresolvedType { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     UnresolvedQualifiedReference { path: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     TypeRefMeasureBindingDisagreement { name: _, production_route: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    QualifiedProjectionRefused { qualified_name: _, cause: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     UnitVariantPhantomIdentityEvidenceUnavailable { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     TypeMismatch { expected: _, got: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ArityMismatch { name: _, expected: _, got: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }

@@ -184,7 +184,11 @@ type SymbolIndex {
 
 type QualifiedProjections
   = QualifiedProjectionsCarried { by_name: Map<String, v1.std.core.Node>, reads: ProjectionReads }
-  | QualifiedProjectionsUnderived
+  | QualifiedProjectionsUnderived { cause: v1.std.core.ProjectionUnderivedCause }
+
+type CensusProjection
+  = CensusProjectionRead { node: v1.std.core.Node }
+  | CensusProjectionRefused { cause: v1.std.core.QualifiedProjectionRefusalCause }
 
 type CensusImportRow {
   src_module: String
@@ -331,12 +335,16 @@ fn symbol_index_track_global_bare(
 fn projections_after_insert(state: QualifiedProjections, entry_key: String, bare_name: String, resolved: v1.std.core.Node) -> QualifiedProjections {
   match state {
     QualifiedProjectionsCarried { by_name: _, reads: read } =>
-      if entry_has_qualified_projection(n: resolved) || map_has(read.entry_keys, entry_key) || (bare_name != "" && map_has(read.bare_names, bare_name)) {
-        QualifiedProjectionsUnderived
+      if entry_has_qualified_projection(n: resolved) {
+        QualifiedProjectionsUnderived { cause: v1.std.core.ProjectionInsertProjects { entry_key: entry_key } }
+      } else if map_has(read.entry_keys, entry_key) {
+        QualifiedProjectionsUnderived { cause: v1.std.core.ProjectionInsertReplacesReadEntry { entry_key: entry_key } }
+      } else if bare_name != "" && map_has(read.bare_names, bare_name) {
+        QualifiedProjectionsUnderived { cause: v1.std.core.ProjectionInsertBindsReadName { bare_name: bare_name } }
       } else {
         state
       }
-    QualifiedProjectionsUnderived => QualifiedProjectionsUnderived
+    QualifiedProjectionsUnderived { cause: _ } => state
   }
 }
 
@@ -932,12 +940,21 @@ fn node_with_inferred_carried(n: v1.std.core.Node, inferred: v1.std.core.Inferre
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
-      Present {
-        value: TypeBinding {
-          name: name,
-          resolved: census_qualified_projection(index: env.symbol_index, qualified_name: name, resolved: resolved, source_indices: env.source_indices),
-          provenance: std.induction.SubValueUnknown, alias_rhs: none
-        }
+      match census_qualified_projection(index: env.symbol_index, qualified_name: name, resolved: resolved) {
+        CensusProjectionRead { node: projected } =>
+          Present { value: TypeBinding { name: name, resolved: projected, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
+        CensusProjectionRefused { cause: _ } => Absent
+      }
+    Absent => Absent
+  }
+}
+
+fn qualified_projection_refusal(env: TypeEnv, name: String) -> v1.std.core.QualifiedProjectionRefusalCause? {
+  match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
+    Present { value: resolved } =>
+      match census_qualified_projection(index: env.symbol_index, qualified_name: name, resolved: resolved) {
+        CensusProjectionRead { node: _ } => Absent
+        CensusProjectionRefused { cause: c } => Present { value: c }
       }
     Absent => Absent
   }
@@ -951,29 +968,24 @@ fn derived_qualified_projection(index: SymbolIndex, qualified_name: String, reso
   qualified_projection_decl_node(n: resolved, module_path: qualified_all_but_last(name: qualified_name), census: index, source_indices: source_indices)
 }
 
-fn census_qualified_projection(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+fn census_qualified_projection(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node) -> CensusProjection {
   if !entry_has_qualified_projection(n: resolved) {
-    resolved
+    CensusProjectionRead { node: resolved }
   } else {
     match index.qualified_projections {
       QualifiedProjectionsCarried { by_name: carried, reads: _ } =>
         match map_get(carried, qualified_name) {
-          Present { value: projected } => projected
-          Absent => census_projection_refusal(qualified_name: qualified_name, resolved: resolved, cause: "the census carries no projection for this entry")
+          Present { value: projected } => CensusProjectionRead { node: projected }
+          Absent => census_projection_refusal(qualified_name: qualified_name, cause: v1.std.core.ProjectionCensusLacksEntry)
         }
-      QualifiedProjectionsUnderived => census_projection_refusal(qualified_name: qualified_name, resolved: resolved, cause: "the census was read before symbol_index_with_qualified_projections filled it")
+      QualifiedProjectionsUnderived { cause: u } => census_projection_refusal(qualified_name: qualified_name, cause: v1.std.core.ProjectionCensusUnderived { underived: u })
     }
   }
 }
 
-fn census_projection_refusal(qualified_name: String, resolved: v1.std.core.Node, cause: String) -> v1.std.core.Node {
+fn census_projection_refusal(qualified_name: String, cause: v1.std.core.QualifiedProjectionRefusalCause) -> CensusProjection {
   let _ = trace_mark(concat("census.qualified_projection.refused ", qualified_name))
-  v1.std.core.make_expr_error_node(
-    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
-    kind: v1.std.core.SemanticExprError,
-    message: concat("qualified projection of '", qualified_name, "' refused: ", cause),
-    span: resolved.span
-  )
+  CensusProjectionRefused { cause: cause }
 }
 
 fn symbol_index_with_projection_state(index: SymbolIndex, state: QualifiedProjections) -> SymbolIndex {
@@ -1109,7 +1121,10 @@ fn bare_name_miss_diagnostic(env: TypeEnv, name: String, span: std.types.SourceS
   if cands |> count > 0 {
     v1.std.core.AmbiguousReference { name: name, candidates: cands, span: span }
   } else {
-    v1.std.core.UnresolvedType { name: name, span: span }
+    match qualified_projection_refusal(env: env, name: name) {
+      Present { value: cause } => v1.std.core.QualifiedProjectionRefused { qualified_name: name, cause: cause, span: span }
+      Absent => v1.std.core.UnresolvedType { name: name, span: span }
+    }
   }
 }
 
