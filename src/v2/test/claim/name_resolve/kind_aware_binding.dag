@@ -3,19 +3,19 @@ module v2.test.claim.name_resolve.kind_aware_binding
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data kab_type_opt_source: String = "module v2.test.kab.type_opt\n\ntype Optional<T> = Missing | Held { value: T }\n"
+data kab_type_opt_source: String = "module v2.test.kab.type_opt\n\ntype Slotty<T> = Missing | Held { value: T }\n"
 
-data kab_type_opt2_source: String = "module v2.test.kab.type_opt2\n\ntype Optional<T> = OtherMiss | OtherHeld { value: T }\n"
+data kab_type_opt2_source: String = "module v2.test.kab.type_opt2\n\ntype Slotty<T> = OtherMiss | OtherHeld { value: T }\n"
 
-data kab_card_source: String = "module v2.test.kab.card\n\ntype Card = Need | Optional\n"
+data kab_card_source: String = "module v2.test.kab.card\n\ntype Card = Need | Slotty\n"
 
-data kab_user_source: String = "module v2.test.kab.user\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Optional }\ntype Unit = | U\nfn f(x: Optional<Unit>) -> Unit { U }\n"
+data kab_user_source: String = "module v2.test.kab.user\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Slotty }\ntype Unit = | U\nfn f(x: Slotty<Unit>) -> Unit { U }\n"
 
-data kab_value_user_source: String = "module v2.test.kab.value_user\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Card, Optional }\nfn g() -> Card { Optional }\n"
+data kab_value_user_source: String = "module v2.test.kab.value_user\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Card, Slotty }\nfn g() -> Card { Slotty }\n"
 
-data kab_wrong_kind_source: String = "module v2.test.kab.wrong_kind\n\nimport v2.test.kab.card { Optional }\ntype Unit = | U\nfn f(x: Optional<Unit>) -> Unit { U }\n"
+data kab_wrong_kind_source: String = "module v2.test.kab.wrong_kind\n\nimport v2.test.kab.card { Slotty }\ntype Unit = | U\nfn f(x: Slotty<Unit>) -> Unit { U }\n"
 
-data kab_two_types_source: String = "module v2.test.kab.two_types\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.type_opt2 { Optional }\ntype Unit = | U\nfn f(x: Optional<Unit>) -> Unit { U }\n"
+data kab_two_types_source: String = "module v2.test.kab.two_types\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.type_opt2 { Slotty }\ntype Unit = | U\nfn f(x: Slotty<Unit>) -> Unit { U }\n"
 
 data kab_data_n_source: String = "module v2.test.kab.data_n\n\ndata n: Int = 1\n"
 
@@ -33,9 +33,9 @@ data kab_alias_return_source: String = "module v2.test.kab.alias_return\n\nimpor
 
 data kab_alias_formal_source: String = "module v2.test.kab.alias_formal\n\nimport v2.test.kab.alias_types { FsIntAlias, FsIntNonEmpty }\nfn f(x: FsIntAlias) -> FsIntNonEmpty { x }\n"
 
-data kab_qual_type_source: String = "module v2.test.kab.qual_type\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Optional }\ntype Unit = | U\nfn f(x: v2.test.kab.type_opt.Optional<Unit>) -> Unit { U }\n"
+data kab_qual_type_source: String = "module v2.test.kab.qual_type\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Slotty }\ntype Unit = | U\nfn f(x: v2.test.kab.type_opt.Slotty<Unit>) -> Unit { U }\n"
 
-data kab_qual_ctor_source: String = "module v2.test.kab.qual_ctor\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Card, Optional }\nfn g() -> Card { v2.test.kab.card.Optional }\n"
+data kab_qual_ctor_source: String = "module v2.test.kab.qual_ctor\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Card, Slotty }\nfn g() -> Card { v2.test.kab.card.Slotty }\n"
 
 data kab_rec_source: String = "module v2.test.kab.rec\n\ntype Rec { value: Unit }\ntype Unit = | U\n"
 
@@ -43,11 +43,11 @@ data kab_rec_user_source: String = "module v2.test.kab.rec_user\n\nimport v2.tes
 
 data kab_rec_ctor_source: String = "module v2.test.kab.rec_ctor\n\nimport v2.test.kab.rec\nimport v2.test.kab.rec { Rec, Unit, U }\nfn f() -> Rec { Rec { value: U } }\n"
 
-data kab_record_field_source: String = "module v2.test.kab.record_field\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Optional }\ntype Unit = | U\ntype Box { v: Optional<Unit> }\n"
+data kab_record_field_source: String = "module v2.test.kab.record_field\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Slotty }\ntype Unit = | U\ntype Box { v: Slotty<Unit> }\n"
 
-data kab_alias_rhs_source: String = "module v2.test.kab.alias_rhs\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Optional }\ntype Unit = | U\ntype Box = Optional<Unit>\n"
+data kab_alias_rhs_source: String = "module v2.test.kab.alias_rhs\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Slotty }\ntype Unit = | U\ntype Box = Slotty<Unit>\n"
 
-data kab_variant_payload_source: String = "module v2.test.kab.variant_payload\n\nimport v2.test.kab.type_opt { Optional }\nimport v2.test.kab.card { Optional }\ntype Unit = | U\ntype Box = Wrap { v: Optional<Unit> }\n"
+data kab_variant_payload_source: String = "module v2.test.kab.variant_payload\n\nimport v2.test.kab.type_opt { Slotty }\nimport v2.test.kab.card { Slotty }\ntype Unit = | U\ntype Box = Wrap { v: Slotty<Unit> }\n"
 
 data kab_m_source: String = "module v2.test.kab.m\n\ntype R { value: Unit }\ntype Unit = | U\n"
 
@@ -186,6 +186,22 @@ fn kab_refuses_with(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, 
   }
 }
 
+fn kab_binds_declaration_path(tree: v2.compiler.resolve.ResolvedTree, path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.fold_list(
+    xs: std.algebra.map_support_keys(m: tree.occurrence_resolutions),
+    empty: false,
+    cons: fn(acc, id) {
+      acc || match std.algebra.map_lookup(m: tree.occurrence_resolutions, key: id) {
+        std.optional.Present { value: rec } =>
+          match v2.compiler.resolve.resolved_declaration_path(binding: rec.binding) {
+            std.optional.Present { value: p } => p == path
+            std.optional.Absent => false
+          }
+        std.optional.Absent => false
+      }
+    })
+}
+
 test fn type_role_optional_resolves_beside_a_same_spelling_variant() -> Bool {
   match kab_verdicts() {
     std.optional.Absent => false
@@ -196,7 +212,13 @@ test fn type_role_optional_resolves_beside_a_same_spelling_variant() -> Bool {
 test fn value_role_optional_binds_the_variant_beside_the_type() -> Bool {
   match kab_verdicts() {
     std.optional.Absent => false
-    std.optional.Present { value: vs } => kab_accepted(v: vs.value_user)
+    std.optional.Present { value: vs } =>
+      match vs.value_user {
+        v2.compiler.source_root_eval.NativeModuleResolveAccepted { resolved: tree } =>
+          v2.test.claim.name_resolve.kind_aware_binding.kab_binds_declaration_path(tree: tree, path: [^v2, ^test, ^kab, ^card, ^Card, ^Slotty])
+            && !v2.test.claim.name_resolve.kind_aware_binding.kab_binds_declaration_path(tree: tree, path: [^v2, ^test, ^kab, ^type_opt, ^Slotty])
+        _ => false
+      }
   }
 }
 
