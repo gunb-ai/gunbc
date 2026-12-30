@@ -1321,7 +1321,7 @@ fn deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.UpsertArtifactKind, pat
     gunbc.live_deploy.spec.TailscaleServeMapping =>
       match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
         std.optional.Present { value: _ } => ApplyPlanReady { legs: [] }
-        std.optional.Absent => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
+        std.optional.Absent => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: spec.names.tailscale_serve_endpoint }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
       }
     gunbc.live_deploy.spec.ApprovalBrokerFrontDoor =>
       if gunbc.live_deploy.member_identity.plan_reasserts_serve_route(plan: plan, route: path) {

@@ -1742,6 +1742,54 @@ pub fn missing_function_error(
     )
 }
 
+pub fn reads_an_unnamed_binding(
+    texpr: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    match (*texpr.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: _, ..
+        } => is_anonymous_bound_name(crate::v1_std_core::expr_var_name_at(
+            texpr.clone(),
+            source_indices.clone(),
+        )),
+        crate::v1_std_core::ExprData::ExprCall { .. } => is_anonymous_bound_name(
+            crate::v1_std_core::expr_call_func_at(texpr.clone(), source_indices.clone()),
+        ),
+        _ => false,
+    }
+}
+
+pub fn undefined_variable_refusal(
+    texpr: Rc<Node>,
+    name: String,
+    scope: Rc<InferScope>,
+) -> Rc<InferResult> {
+    Rc::new(InferResult {
+        typed: crate::v1_std_core::make_named_expr_node(
+            texpr.occurrence_identity.clone(),
+            name.clone(),
+            Rc::new(ExprData::ExprVar {
+                binding_kind: std::option::Option::None,
+            }),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
+                node: crate::v1_std_core::error_type(),
+            })),
+            texpr.span.clone(),
+            texpr.span.clone(),
+        ),
+        emissions: infer_emissions_of_diagnostics(Rc::new(vec![inference_error(
+            v1_rt::concat(
+                v1_rt::concat("undefined variable '".to_string(), name.clone()),
+                "'".to_string(),
+            ),
+            texpr.span.clone(),
+            scope.module_name.clone(),
+        )])),
+    })
+}
+
 pub fn ambiguous_reference_refusal(
     name: String,
     candidates: Rc<Vec<String>>,
@@ -4591,11 +4639,22 @@ pub fn infer_expr(
     expected: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
     with_expected_where_refinement_diags(
-        infer_expr_body(
-            nullary_redirect_call(texpr, scope.clone()),
-            scope.clone(),
-            expected.clone(),
-        ),
+        if reads_an_unnamed_binding(texpr.clone(), scope.type_env.source_indices.clone()) {
+            undefined_variable_refusal(
+                texpr.clone(),
+                crate::v1_std_core::expr_var_name_at(
+                    texpr.clone(),
+                    scope.type_env.source_indices.clone(),
+                ),
+                scope.clone(),
+            )
+        } else {
+            infer_expr_body(
+                nullary_redirect_call(texpr.clone(), scope.clone()),
+                scope.clone(),
+                expected.clone(),
+            )
+        },
         expected.clone(),
         scope.clone(),
     )
@@ -15665,19 +15724,7 @@ pub fn present_arms_over_unresolved_scrutinee(
 
 pub fn build_params_scope(scope: Rc<InferScope>, params: Rc<Vec<Rc<Node>>>) -> Rc<InferScope> {
     {
-        let named = Rc::new({
-            let mut __result = Vec::new();
-            for p in params.iter().cloned() {
-                if !is_anonymous_bound_name(crate::v1_std_core::param_node_name_at(
-                    p.clone(),
-                    scope.type_env.source_indices.clone(),
-                )) {
-                    __result.push(p);
-                }
-            }
-            __result
-        });
-        let new_locals = named.iter().cloned().fold(
+        let new_locals = params.iter().cloned().fold(
             scope.locals.clone(),
             |acc: Rc<HashMap<String, Rc<TypeBinding>>>, p: Rc<Node>| {
                 v1_rt::rc_map_insert(
@@ -15698,7 +15745,7 @@ pub fn build_params_scope(scope: Rc<InferScope>, params: Rc<Vec<Rc<Node>>>) -> R
                 )
             },
         );
-        let new_body_locals = named.iter().cloned().fold(
+        let new_body_locals = params.iter().cloned().fold(
             scope.body_locals.clone(),
             |acc: Rc<HashMap<String, bool>>, p: Rc<Node>| {
                 v1_rt::rc_map_insert(
@@ -15884,32 +15931,62 @@ pub fn extend_scope(
     resolved: Rc<Node>,
     provenance: Rc<SubValueRelation>,
 ) -> Rc<InferScope> {
-    if is_anonymous_bound_name(name.clone()) {
-        scope.clone()
-    } else {
-        Rc::new(InferScope {
-            type_env: scope.type_env.clone(),
-            func_env: scope.func_env.clone(),
-            locals: v1_rt::rc_map_insert(
-                scope.locals.clone(),
-                name.clone(),
-                Rc::new(crate::v1_compiler_infer_env::TypeBinding {
-                    name: name.clone(),
-                    resolved: resolved.clone(),
-                    provenance: provenance.clone(),
-                    alias_rhs: std::option::Option::None,
-                }),
-            ),
-            body_locals: v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true),
-            match_bound_names: scope.match_bound_names.clone(),
-            module_name: scope.module_name.clone(),
-            service_registry: scope.service_registry.clone(),
-            item_registry: scope.item_registry.clone(),
-            caller_decl_name: scope.caller_decl_name.clone(),
-            lambda_param_provenance: scope.lambda_param_provenance.clone(),
-            in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
-            enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names.clone(),
-        })
+    {
+        let __rb_0_0 = scope.type_env.clone();
+        let __rb_1_0 = scope.func_env.clone();
+        let __rb_2_0 = v1_rt::rc_map_insert(
+            scope.locals.clone(),
+            name.clone(),
+            Rc::new(crate::v1_compiler_infer_env::TypeBinding {
+                name: name.clone(),
+                resolved: resolved.clone(),
+                provenance: provenance.clone(),
+                alias_rhs: std::option::Option::None,
+            }),
+        );
+        let __rb_3_0 = v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true);
+        let __rb_4_0 = scope.match_bound_names.clone();
+        let __rb_5_0 = scope.module_name.clone();
+        let __rb_6_0 = scope.service_registry.clone();
+        let __rb_7_0 = scope.item_registry.clone();
+        let __rb_8_0 = scope.caller_decl_name.clone();
+        let __rb_9_0 = scope.lambda_param_provenance.clone();
+        let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
+        let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
+        let mut __rb_h = scope;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.type_env = __rb_0_0;
+                __rb_r.func_env = __rb_1_0;
+                __rb_r.locals = __rb_2_0;
+                __rb_r.body_locals = __rb_3_0;
+                __rb_r.match_bound_names = __rb_4_0;
+                __rb_r.module_name = __rb_5_0;
+                __rb_r.service_registry = __rb_6_0;
+                __rb_r.item_registry = __rb_7_0;
+                __rb_r.caller_decl_name = __rb_8_0;
+                __rb_r.lambda_param_provenance = __rb_9_0;
+                __rb_r.in_flight_lambda_param_names = __rb_10_0;
+                __rb_r.enclosing_declared_type_param_names = __rb_11_0;
+            }
+            None => {
+                __rb_h = Rc::new(InferScope {
+                    type_env: __rb_0_0,
+                    func_env: __rb_1_0,
+                    locals: __rb_2_0,
+                    body_locals: __rb_3_0,
+                    match_bound_names: __rb_4_0,
+                    module_name: __rb_5_0,
+                    service_registry: __rb_6_0,
+                    item_registry: __rb_7_0,
+                    caller_decl_name: __rb_8_0,
+                    lambda_param_provenance: __rb_9_0,
+                    in_flight_lambda_param_names: __rb_10_0,
+                    enclosing_declared_type_param_names: __rb_11_0,
+                });
+            }
+        }
+        __rb_h
     }
 }
 
@@ -15919,36 +15996,62 @@ pub fn extend_scope_match_bound(
     resolved: Rc<Node>,
     provenance: Rc<SubValueRelation>,
 ) -> Rc<InferScope> {
-    if is_anonymous_bound_name(name.clone()) {
-        scope.clone()
-    } else {
-        Rc::new(InferScope {
-            type_env: scope.type_env.clone(),
-            func_env: scope.func_env.clone(),
-            locals: v1_rt::rc_map_insert(
-                scope.locals.clone(),
-                name.clone(),
-                Rc::new(crate::v1_compiler_infer_env::TypeBinding {
-                    name: name.clone(),
-                    resolved: resolved.clone(),
-                    provenance: provenance.clone(),
-                    alias_rhs: std::option::Option::None,
-                }),
-            ),
-            body_locals: v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true),
-            match_bound_names: v1_rt::rc_map_insert(
-                scope.match_bound_names.clone(),
-                name.clone(),
-                true,
-            ),
-            module_name: scope.module_name.clone(),
-            service_registry: scope.service_registry.clone(),
-            item_registry: scope.item_registry.clone(),
-            caller_decl_name: scope.caller_decl_name.clone(),
-            lambda_param_provenance: scope.lambda_param_provenance.clone(),
-            in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
-            enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names.clone(),
-        })
+    {
+        let __rb_0_0 = scope.type_env.clone();
+        let __rb_1_0 = scope.func_env.clone();
+        let __rb_2_0 = v1_rt::rc_map_insert(
+            scope.locals.clone(),
+            name.clone(),
+            Rc::new(crate::v1_compiler_infer_env::TypeBinding {
+                name: name.clone(),
+                resolved: resolved.clone(),
+                provenance: provenance.clone(),
+                alias_rhs: std::option::Option::None,
+            }),
+        );
+        let __rb_3_0 = v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true);
+        let __rb_4_0 = v1_rt::rc_map_insert(scope.match_bound_names.clone(), name.clone(), true);
+        let __rb_5_0 = scope.module_name.clone();
+        let __rb_6_0 = scope.service_registry.clone();
+        let __rb_7_0 = scope.item_registry.clone();
+        let __rb_8_0 = scope.caller_decl_name.clone();
+        let __rb_9_0 = scope.lambda_param_provenance.clone();
+        let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
+        let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
+        let mut __rb_h = scope;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.type_env = __rb_0_0;
+                __rb_r.func_env = __rb_1_0;
+                __rb_r.locals = __rb_2_0;
+                __rb_r.body_locals = __rb_3_0;
+                __rb_r.match_bound_names = __rb_4_0;
+                __rb_r.module_name = __rb_5_0;
+                __rb_r.service_registry = __rb_6_0;
+                __rb_r.item_registry = __rb_7_0;
+                __rb_r.caller_decl_name = __rb_8_0;
+                __rb_r.lambda_param_provenance = __rb_9_0;
+                __rb_r.in_flight_lambda_param_names = __rb_10_0;
+                __rb_r.enclosing_declared_type_param_names = __rb_11_0;
+            }
+            None => {
+                __rb_h = Rc::new(InferScope {
+                    type_env: __rb_0_0,
+                    func_env: __rb_1_0,
+                    locals: __rb_2_0,
+                    body_locals: __rb_3_0,
+                    match_bound_names: __rb_4_0,
+                    module_name: __rb_5_0,
+                    service_registry: __rb_6_0,
+                    item_registry: __rb_7_0,
+                    caller_decl_name: __rb_8_0,
+                    lambda_param_provenance: __rb_9_0,
+                    in_flight_lambda_param_names: __rb_10_0,
+                    enclosing_declared_type_param_names: __rb_11_0,
+                });
+            }
+        }
+        __rb_h
     }
 }
 
@@ -18811,17 +18914,7 @@ match expected_variant_enum.clone() {
 if ((var_ambiguity_cands.clone().len() as i64) > 0) {
                         ambiguous_reference_refusal(name.clone(), var_ambiguity_cands.clone(), span.clone(), scope.clone())
                     } else {
-                        {
-                            let err_texpr = crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprVar {
-    binding_kind: std::option::Option::None,
-}), Rc::new(vec![]), Some(Rc::new(InferredNode::Resolved {
-    node: crate::v1_std_core::error_type(),
-})), span.clone(), span.clone());
-Rc::new(InferResult {
-    typed: err_texpr.clone(),
-    emissions: infer_emissions_of_diagnostics(Rc::new(vec![inference_error(v1_rt::concat(v1_rt::concat("undefined variable '".to_string(), name.clone()), "'".to_string()), span.clone(), scope.module_name.clone())])),
-})
-}
+                        undefined_variable_refusal(texpr.clone(), name.clone(), scope.clone())
                     }
 },
 }
@@ -45509,10 +45602,12 @@ pub fn typecheck(
 #[serde(tag = "_variant")]
 pub enum DeclarationScope {
     EveryDeclaration,
-    ReachableFrom { requested: Rc<Vec<String>> },
+    ReachableFrom {
+        requested: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
+    },
 }
 impl DeclarationScope {
-    pub fn requested(&self) -> Rc<Vec<String>> {
+    pub fn requested(&self) -> Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>> {
         match self {
             DeclarationScope::EveryDeclaration => panic!("no requested on unit variant"),
             DeclarationScope::ReachableFrom {

@@ -1,0 +1,97 @@
+module std.provision_order
+
+
+type ProvisionStep<N, R> {
+  label: std.types.NonEmptyStr
+  needs: std.types.List<N>
+  provides: std.types.List<R>
+  withdraws: std.types.List<R>
+}
+
+type NeedProvision
+  = WithdrawnEarlier { by: std.types.NonEmptyStr }
+  | ProvidedOnlyLater { by: std.types.NonEmptyStr }
+  | ProvidedByNothing
+
+type UnmetNeed<N> {
+  step: std.types.NonEmptyStr
+  need: N
+  provision: NeedProvision
+}
+
+type Withdrawal<R> {
+  resource: R
+  by: std.types.NonEmptyStr
+}
+
+type ProvisionWalk<N, R> {
+  held: std.types.List<R>
+  withdrawn: std.types.List<Withdrawal<R>>
+  unmet: std.types.List<UnmetNeed<N>>
+}
+
+fn need_provision<N, R>(
+  steps: std.types.List<ProvisionStep<N, R>>,
+  withdrawn: std.types.List<Withdrawal<R>>,
+  resource: R,
+  eq: fn(R, R) -> Bool,
+) -> NeedProvision {
+  match std.list.first_where(xs: withdrawn, keep: w => eq(w.resource, resource)) {
+    Present { value: w } => WithdrawnEarlier { by: w.by }
+    Absent =>
+      match std.list.first_where(xs: steps, keep: s => std.list.list_member(xs: s.provides, x: resource, eq: eq)) {
+        Present { value: s } => ProvidedOnlyLater { by: s.label }
+        Absent => ProvidedByNothing
+      }
+  }
+}
+
+fn provision_walk<N, R>(
+  steps: std.types.List<ProvisionStep<N, R>>,
+  available: std.types.List<R>,
+  resource_of: fn(N) -> R,
+  eq: fn(R, R) -> Bool,
+) -> ProvisionWalk<N, R> {
+  fold(
+    steps,
+    init: ProvisionWalk { held: available, withdrawn: [], unmet: [] },
+    f: (walk, step) => ProvisionWalk {
+      held: concat(
+        filter(walk.held, h => !std.list.list_member(xs: step.withdraws, x: h, eq: eq)),
+        step.provides,
+      ),
+      withdrawn: concat(
+        filter(walk.withdrawn, w => !std.list.list_member(xs: step.provides, x: w.resource, eq: eq)),
+        map(step.withdraws, r => Withdrawal { resource: r, by: step.label }),
+      ),
+      unmet: concat(
+        walk.unmet,
+        map(
+          filter(step.needs, n => !std.list.list_member(xs: walk.held, x: resource_of(n), eq: eq)),
+          n => UnmetNeed {
+            step: step.label,
+            need: n,
+            provision: need_provision(steps: steps, withdrawn: walk.withdrawn, resource: resource_of(n), eq: eq),
+          },
+        ),
+      ),
+    },
+  )
+}
+
+fn unmet_needs<N, R>(
+  steps: std.types.List<ProvisionStep<N, R>>,
+  available: std.types.List<R>,
+  resource_of: fn(N) -> R,
+  eq: fn(R, R) -> Bool,
+) -> std.types.List<UnmetNeed<N>> {
+  provision_walk(steps: steps, available: available, resource_of: resource_of, eq: eq).unmet
+}
+
+fn need_provision_line(provision: NeedProvision) -> String {
+  match provision {
+    WithdrawnEarlier { by: l } => concat("withdrawn-by=", l as String)
+    ProvidedOnlyLater { by: l } => concat("provided-only-by=", l as String)
+    ProvidedByNothing => "provided-by-nothing"
+  }
+}

@@ -408,3 +408,35 @@ test fn an_unobservable_ensured_fact_is_read_back_and_refuses_never_provisioned(
   install_steps(install: install) == ["dependency-ownership-marker-readback"]
     && rehearsal_exit(legs: prepare_legs(install: install)) == 1
 }
+
+fn lab_serve_route(backend: String) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact {
+  gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint {
+    https_port: gunbc.auth.tracker_web_oauth_client.tracker_web_test_lab_https_port,
+    mount: extdeps.tailscale.serve.ServeRootMount,
+    backend: backend as std.types.NonEmptyStr,
+  } }
+}
+
+fn serve_status_with(port: String, proxy: String) -> String {
+  join(["{\"TCP\": {\"", port, "\": {\"HTTPS\": true}}, \"Web\": {\"host.example.ts.net:", port, "\": {\"Handlers\": {\"/\": {\"Proxy\": \"", proxy, "\"}}}}}"], "")
+}
+
+fn serve_reading_word(r: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading) -> String {
+  match r {
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds => "holds"
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: _ } => "disagrees"
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: _ } => "unreadable"
+  }
+}
+
+test fn a_serve_route_fact_holds_only_when_the_status_proxies_its_backend() -> Bool {
+  let lab_port = to_string(gunbc.auth.tracker_web_oauth_client.tracker_web_test_lab_https_port as Int)
+  let read = fn(fact, exit_code, stdout) { serve_reading_word(r: gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_serve_status(fact: fact, exit_code: exit_code, stdout: stdout, stderr: "")) }
+  read(lab_serve_route(backend: "18081"), 0, serve_status_with(port: lab_port, proxy: "http://127.0.0.1:18081")) == "holds"
+    && read(lab_serve_route(backend: "18082"), 0, serve_status_with(port: lab_port, proxy: "http://127.0.0.1:18081")) == "disagrees"
+    && read(lab_serve_route(backend: "18081"), 0, serve_status_with(port: "10000", proxy: "http://127.0.0.1:18081")) == "disagrees"
+    && read(lab_serve_route(backend: "18081"), 0, "not json") == "unreadable"
+    && read(lab_serve_route(backend: "18081"), 1, serve_status_with(port: lab_port, proxy: "http://127.0.0.1:18081")) == "unreadable"
+    && gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_serve_status_command(fact: lab_serve_route(backend: "18081")) != std.optional.Absent
+    && gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_without_read(fact: lab_serve_route(backend: "18081")) == std.optional.Absent
+}
