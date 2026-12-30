@@ -74,11 +74,11 @@ test fn printing_runs_where_printer_access_and_approvals_meet() -> Bool {
     && printing == mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyApply)
 }
 
-test fn a_plan_floats_an_apply_follows_the_approval_service_and_ssh_work_is_dispatched() -> Bool {
+test fn a_plan_floats_an_apply_follows_the_approval_service_and_own_machine_work_is_dispatched() -> Bool {
   mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyPlan) == "any"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.NamecheapObserve) == "any"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyApply) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
-    && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.GunbcClientInstall) == "dispatch"
+    && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailscaleJoinConverge) == "dispatch"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.FleetApply) == "dispatch"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.FleetKeypairMint) == "github"
 }
@@ -120,7 +120,7 @@ test fn the_shared_job_asks_for_the_machine_its_mode_derives() -> Bool {
     && std.algebra.string_contains(s: derived, pattern: "'tailnet_policy_apply'")
     && std.algebra.string_contains(s: rest, pattern: join(["[\"self-hosted\",\"linux\",\"arm64\",\"", label, "\"]"], ""))
     && std.algebra.string_contains(s: rest, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression_body)
-    && !std.algebra.string_contains(s: rest, pattern: "'gunbc_client_install'")
+    && std.algebra.string_contains(s: derived, pattern: "'gunbc_client_install'")
 }
 
 fn part(parts: std.types.List<String>, n: Int) -> String {
