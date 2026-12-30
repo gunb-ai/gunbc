@@ -65,6 +65,13 @@ type RestrictedCompileEntryReading
   | RestrictedCompileEntrySkippedLink
   | RestrictedCompileEntryRefused { reason: String }
 
+fn restricted_compile_file_admission(path: std.types.NonEmptyStr, oid: String, format: extdeps.git.object_store.GitObjectFormat) -> RestrictedCompileEntryReading {
+  match extdeps.git.object_store.git_decode_object_id_text(format: format, text: oid) {
+    extdeps.git.object_store.GitObjectIdTextRefused { cause: _ } => RestrictedCompileEntryRefused { reason: restricted_compile_undecodable_listing }
+    extdeps.git.object_store.GitObjectIdTextDecoded { oid: _ } => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: path } }
+  }
+}
+
 fn restricted_compile_link_admission(path: std.types.NonEmptyStr, oid: String, format: extdeps.git.object_store.GitObjectFormat) -> RestrictedCompileEntryReading {
   match extdeps.git.object_store.git_decode_object_id_text(format: format, text: oid) {
     extdeps.git.object_store.GitObjectIdTextRefused { cause: _ } => RestrictedCompileEntryRefused { reason: restricted_compile_undecodable_listing }
@@ -91,8 +98,8 @@ fn restricted_compile_entry_admission(row: String, format: extdeps.git.object_st
               RestrictedCompilePathRefused { reason } => RestrictedCompileEntryRefused { reason: reason }
               RestrictedCompilePathAdmitted { text } =>
                 match mode {
-                  extdeps.git.object_store.GitRegularBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text } }
-                  extdeps.git.object_store.GitExecutableBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text } }
+                  extdeps.git.object_store.GitRegularBlobMode => restricted_compile_file_admission(path: text, oid: entry.oid, format: format)
+                  extdeps.git.object_store.GitExecutableBlobMode => restricted_compile_file_admission(path: text, oid: entry.oid, format: format)
                   extdeps.git.object_store.GitSymlinkMode => restricted_compile_link_admission(path: text, oid: entry.oid, format: format)
                   extdeps.git.object_store.GitlinkMode => RestrictedCompileEntryRefused { reason: concat("a gitlink (submodule): ", text as String) }
                   extdeps.git.object_store.GitSubtreeMode => RestrictedCompileEntryRefused { reason: concat("a tree entry in a recursive listing: ", text as String) }

@@ -1,0 +1,252 @@
+module test.claim.compute.restricted_compile_source_demand_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data w_far: Int = 9000000000
+
+fn w_sh(script: String, args: std.types.List<String>) -> Bool {
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/env", workdir: ".", args: concat(["sh", "-c", script, "sh"], args)) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  }
+}
+
+fn w_root() -> String {
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_source_demand.XXXXXX").path as String
+  if w_sh(script: "mkdir \"$1/store\" && : > \"$1/derived\"", args: [root]) { root } else { "" }
+}
+
+fn w_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  test.claim.compute.host_capacity_wet_witness.instance_at(root: root)
+}
+
+fn w_store(root: String, scope: gunbc.persistent_instance_roots.PersistentInstanceScope) -> gunbc.compute.work_provider_local.ComputeStore {
+  gunbc.compute.work_provider_local.ComputeStore {
+    root: std.materialization_store_grant.WitnessScratchRoot { root: concat(root, "/store") },
+    budgets: gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: scope }),
+  }
+}
+
+fn w_serving_store(root: String) -> gunbc.compute.work_provider_local.ComputeStore {
+  w_store(root: root, scope: gunbc.persistent_instance_roots.RestrictedCompileServing)
+}
+
+fn w_derived(root: String, name: String) -> gunbc.compute.prerequisites.Production<gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
+  if w_sh(script: "echo \"$2\" >> \"$1/derived\"", args: [root, name]) {
+    gunbc.compute.prerequisites.Produced { value: test.claim.compute.restricted_compile_source_demand_witness.w_prepared(path: name, checked_out: true), note: "" }
+  } else {
+    gunbc.compute.prerequisites.Failed { error: test.claim.compute.restricted_compile_source_demand_witness.w_response("the derivation could not be recorded") }
+  }
+}
+
+fn w_derivations(root: String) -> std.types.List<String> {
+  filter(split(s: extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(root, "/derived")).content, delimiter: "\n"), l => l != "")
+}
+
+fn w_asked(
+  root: String,
+  store: gunbc.compute.work_provider_local.ComputeStore,
+  request: std.materialization_provider.ArtifactRequest,
+  consumer: String,
+  derive: fn(Bool) -> gunbc.compute.prerequisites.Production<gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>,
+) -> std.types.List<String> {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_source_obtained(instance: w_instance(root: root), store: store, request: request, consumer: consumer, holder: concat("/wet/", consumer), derive: derive) {
+    gunbc.compute.prerequisites.Stopped { engine: _, error: _, note: _ } => ["stopped"]
+    gunbc.compute.prerequisites.Supplied { engine, note: _ } =>
+      match gunbc.compute.prerequisites.available(engine: engine, id: gunbc.compute.restricted_compile_serve.restricted_compile_source_demand(request: request)) {
+        std.optional.Absent => ["absent"]
+        std.optional.Present { value: prepared } => concat(prepared.subject.paths, if prepared.checked_out { ["checked-out"] } else { [] })
+      }
+  }
+}
+
+fn w_asks(root: String, request: std.materialization_provider.ArtifactRequest, consumer: String) -> std.types.List<String> {
+  w_asked(root: root, store: w_serving_store(root: root), request: request, consumer: consumer, derive: _ => w_derived(root: root, name: consumer))
+}
+
+fn w_stored(root: String, request: std.materialization_provider.ArtifactRequest) -> std.types.List<String> {
+  match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_read(store: w_serving_store(root: root), request: request) {
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectFound { subject } => subject.paths
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectAbsent => []
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectRefused { detail } => [detail]
+  }
+}
+
+fn w_request(tree: String) -> std.materialization_provider.ArtifactRequest? {
+  test.claim.compute.restricted_compile_source_subject_wet_witness.subject_req(tree: tree, revision: "b", environment: "c")
+}
+
+fn w_leases(root: String) -> gunbc.compute.compute_producer_lease.ComputeProducerLeases {
+  gunbc.compute.compute_producer_lease.compute_producer_leases_root(instance: w_instance(root: root))
+}
+
+fn w_taken(root: String, request: std.materialization_provider.ArtifactRequest, term_expires_at: Int, now: std.types.EpochSecs) -> gunbc.compute.compute_producer_lease.ComputeProducerHold? {
+  let leases = w_leases(root: root)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: leases.root as String).success
+  match gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(
+    leases: leases, identity: gunbc.compute.restricted_compile_serve.restricted_compile_source_key(request: request), now: now,
+    owner: gunbc.compute.compute_producer_lease.compute_producer_lease_owner(holder_line: "holder /wet/other\n", term_expires_at: term_expires_at, detail: ""),
+  ) {
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold } => if made { std.optional.Present { value: hold } } else { none }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold } => std.optional.Present { value: hold }
+    _ => none
+  }
+}
+
+fn w_publishes(root: String, request: std.materialization_provider.ArtifactRequest, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold, now: std.types.EpochSecs?) -> Bool {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_source_published(leases: w_leases(root: root), hold: hold, now: now, store: w_serving_store(root: root), request: request, prepared: test.claim.compute.restricted_compile_source_demand_witness.w_prepared(path: "successor", checked_out: true)) {
+    gunbc.compute.restricted_compile_serve.SourcePublished => true
+    gunbc.compute.restricted_compile_serve.SourceLeaseLost { detail: _ } => false
+    gunbc.compute.restricted_compile_serve.SourcePublishRefused { detail: _ } => false
+  }
+}
+
+fn w_taken_over(root: String, request: std.materialization_provider.ArtifactRequest, publishes: Bool) -> Bool {
+  match w_taken(root: root, request: request, term_expires_at: w_far * 2, now: w_far) {
+    std.optional.Absent => false
+    std.optional.Present { value: hold } => {
+      let settled = !publishes || w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: w_far })
+      settled && match gunbc.compute.restricted_compile_serve.restricted_compile_producer_release(leases: w_leases(root: root), hold: hold) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    }
+  }
+}
+
+fn w_with(body: fn(String, std.materialization_provider.ArtifactRequest) -> Bool) -> Bool {
+  let root = w_root()
+  match w_request(tree: "a") {
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let verdict = root != "" && body(root, request)
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+      verdict && removed.success
+    }
+  }
+}
+
+test fn a_new_tree_is_derived_and_stored_once_and_the_next_request_reads_the_stored_record_by_real_execution() -> Bool {
+  w_with(body: (root, request) => {
+    let first = w_asks(root: root, request: request, consumer: "first")
+    let second = w_asks(root: root, request: request, consumer: "second")
+    first == ["first", "checked-out"] && second == ["first"] && w_derivations(root: root) == ["first"]
+  })
+}
+
+test fn a_store_that_refuses_the_lookup_stops_the_demand_before_any_derivation_by_real_execution() -> Bool {
+  w_with(body: (root, request) => {
+    let asked = w_asked(root: root, store: w_store(root: root, scope: gunbc.persistent_instance_roots.Srv2Deploy), request: request, consumer: "first", derive: _ => w_derived(root: root, name: "first"))
+    asked == ["stopped"] && w_derivations(root: root) == []
+  })
+}
+
+test fn a_producer_that_died_holding_the_lease_is_replaced_once_its_term_passes_by_real_execution() -> Bool {
+  w_with(body: (root, request) => match w_taken(root: root, request: request, term_expires_at: 20, now: 10) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
+      w_asks(root: root, request: request, consumer: "recovers") == ["recovers", "checked-out"]
+        && w_stored(root: root, request: request) == ["recovers"] && w_derivations(root: root) == ["recovers"]
+  })
+}
+
+test fn a_stalled_producer_leaves_its_successors_record_and_answers_from_it_by_real_execution() -> Bool {
+  w_with(body: (root, request) => {
+    let asked = w_asked(root: root, store: w_serving_store(root: root), request: request, consumer: "stalled", derive: _ =>
+      if w_taken_over(root: root, request: request, publishes: true) { w_derived(root: root, name: "stalled") } else { gunbc.compute.prerequisites.Failed { error: test.claim.compute.restricted_compile_source_demand_witness.w_response("not taken over") } })
+    asked == ["successor", "checked-out"] && w_stored(root: root, request: request) == ["successor"] && w_derivations(root: root) == ["stalled"]
+  })
+}
+
+test fn a_stalled_producer_whose_successor_stored_nothing_publishes_nothing_and_derives_no_second_time_by_real_execution() -> Bool {
+  w_with(body: (root, request) => {
+    let asked = w_asked(root: root, store: w_serving_store(root: root), request: request, consumer: "stalled", derive: _ =>
+      if w_taken_over(root: root, request: request, publishes: false) { w_derived(root: root, name: "stalled") } else { gunbc.compute.prerequisites.Failed { error: test.claim.compute.restricted_compile_source_demand_witness.w_response("not taken over") } })
+    asked == ["stopped"] && w_stored(root: root, request: request) == [] && w_derivations(root: root) == ["stalled"]
+  })
+}
+
+test fn a_lease_another_producer_has_taken_over_publishes_only_for_that_producer_by_real_execution() -> Bool {
+  w_with(body: (root, request) => match w_taken(root: root, request: request, term_expires_at: w_far * 2, now: 10) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match w_taken(root: root, request: request, term_expires_at: w_far * 3, now: w_far * 2) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } => {
+          let superseded = w_publishes(root: root, request: request, hold: first, now: std.optional.Present { value: w_far })
+          let nothing = w_stored(root: root, request: request) == []
+          let successor = w_publishes(root: root, request: request, hold: second, now: std.optional.Present { value: w_far })
+          !superseded && nothing && successor && w_stored(root: root, request: request) == ["successor"]
+        }
+      }
+  })
+}
+
+test fn a_lease_publishes_inside_its_term_and_never_after_it_or_without_a_clock_by_real_execution() -> Bool {
+  w_with(body: (root, request) => match w_taken(root: root, request: request, term_expires_at: 1000, now: 10) {
+    std.optional.Absent => false
+    std.optional.Present { value: hold } => {
+      let after = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 1000 })
+      let too_late = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 999 })
+      let unclocked = w_publishes(root: root, request: request, hold: hold, now: none)
+      let nothing = w_stored(root: root, request: request) == []
+      let within = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 500 })
+      !after && !too_late && !unclocked && nothing && within && w_stored(root: root, request: request) == ["successor"]
+    }
+  })
+}
+
+fn w_loses_to(root: String, request: std.materialization_provider.ArtifactRequest, winner: String) -> gunbc.compute.restricted_compile_serve.RestrictedCompileProducer {
+  let leases = w_leases(root: root)
+  let key = gunbc.compute.restricted_compile_serve.restricted_compile_source_key(request: request)
+  let owner = gunbc.compute.compute_producer_lease.compute_producer_lease_owner(holder_line: "holder /wet/loser\n", term_expires_at: w_far, detail: "")
+  let unprepared = gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: test.claim.compute.restricted_compile_source_demand_witness.w_response("the losing acquire was not prepared") }
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire_prepare(root: leases.root, slot_key: key as std.types.NonEmptyStr, requested_owner: owner as std.types.NonEmptyStr as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => unprepared
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlanned { plan } => {
+      let won = w_asks(root: root, request: request, consumer: winner) == [winner, "checked-out"]
+      match gunbc.compute.compute_producer_lease.compute_producer_lease_attempt_of(location: "lease", identity: key, owner: owner, outcome: gunbc.durable_exclusive_hold_file_store.file_hold_acquire_commit(plan: plan)) {
+        gunbc.compute.compute_producer_lease.ComputeProducerLeaseAttempted { answer } =>
+          if won { gunbc.compute.restricted_compile_serve.restricted_compile_producer_of(leases: leases, admission: gunbc.compute.restricted_compile_serve.restricted_compile_producer_admission(identity: key, acquired: answer)) } else { unprepared }
+        gunbc.compute.compute_producer_lease.ComputeProducerLeaseHoldFound { holder: _, generation: _ } => unprepared
+      }
+    }
+  }
+}
+
+test fn a_request_whose_lease_write_loses_to_another_reads_what_the_other_stored_by_real_execution() -> Bool {
+  w_with(body: (root, request) => {
+    let made = extdeps.shell.shell.Mkdir.Parents(path: w_leases(root: root).root as String).success
+    let settled = gunbc.compute.restricted_compile_serve.restricted_compile_source_produced(
+      read: _ => gunbc.compute.restricted_compile_serve.restricted_compile_prepared_read(read: gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_read(store: w_serving_store(root: root), request: request)),
+      lease: _ => w_loses_to(root: root, request: request, winner: "winner"), derive: _ => w_derived(root: root, name: "loser"),
+      publish: test.claim.compute.restricted_compile_source_demand_witness.w_published, remaining: 0,
+    )
+    made && w_derivations(root: root) == ["winner"] && match settled {
+      gunbc.compute.prerequisites.Produced { value, note: _ } => value.subject.paths == ["winner"]
+      gunbc.compute.prerequisites.Failed { error: _ } => false
+    }
+  })
+}
+
+data w_rounds: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7"]
+
+fn contender(root: String, who: String) -> Bool {
+  all(w_rounds, tree => match w_request(tree: tree) {
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let met = w_sh(script: ": > \"$1/ready.$2.$3\"; n=0; while [ \"$(ls \"$1\" | grep -c \"^ready.$2.\")\" -lt 2 ]; do n=$((n+1)); [ $n -lt 6000 ] || exit 1; sleep 0.01; done", args: [root, tree, who])
+      let asked = w_asked(root: root, store: w_serving_store(root: root), request: request, consumer: who, derive: _ => w_derived(root: root, name: tree))
+      let told = w_sh(script: "echo \"$3 $4\" >> \"$1/answers.$2\"", args: [root, who, tree, join(filter(asked, p => p != "checked-out"), ",")])
+      met && told
+    }
+  })
+}
+
+test fn two_cold_requests_for_one_source_derive_it_once_and_both_succeed_by_real_execution() -> Bool {
+  let root = w_root()
+  let ran = root != "" && w_sh(script: "exe=/proc/$PPID/exe; go() { \"$exe\" run --source-root dag --source-root src/v2 --entry dag/test/claim/compute/restricted_compile_source_demand_wet_witness.dag --function contender --arg root=\"$1\" --arg who=\"$2\" > \"$1/log.$2\" 2>&1; }; go \"$1\" one & go \"$1\" two & wait", args: [root])
+  let expected = join(map(w_rounds, tree => join([tree, " ", tree, "\n"], "")), "")
+  let answers: fn(String) -> String = who => extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root, "/answers.", who], "")).content
+  let derived = w_derivations(root: root)
+  let verdict = ran && answers("one") == expected && answers("two") == expected && derived == w_rounds
+  if verdict { extdeps.shell.shell.Remove.RecursiveForce(path: root).success } else { false }
+}

@@ -582,7 +582,7 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
         bound: run_bound, deadline: run_bound,
         attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
         last: capacity, open: open,
-        resends: 2, capacity_full: 1, deliveries: [], remaining: 0, now: std.optional.Present { value: started },
+        probes: 2, resends: 2, capacity_full: 1, deliveries: [], remaining: 0, now: std.optional.Present { value: started },
       ))
       let result = w_open_capacity_result(host: candidate.host, standing: waited.standing)
       let run = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json(r: w_run(results: [result])))
@@ -603,10 +603,10 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
 }
 
 test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
-  let settled = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachSettledBy { resends: 3, capacity_full: 1 }))
-  let spent = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachWindowSpent { resends: 2, capacity_full: 0, bound_by: gunbc.compute.remote_build_client.WaitBoundBySeatTerm, attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 } }))
+  let settled = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachSettledBy { probes: 5, resends: 3, capacity_full: 1 }))
+  let spent = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachWindowSpent { probes: 2, resends: 2, capacity_full: 0, bound_by: gunbc.compute.remote_build_client.WaitBoundBySeatTerm, attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 } }))
   let none_opened = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachNotOpened))
-  settled.contains("\"resends\": \"3\"") && settled.contains("\"capacity_full\": \"1\"") && settled.contains("\"window\": \"settled\"")
+  settled.contains("\"probes\": \"5\"") && settled.contains("\"resends\": \"3\"") && settled.contains("\"capacity_full\": \"1\"") && settled.contains("\"window\": \"settled\"")
     && spent.contains("\"window\": \"spent\"") && spent.contains("\"resends\": \"2\"")
     && none_opened.contains("\"window\": \"not-opened\"")
 }
@@ -617,7 +617,7 @@ test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
   let bounded = gunbc.compute.remote_build_client.remote_build_wait_deadline_within(own: own, caller: std.optional.Present { value: started + 1740 })
   let unbounded = gunbc.compute.remote_build_client.remote_build_wait_deadline_within(own: own, caller: none)
   let longer = gunbc.compute.remote_build_client.remote_build_wait_deadline_within(own: own, caller: std.optional.Present { value: own + 1 })
-  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a } }))
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachWindowSpent { probes: 2, resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a } }))
   bounded.at == started + 1740 && match bounded.bound_by { gunbc.compute.remote_build_client.WaitBoundByCaller => true  _ => false }
     && unbounded.at == own && match unbounded.bound_by { gunbc.compute.remote_build_client.WaitBoundBySeatTerm => true  _ => false }
     && longer.at == own && match longer.bound_by { gunbc.compute.remote_build_client.WaitBoundBySeatTerm => true  _ => false }
@@ -682,8 +682,8 @@ fn w_stop_of(state: gunbc.compute.remote_build_client.RemoteBuildDriveState) -> 
 
 fn w_stopped_waited(stop: gunbc.compute.remote_build_client.RemoteBuildWalkStop?) -> gunbc.compute.remote_build_client.RemoteBuildWaitedWalk {
   match stop {
-    std.optional.Present { value: s } => gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { walked: w_walked_with(s.attempts), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: std.optional.Present { value: s } }
-    std.optional.Absent => gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { walked: w_walked_with([]), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: none }
+    std.optional.Present { value: s } => gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [], set_aside: [], ready: [] }, walked: w_walked_with(s.attempts), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: std.optional.Present { value: s } }
+    std.optional.Absent => gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [], set_aside: [], ready: [] }, walked: w_walked_with([]), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: none }
   }
 }
 
@@ -851,7 +851,7 @@ test fn the_walk_stop_driven_answer_carries_the_walk_and_claims_no_open_build() 
   let attempts = w_not_sent_attempts(2)
   let stop = gunbc.compute.remote_build_client.remote_build_walk_stop(candidate: w_stop_candidate(), attempts: attempts, deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: std.optional.Present { value: 1000 })
   let driven = gunbc.compute.remote_build_client.remote_build_walk_stop_driven(
-    waited: gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { walked: w_walked_with(attempts), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: std.optional.Present { value: stop } },
+    waited: gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [], set_aside: [], ready: [] }, walked: w_walked_with(attempts), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: std.optional.Present { value: stop } },
     capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(),
   )
   match driven.standing {
@@ -1444,7 +1444,7 @@ test fn a_reattach_after_an_accepted_leg_ends_at_that_legs_deadline_with_a_typed
   let bounded = gunbc.compute.remote_build_client.remote_build_reattach_deadline_within(deadline: own, answer_by: gunbc.compute.remote_build_client.remote_build_last_answer_by(deliveries: deliveries, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
   let unbounded = gunbc.compute.remote_build_client.remote_build_reattach_deadline_within(deadline: own, answer_by: gunbc.compute.remote_build_client.remote_build_last_answer_by(deliveries: deliveries, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa))
   let caller_first = gunbc.compute.remote_build_client.remote_build_reattach_deadline_within(deadline: gunbc.compute.remote_build_client.RemoteBuildWaitDeadline { at: 4500, bound_by: gunbc.compute.remote_build_client.WaitBoundByCaller }, answer_by: std.optional.Present { value: 5000 })
-  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 } }))
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.ReattachWindowSpent { probes: 2, resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 } }))
   bounded.at == 5000 && match bounded.bound_by { gunbc.compute.remote_build_client.WaitBoundByLegDeadline => true  _ => false }
     && unbounded.at == 99000 && match unbounded.bound_by { gunbc.compute.remote_build_client.WaitBoundBySeatTerm => true  _ => false }
     && caller_first.at == 4500 && match caller_first.bound_by { gunbc.compute.remote_build_client.WaitBoundByCaller => true  _ => false }
