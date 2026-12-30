@@ -3086,7 +3086,13 @@ fn site_pxe_edge_cleanup_answer(
                   StaleRemovalRefused {
                     path: site_pxe_edge_first_path(paths: still_stale),
                     subject: "stale install file" as std.types.NonEmptyStr,
-                    reason: "the removal answered success but the second reading of the served install tree still finds it",
+                    reason: (
+                      if any(files.removed, r => r == site_pxe_edge_first_path(paths: still_stale)) {
+                        "the removal answered success but the second reading of the served install tree still finds it"
+                      } else {
+                        "the second reading of the served install tree finds a file outside the desired set"
+                      }
+                    ),
                   }
                 }
               ),
@@ -3096,7 +3102,13 @@ fn site_pxe_edge_cleanup_answer(
                     outcome: RemovalRefused {
                       path: site_pxe_edge_first_path(paths: still_emptied),
                       subject: "install folder" as std.types.NonEmptyStr,
-                      reason: "the removal answered success but the second reading of the served install tree still finds the folder",
+                      reason: (
+                        if any(dirs.removed, r => r == site_pxe_edge_first_path(paths: still_emptied)) {
+                          "the removal answered success but the second reading of the served install tree still finds the folder"
+                        } else {
+                          "the second reading of the served install tree finds a folder outside the desired set"
+                        }
+                      ),
                     },
                     removed: dirs.removed,
                     not_tried: [],
