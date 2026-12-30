@@ -81,11 +81,14 @@ fn fleet_fan_same_subject(a: gunbc.machine_intake.fan_observe.FanObserveHost, b:
     && fleet_fan_family_of(subject: a) == fleet_fan_family_of(subject: b)
 }
 
-fn fleet_fan_no_projection(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.NonEmptyStr {
-  match gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: family) {
-    product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: o } => o
-    product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } =>
-      "no projection from FleetFanControl to the family writer target exists yet" as std.types.NonEmptyStr
+fn fleet_fan_no_projection(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  let owed = match gunbc.fleet.fleet_fan_converge_routes.host_fan_control(host: host) {
+    std.optional.Absent => std.optional.Present { value: "no board_fan_controls row names this machine's board" as std.types.NonEmptyStr }
+    std.optional.Present { value: control } => product.fan_policy_standing.converge_route_obligation(route: control.route)
+  }
+  match owed {
+    std.optional.Present { value: o } => o
+    std.optional.Absent => "no projection from FleetFanControl to the board's writer target exists yet" as std.types.NonEmptyStr
   }
 }
 
@@ -102,7 +105,7 @@ fn fleet_fan_outcome(policy: product.fleet_fan_policy.FleetFanPolicy, subject: g
             if seen == policy.control {
               FleetFanNoop { deciding: observed.receipt }
             } else {
-              FleetFanRefuse { cause: fleet_fan_no_projection(family: fleet_fan_family_of(subject: subject)) }
+              FleetFanRefuse { cause: fleet_fan_no_projection(host: subject.host) }
             }
         }
       }

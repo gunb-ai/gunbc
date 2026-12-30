@@ -22,9 +22,14 @@ type FleetFanGuard {
   outlet: GuardTrip
 }
 
+type LostTemperatureResponse
+  = FullCoolingAndLessHeat
+  | KeepTheFansOwnDuty
+
 type FleetFanPolicy {
   control: FleetFanControl
   guard: FleetFanGuard
+  lost_temperature: LostTemperatureResponse
 }
 
 data fleet_fan_soc_trip_margin: std.measure.CelsiusDelta = std.measure.celsius_delta(15)
@@ -55,6 +60,7 @@ data fleet_fan_guard: FleetFanGuard = FleetFanGuard {
 data fleet_fan_policy: FleetFanPolicy = FleetFanPolicy {
   control: FirmwareAutomatic,
   guard: fleet_fan_guard,
+  lost_temperature: FullCoolingAndLessHeat,
 }
 
 fn fleet_fan_guard_trip_for(guard: FleetFanGuard, role: ThermalGuardRole) -> GuardTrip {

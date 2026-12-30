@@ -2,7 +2,7 @@ module test.claim.fleet_fan_converge_witness
 
 
 fn held(p: Int) -> product.fleet_fan_policy.FleetFanPolicy {
-  product.fleet_fan_policy.FleetFanPolicy { control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(p) }, guard: product.fleet_fan_policy.fleet_fan_policy.guard }
+  product.fleet_fan_policy.FleetFanPolicy { control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(p) }, guard: product.fleet_fan_policy.fleet_fan_policy.guard, lost_temperature: product.fleet_fan_policy.fleet_fan_policy.lost_temperature }
 }
 
 fn seen_held(p: Int) -> product.fleet_fan_policy.FleetFanControl { product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(p) } }
@@ -94,16 +94,13 @@ test fn witness_divergence_refuses_for_the_bound_family() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: s } => {
       let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: seen_held(30))))
-      decided_refused(d: d) && refused_with(d: d, why: megarac_route_obligation())
+      decided_refused(d: d) && refused_with(d: d, why: mt_collins_route_obligation())
     }
   }
 }
 
-fn megarac_route_obligation() -> std.types.NonEmptyStr? {
-  match gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.AmiMegaRac) {
-    product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: o } => std.optional.Present { value: o }
-    product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => std.optional.Absent
-  }
+fn mt_collins_route_obligation() -> std.types.NonEmptyStr? {
+  product.fan_policy_standing.converge_route_obligation(route: gunbc.fleet.fleet_fan_converge_routes.mt_collins_fan_control.route)
 }
 
 fn refused_with(d: gunbc.fleet.fleet_fan_converge.FleetFanDecision, why: std.types.NonEmptyStr?) -> Bool {
