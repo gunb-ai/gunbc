@@ -3,44 +3,82 @@ module product.equipment_site
 
 type SiteResource
   = OpenGround
-  | TruckAccess
   | KnownGround
+  | TruckAccess
   | FirmSubsoil
   | DrainageSlope
   | BuriedConduit
   | DrainedBase
-  | RatedBearing
+  | LevelSlab
   | WeathertightShell
+  | RemovableEnd
   | SealedEnvelope
+  | ShelteredIntake
+  | CleanAir
   | BranchPower
-  | HeatRemoval
+  | MovingAir
+  | WarmAirExit
   | NetworkLink
   | SiteAlarms
   | SlotSupport
   | SlotAir
   | SlotConnections
+  | HeatRemoval
   | ServerSpace
 
 fn site_resource_label(resource: SiteResource) -> std.types.NonEmptyStr {
   match resource {
     OpenGround => "open ground"
-    TruckAccess => "truck access"
     KnownGround => "known ground"
+    TruckAccess => "truck access"
     FirmSubsoil => "firm subsoil"
     DrainageSlope => "drainage slope"
     BuriedConduit => "buried conduit"
     DrainedBase => "drained base"
-    RatedBearing => "rated bearing"
+    LevelSlab => "level slab"
     WeathertightShell => "weathertight shell"
+    RemovableEnd => "removable end"
     SealedEnvelope => "sealed envelope"
+    ShelteredIntake => "sheltered intake"
+    CleanAir => "clean air"
     BranchPower => "branch power"
-    HeatRemoval => "heat removal"
+    MovingAir => "moving air"
+    WarmAirExit => "warm air exit"
     NetworkLink => "network link"
     SiteAlarms => "site alarms"
     SlotSupport => "slot support"
     SlotAir => "slot air"
     SlotConnections => "slot connections"
+    HeatRemoval => "heat removal"
     ServerSpace => "server space"
+  }
+}
+
+fn site_resource_promise(resource: SiteResource) -> std.types.NonEmptyStr {
+  match resource {
+    OpenGround => "soil nobody has built on or driven over"
+    KnownGround => "soil type, flood level and buried utilities are written down"
+    TruckAccess => "a loaded truck reaches the pad on firm ground"
+    FirmSubsoil => "undisturbed soil with all topsoil gone"
+    DrainageSlope => "ground falls away from the pad on every side"
+    BuriedConduit => "power and data pipes, with spares, end inside the slab line"
+    DrainedBase => "level stone that lets water out and burrowing animals nowhere"
+    LevelSlab => "a flat, dry, insulated floor with anchor bolts and pipe sleeves"
+    WeathertightShell => "walls and roof stand, square and anchored"
+    RemovableEnd => "the end wall unbolts, so another bay can join"
+    SealedEnvelope => "no gap passes a pencil or a draught"
+    ShelteredIntake => "dry air with no animals in it reaches the filters"
+    CleanAir => "filtered air fills the cool room"
+    BranchPower => "protected, grounded circuits with a shutoff"
+    MovingAir => "the fans hold the cool room slightly above outdoor pressure"
+    WarmAirExit => "warm air rises and leaves without help"
+    NetworkLink => "a protected connection to the internet"
+    SiteAlarms => "faults reach a person elsewhere, and fire cuts the power"
+    SlotSupport => "every slot carries its unit at waist height"
+    SlotAir => "cool air on the front of every slot, open space behind it"
+    SlotConnections => "the same outlet and network socket behind every slot"
+    HeatRemoval => "air that crossed a server cannot cross it twice"
+    ServerSpace => "a board can be put to work"
   }
 }
 
@@ -48,10 +86,8 @@ type SiteTrade
   = BuildingDepartment
   | ExcavationContractor
   | ConcreteContractor
-  | ContainerSupplier
-  | InsulationContractor
+  | PanelBuilder
   | Electrician
-  | CoolingContractor
   | OwnerInstalls
 
 fn site_trade_label(trade: SiteTrade) -> std.types.NonEmptyStr {
@@ -59,18 +95,15 @@ fn site_trade_label(trade: SiteTrade) -> std.types.NonEmptyStr {
     BuildingDepartment => "local building department"
     ExcavationContractor => "excavation contractor"
     ConcreteContractor => "concrete contractor"
-    ContainerSupplier => "container supplier"
-    InsulationContractor => "insulation contractor"
+    PanelBuilder => "insulated panel builder"
     Electrician => "licensed electrician and the power utility"
-    CoolingContractor => "heating and cooling contractor"
     OwnerInstalls => "yourself"
   }
 }
 
 type CostScaling
   = OncePerSite
-  | EachShelter
-  | EachCoolingUnit
+  | EachBay
   | EachKilowatt
 
 type CostEstimate {
@@ -87,6 +120,8 @@ type SiteLayer {
   step: std.provision_order.ProvisionStep<SiteResource, SiteResource>
   purpose: std.types.NonEmptyStr
   trade: SiteTrade
+  guards: std.types.List<product.site_envelope.Guard>
+  upkeep: product.site_envelope.PartUpkeep
   costs: std.types.List<LayerCost>
 }
 
@@ -98,6 +133,27 @@ fn cost_from(scaling: CostScaling, low: std.nat.Nat, spread: std.nat.Nat) -> Lay
   LayerCost { scaling: scaling, each: CostEstimate { low: std.measure.usd_whole_dollars(count: low), spread: std.measure.usd_whole_dollars(count: spread) } }
 }
 
+fn guard(face: product.site_envelope.SiteFace, stops: std.types.List<product.site_envelope.SiteHazard>) -> product.site_envelope.Guard {
+  product.site_envelope.Guard { face: face, stops: stops }
+}
+
+fn every(months: std.nat.Nat, task: std.types.NonEmptyStr, minutes: std.nat.Nat, supplies: std.nat.Nat) -> product.site_envelope.Upkeep {
+  product.site_envelope.Upkeep {
+    task: task,
+    timing: product.site_envelope.EveryMonths { months: months },
+    minutes_each_bay: minutes,
+    supplies_each_bay: std.measure.usd_whole_dollars(count: supplies),
+  }
+}
+
+fn tended(tasks: std.types.List<product.site_envelope.Upkeep>) -> product.site_envelope.PartUpkeep {
+  product.site_envelope.Tended { tasks: tasks }
+}
+
+fn untended(because: std.types.NonEmptyStr) -> product.site_envelope.PartUpkeep {
+  product.site_envelope.NeedsNoUpkeep { because: because }
+}
+
 fn site_layer(
   label: std.types.NonEmptyStr,
   purpose: std.types.NonEmptyStr,
@@ -105,199 +161,375 @@ fn site_layer(
   needs: std.types.List<SiteResource>,
   provides: std.types.List<SiteResource>,
   withdraws: std.types.List<SiteResource>,
+  guards: std.types.List<product.site_envelope.Guard>,
+  upkeep: product.site_envelope.PartUpkeep,
   costs: std.types.List<LayerCost>,
 ) -> SiteLayer {
   SiteLayer {
     step: std.provision_order.ProvisionStep { label: label, needs: needs, provides: provides, withdraws: withdraws },
     purpose: purpose,
     trade: trade,
+    guards: guards,
+    upkeep: upkeep,
     costs: costs,
   }
 }
 
 data survey_layer: SiteLayer = site_layer(
   label: "survey",
-  purpose: "find buried utilities, flood risk, soil type and permit rules before digging",
+  purpose: "learn what is under and around the site before digging",
   trade: BuildingDepartment,
   needs: [], provides: [KnownGround], withdraws: [],
+  guards: [],
+  upkeep: untended(because: "its result is a written record"),
   costs: [cost_from(scaling: OncePerSite, low: 500, spread: 2500)],
 )
 
 data access_layer: SiteLayer = site_layer(
   label: "access",
-  purpose: "give the delivery truck firm ground and a straight run to unload the container",
+  purpose: "let trucks and a service cart reach the pad",
   trade: ExcavationContractor,
   needs: [KnownGround], provides: [TruckAccess], withdraws: [],
-  costs: [cost_from(scaling: OncePerSite, low: 500, spread: 2500)],
+  guards: [],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "refill ruts in the drive", minutes: 10, supplies: 10),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 300, spread: 1200)],
 )
 
 data grading_layer: SiteLayer = site_layer(
   label: "grading",
-  purpose: "remove topsoil that compresses and rots; slope the ground so water leaves",
+  purpose: "take away soft topsoil and send surface water elsewhere",
   trade: ExcavationContractor,
   needs: [KnownGround, OpenGround], provides: [FirmSubsoil, DrainageSlope], withdraws: [],
-  costs: [cost_from(scaling: OncePerSite, low: 1000, spread: 1500), cost_from(scaling: EachShelter, low: 500, spread: 1000)],
+  guards: [
+    guard(face: product.site_envelope.FloorFace, stops: [product.site_envelope.GroundWater]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "check that water still runs away from the pad", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 800, spread: 1200), cost_from(scaling: EachBay, low: 150, spread: 250)],
 )
 
 data conduit_layer: SiteLayer = site_layer(
   label: "conduit",
-  purpose: "bury power and data paths, with spares, while the ground is still open",
+  purpose: "bury power and data paths, with spares, while the ground is open",
   trade: ExcavationContractor,
   needs: [FirmSubsoil, OpenGround], provides: [BuriedConduit], withdraws: [],
+  guards: [],
+  upkeep: untended(because: "it is buried, and its spares replace it"),
   costs: [cost_from(scaling: OncePerSite, low: 1250, spread: 1750)],
 )
 
 data gravel_layer: SiteLayer = site_layer(
   label: "gravel",
-  purpose: "spread the load and stop ground water from reaching the structure",
+  purpose: "spread the load, drain the ground and stop burrowing",
   trade: ExcavationContractor,
   needs: [FirmSubsoil, DrainageSlope], provides: [DrainedBase], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 450, spread: 550)],
-)
-
-data piers_layer: SiteLayer = site_layer(
-  label: "piers",
-  purpose: "carry the container at its corners, down to soil that does not freeze",
-  trade: ConcreteContractor,
-  needs: [DrainedBase], provides: [RatedBearing], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 600, spread: 1400)],
+  guards: [
+    guard(face: product.site_envelope.FloorFace, stops: [product.site_envelope.GroundWater, product.site_envelope.FrostHeave, product.site_envelope.Rodents]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 6, task: "flush the perimeter drain", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 150, spread: 200)],
 )
 
 data slab_layer: SiteLayer = site_layer(
   label: "slab",
-  purpose: "turn point loads into spread load and give a flat surface to anchor to",
+  purpose: "hold the building down on a warm, dry, level floor",
   trade: ConcreteContractor,
-  needs: [DrainedBase], provides: [RatedBearing], withdraws: [OpenGround],
-  costs: [cost_from(scaling: EachShelter, low: 1760, spread: 1760)],
+  needs: [DrainedBase, BuriedConduit], provides: [LevelSlab], withdraws: [OpenGround],
+  guards: [
+    guard(face: product.site_envelope.FloorFace, stops: [product.site_envelope.FrostHeave, product.site_envelope.Condensation, product.site_envelope.Wind, product.site_envelope.Rodents]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "look for cracks and fill them", minutes: 5, supplies: 2),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 800, spread: 1200), cost_from(scaling: EachBay, low: 500, spread: 700)],
 )
 
-data shell_layer: SiteLayer = site_layer(
-  label: "shell",
-  purpose: "keep out rain, wind, animals and people",
-  trade: ContainerSupplier,
-  needs: [RatedBearing, TruckAccess], provides: [WeathertightShell], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 2500, spread: 2500)],
+data panels_layer: SiteLayer = site_layer(
+  label: "panels",
+  purpose: "enclose the bays in steel and mineral wool that can be unbolted to add more",
+  trade: PanelBuilder,
+  needs: [LevelSlab, TruckAccess], provides: [WeathertightShell, RemovableEnd], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.WallFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.OutdoorHeat, product.site_envelope.Condensation, product.site_envelope.Wind, product.site_envelope.OutsideFire, product.site_envelope.Rodents, product.site_envelope.Intruders]),
+    guard(face: product.site_envelope.RoofFace, stops: [product.site_envelope.OutdoorHeat, product.site_envelope.Condensation, product.site_envelope.Wind, product.site_envelope.OutsideFire, product.site_envelope.Rodents, product.site_envelope.Intruders]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "wash the panels and touch up scratches", minutes: 10, supplies: 5),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 1500, spread: 2000), cost_from(scaling: EachBay, low: 1200, spread: 1200)],
 )
 
-data insulation_layer: SiteLayer = site_layer(
-  label: "insulation",
-  purpose: "stop condensation on cold steel and reduce heat from the sun",
-  trade: InsulationContractor,
+data joint_seals_layer: SiteLayer = site_layer(
+  label: "joint seals",
+  purpose: "close every seam where floor, walls and roof meet",
+  trade: PanelBuilder,
   needs: [WeathertightShell], provides: [SealedEnvelope], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 1900, spread: 1900)],
+  guards: [
+    guard(face: product.site_envelope.JointFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.Condensation, product.site_envelope.Rodents, product.site_envelope.Insects, product.site_envelope.Pollen, product.site_envelope.Dust]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "run a light along every seam and reseal gaps", minutes: 10, supplies: 5),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 80, spread: 120)],
+)
+
+data shade_roof_layer: SiteLayer = site_layer(
+  label: "shade roof",
+  purpose: "keep sun and rain off the real roof with an open air gap",
+  trade: PanelBuilder,
+  needs: [WeathertightShell], provides: [], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.RoofFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.OutdoorHeat]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 6, task: "clear the gutters", minutes: 10, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 300, spread: 400)],
+)
+
+data door_layer: SiteLayer = site_layer(
+  label: "door",
+  purpose: "let one person and a cart in, and nothing else",
+  trade: PanelBuilder,
+  needs: [WeathertightShell], provides: [], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.DoorFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.OutdoorHeat, product.site_envelope.Rodents, product.site_envelope.Insects, product.site_envelope.Intruders]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "check the lock, the seal and the bottom sweep", minutes: 5, supplies: 5),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 900, spread: 1100)],
+)
+
+data intake_hood_layer: SiteLayer = site_layer(
+  label: "intake hood",
+  purpose: "take in air low on the shaded side through steel mesh",
+  trade: PanelBuilder,
+  needs: [WeathertightShell], provides: [ShelteredIntake], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.IntakeFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.OutsideFire, product.site_envelope.Rodents, product.site_envelope.Birds, product.site_envelope.Insects, product.site_envelope.Intruders]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 3, task: "brush the mesh clean", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 300, spread: 400)],
+)
+
+data filter_wall_layer: SiteLayer = site_layer(
+  label: "filter wall",
+  purpose: "make the whole shaded wall one filter, so air moves slowly and quietly",
+  trade: OwnerInstalls,
+  needs: [ShelteredIntake, SealedEnvelope], provides: [CleanAir], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.IntakeFace, stops: [product.site_envelope.Pollen, product.site_envelope.Dust]),
+  ],
+  upkeep: tended(tasks: [
+    product.site_envelope.Upkeep {
+      task: "replace the filters",
+      timing: product.site_envelope.WhenFilterLoads { longest: 12 },
+      minutes_each_bay: 15,
+      supplies_each_bay: std.measure.usd_whole_dollars(count: 160),
+    },
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 250, spread: 350)],
+)
+
+data cable_entries_layer: SiteLayer = site_layer(
+  label: "cable entries",
+  purpose: "bring cables in through sealed plates, never through bare holes",
+  trade: Electrician,
+  needs: [BuriedConduit, WeathertightShell], provides: [], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.GroundWater, product.site_envelope.RainAndSnow, product.site_envelope.Rodents, product.site_envelope.Insects]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "push on every seal and refill loose ones", minutes: 5, supplies: 3),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 200, spread: 300)],
 )
 
 data electrical_layer: SiteLayer = site_layer(
   label: "electrical",
-  purpose: "bring in the feeder once; give each shelter a panel, grounding, surge protection and circuits",
+  purpose: "bring in the feeder once and give each bay its own circuits",
   trade: Electrician,
   needs: [BuriedConduit, WeathertightShell], provides: [BranchPower], withdraws: [],
-  costs: [cost_from(scaling: OncePerSite, low: 2000, spread: 3000), cost_from(scaling: EachShelter, low: 1000, spread: 2000)],
+  guards: [
+    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.PowerSurge]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "trip-test the breakers and read the surge light", minutes: 10, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 2500, spread: 3500), cost_from(scaling: EachBay, low: 250, spread: 350)],
 )
 
-data cooling_layer: SiteLayer = site_layer(
-  label: "cooling",
-  purpose: "remove the heat of the servers and the sun, with one spare unit per shelter",
-  trade: CoolingContractor,
-  needs: [BranchPower, SealedEnvelope], provides: [HeatRemoval], withdraws: [],
-  costs: [cost_from(scaling: EachCoolingUnit, low: 2500, spread: 2500)],
+data fans_layer: SiteLayer = site_layer(
+  label: "fans",
+  purpose: "push clean air through with one large slow fan in each bay",
+  trade: OwnerInstalls,
+  needs: [BranchPower, CleanAir], provides: [MovingAir], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.JointFace, stops: [product.site_envelope.Pollen, product.site_envelope.Dust]),
+    guard(face: product.site_envelope.DoorFace, stops: [product.site_envelope.Pollen, product.site_envelope.Dust]),
+    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.Pollen, product.site_envelope.Dust]),
+    guard(face: product.site_envelope.ExhaustFace, stops: [product.site_envelope.Pollen, product.site_envelope.Dust]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "wipe the blades and listen to the bearings", minutes: 10, supplies: 0),
+    every(months: 84, task: "replace the fan", minutes: 30, supplies: 250),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 250, spread: 350)],
 )
 
-data ventilation_layer: SiteLayer = site_layer(
-  label: "ventilation",
-  purpose: "push filtered outside air through the servers and out, mixing in warm exhaust in winter",
-  trade: CoolingContractor,
-  needs: [BranchPower, WeathertightShell], provides: [HeatRemoval], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 800, spread: 2200), cost_from(scaling: EachKilowatt, low: 50, spread: 100)],
+data ridge_vent_layer: SiteLayer = site_layer(
+  label: "ridge vent",
+  purpose: "let warm air out at the top through flaps that fall shut",
+  trade: PanelBuilder,
+  needs: [WeathertightShell], provides: [WarmAirExit], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.ExhaustFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.Wind, product.site_envelope.OutsideFire, product.site_envelope.Rodents, product.site_envelope.Birds, product.site_envelope.Insects, product.site_envelope.Intruders]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 6, task: "check that every flap moves and closes", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 350, spread: 450)],
 )
 
-data trim_cooling_layer: SiteLayer = site_layer(
-  label: "trim cooling",
-  purpose: "take the last few degrees off the intake air in the hottest hours",
-  trade: CoolingContractor,
-  needs: [BranchPower, HeatRemoval], provides: [], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 2500, spread: 2500)],
+data winter_flap_layer: SiteLayer = site_layer(
+  label: "winter flap",
+  purpose: "mix warm air into cold intake air so nothing gets wet",
+  trade: OwnerInstalls,
+  needs: [MovingAir, BranchPower], provides: [], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.IntakeFace, stops: [product.site_envelope.Condensation]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "run the flap through its full travel", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 300, spread: 500)],
 )
-
-type SiteCooling
-  = MechanicalCooling
-  | OutsideAirWithTrim
-  | OutsideAirOnly
-
-fn cooling_layers(cooling: SiteCooling) -> std.types.List<SiteLayer> {
-  match cooling {
-    MechanicalCooling => [cooling_layer]
-    OutsideAirWithTrim => [ventilation_layer, trim_cooling_layer]
-    OutsideAirOnly => [ventilation_layer]
-  }
-}
 
 data network_layer: SiteLayer = site_layer(
   label: "network",
-  purpose: "connect the site through an antenna or modem, a router and surge protection",
+  purpose: "connect the site through an antenna or modem and a router",
   trade: OwnerInstalls,
   needs: [BranchPower, WeathertightShell], provides: [NetworkLink], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.PowerSurge]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "check the antenna mount and its surge protector", minutes: 5, supplies: 0),
+  ]),
   costs: [cost_from(scaling: OncePerSite, low: 500, spread: 1000)],
 )
 
 data alarms_layer: SiteLayer = site_layer(
   label: "alarms",
-  purpose: "report smoke, heat, leaks and open doors to someone who is elsewhere",
+  purpose: "report trouble to someone elsewhere, and stop the fans or the power",
   trade: OwnerInstalls,
   needs: [BranchPower, NetworkLink], provides: [SiteAlarms], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 500, spread: 2000)],
+  guards: [
+    guard(face: product.site_envelope.IntakeFace, stops: [product.site_envelope.WildfireSmoke]),
+    guard(face: product.site_envelope.ServerWallFace, stops: [product.site_envelope.InsideFire]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 6, task: "set off each sensor and confirm the message arrives", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: OncePerSite, low: 500, spread: 1500)],
 )
 
-data dock_layer: SiteLayer = site_layer(
-  label: "dock",
-  purpose: "stand every unit on one hollow base that carries its weight and feeds it cool air",
+data server_wall_layer: SiteLayer = site_layer(
+  label: "server wall",
+  purpose: "make the row of servers the wall between the cool room and the warm room",
   trade: OwnerInstalls,
-  needs: [WeathertightShell, HeatRemoval], provides: [SlotSupport, SlotAir], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 600, spread: 1400)],
+  needs: [LevelSlab, MovingAir, WarmAirExit], provides: [SlotSupport, SlotAir, HeatRemoval], withdraws: [],
+  guards: [
+    guard(face: product.site_envelope.ServerWallFace, stops: [product.site_envelope.ReturningWarmAir]),
+  ],
+  upkeep: tended(tasks: [
+    every(months: 6, task: "press every blank cover back into place", minutes: 5, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 400, spread: 600)],
 )
 
 data slot_wiring_layer: SiteLayer = site_layer(
   label: "slot wiring",
-  purpose: "put the same power outlet and network socket at every slot",
+  purpose: "put the same power outlet and network socket behind every slot",
   trade: Electrician,
   needs: [BranchPower, NetworkLink, SlotSupport], provides: [SlotConnections], withdraws: [],
-  costs: [cost_from(scaling: EachShelter, low: 500, spread: 1000), cost_from(scaling: EachKilowatt, low: 40, spread: 60)],
+  guards: [],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "feel each outlet for heat under load", minutes: 10, supplies: 0),
+  ]),
+  costs: [cost_from(scaling: EachBay, low: 350, spread: 550)],
 )
 
-data unit_frame_layer: SiteLayer = site_layer(
+data unit_frames_layer: SiteLayer = site_layer(
   label: "unit frames",
-  purpose: "adapt each board to the common foot, air opening and grips",
+  purpose: "fit each board to the common slot, seal and grips",
   trade: OwnerInstalls,
-  needs: [SlotSupport, SlotAir, SlotConnections, SiteAlarms], provides: [ServerSpace], withdraws: [],
+  needs: [SlotSupport, SlotAir, SlotConnections, HeatRemoval, SiteAlarms], provides: [ServerSpace], withdraws: [],
+  guards: [],
+  upkeep: tended(tasks: [
+    every(months: 12, task: "blow out dust and check the handles", minutes: 20, supplies: 0),
+  ]),
   costs: [cost_from(scaling: EachKilowatt, low: 100, spread: 300)],
 )
 
-type SiteFoundation
-  = PierFoundation
-  | SlabFoundation
+data site_layers: std.types.List<SiteLayer> = [
+  survey_layer,
+  access_layer,
+  grading_layer,
+  conduit_layer,
+  gravel_layer,
+  slab_layer,
+  panels_layer,
+  joint_seals_layer,
+  shade_roof_layer,
+  door_layer,
+  intake_hood_layer,
+  filter_wall_layer,
+  cable_entries_layer,
+  electrical_layer,
+  fans_layer,
+  ridge_vent_layer,
+  winter_flap_layer,
+  network_layer,
+  alarms_layer,
+  server_wall_layer,
+  slot_wiring_layer,
+  unit_frames_layer,
+]
 
-fn foundation_layer(foundation: SiteFoundation) -> SiteLayer {
-  match foundation {
-    PierFoundation => piers_layer
-    SlabFoundation => slab_layer
-  }
+fn guarded_parts(layers: std.types.List<SiteLayer>) -> std.types.List<product.site_envelope.GuardedPart> {
+  map(layers, l => product.site_envelope.GuardedPart { label: l.step.label, guards: l.guards })
 }
 
-fn site_layers(foundation: SiteFoundation, cooling: SiteCooling) -> std.types.List<SiteLayer> {
-  concat(
-    [
-      survey_layer,
-      access_layer,
-      grading_layer,
-      conduit_layer,
-      gravel_layer,
-      foundation_layer(foundation: foundation),
-      shell_layer,
-      insulation_layer,
-      electrical_layer,
-    ],
-    concat(cooling_layers(cooling: cooling), [network_layer, alarms_layer, dock_layer, slot_wiring_layer, unit_frame_layer]),
-  )
+fn site_upkeep(layers: std.types.List<SiteLayer>) -> std.types.List<product.site_envelope.Upkeep> {
+  flat_map(layers, l => product.site_envelope.upkeep_tasks(upkeep: l.upkeep))
+}
+
+type SiteInterface {
+  below: std.types.NonEmptyStr
+  above: std.types.NonEmptyStr
+  hands_over: SiteResource
+}
+
+fn site_interfaces(layers: std.types.List<SiteLayer>) -> std.types.List<SiteInterface> {
+  flat_map(layers, giver => flat_map(giver.step.provides, r => map(
+    filter(layers, taker => any(taker.step.needs, n => n == r)),
+    taker => SiteInterface { below: giver.step.label, above: taker.step.label, hands_over: r },
+  )))
+}
+
+fn purposeless_layers(layers: std.types.List<SiteLayer>, wanted: std.types.List<SiteResource>) -> std.types.List<std.types.NonEmptyStr> {
+  map(filter(layers, l =>
+    std.algebra.length(l.guards) == 0 && !any(l.step.provides, r => any(wanted, w => w == r) || any(layers, t => any(t.step.needs, n => n == r)))
+  ), l => l.step.label)
 }
 
 type AirPath {
@@ -309,7 +541,7 @@ type AirPath {
 
 type OutsideAirFit
   = OutsideAirSuffices { inlet: std.measure.Celsius, exhaust: std.measure.Celsius, flow: std.measure.MillilitrePerSecond }
-  | OutsideAirNeedsTrim { inlet: std.measure.Celsius, limit: std.measure.Celsius, flow: std.measure.MillilitrePerSecond, trim: std.measure.Watt }
+  | OutsideAirTooWarm { inlet: std.measure.Celsius, limit: std.measure.Celsius, flow: std.measure.MillilitrePerSecond }
   | OutsideAirHasNoRise
 
 fn outside_air_fit(path: AirPath, heat: std.measure.Watt) -> OutsideAirFit {
@@ -324,15 +556,7 @@ fn outside_air_fit(path: AirPath, heat: std.measure.Watt) -> OutsideAirFit {
           if excess == 0 {
             OutsideAirSuffices { inlet: std.measure.celsius(count: inlet), exhaust: std.measure.celsius(count: inlet + rise), flow: flow }
           } else {
-            match std.checked_arithmetic.checked_int_to_nat(n: rise) {
-              std.optional.Absent => OutsideAirHasNoRise
-              std.optional.Present { value: r } => OutsideAirNeedsTrim {
-                inlet: std.measure.celsius(count: inlet),
-                limit: path.inlet_limit,
-                flow: flow,
-                trim: std.measure.watt(count: ceil_div(a: std.measure.watt_count(w: heat) * excess, b: r)),
-              }
-            }
+            OutsideAirTooWarm { inlet: std.measure.celsius(count: inlet), limit: path.inlet_limit, flow: flow }
           }
       }
   }
@@ -364,37 +588,19 @@ fn site_stack_standing(layers: std.types.List<SiteLayer>) -> SiteStackStanding {
 }
 
 type SiteSize {
-  shelters: std.nat.Nat
-  peak_per_shelter: std.measure.Watt
-}
-
-data cooling_unit_capacity: std.measure.Watt = std.measure.watt(count: 7034)
-
-data shelter_envelope_heat: std.measure.Watt = std.measure.watt(count: 1758)
-
-data spare_cooling_units_per_shelter: std.nat.Nat = 1
-
-fn ceil_div(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat {
-  std.nat.nat_ceil_div_by_succ(a: a, divisor_prev: std.nat.nat_saturating_sub(a: b, b: 1))
-}
-
-fn shelter_cooling_units(peak: std.measure.Watt) -> std.nat.Nat {
-  ceil_div(
-    a: std.measure.watt_count(w: std.measure.measure_add(peak, shelter_envelope_heat)),
-    b: std.measure.watt_count(w: cooling_unit_capacity),
-  ) + spare_cooling_units_per_shelter
+  bays: std.nat.Nat
+  peak_per_bay: std.measure.Watt
 }
 
 fn site_peak(size: SiteSize) -> std.measure.Watt {
-  std.measure.watt(count: size.shelters * std.measure.watt_count(w: size.peak_per_shelter))
+  std.measure.watt(count: size.bays * std.measure.watt_count(w: size.peak_per_bay))
 }
 
 fn scaling_quantity(scaling: CostScaling, size: SiteSize) -> std.nat.Nat {
   match scaling {
-    OncePerSite => if size.shelters == 0 { 0 } else { 1 }
-    EachShelter => size.shelters
-    EachCoolingUnit => size.shelters * shelter_cooling_units(peak: size.peak_per_shelter)
-    EachKilowatt => ceil_div(a: std.measure.watt_count(w: site_peak(size: size)), b: 1000)
+    OncePerSite => if size.bays == 0 { 0 } else { 1 }
+    EachBay => size.bays
+    EachKilowatt => product.site_envelope.ceil_div(a: std.measure.watt_count(w: site_peak(size: size)), b: 1000)
   }
 }
 
@@ -417,20 +623,20 @@ fn estimate_high(e: CostEstimate) -> std.measure.UsdWholeDollars {
 
 type SiteGrowth {
   from: SiteSize
-  added_shelters: std.nat.Nat
-  added_peak_per_shelter: std.measure.Watt
+  added_bays: std.nat.Nat
+  added_peak_per_bay: std.measure.Watt
 }
 
-data bare_site: SiteSize = SiteSize { shelters: 0, peak_per_shelter: std.measure.watt(count: 0) }
+data bare_site: SiteSize = SiteSize { bays: 0, peak_per_bay: std.measure.watt(count: 0) }
 
 fn first_build(size: SiteSize) -> SiteGrowth {
-  SiteGrowth { from: bare_site, added_shelters: size.shelters, added_peak_per_shelter: size.peak_per_shelter }
+  SiteGrowth { from: bare_site, added_bays: size.bays, added_peak_per_bay: size.peak_per_bay }
 }
 
 fn grown_size(growth: SiteGrowth) -> SiteSize {
   SiteSize {
-    shelters: growth.from.shelters + growth.added_shelters,
-    peak_per_shelter: std.measure.measure_add(growth.from.peak_per_shelter, growth.added_peak_per_shelter),
+    bays: growth.from.bays + growth.added_bays,
+    peak_per_bay: std.measure.measure_add(growth.from.peak_per_bay, growth.added_peak_per_bay),
   }
 }
 
@@ -448,36 +654,49 @@ fn growth_cost(layers: std.types.List<SiteLayer>, growth: SiteGrowth) -> CostEst
   fold(layers, init: no_cost, f: (acc, l) => estimate_add(a: acc, b: layer_growth_cost(layer: l, growth: growth)))
 }
 
-type FootingLoad {
-  shell: std.measure.Gram
+fn millinewtons(mass: std.measure.Gram) -> std.nat.Nat {
+  product.site_envelope.ceil_div(a: std.measure.gram_count(g: mass) * 980665, b: 100000)
+}
+
+fn force_on(area: std.measure.SquareMillimeter, pressure: std.measure.Pascal) -> std.nat.Nat {
+  product.site_envelope.ceil_div(a: std.measure.pascal_count(p: pressure) * std.measure.square_millimeter_count(m: area), b: 1000)
+}
+
+type BayGround {
+  structure: std.measure.Gram
+  slab: std.measure.Gram
+  contents: std.measure.Gram
+  footprint: std.measure.SquareMillimeter
   roof: std.measure.SquareMillimeter
   snow: std.measure.Pascal
-  along_one_wall: std.measure.Gram
-  footing: std.measure.Gram
+  uplift: std.measure.Pascal
+  soil_carries: std.measure.Pascal
 }
 
-type FootingFit
-  = FootingCarries { pressure: std.measure.Pascal, allowed: std.measure.Pascal }
-  | FootingSinks { pressure: std.measure.Pascal, allowed: std.measure.Pascal }
-  | FootingHasNoArea
+type BayGroundFit
+  = BayStands { pressure: std.measure.Pascal, spare_hold_down: std.measure.Gram }
+  | BaySinks { pressure: std.measure.Pascal, allowed: std.measure.Pascal }
+  | BayLifts { short_by: std.measure.Gram }
+  | BayHasNoFootprint
 
-fn millinewtons(mass: std.measure.Gram) -> std.nat.Nat {
-  ceil_div(a: std.measure.gram_count(g: mass) * 980665, b: 100000)
+fn grams_of_force(millinewtons: std.nat.Nat) -> std.measure.Gram {
+  std.measure.gram(count: product.site_envelope.ceil_div(a: millinewtons * 100000, b: 980665))
 }
 
-fn footing_fit(load: FootingLoad, pad: std.measure.SquareMillimeter, allowed: std.measure.Pascal) -> FootingFit {
-  let area = std.measure.square_millimeter_count(m: pad)
-  if area == 0 {
-    FootingHasNoArea
-  } else {
-    let snow = ceil_div(a: std.measure.pascal_count(p: load.snow) * std.measure.square_millimeter_count(m: load.roof), b: 1000)
-    let corner = ceil_div(a: millinewtons(mass: load.shell) + snow, b: 4)
-    let near_wall = ceil_div(a: millinewtons(mass: load.along_one_wall), b: 2)
-    let pressure = std.measure.pascal(count: ceil_div(a: (corner + near_wall + millinewtons(mass: load.footing)) * 1000, b: area))
-    if std.measure.pascal_count(p: pressure) > std.measure.pascal_count(p: allowed) {
-      FootingSinks { pressure: pressure, allowed: allowed }
+fn bay_ground_fit(ground: BayGround) -> BayGroundFit {
+  let area = std.measure.square_millimeter_count(m: ground.footprint)
+  let dead = std.measure.measure_add(ground.structure, ground.slab)
+  let lift = force_on(area: ground.roof, pressure: ground.uplift)
+  let down = millinewtons(mass: std.measure.measure_add(dead, ground.contents)) + force_on(area: ground.roof, pressure: ground.snow)
+  if area == 0 { BayHasNoFootprint } else {
+    let pressure = std.measure.pascal(count: product.site_envelope.ceil_div(a: down * 1000, b: area))
+    if std.measure.pascal_count(p: pressure) > std.measure.pascal_count(p: ground.soil_carries) {
+      BaySinks { pressure: pressure, allowed: ground.soil_carries }
     } else {
-      FootingCarries { pressure: pressure, allowed: allowed }
+      match std.nat.nat_sub(a: millinewtons(mass: dead), b: lift) {
+        std.nat.NatDifference { value: spare } => BayStands { pressure: pressure, spare_hold_down: grams_of_force(millinewtons: spare) }
+        std.nat.NatSubtrahendExceedsMinuend => BayLifts { short_by: grams_of_force(millinewtons: std.nat.nat_saturating_sub(a: lift, b: millinewtons(mass: dead))) }
+      }
     }
   }
 }

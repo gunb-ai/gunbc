@@ -52,15 +52,19 @@ test fn a_plan_that_states_no_watts_is_refused() -> Bool {
   }
 }
 
+fn owned(watts: std.nat.Nat) -> gunbc.hosting_supply.HostingSupply {
+  gunbc.hosting_supply.owned_site(demand: load(peak: watts, average: 1000))
+}
+
 test fn an_owned_site_past_its_feeder_is_refused() -> Bool {
-  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.owned_container(cooling: product.equipment_site.MechanicalCooling), demand: load(peak: 20000, average: 1000)) {
+  match gunbc.hosting_supply.hosting_offer(supply: owned(watts: 20000), demand: load(peak: 20000, average: 1000)) {
     gunbc.hosting_supply.HostingRefused { cause: gunbc.hosting_supply.SiteFeederExceeded { required: _, capacity: _ } } => true
     _ => false
   }
 }
 
 test fn owned_hosting_carries_the_standing_of_its_uncited_layers() -> Bool {
-  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.owned_container(cooling: product.equipment_site.MechanicalCooling), demand: load(peak: 3000, average: 2000)) {
+  match gunbc.hosting_supply.hosting_offer(supply: owned(watts: 3000), demand: load(peak: 3000, average: 2000)) {
     gunbc.hosting_supply.HostingOffered { terms: t } => t.uncited == std.optional.Present { value: product.equipment_site.layer_cost_standing }
     gunbc.hosting_supply.HostingRefused { cause: _ } => false
   }
@@ -97,17 +101,18 @@ test fn a_site_that_saves_nothing_never_pays_back() -> Bool {
   }
 }
 
-fn pause_at(cooling: product.equipment_site.SiteCooling) -> Int? {
-  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.owned_container(cooling: cooling), demand: load(peak: 5000, average: 1000)) {
+test fn a_site_on_outside_air_states_when_it_pauses() -> Bool {
+  match gunbc.hosting_supply.hosting_offer(supply: owned(watts: 5000), demand: load(peak: 5000, average: 1000)) {
     gunbc.hosting_supply.HostingOffered { terms: t } => match t.pauses_above {
-      std.optional.Present { value: c } => std.optional.Present { value: std.measure.celsius_count(c: c) }
-      std.optional.Absent => none
+      std.optional.Present { value: c } => std.measure.celsius_count(c: c) == 33
+      std.optional.Absent => false
     }
-    gunbc.hosting_supply.HostingRefused { cause: _ } => none
+    gunbc.hosting_supply.HostingRefused { cause: _ } => false
   }
 }
 
-test fn a_site_on_outside_air_alone_states_when_it_pauses() -> Bool {
-  match pause_at(cooling: product.equipment_site.OutsideAirOnly) { std.optional.Present { value: c } => c == 33 std.optional.Absent => false }
-    && match pause_at(cooling: product.equipment_site.OutsideAirWithTrim) { std.optional.Present { value: _ } => false std.optional.Absent => true }
+test fn a_load_past_one_bay_builds_the_next() -> Bool {
+  std.measure.watt_count(w: gunbc.equipment_site_cost.server_power_available()) == 17454
+    && gunbc.hosting_supply.owned_bays(peak: std.measure.watt(count: 5818)) == 1
+    && gunbc.hosting_supply.owned_bays(peak: std.measure.watt(count: 5819)) == 2
 }
