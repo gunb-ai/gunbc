@@ -64,12 +64,14 @@ data h8dg6_fan_control: BoardFanControl = BoardFanControl {
 
 data mt_collins_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.ampere.mt_collins_1u_product_brief.specifications.collins_physical_layout.subject,
-  route: product.fan_policy_standing.ConvergeRouteUnbound {
+  route: product.fan_policy_standing.ConvergeRouteBound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.megarac_fan_policy", "megarac_fan_policy_standing") },
-    read_obligation: "bind extdeps.bmc.megarac_fan_policy megarac_fan_mode_surface to a wet write/readback fold that POSTs set_fan_speed (fan_pwm_all) and set_manager_status and reads both back",
+    write_operation: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_boot_gate", "megarac_fans_written"),
+    transport: std.decl_ref.decl_ref("gunbc.machine_intake.megarac_session", "megarac_in_session"),
+    readback: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_megarac_reader", "megarac_fan_observation_read"),
   },
   without_control: [
-    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the operator hears this board drive its fans to full speed at a start and the readings on file are later ones at 20 %: read get_fan_info from the power-on until the host runs" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the operator hears this board drive its fans to full speed at a start; the route now writes the fleet's duty before the start and no start has run under it: read get_fan_info from the power-on until the host runs" } },
     product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether the empty second socket or an empty memory slot raises the fans: read get_fan_info and get_manager_status with the host on" } },
     product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "fan_pwm of the remaining fans after one fan is unplugged" } },
     product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "what the cooling manager writes when a sensor it follows gives no reading" } },
@@ -83,7 +85,7 @@ data mt_jade_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.ocp.mt_jade.platform.jade_physical_layout.subject,
   route: product.fan_policy_standing.ConvergeRouteUnbound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("gunbc.machine_intake.mtjade1_access_observation", "mtjade1_firmware_family_standing") },
-    read_obligation: "this unit's management controller is a MegaRAC of another build than the Mt. Collins one: read whether it answers extdeps.bmc.megarac megarac_op_fan_get_manager_status and megarac_op_fan_get_fan_info, then bind the write and the readback; until then its fans stay at full speed whenever the host is on, which gunbc.machine_intake.mtjade1_fan_standing records",
+    read_obligation: "this unit's management controller is a MegaRAC of another build than the Mt. Collins one: read whether it answers extdeps.bmc.megarac megarac_op_fan_get_manager_status and megarac_op_fan_get_fan_info, then bind the write and the readback; until then the repository does not start this machine, because its fans stay at full speed whenever the host is on, which gunbc.machine_intake.mtjade1_fan_standing records",
   },
   without_control: [
     product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },

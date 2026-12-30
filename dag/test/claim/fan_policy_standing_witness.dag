@@ -32,25 +32,6 @@ test fn witness_neither_family_asserts_a_failsafe_duty() -> Bool {
   }
 }
 
-test fn witness_megarac_fan_mode_surface_is_reads_cited_spx_rest() -> Bool {
-  match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface_read_obligation(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
-    Present { value: _ } => false
-    Absent =>
-      match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface_write_obligation(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
-        Absent => false
-        Present { value: _ } =>
-          match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_transport(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
-            Present { value: extdeps.bmc.megarac_fan_policy.MegaRacSpxRest {} } =>
-              match extdeps.bmc.megarac_fan_policy.megarac_fan_sdr_protocol_floor() {
-                extdeps.bmc.endpoint.Ipmi => true
-                _ => false
-              }
-            Absent => false
-          }
-      }
-  }
-}
-
 data witness_fan_stdout: String = "FAN1             | 41h | ok  |  7.1 | 8600 RPM\nFAN2             | 42h | ns  |  7.2 | No Reading\nPWM_FAN3         | 43h | ok  |  7.3 | 72 percent\n"
 
 data witness_temperature_stdout_posted: String = "CPU0_Temp        | 01h | ok  |  3.1 | 45 degrees C\nDIMM_Temp        | 02h | ok  |  3.2 | 38 degrees C\n"

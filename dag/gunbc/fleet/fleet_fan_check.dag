@@ -16,6 +16,13 @@ fn board_fan_coverage() -> std.types.List<BoardFanCoverage> {
       board: gunbc.fleet.fleet_fan_converge_routes.h11ssl_fan_control.board,
       derives: fn(host) { match gunbc.fleet.supermicro_h11_fan_actuation.host_fan_hold(host: host) { std.optional.Present { value: _ } => true  std.optional.Absent => false } },
     },
+    BoardFanCoverage {
+      board: gunbc.fleet.fleet_fan_converge_routes.mt_collins_fan_control.board,
+      derives: fn(_) { match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_write_plan(control: product.fleet_fan_policy.fleet_fan_policy.control) {
+        gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanWritesReady { manager_body: _, pwm_body: _ } => true
+        gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanPwmRefused { duty: _ } => false
+      } },
+    },
   ]
 }
 
