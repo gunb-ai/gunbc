@@ -19,12 +19,12 @@ fn unit_text(d: gunbc.serving.serving_deployment.ServingDeployment, of: std.type
   }
 }
 
-fn with(d: gunbc.serving.serving_deployment.ServingDeployment, machine: gunbc.serving.serving_deployment.ServingMachine, card: std.nat.Nat, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.serving_deployment.ServingDeployment {
+fn placed(d: gunbc.serving.serving_deployment.ServingDeployment, machine: gunbc.serving.serving_deployment.ServingMachine, card: std.nat.Nat, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.serving_deployment.ServingDeployment {
   gunbc.serving.serving_deployment.ServingDeployment { machine: machine, card: card, boards: boards, setup: setup, port: 18080 + card, install: d.install, keeps: d.keeps, retiring: d.retiring, traffic: d.traffic }
 }
 
 fn at_setup(d: gunbc.serving.serving_deployment.ServingDeployment, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.serving_deployment.ServingDeployment {
-  with(d: d, machine: d.machine, card: d.card, boards: d.boards, setup: setup)
+  placed(d: d, machine: d.machine, card: d.card, boards: d.boards, setup: setup)
 }
 
 fn changed(s: gunbc.serving.compute_benchmark_coverage.ServingSetup, watts: std.nat.Nat, kv_cache: String) -> gunbc.serving.compute_benchmark_coverage.ServingSetup {
@@ -50,17 +50,17 @@ fn renamed(m: gunbc.serving.serving_deployment.ServingMachine, to: String) -> gu
 }
 
 test fn a_renamed_machine_moves_its_rows_and_keeps_its_units_and_old_names() -> Bool {
-  let fox = with(d: zero, machine: renamed(m: zero.machine, to: "fox"), card: 0, boards: zero.boards, setup: zero.setup)
+  let fox = placed(d: zero, machine: renamed(m: zero.machine, to: "fox"), card: 0, boards: zero.boards, setup: zero.setup)
   let of = replacing(old: zero, new: fox)
   let before = rows_named(rows: rows_of(of: roster), name: "srv4-0")
-  let after = filter(rows_of(of: map(of, d => if d == one { with(d: one, machine: fox.machine, card: 1, boards: one.boards, setup: one.setup) } else { d })), u => starts_with(s: u.name, prefix: "fox-"))
+  let after = filter(rows_of(of: map(of, d => if d == one { placed(d: one, machine: fox.machine, card: 1, boards: one.boards, setup: one.setup) } else { d })), u => starts_with(s: u.name, prefix: "fox-"))
   count(before) == 1 && count(after) == 2
     && all(rows_named(rows: after, name: "fox-0"), u => any(u.retiring_names, n => n == "srv4-0") && all(before, b => all(b.retiring_names, n => any(u.retiring_names, m => m == n)) && u.capacity == b.capacity && u.turn == b.turn))
     && gunbc.serving.serving_deployment.installed_unit(d: fox) == gunbc.serving.serving_deployment.installed_unit(d: zero)
 }
 
 test fn a_third_machine_with_the_same_cards_needs_only_its_own_row() -> Bool {
-  let third = with(d: gunbc.serving.serving_deployment.card_74c35a_0, card: 0, boards: gunbc.serving.serving_deployment.card_74c35a_0.boards, setup: gunbc.serving.compute_benchmark_coverage.srv3_ada,
+  let third = placed(d: gunbc.serving.serving_deployment.card_74c35a_0, card: 0, boards: gunbc.serving.serving_deployment.card_74c35a_0.boards, setup: gunbc.serving.compute_benchmark_coverage.srv3_ada,
     machine: gunbc.serving.serving_deployment.ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_srv2, installed_as: "srv2"))
   let of = concat(roster, [third])
   let plan = gunbc.serving.serving_layout.card_plan(d: third, roster: of)
@@ -81,7 +81,7 @@ test fn two_models_on_identical_cards_of_one_machine_do_not_mix() -> Bool {
 }
 
 test fn two_kinds_of_card_on_one_machine_get_their_own_figures() -> Bool {
-  let t10 = with(d: one, machine: one.machine, card: 1, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_19], setup: gunbc.serving.compute_benchmark_coverage.dan_t10)
+  let t10 = placed(d: one, machine: one.machine, card: 1, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_19], setup: gunbc.serving.compute_benchmark_coverage.dan_t10)
   let of = replacing(old: one, new: t10)
   gunbc.serving.serving_layout.card_plan(d: zero, roster: of).class.board == gunbc.serving.serving_layout.rtx_2000_ada_board
     && gunbc.serving.serving_layout.card_plan(d: t10, roster: of).class.board == gunbc.serving.serving_layout.tesla_t10_board
@@ -107,7 +107,7 @@ test fn one_card_with_another_memory_format_changes_only_its_own_output() -> Boo
 }
 
 test fn a_replaced_card_keeps_its_name_and_moves_to_the_new_board() -> Bool {
-  let swapped = with(d: zero, machine: zero.machine, card: 0, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_17], setup: zero.setup)
+  let swapped = placed(d: zero, machine: zero.machine, card: 0, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_17], setup: zero.setup)
   let cards = gunbc.serving.serving_layout.card_rows_of(d: swapped, class: test.claim.serving.card_fixtures.srv4.class)
   gunbc.serving.serving_deployment.deployment_name(d: swapped) == "srv4-0" && gunbc.serving.serving_deployment.installed_unit(d: swapped) == gunbc.serving.serving_deployment.installed_unit(d: zero)
     && map(cards, c => c.board) == [gunbc.fleet.fleet_asset_identity.gpu_board_17]
