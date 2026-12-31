@@ -563,6 +563,18 @@ test fn every_acquisition_that_reads_the_capture_binds_it_to_this_attempt() -> B
       gunbc.machine_intake.sol_capture.SolAcquireRefuse { reason: _ } => true  _ => false })
 }
 
+test fn the_acquisition_refusal_names_the_subject_label() -> Bool {
+  (match gunbc.machine_intake.sol_capture.sol_acquire_plan(subject: synthetic_sol_capture_subject, verdict: std.upsert_decision.Converged, pid_path: "", capture_path: "/run/synthetic-sol.out") {
+    gunbc.machine_intake.sol_capture.SolAcquireRefuse { reason: r } => r == "synthetic probe: SOL pid path unset; cannot observe a collector we hold"
+    _ => false })
+    && (match gunbc.machine_intake.sol_capture.sol_acquire_plan(subject: synthetic_sol_capture_subject, verdict: std.upsert_decision.Converged, pid_path: "/run/synthetic-sol.pid", capture_path: "") {
+      gunbc.machine_intake.sol_capture.SolAcquireRefuse { reason: r } => r == "synthetic probe: SOL capture path unset; cannot bind a capture to this attempt"
+      _ => false })
+    && (match gunbc.machine_intake.sol_capture.sol_acquire_plan(subject: synthetic_sol_capture_subject, verdict: Conflict, pid_path: "/run/synthetic-sol.pid", capture_path: "/run/synthetic-sol.out") {
+      gunbc.machine_intake.sol_capture.SolAcquireRefuse { reason: r } => r == "synthetic probe: refusing live foreign SOL; not deactivating a session we do not hold"
+      _ => false })
+}
+
 fn kv_text(e: extdeps.languages.yaml.types.YamlKeyValue) -> String {
   match e.value {
     extdeps.languages.yaml.types.YamlString { value: v } => v
