@@ -1,17 +1,21 @@
 module test.claim.roadmap.piece_use_wet_witness
 
 
-fn tree(dir: String) -> String {
+type Trees { without: String, with_it: String }
+
+fn trees(dir: String) -> Trees {
   let begun = test.claim.roadmap.piece_test_edits_wet_witness.git(dir: dir, args: ["init", "--quiet"])
   let kept = fn(path, text) { test.claim.roadmap.piece_test_edits_wet_witness.kept(dir: dir, path: path, text: text) }
-  if begun != "" { begun } else { test.claim.roadmap.piece_test_edits_wet_witness.checked_out(dir: dir, name: "main", files: [
-    kept("src/v1/05_emit.dag", "module v1.compiler.emit\nfn fresh() -> Int \{ 1 \}\nfn island() -> Int \{ 2 \}\n"),
-    kept("dag/cli/dispatch.dag", "module cli.dispatch\nfn dispatch() -> Int \{\n  v1.compiler.emit.fresh()\n\}\n  test fn asks() -> Bool \{\n    v1.compiler.emit.island() == 2\n  \}\n"),
-  ]) }
+  let caller = kept("dag/cli/dispatch.dag", "module cli.dispatch\nfn dispatch() -> Int \{\n  v1.compiler.emit.fresh()\n\}\n  test fn asks() -> Bool \{\n    v1.compiler.emit.island() == 2\n  \}\n")
+  Trees {
+    without: test.claim.roadmap.piece_test_edits_wet_witness.checked_out(dir: dir, name: "without", files: [caller, kept("src/v1/05_emit.dag", "module v1.compiler.emit\ndata example: String = \"\nfn island() -> Int \{ 2 \}\n\"\n")]),
+    with_it: concat(begun, test.claim.roadmap.piece_test_edits_wet_witness.checked_out(dir: dir, name: "with", files: [caller, kept("src/v1/05_emit.dag", "module v1.compiler.emit\nfn fresh() -> Int \{ 1 \}\nfn island() -> Int \{ 2 \}\n")])),
+  }
 }
 
 fn found(dir: String) -> std.types.List<String> {
-  match gunbc.roadmap.piece_use.read(dir: dir, commit: tree(dir: dir), change: "+++ b/src/v1/05_emit.dag\n+fn fresh() -> Int \{ 1 \}\n+fn island() -> Int \{ 2 \}\n", paths: gunbc.roadmap.piece_control.repository_paths) {
+  let made = trees(dir: dir)
+  match gunbc.roadmap.piece_use.read(dir: dir, main: made.with_it, with_work: made.with_it, without_work: made.without, paths: gunbc.roadmap.piece_control.repository_paths) {
     gunbc.roadmap.piece_use.UsesUnread { reason } => [reason]
     gunbc.roadmap.piece_use.UsesRead { declarations } => map(declarations, d => join(concat([gunbc.roadmap.piece_use.full_name(d: d.declared)], d.mentions), " <- "))
   }

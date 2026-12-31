@@ -1,47 +1,87 @@
 module test.claim.roadmap.piece_use_witness
 
 
-data change: String = join([
-  "diff --git a/dag/a/b.dag b/dag/a/b.dag",
-  "--- a/dag/a/b.dag",
-  "+++ b/dag/a/b.dag",
-  "@@ -1,2 +1,6 @@ fn before() -> Int {",
-  "-fn kept(x: Int) -> Int { x }",
-  "+fn kept(x: Int, y: Int) -> Int { x }",
-  "+fn used(x: Int) -> Int { helper(x: x) }",
-  "+fn helper(x: Int) -> Int { x }",
-  "+fn island(x: Int) -> Int { shore(x: x) }",
-  "+fn shore(x: Int) -> Int { x }",
-  "+type Shape { side: Int }",
-  "diff --git a/dag/test/x.dag b/dag/test/x.dag",
-  "--- /dev/null",
-  "+++ b/dag/test/x.dag",
-  "+fn helper_of_a_test() -> Int { 1 }",
+data before: String = join([
+  "dag/a/b.dag:1:module a.b",
+  "dag/a/b.dag:2:fn kept(x: Int) -> Int \{ x \}",
+], "\n")
+
+data after: String = join([
+  "dag/a/b.dag:1:module a.b",
+  "dag/a/b.dag:2:fn kept(x: Int, y: Int) -> Int \{ x \}",
+  "dag/a/b.dag:3:fn used(x: Int) -> Int \{ helper(x: x) \}",
+  "dag/a/b.dag:4:fn helper(x: Int) -> Int \{ x \}",
+  "dag/a/b.dag:5:fn island(x: Int) -> Int \{ shore(x: x) \}",
+  "dag/a/b.dag:6:fn shore(x: Int) -> Int \{ x \}",
+  "dag/a/b.dag:7:type Shape \{ side: Int \}",
+  "dag/a/b.dag:8:test fn asks() -> Bool \{",
+  "dag/a/b.dag:9:  Shape \{ side: 1 \} == Shape \{ side: 1 \}",
+  "dag/a/b.dag:10:\}",
 ], "\n")
 
 data found: String = join([
+  "dag/a/b.dag:1:module a.b",
+  "dag/a/b.dag:2:fn kept(x: Int, y: Int) -> Int \{ x \}",
+  "dag/a/b.dag:3:fn used(x: Int) -> Int \{ helper(x: x) \}",
+  "dag/a/b.dag:4:fn helper(x: Int) -> Int \{ x \}",
+  "dag/a/b.dag:5:fn island(x: Int) -> Int \{ shore(x: x) \}",
+  "dag/a/b.dag:6:fn shore(x: Int) -> Int \{ x \}",
+  "dag/a/b.dag:7:type Shape \{ side: Int \}",
+  "dag/a/b.dag:8:test fn asks() -> Bool \{",
+  "dag/a/b.dag:9:  Shape \{ side: 1 \} == Shape \{ side: 1 \}",
+  "dag/a/b.dag:10:\}",
   "dag/c/d.dag:1:module c.d",
+  "dag/c/d.dag:2:",
   "dag/c/d.dag:3:fn runs() -> Int \{",
   "dag/c/d.dag:4:  a.b.used(x: 1)",
   "dag/c/d.dag:5:  a.b.used_up(x: 1)",
-  "dag/e/f.dag:1:fn other() -> Int \{",
-  "dag/e/f.dag:2:  island(x: 2)",
-  "dag/a/b.dag:2:fn used(x: Int) -> Int \{ helper(x: x) \}",
-  "dag/a/b.dag:3:fn helper(x: Int) -> Int \{ x \}",
-  "dag/a/b.dag:4:fn island(x: Int) -> Int \{ shore(x: x) \}",
-  "dag/a/b.dag:5:fn shore(x: Int) -> Int \{ x \}",
-  "dag/a/b.dag:6:type Shape \{ side: Int \}",
-  "dag/a/b.dag:7:test fn asks() -> Bool \{",
-  "dag/a/b.dag:8:  Shape \{ side: 1 \} == Shape \{ side: 1 \}",
-  "dag/c/d.dag:1:module c.d",
-  "dag/c/d.dag:3:fn runs() -> Int \{",
+  "dag/c/d.dag:6:\}",
   "dag/c/d.dag:7:  test fn asks() -> Bool \{ a.b.island(x: 1) == 1 \} fn next() -> Int \{ 1 \}",
+  "dag/e/f.dag:1:module e.f",
+  "dag/e/f.dag:2:fn other() -> Int \{ island(x: 2) \}",
 ], "\n")
 
-fn added() -> std.types.List<gunbc.roadmap.piece_use.Declared> { gunbc.roadmap.piece_use.added_by(change: change, tests: ["dag/test"]) }
+data texts_before: String = join([
+  "dag/a/b.dag:1:module a.b",
+  "dag/a/b.dag:2:data example: String = \"",
+  "dag/a/b.dag:3:fn hidden() -> Int \{ 1 \}",
+  "dag/a/b.dag:4:\"",
+  "dag/a/b.dag:5:fn kept() -> Int \{ 2 \}",
+], "\n")
+
+data texts_after: String = join([
+  "dag/a/b.dag:1:module a . b",
+  "dag/a/b.dag:2:data example: String = \"",
+  "dag/a/b.dag:3:\"",
+  "dag/a/b.dag:4:fn kept() -> Int \{ 3 \} fn  second() -> Int \{ 2 \}",
+  "dag/a/b.dag:5:fn hidden() -> Int \{ 1 \}",
+  "dag/a/b.dag:6:pub type Side = Int",
+  "dag/a/b.dag:7:data size : Int = 1",
+  "dag/a/b.dag:8:alias Old = New",
+  "dag/a/b.dag:9:service door.Bell \{",
+  "dag/a/b.dag:10:\}",
+  "dag/a/b.dag:11:resource Slot \{",
+  "dag/a/b.dag:12:\}",
+  "dag/a/b.dag:13:pattern pair(a: Int) -> Int \{",
+  "dag/a/b.dag:14:\}",
+  "dag/a/b.dag:15:interface Door(a: Int) -> Int \{",
+  "dag/a/b.dag:16:\}",
+  "dag/a/b.dag:17:fn",
+  "dag/a/b.dag:18:late() -> Int \{ 1 \}",
+  "dag/a/b.dag:19:  fn inner() -> Int \{ 1 \}",
+  "dag/a/b.dag:20:test fn asks() -> Bool \{ true \}",
+  "dag/a/b.dag:21:import a.c",
+  "dag/a/b.dag:22:  let data = match type \{ Present \{ value: v \} => v \}",
+  "dag/a/b.dag:23:  \"a data row, fn shown() and \\\"type Quoted\\\"\"",
+  "dag/a/b.dag:24:  \"a text",
+  "dag/a/b.dag:25:  fn quoted() -> Int \{ 1 \}",
+  "dag/a/b.dag:26:  \" fn closing() -> Int \{ 1 \}",
+], "\n")
+
+fn added() -> std.types.List<gunbc.roadmap.piece_use.Declared> { gunbc.roadmap.piece_use.added_between(before: before, after: after) }
 
 fn mentions(found: String, targets: std.types.List<gunbc.roadmap.piece_use.Declared>) -> std.types.List<gunbc.roadmap.piece_use.Mention> {
-  gunbc.roadmap.piece_use.mentions_in(found: found, targets: targets, reach: [gunbc.roadmap.piece_use.Reach { file: "dag/a/b.dag", files: ["dag/c/d.dag", "dag/c/e.dag"] }, gunbc.roadmap.piece_use.Reach { file: "dag/c/d.dag", files: ["dag/g/h.dag"] }])
+  gunbc.roadmap.piece_use.scan(found: found, targets: targets, reach: [gunbc.roadmap.piece_use.Reach { file: "dag/a/b.dag", files: ["dag/c/d.dag", "dag/c/e.dag"] }, gunbc.roadmap.piece_use.Reach { file: "dag/c/d.dag", files: ["dag/g/h.dag"] }]).mentions
 }
 
 fn told(found: String, unnamed: std.types.List<String>) -> std.types.List<String> {
@@ -49,31 +89,33 @@ fn told(found: String, unnamed: std.types.List<String>) -> std.types.List<String
   map(added(), d => join(concat([d.name], gunbc.roadmap.piece_use.listed(d: d, mentions: counting, unnamed: unnamed).mentions), " <- "))
 }
 
-test fn only_what_the_change_adds_is_asked_about() -> Bool {
+test fn only_what_the_work_adds_is_asked_about() -> Bool {
   map(added(), d => gunbc.roadmap.piece_use.full_name(d: d)) == ["a.b.used", "a.b.helper", "a.b.island", "a.b.shore", "a.b.Shape"]
 }
 
-test fn every_kind_of_declaration_is_asked_about_however_it_is_spaced() -> Bool {
-  let lines = ["fn  fresh() -> Int { 1 }", "pub type Side = Int", "data size : Int = 1", "alias Old = New", "service door.Bell {", "resource Slot {", "pattern pair(a: Int) -> Int {", "fn", "test fn asks() -> Bool { true }", "  fn inner() -> Int \{ 1 \}", "import a.c", "\}", "fn first() -> Int \{ 1 \} fn second() -> Int \{ 2 \}", "interface Door(a: Int) -> Int \{", "  let data = match type \{ Present \{ value: v \} => v \}", "  \"a data row, fn shown() and \\\"type Quoted\\\"\""]
-  map(gunbc.roadmap.piece_use.added_by(change: join(concat(["+++ b/dag/a/b.dag"], map(lines, l => concat("+", l))), "\n"), tests: ["dag/test"]), d => d.name) == ["fresh", "Side", "size", "Old", "door.Bell", "Slot", "pair", "fn", "inner", "first", "second", "Door"]
+test fn every_kind_of_declaration_is_asked_about_however_it_is_written() -> Bool {
+  map(gunbc.roadmap.piece_use.added_between(before: texts_before, after: texts_after), d => gunbc.roadmap.piece_use.full_name(d: d))
+    == ["a.b.second", "a.b.hidden", "a.b.Side", "a.b.size", "a.b.Old", "a.b.door.Bell", "a.b.Slot", "a.b.pair", "a.b.Door", "a.b.late", "a.b.inner", "a.b.closing"]
 }
 
 test fn a_name_in_a_test_an_unrelated_file_or_only_unused_new_code_is_no_mention() -> Bool {
-  told(found: found, unnamed: []) == ["used <- dag/c/d.dag:4 in c.d.runs: a.b.used(x: 1)", "helper <- dag/a/b.dag:2 in a.b.used: fn used(x: Int) -> Int \{ helper(x: x) \}", "island", "shore", "Shape"]
+  told(found: found, unnamed: []) == ["used <- dag/c/d.dag:4 in c.d.runs: a.b.used(x: 1)", "helper <- dag/a/b.dag:3 in a.b.used: fn used(x: Int) -> Int \{ helper(x: x) \}", "island", "shore", "Shape"]
 }
 
 test fn a_line_is_shown_as_it_stands_and_not_called_a_use() -> Bool {
-  let entry = "\ndag/c/e.dag:6:data rows: Rows = [\ndag/c/e.dag:8:  function: \"island\","
+  let entry = "\ndag/c/e.dag:1:module c.e\ndag/c/e.dag:6:data rows: Rows = [\ndag/c/e.dag:8:  function: \"island\",\ndag/c/e.dag:9:  \"an example\ndag/c/e.dag:10:  a.b.island(x: 1)\ndag/c/e.dag:11:  \","
   let shown = told(found: concat(found, entry), unnamed: ["c.e.rows"])
-  any(shown, s => s == "island <- dag/c/e.dag:8 in c.e.rows (which nothing else names): function: \"island\",") && any(shown, s => starts_with(s: s, prefix: "shore <- dag/a/b.dag:4 in a.b.island: "))
+  any(shown, s => s == "island <- dag/c/e.dag:8 in c.e.rows (which nothing else names): function: \"island\", <- dag/c/e.dag:10 in c.e.rows (which nothing else names), inside a text that began on an earlier line: a.b.island(x: 1)"
+    || s == "island <- dag/c/e.dag:10 in c.e.rows (which nothing else names), inside a text that began on an earlier line: a.b.island(x: 1) <- dag/c/e.dag:8 in c.e.rows (which nothing else names): function: \"island\",")
 }
 
 test fn a_user_that_nothing_names_is_known_as_such() -> Bool {
   let older = gunbc.roadmap.piece_use.users(added: added(), mentions: gunbc.roadmap.piece_use.mentions_that_count(added: added(), mentions: mentions(found: found, targets: added())))
   let itself = "dag/c/d.dag:1:module c.d\ndag/c/d.dag:3:fn runs() -> Int \{"
-  let left = fn(further) { gunbc.roadmap.piece_use.unnamed(users: older, further: mentions(found: further, targets: older)) }
+  let left = fn(further) { gunbc.roadmap.piece_use.unnamed(users: older, further: mentions(found: join([itself, further], "\n"), targets: older)) }
   map(older, d => gunbc.roadmap.piece_use.full_name(d: d)) == ["c.d.runs"]
-    && [left(itself), left(concat(itself, "\ndag/g/h.dag:1:fn starts() -> Int \{\ndag/g/h.dag:2:  c.d.runs()"))] == [["c.d.runs"], []]
+    && [left(""), left("dag/g/h.dag:1:module g.h import c.d \{\ndag/g/h.dag:2:  runs\ndag/g/h.dag:3:\}"), left("dag/g/h.dag:1:module g.h test fn asks() -> Bool \{\ndag/g/h.dag:2:  c.d.runs() == 1"), left("dag/g/h.dag:1:module g.h fn starts() -> Int \{\ndag/g/h.dag:2:  c.d.runs()")]
+      == [["c.d.runs"], ["c.d.runs"], ["c.d.runs"], []]
 }
 
 test fn a_search_that_reports_an_error_is_no_answer() -> Bool {
