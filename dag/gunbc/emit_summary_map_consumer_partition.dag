@@ -86,13 +86,6 @@ data emit_summary_map_consumers: std.types.List<SummaryMapConsumer> = [
     lookup_expression_count: 1,
   },
   {
-    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "anonymous_record_lit_surface_name"),
-    keys_on: "the authored name of the literal's resolved type node, as a membership test",
-    ask: NodeHeldAtAsk { holder_expression: "rt -- resolved_type(n: n), guarded by rt.ident_span != none on the same line" },
-    use: SpellingEscapesToCaller { escapes_as: "the bare name, returned as the struct head the emitter will render", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_record_lit") },
-    lookup_expression_count: 1,
-  },
-  {
     site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "record_lit_variant_payload_struct_surfaces"),
     keys_on: "variant_summary_key of the enum and variant spellings",
     ask: CompositeOfTwoSpellings { parts: "enum_name and variant_name", second_part_source: "enum_name comes from variant_to_enum, itself keyed on the bare variant spelling" },
@@ -153,13 +146,6 @@ data emit_summary_map_consumers: std.types.List<SummaryMapConsumer> = [
     keys_on: "authored_name_at of the struct node, guarded by its ident_span",
     ask: NodeHeldAtAsk { holder_expression: "struct_node -- the resolved type node of the enclosing literal" },
     use: ReKeyedIntoSameMap { second_key_source: "map_get(summary.field_type_map, field_name), whose value is then passed to variant_belongs_to_enum as enum_name", second_lookup_decides: "which enum a nested variant literal is corrected to -- a THIRD hop keyed on the spelling the second returned" },
-    lookup_expression_count: 1,
-  },
-  {
-    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "struct_candidates_by_field_names"),
-    keys_on: "nothing -- it scans every summary matching on field-name sets",
-    ask: NoKeyWholeMapScan { what_is_scanned: "map_values(type_summaries), filtered by field-name signature" },
-    use: SpellingEscapesToCaller { escapes_as: "summary.name, returned as the canonical struct head for an anonymous literal", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "find_struct_name_by_fields") },
     lookup_expression_count: 1,
   },
   {
