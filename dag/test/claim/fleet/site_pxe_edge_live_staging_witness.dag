@@ -441,7 +441,7 @@ fn staging_find_reply(s: SitePxeEdgeLiveStagingScenario, words: std.types.List<S
   let probed: String = staging_word_at(words: words, wanted: 1)
   let property_probe: Bool = any(xs: words, predicate: w => w == "-user")
   let image: String = staging_image_path() as String
-  let dirs: String = staging_record_dir()
+  let dirs: String = join([staging_root as String, "/", staging_record_dir()], "")
   let stands: Bool = if probed == image { s.destination_present } else if probed == dirs { s.dirs_present } else { true }
   if stands {
     if property_probe { staging_replied(code: 0, out: join([probed, "\n"], ""), err: "") } else { staging_replied(code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], "")) }
