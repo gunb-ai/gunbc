@@ -6,15 +6,15 @@ module test.claim.long.roadmap_page_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn authority_page_html() -> HtmlEmitResult {
+fn authority_page_html() -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page_for_doc(doc: gunbc.roadmap.roadmap_authority.roadmap_authority(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
-fn authority_subtree_page_html() -> HtmlEmitResult {
+fn authority_subtree_page_html() -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: test.claim.roadmap.roadmap_authority_subtree_fixture.fx_authority_subtree_roadmap_page(ids: test.claim.roadmap.roadmap_authority_subtree_fixture.fx_multi_parent_ids()))
 }
 
-fn empty_doc_html() -> HtmlEmitResult {
+fn empty_doc_html() -> extdeps.languages.html.HtmlEmitResult {
   let empty = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [] }
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page(doc: empty, merged: [], accepted: [], withheld: [], receipt_mismatched: []))
 }
@@ -78,7 +78,7 @@ test fn witness_finish_line_variants_render_from_fixture() -> Bool {
   }
 }
 
-fn depth_chain_html(fuel: Int) -> HtmlEmitResult {
+fn depth_chain_html(fuel: Int) -> extdeps.languages.html.HtmlEmitResult {
   let parent = test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_716835YJMPRW9JAC4H1Z", id: "p", content: "parent-node")
   let child = test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_DY971T4PDGRTPY6WDHDR", id: "c", content: "child-node-title")
   let edge = gunbc.roadmap.roadmap_model.RoadmapEdge { child: child.node, parent: parent.node }
@@ -86,7 +86,7 @@ fn depth_chain_html(fuel: Int) -> HtmlEmitResult {
     launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_doc(nodes: [parent, child], edges: [edge]), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
 }
 
-fn bold_title_html() -> HtmlEmitResult {
+fn bold_title_html() -> extdeps.languages.html.HtmlEmitResult {
   let rn = test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_4JKJ1ZMAYSR30YJW8T8B", id: "bold1", content: "**bold** item")
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.nodes_ul(items: [rn], nodes: [rn], edges: [], merged: [], fuel: 0,
     launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
@@ -120,7 +120,7 @@ fn dispatch_doc_standing() -> gunbc.roadmap.roadmap_launch_admission.LaunchHostS
   test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)
 }
 
-fn dispatch_doc_html_for(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> HtmlEmitResult {
+fn dispatch_doc_html_for(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> extdeps.languages.html.HtmlEmitResult {
   let sec = gunbc.roadmap.roadmap_document.RoadmapSection { title: "Belt", elements: [ gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: []))
@@ -128,17 +128,17 @@ fn dispatch_doc_html_for(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> HtmlEmi
 
 fn supplied_stylesheet() -> gunbc.site.document.SiteStyles { gunbc.site.document.site_styles(rules: []) }
 
-fn dispatch_doc_html_supplied(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> HtmlEmitResult {
+fn dispatch_doc_html_supplied(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> extdeps.languages.html.HtmlEmitResult {
   dispatch_doc_html_supplied_with_merged(rn: rn, merged: [])
 }
 
-fn dispatch_doc_html_supplied_with_merged(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> HtmlEmitResult {
+fn dispatch_doc_html_supplied_with_merged(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> extdeps.languages.html.HtmlEmitResult {
   let sec = gunbc.roadmap.roadmap_document.RoadmapSection { title: "Belt", elements: [ gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page_launch_with_stylesheet(doc: doc, merged: merged, launch: dispatch_doc_standing(), stylesheet: supplied_stylesheet(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
-fn dispatch_doc_html_for_with_merged(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> HtmlEmitResult {
+fn dispatch_doc_html_for_with_merged(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> extdeps.languages.html.HtmlEmitResult {
   let sec = gunbc.roadmap.roadmap_document.RoadmapSection { title: "Belt", elements: [ gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page_launch(doc: doc, merged: merged, launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: []))
@@ -272,7 +272,7 @@ test fn witness_supporting_facts_live_in_disclosure_not_head() -> Bool {
   }
 }
 
-fn blocked_dispatch_workspace_html() -> HtmlEmitResult {
+fn blocked_dispatch_workspace_html() -> extdeps.languages.html.HtmlEmitResult {
   let policy_blocker = test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_ENDCMSJ7A7XTXK91KKZD", id: "disp-policy-blocker",
     content: "policy prerequisite")
   let model_blocker = test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_2R3ZJWEHE8BDYVGJ82Z9", id: "disp-model-blocker",
@@ -314,7 +314,7 @@ test fn witness_upcoming_node_preserves_multi_parent_dependencies() -> Bool {
   }
 }
 
-fn row_html(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> HtmlEmitResult {
+fn row_html(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.nodes_ul(items: [rn], nodes: [rn], edges: [], merged: [], fuel: 0,
     launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
 }
@@ -399,7 +399,7 @@ test fn witness_ticket_brief_budget_holds_and_reds() -> Bool {
     && all(ticket_brief_planted(), v => v.node == "brief-overrun-fixture" && v.words == 101)
 }
 
-fn fx_rules_page_html() -> HtmlEmitResult {
+fn fx_rules_page_html() -> extdeps.languages.html.HtmlEmitResult {
   let sec = gunbc.roadmap.roadmap_document.RoadmapSection { title: "Belt", elements: [ gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [ready_dispatch_node()], edges: []) ] }
   let doc = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), stylesheet: gunbc.site.document.site_styles(rules: gunbc.roadmap.roadmap_style.roadmap_rules()), accepted: [], withheld: [], receipt_mismatched: []))
@@ -502,7 +502,7 @@ fn parity_specimen_activity() -> gunbc.roadmap.roadmap_presentation.ActivityView
     segments: parity_specimen_segments(),
     remaining: 4,
     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
     current_activity: "Worked for 6m 34s")
 }
 
@@ -519,7 +519,7 @@ fn parity_specimen_view(activity: gunbc.roadmap.roadmap_presentation.ActivityVie
       admission: gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: "parity-specimen", cause: gunbc.roadmap.roadmap_spawn_mode.Operator, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady) }),
     supporting_facts: [],
     disclosure: gunbc.roadmap.roadmap_presentation.NoDisclosure,
-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
     worker_alive: false,
     assignment: none,
     standing: none,
@@ -529,7 +529,7 @@ fn parity_specimen_view(activity: gunbc.roadmap.roadmap_presentation.ActivityVie
   }
 }
 
-fn parity_row_html(activity: gunbc.roadmap.roadmap_presentation.ActivityView) -> HtmlEmitResult {
+fn parity_row_html(activity: gunbc.roadmap.roadmap_presentation.ActivityView) -> extdeps.languages.html.HtmlEmitResult {
   let view = parity_specimen_view(activity: activity)
   extdeps.languages.html.try_serialize_html_source(node: std.markup.Element {
     tag: "li",
@@ -708,7 +708,7 @@ test fn witness_parity_refused_arm_labels_and_discloses() -> Bool {
     ],
     remaining: 6,
     process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
-    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+    throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
     current_activity: "")
   match parity_row_html(activity: refused) {
     extdeps.languages.html.EmitRejected { reason: _ } => false
@@ -736,7 +736,7 @@ test fn witness_stale_attempt_row_renders_dimmed() -> Bool {
       admission: gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: "parity-stale", cause: gunbc.roadmap.roadmap_spawn_mode.Operator, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady) }),
     supporting_facts: [],
     disclosure: gunbc.roadmap.roadmap_presentation.NoDisclosure,
-    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
     worker_alive: false,
     assignment: none,
     standing: none,
@@ -892,7 +892,7 @@ fn fx_page_project_doc() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
   }
 }
 
-fn fx_page_project_html() -> HtmlEmitResult {
+fn fx_page_project_html() -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_daily_workspace_page_launch_with_stylesheet(doc: fx_page_project_doc(), merged: [], launch: dispatch_doc_standing(), stylesheet: gunbc.site.document.site_styles(rules: [])))
 }
 
@@ -949,7 +949,7 @@ fn fx_page_chain_doc() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
   }
 }
 
-fn fx_page_chain_html() -> HtmlEmitResult {
+fn fx_page_chain_html() -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_daily_workspace_page_launch_with_stylesheet(doc: fx_page_chain_doc(), merged: [], launch: dispatch_doc_standing(), stylesheet: gunbc.site.document.site_styles(rules: [])))
 }
 
@@ -1042,7 +1042,7 @@ fn hero_row_view(node_id: String, activity: gunbc.roadmap.roadmap_presentation.A
   }
 }
 
-fn hero_row_html(view: gunbc.roadmap.roadmap_presentation.WorkRowView) -> HtmlEmitResult {
+fn hero_row_html(view: gunbc.roadmap.roadmap_presentation.WorkRowView) -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: std.markup.Element {
     tag: "li",
     attributes: gunbc.roadmap.roadmap_page.node_li_attributes(view: view),
@@ -1131,7 +1131,7 @@ fn hero_refused_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
       ],
       remaining: 6,
       process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
-      throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+      throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
       current_activity: ""),
     alive: false)
 }
@@ -1145,7 +1145,7 @@ fn hero_failed_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
       ],
       remaining: 6,
       process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "codex" },
-      throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+      throughput: gunbc.harness.harness_throughput.ThroughputUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
       current_activity: ""),
     alive: false)
 }
@@ -1263,7 +1263,7 @@ fn issue_detail_fixture_hierarchy() -> gunbc.roadmap.roadmap_hierarchy_view.Issu
 }
 
 fn fixture_human_ref() -> gunbc.principal_projection.PrincipalRef {
-  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-viewer" as NonEmptyStr }
+  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "sub-viewer" as std.types.NonEmptyStr }
 }
 
 fn fixture_human_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
@@ -1275,7 +1275,7 @@ fn fixture_fabric_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal 
 }
 
 fn fixture_teammate_legacy() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
-  gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: "teammate@gunb.ai" as NonEmptyStr, authentication_unestablished: true }
+  gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: "teammate@gunb.ai" as std.types.NonEmptyStr, authentication_unestablished: true }
 }
 
 fn fx_issue_detail_body(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>) -> std.markup.Fragment {
@@ -1292,7 +1292,7 @@ fn fx_issue_detail_body(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hi
   }
 }
 
-fn issue_detail_fixture_html() -> HtmlEmitResult {
+fn issue_detail_fixture_html() -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: fx_issue_detail_body(
     view: issue_detail_fixture_view(),
     hierarchy: issue_detail_fixture_hierarchy(),
@@ -1375,19 +1375,19 @@ test fn witness_issue_tab_switch_contracts() -> Bool {
     && string_contains(s: css, pattern: ".issue-detail[data-tab=\"work\"] .panel-comments, .issue-detail[data-tab=\"work\"] .panel-dependencies, .issue-detail[data-tab=\"work\"] .panel-history { display: none }")
 }
 
-fn fx_summary_only_page_html(stale: Bool) -> HtmlEmitResult {
+fn fx_summary_only_page_html(stale: Bool) -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.workspace_markup(ws: gunbc.roadmap.roadmap_page.daily_workspace_view_of_for_accepted(
     doc: fx_page_project_doc(),
     merged: [],
     accepted_ids: [],
     withheld: [], receipt_mismatched: [],
-    attempts: [ test.claim.roadmap.roadmap_belt_actuate_witness.completed_attempt_progress(node_id: "page-task-one") ],
+    attempts: [ test.claim.roadmap.roadmap_belt_actuate_witness.completed_attempt_progress(node_id: "rnfx_PAGEHIERPROJ0000000002") ],
     attempts_refused: none,
     standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [
-      gunbc.roadmap.roadmap_event_log.NodeStandingRow { identity: "rnfx_PAGEHIERPROJ0000000002" as gunbc.planning.piece.MintedIdentity, assignment: gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection { holder: Present { value: fixture_human_principal() }, return_to: none }, standing: gunbc.roadmap.roadmap_event_log.NodeInProgress { by: fixture_human_principal(), last_note: "working" as NonEmptyStr } },
+      gunbc.roadmap.roadmap_event_log.NodeStandingRow { identity: "rnfx_PAGEHIERPROJ0000000002" as gunbc.planning.piece.MintedIdentity, assignment: gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection { holder: Present { value: fixture_human_principal() }, return_to: none }, standing: gunbc.roadmap.roadmap_event_log.NodeInProgress { by: fixture_human_principal(), last_note: "working" as std.types.NonEmptyStr } },
     ] },
     launch: dispatch_doc_standing(),
-    stale_nodes: if stale { ["page-task-one"] } else { [] },
+    stale_nodes: if stale { ["rnfx_PAGEHIERPROJ0000000002"] } else { [] },
     profiles: [],
     include_all: true), edges: gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: fx_page_project_doc())))
 }
@@ -1570,7 +1570,7 @@ fn fx_long_title_doc(long: String) -> gunbc.roadmap.roadmap_document.RoadmapDocu
   }
 }
 
-fn fx_long_title_page_html(long: String) -> HtmlEmitResult {
+fn fx_long_title_page_html(long: String) -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.workspace_markup(ws: gunbc.roadmap.roadmap_page.daily_workspace_view_of_for_accepted(
     doc: fx_long_title_doc(long: long),
     merged: [],
@@ -1818,8 +1818,8 @@ fn fx_event_envelope_chained(id: String, parent: String, at: String, kind: gunbc
 test fn witness_issue_history_tab_renders_event_history_newest_first() -> Bool {
   let events = [
     fx_event_envelope(id: "evt-one", at: "2026-09-24T01:00:00Z", kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fixture_human_principal(), return_to: fixture_human_principal() , grain: Pathless }),
-    fx_event_envelope_chained(id: "evt-two", parent: "evt-three", at: "2026-09-24T03:00:00Z", kind: gunbc.roadmap.roadmap_event_log.Progress { note: "kv receipts joined" as NonEmptyStr }),
-    fx_event_envelope_chained(id: "evt-three", parent: "evt-one", at: "2026-09-24T02:00:00Z", kind: gunbc.roadmap.roadmap_event_log.Progress { note: "ranks realized" as NonEmptyStr }),
+    fx_event_envelope_chained(id: "evt-two", parent: "evt-three", at: "2026-09-24T03:00:00Z", kind: gunbc.roadmap.roadmap_event_log.Progress { note: "kv receipts joined" as std.types.NonEmptyStr }),
+    fx_event_envelope_chained(id: "evt-three", parent: "evt-one", at: "2026-09-24T02:00:00Z", kind: gunbc.roadmap.roadmap_event_log.Progress { note: "ranks realized" as std.types.NonEmptyStr }),
   ]
   match extdeps.languages.html.try_serialize_html_source(node: fx_issue_detail_body(
     view: issue_detail_fixture_view(),
@@ -1853,11 +1853,11 @@ test fn witness_issue_history_tab_renders_event_history_newest_first() -> Bool {
 }
 
 fn fx_comment_stream_events() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
-  let c1 = fx_event_envelope(id: "cmt-1", at: "2026-09-24T01:00:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: "k1" as NonEmptyStr, body: "first **words**" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none })
-  let e1 = fx_event_envelope_chained(id: "cmt-1e", parent: "cmt-1", at: "2026-09-24T01:30:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentEdited { comment: "k1" as NonEmptyStr, body: "first **words** (edited)" as NonEmptyStr })
-  let c2 = fx_event_envelope_chained(id: "cmt-2", parent: "cmt-1e", at: "2026-09-24T02:00:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: "k2" as NonEmptyStr, body: "a reply" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: Present { value: "k1" as NonEmptyStr } })
-  let c3 = fx_event_envelope_chained(id: "cmt-3", parent: "cmt-2", at: "2026-09-24T03:00:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: "k3" as NonEmptyStr, body: "gone" as NonEmptyStr, visibility: "public" as NonEmptyStr, parent_comment: none })
-  let d3 = fx_event_envelope_chained(id: "cmt-3d", parent: "cmt-3", at: "2026-09-24T03:30:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentDeleted { comment: "k3" as NonEmptyStr })
+  let c1 = fx_event_envelope(id: "cmt-1", at: "2026-09-24T01:00:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: "k1" as std.types.NonEmptyStr, body: "first **words**" as std.types.NonEmptyStr, visibility: "public" as std.types.NonEmptyStr, parent_comment: none })
+  let e1 = fx_event_envelope_chained(id: "cmt-1e", parent: "cmt-1", at: "2026-09-24T01:30:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentEdited { comment: "k1" as std.types.NonEmptyStr, body: "first **words** (edited)" as std.types.NonEmptyStr })
+  let c2 = fx_event_envelope_chained(id: "cmt-2", parent: "cmt-1e", at: "2026-09-24T02:00:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: "k2" as std.types.NonEmptyStr, body: "a reply" as std.types.NonEmptyStr, visibility: "public" as std.types.NonEmptyStr, parent_comment: Present { value: "k1" as std.types.NonEmptyStr } })
+  let c3 = fx_event_envelope_chained(id: "cmt-3", parent: "cmt-2", at: "2026-09-24T03:00:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: "k3" as std.types.NonEmptyStr, body: "gone" as std.types.NonEmptyStr, visibility: "public" as std.types.NonEmptyStr, parent_comment: none })
+  let d3 = fx_event_envelope_chained(id: "cmt-3d", parent: "cmt-3", at: "2026-09-24T03:30:00Z", kind: gunbc.roadmap.roadmap_event_log.CommentDeleted { comment: "k3" as std.types.NonEmptyStr })
   [c1, e1, c2, c3, d3]
 }
 
@@ -1990,7 +1990,7 @@ fn fx_handoff_events() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvel
       identity: "rnfx_idspec" as gunbc.planning.piece.MintedIdentity,
       author: fixture_fabric_principal(),
       parent: Present { value: "ho-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
-      kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: "ho-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "gunb-ai/gunbc#12210" as NonEmptyStr, head: "52c56a8" as NonEmptyStr } },
+      kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: "ho-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "gunb-ai/gunbc#12210" as std.types.NonEmptyStr, head: "52c56a8" as std.types.NonEmptyStr } },
       recorded_at: "2026-09-25T11:00:00Z",
     },
   }
@@ -2028,7 +2028,7 @@ test fn witness_issue_failed_verification_result_renders_without_a_merge_handoff
       identity: "rnfx_idspec" as gunbc.planning.piece.MintedIdentity,
       author: fixture_fabric_principal(),
       parent: Present { value: "rr-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
-      kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: "rr-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as NonEmptyStr, cause: "verdict validation-failed" as NonEmptyStr } },
+      kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: "rr-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "verdict validation-failed" as std.types.NonEmptyStr } },
       recorded_at: "2026-09-25T11:00:00Z",
     },
   }
@@ -2128,7 +2128,7 @@ fn issue_detail_fixture_view_with_brief(lifecycle: gunbc.roadmap.roadmap_present
   }
 }
 
-fn brief_fixture_html(lifecycle: gunbc.roadmap.roadmap_presentation.WorkLifecycle, control_label: String = "red control") -> HtmlEmitResult {
+fn brief_fixture_html(lifecycle: gunbc.roadmap.roadmap_presentation.WorkLifecycle, control_label: String = "red control") -> extdeps.languages.html.HtmlEmitResult {
   extdeps.languages.html.try_serialize_html_source(node: fx_issue_detail_body(
     view: issue_detail_fixture_view_with_brief(lifecycle: lifecycle, control_label: control_label),
     hierarchy: issue_detail_fixture_hierarchy(),
@@ -2236,7 +2236,7 @@ fn fixture_human_profile() -> gunbc.auth.profile_projection.PrincipalProfile {
     principal: fixture_human_ref(),
     name: Present { value: "Fixture Viewer" },
     email: Present { value: "viewer@gunb.ai" as std.types.Email },
-    picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "lh3.googleusercontent.com/a/fixture-picture" as NonEmptyStr } },
+    picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "lh3.googleusercontent.com/a/fixture-picture" as std.types.NonEmptyStr } },
     updated_at: "2026-09-28T00:00:00Z",
     source: gunbc.auth.profile_projection.ProfileSourceGoogleOidcLogin,
   }
@@ -2254,7 +2254,7 @@ fn fixture_nameless_profile() -> gunbc.auth.profile_projection.PrincipalProfile 
 }
 
 fn fixture_stranger_ref() -> gunbc.principal_projection.PrincipalRef {
-  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-stranger" as NonEmptyStr }
+  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "sub-stranger" as std.types.NonEmptyStr }
 }
 
 fn fixture_assignee_chip_html(holder: gunbc.roadmap.roadmap_event_log.EventPrincipal, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>) -> String {
@@ -2324,7 +2324,7 @@ test fn witness_issue_detail_rail_and_comments_render_the_profile_identity() -> 
       identity: "rnfx_idspec" as gunbc.planning.piece.MintedIdentity,
       author: fixture_fabric_principal(),
       parent: Present { value: "prof-ho-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
-      kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as NonEmptyStr, claim: "prof-ho-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "gunb-ai/gunbc#12210" as NonEmptyStr, head: "52c56a8" as NonEmptyStr } },
+      kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: "prof-ho-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "gunb-ai/gunbc#12210" as std.types.NonEmptyStr, head: "52c56a8" as std.types.NonEmptyStr } },
       recorded_at: "2026-09-25T11:00:00Z",
     },
   }
@@ -2351,13 +2351,13 @@ test fn witness_issue_detail_rail_and_comments_render_the_profile_identity() -> 
 
 fn picker_session_fixture() -> gunbc.auth.session.AuthenticatedSession {
   gunbc.auth.session.AuthenticatedSession {
-    session_id: "picker-fixture" as NonEmptyStr,
+    session_id: "picker-fixture" as std.types.NonEmptyStr,
     principal: fixture_human_ref(),
     authenticated_at: "2026-09-28T00:00:00Z",
     expires_at: "2026-09-29T00:00:00Z",
     auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
     client: gunbc.auth.session.SessionClientTrackerWeb,
-    csrf: gunbc.auth.session.CsrfToken { token: "picker-fixture-csrf" as NonEmptyStr },
+    csrf: gunbc.auth.session.CsrfToken { token: "picker-fixture-csrf" as std.types.NonEmptyStr },
     profile: gunbc.auth.session.SessionProfile { picture: none, name: none, email: none },
   }
 }
