@@ -25,19 +25,19 @@ fn checked_out(dir: String, name: String, files: std.types.List<Kept>) -> String
 fn edits(dir: String) -> gunbc.roadmap.piece_judgement.TestEdits {
   let begun = git(dir: dir, args: ["init", "--quiet"])
   let hidden = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/.gitattributes"), content: "other.json -diff\n")
-  let test = kept(dir: dir, path: "dag/test/claim/a_witness.dag", text: "module test.claim.a_witness\ntest fn one() -> Bool \{ read(\"dag/test/fixture/cases/row.json\") \}\n")
-  let before = checked_out(dir: dir, name: "before", files: [test, kept(dir: dir, path: "dag/test/fixture/cases", text: "limit 1\n")])
-  let after = checked_out(dir: dir, name: "after", files: [test, kept(dir: dir, path: "dag/test/fixture/cases/row.json", text: "limit 2\n"), kept(dir: dir, path: "dag/test/fixture/cases/other.json", text: "unrelated\n")])
+  let test = kept(dir: dir, path: "dag/test/claim/a_witness.dag", text: "module test.claim.a_witness\ntest fn one() -> Bool \{ read(\"dag/test/fixture/cases/row.json\") read(\"dag/test/fixture/café\") \}\n")
+  let before = checked_out(dir: dir, name: "before", files: [test, kept(dir: dir, path: "dag/test/fixture/cases", text: "limit 1\n"), kept(dir: dir, path: "dag/test/fixture/café", text: "size 1\n")])
+  let after = checked_out(dir: dir, name: "after", files: [test, kept(dir: dir, path: "dag/test/fixture/cases/row.json", text: "limit 2\n"), kept(dir: dir, path: "dag/test/fixture/café", text: "size 2\n"), kept(dir: dir, path: "dag/test/fixture/cases/other.json", text: "unrelated\n")])
   if begun == "" && hidden.success {
     gunbc.roadmap.piece_judgement.test_edits(moved: [gunbc.roadmap.piece_judge.Moved { check: "seed test.claim.a_witness::one", tests: ["seed test.claim.a_witness::one"] }],
       current: concat(dir, "/after"), kept: concat(dir, "/before"), base: before, main: after)
   } else { gunbc.roadmap.piece_judgement.EditsUnread { why: begun } }
 }
 
-fn shows_the_two_files(edits: gunbc.roadmap.piece_judgement.TestEdits) -> Bool {
+fn shows_the_three_files(edits: gunbc.roadmap.piece_judgement.TestEdits) -> Bool {
   match edits {
     gunbc.roadmap.piece_judgement.EditsRead { edits: read } => match read.first() {
-      Present { value: shown } => count(split(s: shown.text, delimiter: "diff --git ")) == 3 && contains(shown.text, "-limit 1") && contains(shown.text, "+limit 2")
+      Present { value: shown } => count(split(s: shown.text, delimiter: "diff --git ")) == 4 && contains(shown.text, "+size 2") && contains(shown.text, "-limit 1") && contains(shown.text, "+limit 2")
       Absent => false
     }
     _ => false
@@ -45,7 +45,7 @@ fn shows_the_two_files(edits: gunbc.roadmap.piece_judgement.TestEdits) -> Bool {
 }
 
 test fn a_file_that_became_a_folder_is_compared_without_the_folders_other_files() -> Bool {
-  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_test_edits_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { shows_the_two_files(edits: edits(dir: scratch.path as String)) }) {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_test_edits_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { shows_the_three_files(edits: edits(dir: scratch.path as String)) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
   }

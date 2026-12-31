@@ -56,8 +56,7 @@ fn unread(error: String) -> FileText {
 
 fn exact_path(file: String) -> String {
   let plain = fold(["[", "*", "?"], init: file, f: (acc, mark) => replace(s: acc, from: mark, to: join(["[", mark, "]"], "")))
-  let last = substring(s: plain, start: string_length(s: plain) - 1, end: string_length(s: plain))
-  concat(":(top,glob)", if last == "]" { plain } else { join([substring(s: plain, start: 0, end: string_length(s: plain) - 1), "[", last, "]"], "") })
+  join([":(top,glob)[", substring(s: plain, start: 0, end: 1), "]", substring(s: plain, start: 1, end: string_length(s: plain))], "")
 }
 
 fn shows_every_line(diff: String) -> Bool { !any(split(s: diff, delimiter: "\n"), l => starts_with(s: l, prefix: "Binary files ")) }
