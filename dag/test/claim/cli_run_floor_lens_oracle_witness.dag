@@ -1,11 +1,19 @@
 module test.claim.cli_run_floor_lens_oracle_witness
 
-
-
+fn floor_lens_binds(d: std.disposition.Disposition, name: String) -> Bool {
+  match d {
+    std.disposition.Scaffold { dissolves_to: std.disposition.SingleAuthority, bind: site } =>
+      (site.module_path as String) == "v1_compiler.cli_run" && (site.decl_name as String) == name
+    _ => false
+  }
+}
 
 test fn floor_lens_hand_rust_production_arms_are_declared_scaffolds() -> Bool {
-  !v2.lens.disposition_redundancy.disposition_is_terminal(d: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_read_refusal_hand_rust_scaffold) &&
-    !v2.lens.disposition_redundancy.disposition_is_terminal(d: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_observation_hand_rust_scaffold)
+  let read_arm = gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_read_refusal_hand_rust_scaffold
+  let observation_arm = gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_observation_hand_rust_scaffold
+  floor_lens_binds(d: read_arm, name: "dependency_resolution_facts_accounted")
+    && floor_lens_binds(d: observation_arm, name: "import_resolution_facts_with_observation")
+    && !floor_lens_binds(d: read_arm, name: "import_resolution_facts_with_observation")
 }
 
 test fn floor_lens_scaffold_shape_reader_discriminates() -> Bool {
@@ -14,22 +22,11 @@ test fn floor_lens_scaffold_shape_reader_discriminates() -> Bool {
 }
 
 test fn floor_lens_hand_rust_trigger_names_sites_and_ticket() -> Bool {
-  string_contains(
-    s: std.dissolution.dissolution_description(condition: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_hand_rust_dissolve_trigger),
-    pattern: "refuse_on_module_graph_read_refusals"
-  ) &&
-    string_contains(
-      s: std.dissolution.dissolution_description(condition: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_hand_rust_dissolve_trigger),
-      pattern: "import_resolution_facts_with_observation"
-    ) &&
-    string_contains(
-      s: std.dissolution.dissolution_description(condition: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_hand_rust_dissolve_trigger),
-      pattern: "5-dissolve-patches"
-    ) &&
-    string_contains(
-      s: std.dissolution.dissolution_description(condition: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_hand_rust_dissolve_trigger),
-      pattern: "cli-run-reconcile-defork"
-    )
+  let trigger = std.dissolution.dissolution_description(condition: gunbc.cli_run_floor_lens_oracle_scaffold.cli_run_floor_lens_hand_rust_dissolve_trigger)
+  string_contains(s: trigger, pattern: "dependency_resolution_facts_accounted")
+    && string_contains(s: trigger, pattern: "import_resolution_facts_with_observation")
+    && string_contains(s: trigger, pattern: "5-dissolve-patches")
+    && string_contains(s: trigger, pattern: "cli-run-reconcile-defork")
 }
 
 test fn floor_lens_oracle_executing_receipt_named() -> Bool {
