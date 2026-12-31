@@ -113,8 +113,7 @@ fn labelled(targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> std.ty
 }
 
 fn answered(run: gunbc.compute.remote_build_client.RemoteTestRounds, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile>) -> gunbc.roadmap.piece_judge.Answer {
-  let causes = concat(gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: run), gunbc.compute.remote_build_client.remote_test_refused_unrun_causes(run: run))
-  if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: run) { gunbc.roadmap.piece_judge.Unsent { why: join(causes, "; ") } }
+  if !gunbc.compute.remote_build_client.remote_test_sent(run: run) { gunbc.roadmap.piece_judge.Unsent { why: join(gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: run), "; ") } }
   else { gunbc.roadmap.piece_judge.Sent { modules: run.modules, unfound: unfound, marked: marked } }
 }
 
