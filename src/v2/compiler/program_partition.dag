@@ -216,7 +216,7 @@ fn partition_carrier_identity_snoc(acc: std.types.List<v2.std.node.Symbol>, node
 
 fn partition_carrier_identities_in_semantic(semantic: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   std.algebra.fold_list(
-    xs: v2.std.type_binder.node_inferred_subtree_nodes(root: semantic),
+    xs: v2.compiler.infer.infer_owed_facts_subtree_nodes(root: semantic),
     empty: std.algebra.Empty,
     cons: fn(acc, node) {
       partition_carrier_identity_snoc(acc: acc, node: node)
@@ -402,7 +402,7 @@ fn facts_closure_fold(partition: ProgramPartition) -> v2.std.diagnostic.Outcome<
           facts: v2.compiler.checked_program.checked_program_facts(program: partition.ambient),
           segment_root: partition.root,
           boundary: partition.boundary,
-          nodes: v2.std.type_binder.node_inferred_subtree_nodes(root: partition.root)
+          nodes: v2.compiler.infer.infer_owed_facts_subtree_nodes(root: partition.root)
         ),
         f: fn(entries) {
           v2.std.diagnostic.outcome_accepted(value: v2.compiler.infer.facts_partial_function_of_index(index: entries))

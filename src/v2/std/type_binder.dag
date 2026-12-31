@@ -240,16 +240,6 @@ fn where_predicate_set_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) ->
   }
 }
 
-fn node_inferred_subtree_nodes(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
-  fold(root.children, init: [root], f: fn(acc, e) {
-    if (e.label == v2.std.node.arrow_signature_order_label) || v2.std.node.arrow_named_edge_is_metadata(e: e) || declaration_binder_edge(parent: root, edge: e) || v2.std.node.match_arm_pattern_edge(parent: root, edge: e) || v2.std.node.bind_key_edge(parent: root, edge: e) || where_predicate_set_edge(parent: root, edge: e) || v2.std.list_introduction.list_introduction_head_edge(parent: root, edge: e) || (v2.std.node.resolved_reference_body_kind(target: root) != v2.std.node.NotMarkedReference) {
-      acc
-    } else {
-      concat(acc, node_inferred_subtree_nodes(root: e.target))
-    }
-  })
-}
-
 fn type_decl_wrapper_target(wrapper: v2.std.node.Node, pick: fn(v2.std.node.Edge) -> Bool) -> v2.std.node.Node {
   fold(wrapper.children, init: wrapper, f: fn(acc, e) {
     if pick(e) { e.target } else { acc }

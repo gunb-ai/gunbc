@@ -1193,3 +1193,69 @@ test fn gap_diagnostic_keeps_a_minted_occurrence_as_anchor() -> Bool {
     id: 4109
   )
 }
+
+
+type CpaFoldInferred {
+  root: v2.std.node.Node
+  facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
+}
+
+fn cpa_fold_inferred() -> std.optional.Optional<v2.test.claim.checked_program_admission.CpaFoldInferred> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_of_int) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
+      std.optional.optional_present(
+        value: v2.test.claim.checked_program_admission.CpaFoldInferred { root: obligated.root, facts: obligated.facts }
+      )
+  }
+}
+
+fn cpa_owed_list_has(owed: std.types.List<v2.std.node.Node>, node: v2.std.node.Node) -> Bool {
+  match owed {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: entry, tail: rest } =>
+      v2.std.node.content_hash(n: entry) == v2.std.node.content_hash(n: node)
+        || v2.test.claim.checked_program_admission.cpa_owed_list_has(owed: rest, node: node)
+  }
+}
+
+fn cpa_fold_edge_in_owed_list(loop: v2.std.node.Node, role: v2.std.node.LoopEdgeRole, owed: std.types.List<v2.std.node.Node>) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_loop_edge_with_role(loop: loop, role: role) {
+    std.optional.Absent => false
+    std.optional.Present { value: edge } =>
+      v2.test.claim.checked_program_admission.cpa_owed_list_has(owed: owed, node: edge.target)
+  }
+}
+
+fn cpa_owed_facts_present(facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, loop: v2.std.node.Node, owed: std.types.List<v2.std.node.Node>) -> Bool {
+  match v2.compiler.program_partition.facts_closure_entries_fold(
+    facts: facts,
+    segment_root: loop,
+    boundary: v2.std.program_segment.partition_boundary_ambient_context(),
+    nodes: owed
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+  }
+}
+
+test fn partition_never_demands_facts_for_a_fold_binder_or_measure() -> Bool {
+  match v2.test.claim.checked_program_admission.cpa_fold_inferred() {
+    std.optional.Absent => false
+    std.optional.Present { value: inferred } =>
+      match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_bind(root: inferred.root) {
+        std.optional.Absent => false
+        std.optional.Present { value: bind } =>
+          match v2.std.node.bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot) {
+            std.optional.Absent => false
+            std.optional.Present { value: loop } =>
+              let owed = v2.compiler.infer.infer_owed_facts_subtree_nodes(root: loop)
+              !v2.test.claim.checked_program_admission.cpa_fold_edge_in_owed_list(loop: loop, role: v2.std.node.LoopCarrierBinder, owed: owed)
+                && !v2.test.claim.checked_program_admission.cpa_fold_edge_in_owed_list(loop: loop, role: v2.std.node.LoopBoundMeasure, owed: owed)
+                && v2.test.claim.checked_program_admission.cpa_fold_edge_in_owed_list(loop: loop, role: v2.std.node.LoopIteratedBody, owed: owed)
+                && v2.test.claim.checked_program_admission.cpa_fold_edge_in_owed_list(loop: loop, role: v2.std.node.LoopDomainValue, owed: owed)
+                && v2.test.claim.checked_program_admission.cpa_owed_facts_present(facts: inferred.facts, loop: loop, owed: owed)
+          }
+      }
+  }
+}

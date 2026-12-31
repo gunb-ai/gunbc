@@ -7678,6 +7678,20 @@ fn infer_subtree_owes_facts_entries(parent: v2.std.node.Node, edge: v2.std.node.
   }
 }
 
+fn infer_owed_facts_subtree_walk(nodes: std.types.List<v2.std.node.Node>, node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  fold(node.children, init: std.algebra.list_push(xs: nodes, item: node), f: fn(acc, e) {
+    if v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: e) {
+      v2.compiler.infer.infer_owed_facts_subtree_walk(nodes: acc, node: e.target)
+    } else {
+      acc
+    }
+  })
+}
+
+fn infer_owed_facts_subtree_nodes(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  std.algebra.list_reverse(xs: v2.compiler.infer.infer_owed_facts_subtree_walk(nodes: std.algebra.Empty, node: root))
+}
+
 fn infer_gather_fold_step(
   acc: InferGatherFoldAcc,
   edge: v2.std.node.Edge,
