@@ -665,6 +665,12 @@ pub fn local_emit_compile_probe_root() -> Result<PrivateProbeRoot, String> {
     create_private_probe_root(&std::env::temp_dir())
 }
 
+/// A test owns exactly the directory it created, including during unwinding.
+#[cfg(test)]
+pub(crate) fn test_directory() -> PrivateProbeRoot {
+    local_emit_compile_probe_root().expect("private test directory")
+}
+
 /// THE V2-NATIVE LANE'S BASE FOLLOWS THE DECLARED EXECUTION ENVIRONMENT, SELECTED ONCE: the
 /// per-job runner temp in CI, the system temp locally. This is base SELECTION, not a failure arm;
 /// the root under either base is private to the run.
@@ -2882,19 +2888,17 @@ mod tests {
         );
         #[cfg(unix)]
         {
-            let root = std::env::temp_dir().join(format!("gunbc-json-join-{}", std::process::id()));
+            let root = test_directory();
             let real = root.join("real");
             std::fs::create_dir_all(&real).unwrap();
             std::fs::write(real.join("Cargo.toml"), "").unwrap();
             let link = root.join("link");
-            let _ = std::fs::remove_file(&link);
             std::os::unix::fs::symlink(&real, &link).unwrap();
             let record = format!(
                 r#"{{"reason":"compiler-message","manifest_path":"{}","message":{{"level":"warning","rendered":"warning: via symlink\n"}}}}"#,
                 real.join("Cargo.toml").display()
             );
             let reading = read_cargo_json(&format!("{record}\n"), "", &link);
-            let _ = std::fs::remove_dir_all(&root);
             assert_eq!(
                 reading.emitted_warning_headers.len(),
                 1,
@@ -2925,15 +2929,7 @@ mod tests {
     // the build directory's physical ancestors), so it must be a location that exists.
     #[test]
     fn the_native_product_key_names_exactly_the_flags_the_build_runs() {
-        let probe_root = std::env::temp_dir().join(format!(
-            "probe_flags_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&probe_root).expect("private probe root");
+        let probe_root = test_directory();
         let (_, invocation) = probe_cargo_command_bound(
             &probe_root,
             &probe_root.join("t"),
@@ -2953,7 +2949,6 @@ mod tests {
         assert!(axis.starts_with(&flags.join(" ")));
         assert!(axis.contains(&invocation.rustflags));
         assert!(axis.contains(WARNING_DENIAL_ENCODED_RUSTFLAGS));
-        let _ = std::fs::remove_dir_all(&probe_root);
     }
 
     // ROUND-3 CONTROL (review P2 scope): cargo reads every CARGO_* variable as a config
@@ -3066,25 +3061,9 @@ mod tests {
         );
     }
 
-    fn build_probe_scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-ehc-scratch-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).expect("create probe scratch");
-        dir
-    }
-
-    // ROUND-3 CONTROL (review P1-2, fail-closed): cargo normalizes CARGO_HOME lexically; a
-    // `..` component means the home cargo reads is not the path the digest would fold, so the
-    // key refuses with a typed cause instead of minting over that disagreement.
     #[test]
     fn a_cargo_home_with_parent_components_refuses_the_key() {
-        let probe_root = build_probe_scratch("p32-cargohome");
+        let probe_root = test_directory();
         let cause = probe_build_configuration_for_key_with(
             &probe_root,
             Some(Path::new("/base/missing/../home")),
@@ -3101,8 +3080,8 @@ mod tests {
     // with `"include" = ["profile.toml"]` was folded WITHOUT the included file's bytes - the
     // one silent-mint shape this lane must not survive. These controls plant a real tree and
     // demand that the folded digest MOVE when the included bytes move.
-    fn plant_cargo_config_scratch(name: &str, config: &str, files: &[(&str, &str)]) -> PathBuf {
-        let root = build_probe_scratch(name);
+    fn plant_cargo_config_scratch(config: &str, files: &[(&str, &str)]) -> PrivateProbeRoot {
+        let root = test_directory();
         let cargo_dir = root.join(".cargo");
         std::fs::create_dir_all(&cargo_dir).expect("create .cargo");
         std::fs::write(cargo_dir.join("config.toml"), config).expect("write config");
@@ -3120,7 +3099,6 @@ mod tests {
     #[test]
     fn a_quoted_key_array_include_changes_the_folded_digest() {
         let root = plant_cargo_config_scratch(
-            "r4i-quoted",
             "\"include\" = [\"prof.toml\"]",
             &[("prof.toml", "opt-level = 1")],
         );
@@ -3139,7 +3117,6 @@ mod tests {
     #[test]
     fn a_scalar_include_changes_the_folded_digest() {
         let root = plant_cargo_config_scratch(
-            "r4i-scalar",
             "include = \"prof.toml\"",
             &[("prof.toml", "[net]\nretry = 2")],
         );
@@ -3154,7 +3131,7 @@ mod tests {
 
     #[test]
     fn a_glob_include_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r4-glob", "include = [\"*.toml\"]", &[]);
+        let root = plant_cargo_config_scratch("include = [\"*.toml\"]", &[]);
         let cause = probe_build_configuration_for_key_with_roots(&root, None)
             .expect_err("a glob include must refuse");
         assert!(
@@ -3166,7 +3143,6 @@ mod tests {
     #[test]
     fn a_non_toml_include_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r4-ext",
             "include = [\"profiles.conf\"]",
             &[("profiles.conf", "opt-level = 3")],
         );
@@ -3180,7 +3156,7 @@ mod tests {
 
     #[test]
     fn a_local_source_override_refuses_the_key() {
-        for (at, (config, key)) in [
+        for (config, key) in [
             ("paths = [\"vendor/im\"]\n", "`paths`"),
             (
                 "[patch.crates-io]\nim = { path = \"vendor/im\" }\n",
@@ -3194,16 +3170,10 @@ mod tests {
                 "[source.local]\nlocal-registry = \"vendor\"\n",
                 "`source.local.local-registry`",
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let direct = plant_cargo_config_scratch(&format!("local-source-{at}"), config, &[]);
-            let included = plant_cargo_config_scratch(
-                &format!("local-source-{at}-included"),
-                "include = [\"b.toml\"]",
-                &[("b.toml", config)],
-            );
+        ] {
+            let direct = plant_cargo_config_scratch(config, &[]);
+            let included =
+                plant_cargo_config_scratch("include = [\"b.toml\"]", &[("b.toml", config)]);
             for root in [direct, included] {
                 let cause = probe_build_configuration_for_key_with_roots(&root, None)
                     .expect_err("a local source override must refuse");
@@ -3214,7 +3184,6 @@ mod tests {
             }
         }
         let root = plant_cargo_config_scratch(
-            "local-source-admitted",
             "[patch.crates-io]\nim = { git = \"https://example.com/im\" }\n",
             &[],
         );
@@ -3224,7 +3193,7 @@ mod tests {
 
     #[test]
     fn an_unparseable_cargo_config_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r4-parse", "this is not toml [[", &[]);
+        let root = plant_cargo_config_scratch("this is not toml [[", &[]);
         let cause = probe_build_configuration_for_key_with_roots(&root, None)
             .expect_err("cargo fails the build on an unparseable config; so must the key");
         assert!(
@@ -3235,7 +3204,7 @@ mod tests {
 
     #[test]
     fn a_missing_required_include_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r4-missing", "include = [\"gone.toml\"]", &[]);
+        let root = plant_cargo_config_scratch("include = [\"gone.toml\"]", &[]);
         let cause = probe_build_configuration_for_key_with_roots(&root, None)
             .expect_err("a required include that is absent must refuse");
         assert!(
@@ -3247,14 +3216,12 @@ mod tests {
     #[test]
     fn an_absent_optional_include_mints_and_a_chain_repeat_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r4-opt",
             "include = [{ path = \"gone.toml\", optional = true }]",
             &[],
         );
         probe_build_configuration_for_key_with_roots(&root, None)
             .expect("an absent optional include is what cargo skips; the key must mint");
         let cyc = plant_cargo_config_scratch(
-            "r4-cycle",
             "include = [\"b.toml\"]",
             &[("b.toml", "include = [\"config.toml\"]")],
         );
@@ -3274,7 +3241,6 @@ mod tests {
     #[test]
     fn a_chain_that_repeats_a_file_through_a_symlink_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r7-r1",
             "include = [\"a.toml\"]",
             &[
                 ("a.toml", "include = [\"b.toml\"]"),
@@ -3301,7 +3267,7 @@ mod tests {
     // cleanly and MINTED.
     #[test]
     fn a_relative_include_through_a_symlinked_config_refuses_the_key() {
-        let root = build_probe_scratch("r7-r2");
+        let root = test_directory();
         std::fs::create_dir_all(root.join(".cargo")).expect("cargo dir");
         std::fs::create_dir_all(root.join("dest")).expect("dest");
         std::fs::write(root.join("dest/real.toml"), "include = [\"rel.toml\"]").expect("real");
@@ -3322,7 +3288,7 @@ mod tests {
     // build. Pre-change both spellings were folded, so the malformed twin refused the key.
     #[test]
     fn an_extensionless_config_shadows_a_malformed_config_toml() {
-        let root = plant_cargo_config_scratch("r7-sel", "[[ malformed", &[]);
+        let root = plant_cargo_config_scratch("[[ malformed", &[]);
         std::fs::write(
             root.join(".cargo/config"),
             "[profile.release]\nopt-level = 3\n",
@@ -3330,7 +3296,7 @@ mod tests {
         .expect("config");
         let shadowed = probe_build_configuration_for_key_with_roots(&root, None)
             .expect("cargo reads only the extensionless config; the shadowed file is not an input");
-        let twin = plant_cargo_config_scratch("r7-sel-twin", "", &[]);
+        let twin = plant_cargo_config_scratch("", &[]);
         std::fs::write(
             twin.join(".cargo/config"),
             "[profile.release]\nopt-level = 3\n",
@@ -3354,7 +3320,6 @@ mod tests {
     #[test]
     fn a_sibling_include_reached_again_through_an_optional_include_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r8-sib",
             "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]",
             &[
                 ("a.toml", "[profile.release]\nopt-level = 0\n"),
@@ -3384,7 +3349,7 @@ mod tests {
     // cargo really reads. The TOML's digest is pinned: selection equals the toml-alone mint.
     #[test]
     fn a_dangling_extensionless_config_does_not_shadow_the_toml() {
-        let scratch = build_probe_scratch("r8-dangle");
+        let scratch = test_directory();
         let home = scratch.join("home");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::write(
@@ -3412,7 +3377,7 @@ mod tests {
     #[test]
     fn an_unreadable_config_directory_refuses_selection() {
         use std::os::unix::fs::PermissionsExt;
-        let scratch = build_probe_scratch("r8-eacces");
+        let scratch = test_directory();
         let home = scratch.join("home");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::write(home.join("config.toml"), "opt-level = 1").expect("config");
@@ -3435,7 +3400,7 @@ mod tests {
     // defining config's directory - while with the met home skipped there is ONE. Pre-change both scenarios folded two entries and minted one digest.
     #[test]
     fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
-        let scratch = build_probe_scratch("r9-home");
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
         let ancestor_cargo = scratch.join(".cargo");
@@ -3460,7 +3425,6 @@ mod tests {
             met, separate,
             "one target file and two target files must not share a folded digest"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (side-chat P1, the raw-string home comparison): cargo's `seen_dir`
@@ -3476,7 +3440,7 @@ mod tests {
     // kills that, and the pre-change fold (no skip at all) too.
     #[test]
     fn a_symlinked_home_of_a_met_ancestor_cargo_dir_mints_a_different_key() {
-        let scratch = build_probe_scratch("r10-hlink");
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
         let ancestor_cargo = scratch.join(".cargo");
@@ -3497,7 +3461,6 @@ mod tests {
             "a symlinked home is a second discovery for cargo (two accumulating target \
              files), so it must not share the skipped-home key"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (side-chat P1, the defining-root binding): two homes in DIFFERENT
@@ -3508,7 +3471,7 @@ mod tests {
     // that folded bare bytes at a fixed label could never tell the runs apart. It must.
     #[test]
     fn a_relative_paths_fold_under_distinct_homes_mint_different_keys() {
-        let scratch = build_probe_scratch("r10-bind");
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
         let home1 = scratch.join("home1/.cargo");
@@ -3534,7 +3497,6 @@ mod tests {
             "byte-identical relative `build.target` under distinct defining roots must not share a \
              digest"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (manager over-keying guard): the repo tracks a root `.cargo/config.toml`
@@ -3546,7 +3508,7 @@ mod tests {
     #[test]
     fn two_build_roots_under_distinct_parents_with_identical_non_relative_config_mint_the_same_key()
     {
-        let scratch = build_probe_scratch("r10-parity");
+        let scratch = test_directory();
         let mut roots = Vec::new();
         for name in ["worktree-a", "worktree-b"] {
             let root = scratch.join(name);
@@ -3566,7 +3528,6 @@ mod tests {
             a, b,
             "identical non-relative config under distinct parents must keep one digest"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-5 CONTROL (side-chat P1, precedence): cargo merges every DISCOVERED file at its own
@@ -3577,7 +3538,7 @@ mod tests {
     // mints one digest for both trees.
     #[test]
     fn a_symlinked_nearer_config_keeps_its_precedence_in_the_fold() {
-        let scratch = build_probe_scratch("r5-prec");
+        let scratch = test_directory();
         let home = scratch.join("home");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::write(
@@ -3612,8 +3573,8 @@ mod tests {
     // file's value against the NEARER root). Each home sits at scratch/<name>/cargo-home so its
     // bound definition root (the config's grandparent, cargo Definition::root) is
     // scratch/<name> - distinct per home, as a real $CARGO_HOME layout is.
-    fn two_homes_same_bytes(tag: &str, config: &str) -> (String, String) {
-        let scratch = build_probe_scratch(tag);
+    fn two_homes_same_bytes(config: &str) -> (String, String) {
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build root");
         let mut digests = Vec::new();
@@ -3629,12 +3590,8 @@ mod tests {
         (digests.remove(0), digests.remove(0))
     }
 
-    fn two_projects_shared_home(
-        tag: &str,
-        home_config: &str,
-        nearer_config: &str,
-    ) -> (String, String) {
-        let scratch = build_probe_scratch(tag);
+    fn two_projects_shared_home(home_config: &str, nearer_config: &str) -> (String, String) {
+        let scratch = test_directory();
         let home = scratch.join("shared-home").join("cargo-home");
         std::fs::create_dir_all(&home).expect("shared home");
         std::fs::write(home.join("config.toml"), home_config).expect("home config");
@@ -3682,10 +3639,8 @@ mod tests {
         // (cargo@083ac5135f96 src/cargo/util/context/schema.rs L492-L502), so byte-identical
         // configs under two roots are different effective inputs; the retired line-scan minted
         // them EQUAL (its view never saw `relative`, which sits in the rhs inline table).
-        let (a, b) = two_homes_same_bytes(
-            "r14-envrel",
-            "[env]\nASSET = { value = \"assets\", relative = true }\n",
-        );
+        let (a, b) =
+            two_homes_same_bytes("[env]\nASSET = { value = \"assets\", relative = true }\n");
         assert_ne!(
             a, b,
             "a relative-resolving inline-table key must bind its file's definition root"
@@ -3694,8 +3649,7 @@ mod tests {
 
     #[test]
     fn an_inline_env_value_only_config_mints_once() {
-        let (a, b) =
-            two_homes_same_bytes("r14-envplain", "[env]\nASSET = { value = \"assets\" }\n");
+        let (a, b) = two_homes_same_bytes("[env]\nASSET = { value = \"assets\" }\n");
         assert_eq!(
             a, b,
             "no semantic key at any depth and no relative declaration: parity holds"
@@ -3707,10 +3661,8 @@ mod tests {
         // Pinned rule (stated over-approximation): the NAME fires whatever the value, so this
         // separates - a cache miss, never a collision. Tightening to value-aware firing must
         // flip this control deliberately, in the open.
-        let (a, b) = two_homes_same_bytes(
-            "r14-envfalse",
-            "[env]\nASSET = { value = \"assets\", relative = false }\n",
-        );
+        let (a, b) =
+            two_homes_same_bytes("[env]\nASSET = { value = \"assets\", relative = false }\n");
         assert_ne!(
             a, b,
             "the pinned rule fires on the key name; see the note on CARGO_RELATIVE_SEMANTIC_KEYS"
@@ -3719,7 +3671,7 @@ mod tests {
 
     #[test]
     fn an_escaped_quoted_paths_key_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r14-escape", "\"pat\\u0068s\" = [\"x\"]\n", &[]);
+        let root = plant_cargo_config_scratch("\"pat\\u0068s\" = [\"x\"]\n", &[]);
         let cause = probe_build_configuration_for_key_with_roots(&root, None)
             .expect_err("a decoded key segment equal to `paths` must refuse");
         assert!(
@@ -3735,7 +3687,7 @@ mod tests {
         // The only semantic segment sits in an [[array-of-tables]] header. The retired scanner
         // happened to see these too (strip_prefix('[') + trim_start_matches('[') + split(']')),
         // so this PINS scanner-parity while covering the depth the scan read positionally.
-        let (a, b) = two_homes_same_bytes("r14-aot", "[[build.paths]]\nfoo = 1\n");
+        let (a, b) = two_homes_same_bytes("[[build.paths]]\nfoo = 1\n");
         assert_ne!(
             a, b,
             "depth is no refuge: the walk sees every decoded segment"
@@ -3752,7 +3704,6 @@ mod tests {
         // per-file-only binding (and the retired line-scan) bind only the shared home root and
         // collide.
         let (a, b) = two_projects_shared_home(
-            "r14-merge",
             "[env]\nASSET = { value = \"base\", relative = true }\n",
             "[env]\nASSET = { value = \"assets\" }\n",
         );
@@ -3765,7 +3716,6 @@ mod tests {
     #[test]
     fn an_env_merge_without_relative_keeps_two_projects_on_one_key() {
         let (a, b) = two_projects_shared_home(
-            "r14-mergeparity",
             "[env]\nASSET = { value = \"base\" }\n",
             "[env]\nASSET = { value = \"assets\" }\n",
         );
@@ -3780,7 +3730,7 @@ mod tests {
         // build.target names a custom JSON target FILE, resolved against the definition root
         // (cargo@083ac5135f96 schema.rs L275-L297); the retired ten-segment list had no
         // `target`, so it minted one digest for every root.
-        let (a, b) = two_homes_same_bytes("r14-targetjson", "[build]\ntarget = \"custom.json\"\n");
+        let (a, b) = two_homes_same_bytes("[build]\ntarget = \"custom.json\"\n");
         assert_ne!(
             a, b,
             "a custom JSON target path must bind its file's definition root"
@@ -3830,7 +3780,7 @@ mod tests {
             println!("NONUTF8_ROOT_CONTROL d2 {}", digests[1]);
             return;
         }
-        let scratch = build_probe_scratch("r15-testroot");
+        let scratch = test_directory();
         let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
         let build = anc.join("proj").join("build");
         std::fs::create_dir_all(&build).expect("build under bytes-named ancestor");
@@ -3892,7 +3842,7 @@ mod tests {
         // Display rendering can collide two different roots: `home-<invalid>-x` and the
         // replacement-character spelling it would render to are distinct effective inputs.
         use std::os::unix::ffi::OsStringExt;
-        let scratch = build_probe_scratch("r14-lossless");
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build root");
         let odd_parent = scratch.join(std::ffi::OsString::from_vec(b"home-\xf0\x9f-x".to_vec()));
@@ -3919,7 +3869,7 @@ mod tests {
     // which the old fallback skipped entirely.
     #[test]
     fn a_home_with_parent_component_from_home_refuses_the_key() {
-        let loc = build_probe_scratch("r4h-home");
+        let loc = test_directory();
         let cause = account_home_fallback(
             None,
             Some(std::ffi::OsStr::new("/base/missing/../home")),
@@ -3935,7 +3885,7 @@ mod tests {
 
     #[test]
     fn an_account_home_with_parent_component_refuses_the_key() {
-        let loc = build_probe_scratch("r4h-acct");
+        let loc = test_directory();
         let cause = account_home_fallback(
             None,
             None,
@@ -4156,14 +4106,8 @@ mod tests {
 
     /// One emitted module directory on disk, authored by the caller, so each test states the
     /// shape it means: the modules the workspace's top package declares, and the files written.
-    fn probe_tree(tag: &str, files: &[&str]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "emit_compile_{tag}_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("module dir");
+    fn probe_tree(files: &[&str]) -> PrivateProbeRoot {
+        let dir = test_directory();
         for file in files {
             std::fs::write(dir.join(format!("{file}.rs")), "// emitted\n").expect("member");
         }
@@ -4182,14 +4126,10 @@ mod tests {
     #[test]
     fn the_subject_is_the_entry_own_module_past_a_leading_shared_member() {
         let decl = declared(&["std_error_primitives", "v2_std_node", "v1_rt"]);
-        let dir = probe_tree(
-            "shared_first",
-            &["std_error_primitives", "v2_std_node", "v1_rt"],
-        );
+        let dir = probe_tree(&["std_error_primitives", "v2_std_node", "v1_rt"]);
         let subject = mutation_subject(&dir, &decl, "v2_std_node").expect("the entry's own module");
         assert_eq!(mutation_subject_rust_module(&subject), "v2_std_node");
         assert_eq!(mutation_subject_name(&subject), "EntryOwnModule");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// AND WHEN IT IS DECLARED FIRST, the other measured shape (2 of 8: `std_abi`, `std_logic`).
@@ -4198,10 +4138,9 @@ mod tests {
     #[test]
     fn the_subject_is_the_entry_own_module_when_it_is_declared_first() {
         let decl = declared(&["std_logic", "v1_rt"]);
-        let dir = probe_tree("entry_first", &["std_logic", "v1_rt"]);
+        let dir = probe_tree(&["std_logic", "v1_rt"]);
         let subject = mutation_subject(&dir, &decl, "std_logic").expect("the entry's own module");
         assert_eq!(mutation_subject_rust_module(&subject), "std_logic");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// THE ABSENT ENTRY MODULE REFUSES AND NAMES THE ENTRY -- IT DOES NOT FALL BACK.
@@ -4212,7 +4151,7 @@ mod tests {
     #[test]
     fn an_entry_module_missing_from_the_closure_refuses_rather_than_substituting() {
         let decl = declared(&["std_error_primitives", "v1_rt"]);
-        let dir = probe_tree("entry_dropped", &["std_error_primitives", "v1_rt"]);
+        let dir = probe_tree(&["std_error_primitives", "v1_rt"]);
         let refusal = mutation_subject(&dir, &decl, "v2_std_node").expect_err("no substitution");
         match &refusal {
             MutationSubjectRefusal::EntryModuleNotDeclared {
@@ -4229,7 +4168,6 @@ mod tests {
         // The members that WERE available are named: what a fallback would have chosen, and that
         // nothing chose it.
         assert!(summary.contains("std_error_primitives"), "{summary}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// DECLARED AND WRITTEN ARE TWO FACTS. A `pub mod` line with no file behind it is a write
@@ -4237,13 +4175,12 @@ mod tests {
     #[test]
     fn an_entry_module_declared_without_a_file_refuses_as_a_write_defect() {
         let decl = declared(&["v2_std_node", "v1_rt"]);
-        let dir = probe_tree("entry_unwritten", &["v1_rt"]);
+        let dir = probe_tree(&["v1_rt"]);
         let refusal = mutation_subject(&dir, &decl, "v2_std_node").expect_err("no substitution");
         assert!(matches!(
             refusal,
             MutationSubjectRefusal::EntryModuleFileMissing { .. }
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// EVERY NON-`Discriminated` MUTATION ARM FAILS THE PHASE. A test because the tempting

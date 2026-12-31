@@ -214,16 +214,10 @@ type ProviderToken {\n\
 import class.b.closure.mid { mid_ok }\n\
 fn broken() -> Int { no_such_function_anywhere() }\n";
 
-    pub(super) fn fixture_tree() -> PathBuf {
-        let dir = process_workspace_root().join("target").join(format!(
-            "import_closure_dag_files_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+    pub(super) fn fixture_tree() -> crate::cli_run::PrivateProbeRoot {
+        let dir =
+            crate::cli_run::create_private_probe_root(&process_workspace_root().join("target"))
+                .unwrap();
         std::fs::write(dir.join(ENTRY), ENTRY_SRC).unwrap();
         std::fs::write(dir.join(MID), MID_SRC).unwrap();
         std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
@@ -277,35 +271,33 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
     #[test]
     fn a_provider_reached_only_by_reference_is_closed() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let closed = import_closure_dag_files(&dir, &roots, &[ENTRY]).expect("closure");
         let provider = provider_key(&dir);
         assert!(
             closed.contains(&provider),
             "provider {provider} missing from closed set {closed:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Mutant: the import-only walk fails that RED.
     #[test]
     fn import_only_mutant_omits_the_reference_only_provider() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let mutant = import_only_closure_dag_files(&dir, &roots, &[ENTRY]).expect("mutant");
         let provider = provider_key(&dir);
         assert!(
             !mutant.contains(&provider),
             "the import-only mutant must omit {provider}; got {mutant:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Positive control: a real error in the entry's own closure still refuses.
     #[test]
     fn a_real_error_in_the_entry_closure_still_refuses() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let closed = import_closure_dag_files(&dir, &roots, &[BROKEN]).expect("closure");
         let provider = provider_key(&dir);
         assert!(
@@ -335,7 +327,6 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
                 || refusal.contains("blocking_diagnostics"),
             "refusal must name the real error, got: {refusal}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -372,7 +363,6 @@ mod virtual_entry_compile_closure_controls {
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0].path, "virtual-provider.dag");
         assert_eq!(providers[0].content, virtual_body);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn provider_in(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> bool {
@@ -441,13 +431,12 @@ mod virtual_entry_compile_closure_controls {
             "provider missing from closed set {:?}",
             closed.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn import_only_mutant_omits_the_reference_only_provider() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let mutant =
             import_only_virtual_entry_closure(&dir, &roots, ENTRY, ENTRY_SRC).expect("mutant");
         assert!(
@@ -455,7 +444,6 @@ mod virtual_entry_compile_closure_controls {
             "the import-only mutant must omit the provider; got {:?}",
             mutant.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -476,7 +464,6 @@ mod virtual_entry_compile_closure_controls {
                 || refusal.contains("blocking_diagnostics"),
             "refusal must name the real error, got: {refusal}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -1938,17 +1925,10 @@ pub fn reference_resolution_facts(
 mod live_pool_thread_tests {
     use super::*;
 
-    fn one_module_pool(tag: &str) -> (PathBuf, Vec<String>) {
-        // Under the workspace `target/` (gitignored): the module-graph facts normalize every pool
-        // path repo-relative and refuse one outside the workspace.
-        let root = process_workspace_root().join("target").join(format!(
-            "gunbc-live-pool-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock after epoch")
-                .as_nanos()
-        ));
+    fn one_module_pool() -> (crate::cli_run::PrivateProbeRoot, Vec<String>) {
+        let root =
+            crate::cli_run::create_private_probe_root(&process_workspace_root().join("target"))
+                .unwrap();
         std::fs::create_dir_all(root.join("fx")).unwrap();
         std::fs::write(
             root.join("fx/one.dag"),
@@ -1968,7 +1948,7 @@ mod live_pool_thread_tests {
         // ITS fixture pool, and a second pool on that thread is refused at the build site
         // (SharedIndexSecondResidentPool, #12831).
         yield_live_pool_before_building_another();
-        let (root, roots) = one_module_pool("route");
+        let (_root, roots) = one_module_pool();
         let first = {
             let roots = roots.clone();
             on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
@@ -1981,7 +1961,6 @@ mod live_pool_thread_tests {
             std::thread::spawn(move || try_process_shared_index(&roots).unwrap().generation)
                 .join()
                 .unwrap();
-        let _ = std::fs::remove_dir_all(root);
         assert_eq!(first, second, "the live-pool thread kept its index");
         assert_ne!(first, elsewhere, "a fresh thread builds its own");
     }
@@ -1995,8 +1974,8 @@ mod live_pool_thread_tests {
         // ITS fixture pool, and a second pool on that thread is refused at the build site
         // (SharedIndexSecondResidentPool, #12831).
         yield_live_pool_before_building_another();
-        let (root, roots) = one_module_pool("release");
-        let (other_root, other_roots) = one_module_pool("release-other");
+        let (_root, roots) = one_module_pool();
+        let (_other_root, other_roots) = one_module_pool();
         let generation = |roots: Vec<String>| {
             on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
@@ -2008,8 +1987,6 @@ mod live_pool_thread_tests {
         .join()
         .unwrap();
         let after_release = generation(roots);
-        let _ = std::fs::remove_dir_all(root);
-        let _ = std::fs::remove_dir_all(other_root);
         assert_eq!(first, held, "back-to-back claims share the pool");
         assert_ne!(
             first, after_release,
@@ -2248,15 +2225,6 @@ mod entry_resolve_refusal_tests {
     use crate::cli_run::{build_multi_entry_index, try_build_module_index};
     use std::fs;
 
-    fn scratch(tag: &str) -> std::path::PathBuf {
-        let dir = crate::cli_run::workspace_root()
-            .join("target")
-            .join(format!("entry-refusal-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("scratch dir");
-        dir
-    }
-
     /// A refusal that is not a corpus diagnostic (a host budget, assembly attribution, an unreadable
     /// source) reaches the resolver as a plain `String` and must classify as infrastructure: no
     /// observation. Only `ResolveFailure::Diagnostics` is a finding.
@@ -2278,7 +2246,10 @@ mod entry_resolve_refusal_tests {
 
     #[test]
     fn a_non_file_entry_is_missing_and_an_existing_entry_is_not() {
-        let dir = scratch("split");
+        let dir = crate::cli_run::create_private_probe_root(
+            &crate::cli_run::workspace_root().join("target"),
+        )
+        .unwrap();
         fs::write(dir.join("ok.dag"), "module k.ok\nfn base() -> Int { 10 }\n").unwrap();
         fs::write(
             dir.join("bad.dag"),
@@ -2335,7 +2306,6 @@ mod entry_resolve_refusal_tests {
             Err(EntryResolveRefusal::ResolveInfrastructure { message })
                 if message.contains("late.dag") && message.contains("no provenance")
         ));
-        let _ = fs::remove_dir_all(&dir);
     }
 }
 

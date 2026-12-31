@@ -13198,7 +13198,9 @@ pub use emitted_closure_compile_host::{
 };
 
 #[cfg(test)]
-pub(crate) use emitted_closure_compile_host::{assert_fixture_compiles, assert_fixture_refused};
+pub(crate) use emitted_closure_compile_host::{
+    assert_fixture_compiles, assert_fixture_refused, test_directory,
+};
 
 /// The authority's own declared module path, for consumers outside this module.
 ///
