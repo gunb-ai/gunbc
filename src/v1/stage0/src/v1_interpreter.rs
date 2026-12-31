@@ -8206,13 +8206,7 @@ fn bind_call_arguments(
         }
     }
 
-    let supplied = |param: &Symbol| {
-        bindings.contains_key(param)
-            || args.iter().any(|(name, _)| {
-                name.as_deref()
-                    .is_some_and(|label| caller_label_matches_param(param.0, label))
-            })
-    };
+    let supplied = |param| supplied_argument(&bindings, args, param).is_some();
     if let Some(missing) = facts.required.iter().find(|name| !supplied(name)) {
         let count = facts.required.iter().filter(|name| supplied(name)).count();
         return Err(InterpError::CallContractMismatch {
@@ -8229,28 +8223,34 @@ fn bind_call_arguments(
     Ok((facts, bindings))
 }
 
-/// The value a call bound to one of the declaration's formals, read out of the bindings
-/// `bind_call_arguments` produced by the same label-tolerance rule that check uses: a formal
-/// supplied under an underscore-stripped label is found, and a formal the call never reached is
-/// `None` (its declared default is already in the bindings, so `None` means genuinely absent --
-/// which a consuming arm refuses rather than defaulting).
-fn formal_binding(
+/// Declared defaults and exact bindings win. A caller can also supply an
+/// underscore-prefixed parameter by its shorter label.
+fn supplied_argument<'a>(
+    bindings: &'a EnvBindings,
+    args: &'a [(Option<String>, Value)],
+    name: &Symbol,
+) -> Option<&'a Value> {
+    bindings.get(name).or_else(|| {
+        args.iter()
+            .find(|(label, _)| {
+                label
+                    .as_deref()
+                    .is_some_and(|s| caller_label_matches_param(name.0, s))
+            })
+            .map(|(_, value)| value)
+    })
+}
+
+/// Host calls ask for a declared formal by name. Only its declaration can
+/// admit a spelling, including a wildcard or an underscore-stripped label.
+fn formal_binding<'a>(
     facts: &FnParamFacts,
-    bindings: &EnvBindings,
-    args: &[(Option<String>, Value)],
+    bindings: &'a EnvBindings,
+    args: &'a [(Option<String>, Value)],
     formal: &str,
-) -> Option<Value> {
+) -> Option<&'a Value> {
     let name = facts.all.iter().find(|name| name.0 == formal)?;
-    if let Some(value) = bindings.get(name) {
-        return Some(value.clone());
-    }
-    args.iter()
-        .find(|(label, _)| {
-            label
-                .as_ref()
-                .is_some_and(|label| caller_label_matches_param(formal, label))
-        })
-        .map(|(_, value)| value.clone())
+    supplied_argument(bindings, args, name)
 }
 
 #[cfg(test)]
@@ -8290,7 +8290,7 @@ fn call_labels_and_positional_slots() {
             let (facts, bindings) = function(&reordered).unwrap();
             assert_eq!(
                 formal_binding(&facts, &bindings, &reordered, "_y"),
-                Some(Value::Int(1))
+                Some(&Value::Int(1))
             );
             assert_eq!(bindings.get(&ctx.sym("z")), Some(&Value::Int(5)));
             assert!(
@@ -11369,10 +11369,10 @@ fn eval_host_text_concat_separated(
 ) -> InterpResult<Value> {
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
     let fields = formal_binding(&facts, &bindings, args, "fields")
-        .and_then(|value| value_to_list_carrier(&value))
+        .and_then(value_to_list_carrier)
         .ok_or_else(|| type_error("concat_separated expects a sequence of host text fields"))?;
     let separator = expect_str_free_monoid(
-        formal_binding(&facts, &bindings, args, "separator").as_ref(),
+        formal_binding(&facts, &bindings, args, "separator"),
         "concat_separated separator",
     )?;
     let mut parts: Vec<String> = Vec::new();
@@ -11414,11 +11414,11 @@ fn eval_host_text_text_concat(
 ) -> InterpResult<Value> {
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
     let left = expect_str(
-        formal_binding(&facts, &bindings, args, "left").as_ref(),
+        formal_binding(&facts, &bindings, args, "left"),
         "text_concat left",
     )?;
     let right = expect_str(
-        formal_binding(&facts, &bindings, args, "right").as_ref(),
+        formal_binding(&facts, &bindings, args, "right"),
         "text_concat right",
     )?;
     Ok(str_value(v1_rt::concat::<String>(left, right)))
@@ -11439,12 +11439,9 @@ fn eval_host_text_char_at(
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
-    let text = expect_str_free_monoid(
-        formal_binding(&facts, &bindings, args, "text").as_ref(),
-        "char_at",
-    )?;
+    let text = expect_str_free_monoid(formal_binding(&facts, &bindings, args, "text"), "char_at")?;
     let position = expect_int(
-        formal_binding(&facts, &bindings, args, "pos").as_ref(),
+        formal_binding(&facts, &bindings, args, "pos"),
         "char_at position",
     )?;
     match usize::try_from(position)
@@ -12210,7 +12207,7 @@ fn eval_call_unshared(
     } else {
         match (env.lookup(ctx.sym(&func_name)), target.as_ref()) {
             (Some(closure @ Value::Closure { .. }), _) => {
-                let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                let arg_vals: Vec<_> = args.into_iter().map(|(_, v)| v).collect();
                 let _arm = tail_here.then(ApplyDispatchTailArm::new);
                 return apply_closure(closure, &arg_vals, env, ctx);
             }
@@ -12335,27 +12332,14 @@ fn eval_fold_list_native(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
-    let (xs, empty, cons) = match positional.as_slice() {
-        [xs, empty, cons] => (xs, empty, cons),
-        _ => return Err(type_error("fold_list requires (xs, empty, cons)")),
+    let [(_, xs), (_, empty), (_, cons)] = args else {
+        return Err(type_error("fold_list requires (xs, empty, cons)"));
     };
-    // NOTE (nimble-otter-476, adhoc-c328b166-bca): a streaming left-fold over the Cons-chain
-    // without this Vec was BUILT, proven byte-identical (parse-tree content hash equal on
-    // tiny/small across two independently-built binaries), and MEASURED: neither wall-clock
-    // (~20s both, within noise) nor peak RSS (~168 MiB both) moved on the small file. The
-    // datetime driver folds `elem=Int` codepoint lists (trivial copy) and the Vec is transient
-    // (freed each fold, never in peak RSS). The real O(n^2) is the CALLER re-folding the whole
-    // source (`lex_repeat_loop`, 01_tokenize.dag:158 -- routed to the tokenize lane). Kept as
-    // `free_monoid_to_vec` rather than churning the seed for a measured-zero rewrite (
-    // gunbc.design_argument::how_to_work: denominate in displaced cost; a no-op displaces nothing).
-    let items = free_monoid_to_vec(xs)
-        .ok_or_else(|| type_error(format!("fold_list expects a list, got {}", xs.type_label())))?;
-    let mut acc = (*empty).clone();
-    for item in items {
-        acc = apply_closure(cons, &[acc, item], env, ctx)?;
-    }
-    Ok(acc)
+    expect_list(xs, "fold_list")?
+        .iter()
+        .try_fold(empty.clone(), |acc, item| {
+            apply_closure(cons, &[acc, item.clone()], env, ctx)
+        })
 }
 
 fn eval_fold_list_right_native(
@@ -12363,22 +12347,15 @@ fn eval_fold_list_right_native(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
-    let (xs, empty, snoc) = match positional.as_slice() {
-        [xs, empty, snoc] => (xs, empty, snoc),
-        _ => return Err(type_error("fold_list_right requires (xs, empty, snoc)")),
+    let [(_, xs), (_, empty), (_, snoc)] = args else {
+        return Err(type_error("fold_list_right requires (xs, empty, snoc)"));
     };
-    let items = free_monoid_to_vec(xs).ok_or_else(|| {
-        type_error(format!(
-            "fold_list_right expects a list, got {}",
-            xs.type_label()
-        ))
-    })?;
-    let mut acc = (*empty).clone();
-    for item in items.into_iter().rev() {
-        acc = apply_closure(snoc, &[acc, item], env, ctx)?;
-    }
-    Ok(acc)
+    expect_list(xs, "fold_list_right")?
+        .iter()
+        .rev()
+        .try_fold(empty.clone(), |acc, item| {
+            apply_closure(snoc, &[acc, item.clone()], env, ctx)
+        })
 }
 
 fn eval_recompute_str_hash(s: &str) -> u64 {
@@ -13822,20 +13799,13 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
     }
 
     if let Value::Record { fields, .. } | Value::Variant { fields, .. } = &receiver_val {
-        if let Some(field_val) = fields_get(fields, &method_name) {
-            match field_val {
-                Value::Closure { .. } => {
-                    let f = field_val.clone();
-                    return apply_closure(&f, &args, env, ctx);
-                }
-                Value::Fn { node } => {
-                    let node = node.clone();
-                    let named: Vec<(Option<String>, Value)> =
-                        args.iter().map(|v| (None, v.clone())).collect();
-                    return call_function(ctx, &node, &named, env);
-                }
-                _ => {}
+        match fields_get(fields, &method_name) {
+            Some(f @ Value::Closure { .. }) => return apply_closure(f, &args, env, ctx),
+            Some(Value::Fn { node }) => {
+                let named: Vec<_> = args.into_iter().map(|value| (None, value)).collect();
+                return call_function(ctx, node, &named, env);
             }
+            _ => {}
         }
     }
 
@@ -15309,8 +15279,8 @@ macro_rules! v1_algebra_method_arms {
                     }
                 }
                 Value::Str(s) => {
-                    let sub = expect_str($args.first(), "contains")?;
-                    Ok(Value::Bool(s.contains(&sub)))
+                    let sub = expect_value_str($args.first(), "contains")?;
+                    Ok(Value::Bool(s.contains(sub.as_ref())))
                 }
                 _ => match expect_list(&$receiver, "contains") {
                     Ok(items) => {
@@ -15325,7 +15295,7 @@ macro_rules! v1_algebra_method_arms {
                 let items = expect_list(&$receiver, "join")?;
                 let sep = $args.first().map(|v| format!("{}", v)).unwrap_or_default();
                 let strs: Vec<String> = items.iter().map(|v| format!("{}", v)).collect();
-                Ok(str_value(strs.join(&sep)))
+                Ok(str_value(strs.join(sep.as_ref())))
             },
 
             arm "method_call.chars" { "chars" } => {
@@ -15425,26 +15395,26 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.split" { "split" } => {
                 let s = expect_string(&$receiver, "split")?;
-                let sep = expect_str($args.first(), "split")?;
-                let parts: Vec<Value> = s.split(&sep).map(|p| str_value(p.to_string())).collect();
+                let sep = expect_value_str($args.first(), "split")?;
+                let parts: Vec<Value> = s.split(sep.as_ref()).map(str_value).collect();
                 Ok(list_value(parts))
             },
 
             arm "method_call.trim" { "trim" } => {
                 let s = expect_string(&$receiver, "trim")?;
-                Ok(str_value(s.trim().to_string()))
+                Ok(str_value(s.trim()))
             },
 
             arm "method_call.starts_with" { "starts_with" } => {
                 let s = expect_string(&$receiver, "starts_with")?;
-                let prefix = expect_str($args.first(), "starts_with")?;
-                Ok(Value::Bool(s.starts_with(&prefix)))
+                let prefix = expect_value_str($args.first(), "starts_with")?;
+                Ok(Value::Bool(s.starts_with(prefix.as_ref())))
             },
 
             arm "method_call.ends_with" { "ends_with" } => {
                 let s = expect_string(&$receiver, "ends_with")?;
-                let suffix = expect_str($args.first(), "ends_with")?;
-                Ok(Value::Bool(s.ends_with(&suffix)))
+                let suffix = expect_value_str($args.first(), "ends_with")?;
+                Ok(Value::Bool(s.ends_with(suffix.as_ref())))
             },
 
             arm "method_call.substring" { "substring" } => {
@@ -23037,33 +23007,32 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
 // implementations name the operation they delegate to.
 macro_rules! v1_builtin_arms {
     ($cb:ident, $name:ident, $positional:ident, $ctx:ident) => {{
-        #[allow(unused_variables)]
-        let name = $name;
+        // The caller has evaluated every argument. The builtin uses their
+        // values in call order, even for labeled arguments.
+        let argument = |i: usize| $positional.get(i).map(|(_, value)| value);
         $cb! {
             $name, $positional, $ctx;
 
             arm "free_call.to_string" { "to_string" } => {
-                let v = $positional.first().ok_or_else(|| type_error("to_string requires 1 argument"))?;
+                let v = argument(0).ok_or_else(|| type_error("to_string requires 1 argument"))?;
                 Ok(Some(str_value(format!("{}", v))))
             },
 
             arm "free_call.utf8_decode_bytes" { "utf8_decode_bytes" } => {
-                let bytes = expect_byte_vec($positional.first().copied(), "utf8_decode_bytes")?;
+                let bytes = expect_byte_vec(argument(0), "utf8_decode_bytes")?;
                 let text =
                     v1_rt::utf8_decode_bytes(&bytes).map_err(type_error)?;
                 Ok(Some(str_value(text)))
             },
 
             arm "free_call.bytes_octets" { "bytes_octets" } => {
-                let bytes = expect_byte_vec($positional.first().copied(), "bytes_octets")?;
+                let bytes = expect_byte_vec(argument(0), "bytes_octets")?;
                 let items: Vec<Value> = bytes.iter().map(|b| Value::Int(*b as i64)).collect();
                 Ok(Some(list_value(items)))
             },
 
             arm "free_call.octets_bytes" { "octets_bytes" } => {
-                let arg = $positional
-                    .first()
-                    .copied()
+                let arg = argument(0)
                     .ok_or_else(|| type_error("octets_bytes requires a List<UInt8> argument"))?;
                 let items = free_monoid_to_vec(arg).ok_or_else(|| type_error("octets_bytes expects a List<UInt8>"))?;
                 let mut out: Vec<Value> = Vec::with_capacity(items.len());
@@ -23082,7 +23051,7 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.utf8_encode_bytes" { "utf8_encode_bytes" } => {
-                let s = expect_str($positional.first().copied(), "utf8_encode_bytes")?;
+                let s = expect_value_str(argument(0), "utf8_encode_bytes")?;
                 let items: Vec<Value> = s.as_bytes().iter().map(|b| Value::Int(*b as i64)).collect();
                 Ok(Some(list_value(items)))
             },
@@ -23093,7 +23062,7 @@ macro_rules! v1_builtin_arms {
                 ))
             },
 
-            arm "free_call.discriminant" { "discriminant" } => match $positional.first() {
+            arm "free_call.discriminant" { "discriminant" } => match argument(0) {
                 Some(Value::Variant { variant_name, .. }) => {
                     Ok(Some(str_value(variant_name.0)))
                 }
@@ -23102,7 +23071,7 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.chars_to_string" { "chars_to_string" } => {
-                let cps = match $positional.first().copied() {
+                let cps = match argument(0) {
                     Some(v) => value_to_list_carrier(v)
                         .ok_or_else(|| {
                             type_error("chars_to_string expects a list of code points")
@@ -23112,10 +23081,10 @@ macro_rules! v1_builtin_arms {
                     }
                 };
                 let len = cps.len() as i64;
-                let start = expect_int($positional.get(1).copied(), "chars_to_string start")?
+                let start = expect_int(argument(1), "chars_to_string start")?
                     .max(0)
                     .min(len);
-                let end = expect_int($positional.get(2).copied(), "chars_to_string end")?
+                let end = expect_int(argument(2), "chars_to_string end")?
                     .max(0)
                     .min(len)
                     .max(start);
@@ -23138,15 +23107,15 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(str_value(s)))
             },
 
-            arm "free_call.get" { "get" } => match $positional.as_slice() {
-                [list, idx] => value_to_list_carrier(list).map(|items| {
+            arm "free_call.get" { "get" } => match $positional {
+                [(_, list), (_, idx)] => value_to_list_carrier(list).map(|items| {
                     Ok(list_get_at_optional(&items, expect_int(Some(idx), "get")?, $ctx))
                 }).transpose(),
                 _ => Ok(None),
             },
 
             arm "free_call.parse_int" { "parse_int" } => {
-                let s = expect_str($positional.first().copied(), "parse_int")?;
+                let s = expect_value_str(argument(0), "parse_int")?;
                 match s.parse::<i64>() {
                     Ok(n) => Ok(Some(optional_present(Value::Int(n), $ctx))),
                     Err(_) => Ok(Some(optional_absent($ctx))),
@@ -23167,45 +23136,45 @@ macro_rules! v1_builtin_arms {
             // Scaffold arm — a member of the trace_mark scaffold set named on
             // `v1_rt::trace_mark`'s doc comment.
             arm "free_call.trace_mark" { "trace_mark" } => {
-                if let [Value::Str(s)] = $positional.as_slice() {
+                if let [(_, Value::Str(s))] = $positional {
                     v1_rt::trace_mark(s.to_string());
                 }
                 Ok(Some(Value::Unit))
             },
 
             arm "free_call.concat" { "concat" } => {
-                if $positional.len() >= 2 && $positional.iter().all(|v| matches!(v, Value::Str(_))) {
+                if $positional.len() >= 2 && $positional.iter().all(|(_, v)| matches!(v, Value::Str(_))) {
                     let mut result = String::new();
-                    for v in &$positional {
+                    for (_, v) in $positional {
                         if let Value::Str(s) = v {
                             result.push_str(s);
                         }
                     }
                     return Ok(Some(str_value(result)));
                 }
-                match $positional.as_slice() {
-                    [list, s @ Value::Str(_)] => Ok(value_to_list_carrier(list).map(|items| {
+                match $positional {
+                    [(_, list), (_, s @ Value::Str(_))] => Ok(value_to_list_carrier(list).map(|items| {
                         let mut result = (*items).clone();
-                        result.push_back((*s).clone());
+                        result.push_back(s.clone());
                         list_value(result)
                     })),
-                    [s @ Value::Str(_), list] => Ok(value_to_list_carrier(list).map(|items| {
+                    [(_, s @ Value::Str(_)), (_, list)] => Ok(value_to_list_carrier(list).map(|items| {
                         let mut result = (*items).clone();
-                        result.push_front((*s).clone());
+                        result.push_front(s.clone());
                         list_value(result)
                     })),
-                    [a, b] => Ok(value_to_list_carrier(a).zip(value_to_list_carrier(b))
+                    [(_, a), (_, b)] => Ok(value_to_list_carrier(a).zip(value_to_list_carrier(b))
                         .map(|(a, b)| concat_lists($ctx, &a, &b))),
                     _ => Ok(None),
                 }
             },
 
-            arm "free_call.count" { "count" } => match $positional.first() {
+            arm "free_call.count" { "count" } => match argument(0) {
                 Some(Value::Map(_) | Value::Set(_)) | None => Ok(None),
                 Some(v) => Ok(collection_len(v).map(Value::Int)),
             },
 
-            arm "free_call.reverse" { "reverse" } => Ok($positional.first().copied().and_then(non_string_list)
+            arm "free_call.reverse" { "reverse" } => Ok(argument(0).and_then(non_string_list)
                 .map(|items| list_value(items.iter().rev().cloned().collect::<RrbVector<_>>()))),
 
             // THE ONE PLACE A MAC IS ACTUALLY COMPUTED, and it is a host builtin rather than a
@@ -23232,9 +23201,9 @@ macro_rules! v1_builtin_arms {
             arm "free_call.hmac_sha256_verify_hex" { "hmac_sha256_verify_hex" } => {
                 use hmac::{Hmac, Mac};
                 use sha2::Sha256;
-                let key_hex = expect_value_str($positional.first().copied(), "hmac_sha256_verify_hex key")?;
-                let message = expect_value_str($positional.get(1).copied(), "hmac_sha256_verify_hex message")?;
-                let tag_hex = expect_value_str($positional.get(2).copied(), "hmac_sha256_verify_hex tag")?;
+                let key_hex = expect_value_str(argument(0), "hmac_sha256_verify_hex key")?;
+                let message = expect_value_str(argument(1), "hmac_sha256_verify_hex message")?;
+                let tag_hex = expect_value_str(argument(2), "hmac_sha256_verify_hex tag")?;
                 let key = match hex::decode(key_hex.as_str()) {
                     Ok(k) => k,
                     Err(_) => return Ok(Some(Value::Bool(false))),
@@ -23255,7 +23224,7 @@ macro_rules! v1_builtin_arms {
             // of the declared seam std.content_hash sha256_hex_of_text).
             arm "free_call.sha256_hex_of_text" { "sha256_hex_of_text" } => {
                 Ok(Some(str_value(sha256_hex_of_text_digest(
-                    expect_value_str($positional.first().copied(), "sha256_hex_of_text text")?.as_str(),
+                    expect_value_str(argument(0), "sha256_hex_of_text text")?.as_str(),
                 ))))
             },
 
@@ -23271,8 +23240,8 @@ macro_rules! v1_builtin_arms {
             // refusal belongs. extdeps.crypto.mac mac_sign turns that absence into its typed arm.
             arm "free_call.hmac_sha256_hex" { "hmac_sha256_hex" } => {
                 Ok(Some(match hmac_sha256_hex_tag(
-                    expect_value_str($positional.first().copied(), "hmac_sha256_hex key")?.as_str(),
-                    expect_value_str($positional.get(1).copied(), "hmac_sha256_hex message")?.as_str(),
+                    expect_value_str(argument(0), "hmac_sha256_hex key")?.as_str(),
+                    expect_value_str(argument(1), "hmac_sha256_hex message")?.as_str(),
                 ) {
                     Some(tag) => optional_present(str_value(tag), $ctx),
                     None => optional_absent($ctx),
@@ -23280,7 +23249,7 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.string_length" { "string_length" } => {
-                let s = expect_value_str($positional.first().copied(), "string_length")?;
+                let s = expect_value_str(argument(0), "string_length")?;
                 Ok(Some(Value::Int(s.string_length())))
             },
 
@@ -23289,8 +23258,8 @@ macro_rules! v1_builtin_arms {
             // every other string carrier here, so the position it returns is the position the
             // interpreted parser's own indexing speaks.
             arm "free_call.scan_string_end" { "scan_string_end" } => {
-                let s = expect_value_str($positional.first().copied(), "scan_string_end")?;
-                let start = expect_int($positional.get(1).copied(), "scan_string_end start")?;
+                let s = expect_value_str(argument(0), "scan_string_end")?;
+                let start = expect_int(argument(1), "scan_string_end start")?;
                 Ok(Some(Value::Int(v1_rt::scan_string_end(&s, start))))
             },
 
@@ -23298,8 +23267,8 @@ macro_rules! v1_builtin_arms {
             // from_code_point's own semantics, lone surrogates included). None is the escape-set
             // refusal: the grammar maps it to its parse failure before any value is built.
             arm "free_call.json_unescape_checked" { "json_unescape_checked" } => {
-                let s = expect_str($positional.first().copied(), "json_unescape_checked")?;
-                match v1_rt::json_unescape_checked(&s) {
+                let s = expect_value_str(argument(0), "json_unescape_checked")?;
+                match v1_rt::json_unescape_checked(s) {
                     Some(out) => Ok(Some(optional_present(str_value(out), $ctx))),
                     None => Ok(Some(optional_absent($ctx))),
                 }
@@ -23308,82 +23277,82 @@ macro_rules! v1_builtin_arms {
             arm "free_call.substring" { "substring" } => {
                 // `v1_rt::substring` clamps negative start/end to 0, and `RcStr::substring`
                 // clamps identically, so routing through the carrier preserves this arm exactly.
-                let s = expect_value_str($positional.first().copied(), "substring")?;
-                let start = expect_int($positional.get(1).copied(), "substring start")?;
-                let end = expect_int($positional.get(2).copied(), "substring end")?;
+                let s = expect_value_str(argument(0), "substring")?;
+                let start = expect_int(argument(1), "substring start")?;
+                let end = expect_int(argument(2), "substring end")?;
                 Ok(Some(str_value(s.substring(start, end))))
             },
 
             arm "free_call.char_at" { "char_at" } => {
                 // `v1_rt::char_at` clamps a negative pos to 0, and `RcStr::char_at` clamps
                 // identically, so routing through the carrier preserves this arm exactly.
-                let s = expect_value_str($positional.first().copied(), "char_at")?;
-                let pos = expect_int($positional.get(1).copied(), "char_at pos")?;
+                let s = expect_value_str(argument(0), "char_at")?;
+                let pos = expect_int(argument(1), "char_at pos")?;
                 Ok(Some(str_value(s.char_at(pos))))
             },
 
             arm "free_call.string_contains" { "string_contains" } => {
-                let s = expect_str($positional.first().copied(), "contains")?;
-                let sub = expect_str($positional.get(1).copied(), "contains sub")?;
-                Ok(Some(Value::Bool(s.contains(&sub))))
+                let s = expect_value_str(argument(0), "contains")?;
+                let sub = expect_value_str(argument(1), "contains sub")?;
+                Ok(Some(Value::Bool(s.contains(sub.as_ref()))))
             },
 
             arm "free_call.starts_with" { "starts_with" } => {
-                let s = expect_str($positional.first().copied(), "starts_with")?;
-                let prefix = expect_str($positional.get(1).copied(), "starts_with prefix")?;
-                Ok(Some(Value::Bool(s.starts_with(&prefix))))
+                let s = expect_value_str(argument(0), "starts_with")?;
+                let prefix = expect_value_str(argument(1), "starts_with prefix")?;
+                Ok(Some(Value::Bool(s.starts_with(prefix.as_ref()))))
             },
 
             arm "free_call.trim" { "trim" } => {
-                let s = expect_str($positional.first().copied(), "trim")?;
+                let s = expect_str(argument(0), "trim")?;
                 Ok(Some(str_value(v1_rt::trim(s))))
             },
 
-            arm "free_call.length" { "length" } => Ok($positional.first().copied()
+            arm "free_call.length" { "length" } => Ok(argument(0)
                 .and_then(collection_len).map(Value::Int)),
 
-            arm "free_call.contains" { "contains" } => match $positional.as_slice() {
-                [Value::Str(s), Value::Str(sub), ..] => Ok(Some(Value::Bool(s.contains(sub.as_ref())))),
-                [xs, target, ..] => Ok(value_to_list_carrier(xs)
-                    .map(|items| Value::Bool(items.iter().any(|item| item == *target)))),
+            arm "free_call.contains" { "contains" } => match $positional {
+                [(_, Value::Str(s)), (_, Value::Str(sub)), ..] => Ok(Some(Value::Bool(s.contains(sub.as_ref())))),
+                [(_, xs), (_, target), ..] => Ok(value_to_list_carrier(xs)
+                    .map(|items| Value::Bool(items.iter().any(|item| item == target)))),
                 _ => Ok(None),
             },
 
             arm "free_call.replace" { "replace" } => {
-                let s = expect_str($positional.first().copied(), "replace")?;
-                let from = expect_str($positional.get(1).copied(), "replace from")?;
-                let to = expect_str($positional.get(2).copied(), "replace to")?;
-                Ok(Some(str_value(s.replace(&from, &to))))
+                let s = expect_value_str(argument(0), "replace")?;
+                let from = expect_value_str(argument(1), "replace from")?;
+                let to = expect_value_str(argument(2), "replace to")?;
+                Ok(Some(str_value(s.replace(from.as_ref(), to.as_ref()))))
             },
 
             arm "free_call.code_point" { "code_point" } => {
-                let s = expect_str($positional.first().copied(), "code_point")?;
+                let s = expect_value_str(argument(0), "code_point")?;
                 let cp = s.chars().next().map(|c| c as i64).unwrap_or(0);
                 Ok(Some(Value::Int(cp)))
             },
 
             arm "free_call.is_xid_start" { "is_xid_start" } => {
-                let cp = expect_int($positional.first().copied(), "is_xid_start")?;
+                let cp = expect_int(argument(0), "is_xid_start")?;
                 Ok(Some(Value::Bool(v1_rt::is_xid_start(cp))))
             },
 
             arm "free_call.is_xid_continue" { "is_xid_continue" } => {
-                let cp = expect_int($positional.first().copied(), "is_xid_continue")?;
+                let cp = expect_int(argument(0), "is_xid_continue")?;
                 Ok(Some(Value::Bool(v1_rt::is_xid_continue(cp))))
             },
 
             arm "free_call.is_emoji_ident" { "is_emoji_ident" } => {
-                let cp = expect_int($positional.first().copied(), "is_emoji_ident")?;
+                let cp = expect_int(argument(0), "is_emoji_ident")?;
                 Ok(Some(Value::Bool(v1_rt::is_emoji_ident(cp))))
             },
 
-            arm "free_call.list_push" { "list_push" | "append" } => match $positional.as_slice() {
-                [list, item] => Ok(non_string_list(list).map(|items| push_list_item($ctx, &items, item))),
+            arm "free_call.list_push" { "list_push" | "append" } => match $positional {
+                [(_, list), (_, item)] => Ok(non_string_list(list).map(|items| push_list_item($ctx, &items, item))),
                 _ => Ok(None),
             },
 
-            arm "free_call.list_concat" { "list_concat" } => match $positional.as_slice() {
-                [a, b] => Ok(non_string_list(a).zip(non_string_list(b))
+            arm "free_call.list_concat" { "list_concat" } => match $positional {
+                [(_, a), (_, b)] => Ok(non_string_list(a).zip(non_string_list(b))
                     .map(|(a, b)| concat_lists($ctx, &a, &b))),
                 _ => Ok(None),
             },
@@ -23392,8 +23361,8 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.empty_set" { "empty_set" } => Ok(Some(Value::Set(Rc::new(OrdSet::new())))),
 
-            arm "free_call.set_insert" { "set_insert" } => match $positional.as_slice() {
-                [Value::Set(s), Value::Str(k)] => {
+            arm "free_call.set_insert" { "set_insert" } => match $positional {
+                [(_, Value::Set(s)), (_, Value::Str(k))] => {
                     let mut result = s.as_ref().clone();
                     result.insert(k.to_string());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -23401,8 +23370,8 @@ macro_rules! v1_builtin_arms {
                 _ => Ok(None),
             },
 
-            arm "free_call.set_union" { "set_union" } => match $positional.as_slice() {
-                [Value::Set(a), Value::Set(b)] => {
+            arm "free_call.set_union" { "set_union" } => match $positional {
+                [(_, Value::Set(a)), (_, Value::Set(b))] => {
                     let mut result = a.as_ref().clone();
                     result.extend(b.iter().cloned());
                     Ok(Some(Value::Set(Rc::new(result))))
@@ -23410,13 +23379,13 @@ macro_rules! v1_builtin_arms {
                 _ => Ok(None),
             },
 
-            arm "free_call.set_contains" { "set_contains" } => match $positional.as_slice() {
-                [Value::Set(s), Value::Str(k)] => Ok(Some(Value::Bool(s.contains(k.as_ref())))),
+            arm "free_call.set_contains" { "set_contains" } => match $positional {
+                [(_, Value::Set(s)), (_, Value::Str(k))] => Ok(Some(Value::Bool(s.contains(k.as_ref())))),
                 _ => Ok(None),
             },
 
-            arm "free_call.map_insert" { "map_insert" } => match $positional.as_slice() {
-                [Value::Map(m), k, v] => match CanonKey::new((*k).clone()) {
+            arm "free_call.map_insert" { "map_insert" } => match $positional {
+                [(_, Value::Map(m)), (_, k), (_, v)] => match CanonKey::new(k.clone()) {
                     Some(ck) => Ok(Some(insert_map_entry($ctx, m, ck, v))),
                     None => Err(type_error(format!(
                             "map_insert key has no decidable identity (closure/fn/NaN): {}",
@@ -23426,15 +23395,15 @@ macro_rules! v1_builtin_arms {
                 _ => Ok(None),
             },
 
-            arm "free_call.lookup" { "lookup" } => match $positional.as_slice() {
-                [map, key] => {
+            arm "free_call.lookup" { "lookup" } => match $positional {
+                [(_, map), (_, key)] => {
                     let raw = raw_map_lookup(map, key, &Env::empty(), $ctx)?;
                     Ok(Some(map_lookup_as_optional(raw, $ctx)))
                 }
                 _ => Ok(None),
             },
 
-            arm "free_call.map_keys" { "map_keys" } => match $positional.first() {
+            arm "free_call.map_keys" { "map_keys" } => match argument(0) {
                 Some(Value::Map(m)) => {
                     let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value(keys)))
@@ -23442,7 +23411,7 @@ macro_rules! v1_builtin_arms {
                 _ => Ok(None),
             },
 
-            arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match $positional.first() {
+            arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match argument(0) {
                 Some(Value::Map(m)) => {
                     let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
@@ -23450,7 +23419,7 @@ macro_rules! v1_builtin_arms {
                 _ => Ok(None),
             },
 
-            arm "free_call.map_values" { "map_values" } => match $positional.first() {
+            arm "free_call.map_values" { "map_values" } => match argument(0) {
                 Some(Value::Map(m)) => {
                     let vals: Vec<Value> = m.values().cloned().collect();
                     Ok(Some(list_value(vals)))
@@ -23458,38 +23427,38 @@ macro_rules! v1_builtin_arms {
                 _ => Ok(None),
             },
 
-            arm "free_call.map_contains_key" { "map_contains_key" | "map_has" } => match $positional.as_slice() {
-                [Value::Map(m), k] => match CanonKey::new((*k).clone()) {
+            arm "free_call.map_contains_key" { "map_contains_key" | "map_has" } => match $positional {
+                [(_, Value::Map(m)), (_, k)] => match CanonKey::new(k.clone()) {
                     Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
                     None => Ok(Some(Value::Bool(false))),
                 },
                 _ => Ok(None),
             },
 
-            arm "free_call.map_is_empty" { "map_is_empty" } => match $positional.as_slice() {
-                [Value::Map(m)] => Ok(Some(Value::Bool(m.is_empty()))),
+            arm "free_call.map_is_empty" { "map_is_empty" } => match $positional {
+                [(_, Value::Map(m))] => Ok(Some(Value::Bool(m.is_empty()))),
                 _ => Ok(None),
             },
 
-            arm "free_call.rc_ptr_eq" { "rc_ptr_eq" | "rc_vec_ptr_eq" } => match $positional.as_slice() {
-                [a, b] => Ok(Some(Value::Bool(a == b))),
+            arm "free_call.rc_ptr_eq" { "rc_ptr_eq" | "rc_vec_ptr_eq" } => match $positional {
+                [(_, a), (_, b)] => Ok(Some(Value::Bool(a == b))),
                 _ => Ok(None),
             },
 
-            arm "free_call.map_merge" { "map_merge" } => match $positional.as_slice() {
-                [Value::Map(base), Value::Map(overlay)] => {
+            arm "free_call.map_merge" { "map_merge" } => match $positional {
+                [(_, Value::Map(base)), (_, Value::Map(overlay))] => {
                     Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
                 }
                 _ => Ok(None),
             },
 
-            arm "free_call.str_eq" { "str_eq" } => match $positional.as_slice() {
-                [Value::Str(a), Value::Str(b)] => Ok(Some(Value::Bool(a == b))),
+            arm "free_call.str_eq" { "str_eq" } => match $positional {
+                [(_, Value::Str(a)), (_, Value::Str(b))] => Ok(Some(Value::Bool(a == b))),
                 _ => Ok(None),
             },
 
-            arm "free_call.atom_identity_hash" { "atom_identity_hash" } => match $positional.as_slice() {
-                [Value::Str(s)] => Ok(Some(str_value(v1_rt::atom_identity_hash(s.to_string())))),
+            arm "free_call.atom_identity_hash" { "atom_identity_hash" } => match $positional {
+                [(_, Value::Str(s))] => Ok(Some(str_value(v1_rt::atom_identity_hash(s.to_string())))),
                 _ => Err(type_error("atom_identity_hash requires exactly one string argument")),
             },
 
@@ -23500,7 +23469,7 @@ macro_rules! v1_builtin_arms {
                 // A measurement seam observes the world: what it returns is a reading of this moment,
                 // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
-                $positional.as_slice()
+                $positional
             } {
                 [] => {
                     // Routed through the single peak reader (VmHWM on Linux, getrusage on macOS; see its docblock). This arm previously carried
@@ -23526,9 +23495,9 @@ macro_rules! v1_builtin_arms {
                 // A measurement seam observes the world: what it returns is a reading of this moment,
                 // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
-                $positional.as_slice()
+                $positional
             } {
-                [Value::Str(_boundary)] => {
+                [(_, Value::Str(_boundary))] => {
                     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
                     let nanos = EPOCH
                         .get_or_init(std::time::Instant::now)
@@ -23547,9 +23516,9 @@ macro_rules! v1_builtin_arms {
                 // A measurement seam observes the world: what it returns is a reading of this moment,
                 // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
-                $positional.as_slice()
+                $positional
             } {
-                [Value::Str(_boundary)] => match thread_cpu_nanos_checked() {
+                [(_, Value::Str(_boundary))] => match thread_cpu_nanos_checked() {
                     Ok(nanos) => Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64))),
                     Err(cause) => Err(type_error(format!(
                             "observed_thread_cpu_nanos: clock_gettime(CLOCK_THREAD_CPUTIME_ID) unavailable on this host ({cause}); refusing rather than substituting the wall"
@@ -23565,9 +23534,9 @@ macro_rules! v1_builtin_arms {
                 // A measurement seam observes the world: what it returns is a reading of this moment,
                 // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
-                $positional.as_slice()
+                $positional
             } {
-                [Value::Str(_boundary)] => Ok(Some(Value::Bool(false))),
+                [(_, Value::Str(_boundary))] => Ok(Some(Value::Bool(false))),
                 _ => Err(type_error("observed_allocation_available takes exactly one boundary label")),
             },
 
@@ -23578,9 +23547,9 @@ macro_rules! v1_builtin_arms {
                 // A measurement seam observes the world: what it returns is a reading of this moment,
                 // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
-                $positional.as_slice()
+                $positional
             } {
-                [Value::Str(_boundary)] => Err(type_error(
+                [(_, Value::Str(_boundary))] => Err(type_error(
                     "observed_allocation_operations: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
                 )),
                 _ => Err(type_error("observed_allocation_operations takes exactly one boundary label")),
@@ -23593,16 +23562,16 @@ macro_rules! v1_builtin_arms {
                 // A measurement seam observes the world: what it returns is a reading of this moment,
                 // so no value produced through it is stored for a later demand.
                 note_effect_observation($ctx);
-                $positional.as_slice()
+                $positional
             } {
-                [Value::Str(_boundary)] => Err(type_error(
+                [(_, Value::Str(_boundary))] => Err(type_error(
                     "observed_allocation_bytes: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
                 )),
                 _ => Err(type_error("observed_allocation_bytes takes exactly one boundary label")),
             },
 
-            arm "free_call.hash_combine" { "hash_combine" } => match $positional.as_slice() {
-                [Value::Str(a), Value::Str(b)] if $positional.len() == 2 => {
+            arm "free_call.hash_combine" { "hash_combine" } => match $positional {
+                [(_, Value::Str(a)), (_, Value::Str(b))] => {
                     if !v1_rt::is_hash_digest(a) || !v1_rt::is_hash_digest(b) {
                         return Err(type_error("hash_combine requires exactly two Hash arguments"));
                     }
@@ -23612,7 +23581,7 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.filesystem_read" { "filesystem_read" } => {
-                let path = expect_str($positional.first().copied(), "filesystem_read")?;
+                let path = expect_str(argument(0), "filesystem_read")?;
                 Ok(Some(eval_filesystem_read_builtin(path, $ctx)?))
             },
 
@@ -23624,35 +23593,33 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.emit_host_run_transport" { "emit_host_run_transport" } => Ok(Some(eval_emit_host_run_transport_builtin(
-                $positional.first().copied(),
-                $positional.get(1).copied(),
-                $positional.get(2).copied(),
-                $positional.get(3).copied(),
-                $positional.get(4).copied(),
+                argument(0),
+                argument(1),
+                argument(2),
+                argument(3),
+                argument(4),
                 $ctx,
             )?)),
 
             arm "free_call.emit_host_run_transport_cached" { "emit_host_run_transport_cached" } => Ok(Some(eval_emit_host_run_transport_cached_builtin(
-                $positional.first().copied(),
-                $positional.get(1).copied(),
-                $positional.get(2).copied(),
-                $positional.get(3).copied(),
-                $positional.get(4).copied(),
-                $positional.get(5).copied(),
+                argument(0),
+                argument(1),
+                argument(2),
+                argument(3),
+                argument(4),
+                argument(5),
                 $ctx,
             )?)),
 
             arm "free_call.contiguous_loop_elementwise_kernel" { "contiguous_loop_elementwise_kernel" } => {
-                let op_codes = expect_int_list_flex($positional.first().copied(), $name)?;
-                let a = expect_int_list_flex($positional.get(1).copied(), $name)?;
-                let b = expect_int_list_flex($positional.get(2).copied(), $name)?;
-                let c = expect_int_list_flex($positional.get(3).copied(), $name)?;
+                let op_codes = expect_int_list_flex(argument(0), $name)?;
+                let a = expect_int_list_flex(argument(1), $name)?;
+                let b = expect_int_list_flex(argument(2), $name)?;
+                let c = expect_int_list_flex(argument(3), $name)?;
                 if a.len() != b.len() || b.len() != c.len() {
                     return Err(type_error(format!(
-                            "{name} requires equal-length List<Int> buffer arguments, got lengths {}, {}, {}",
-                            a.len(),
-                            b.len(),
-                            c.len()
+                        "{} requires equal-length List<Int> buffer arguments, got lengths {}, {}, {}",
+                        $name, a.len(), b.len(), c.len()
                         )));
                 }
                 let out = v1_rt::contiguous_loop_elementwise_kernel(&op_codes, &a, &b, &c);
@@ -23664,11 +23631,11 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.dependency_resolution_facts_accounted" { "dependency_resolution_facts_accounted" } => {
                 let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_accounted")?;
+                    expect_str_list(argument(0), "dependency_resolution_facts_accounted")?;
                 let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts_accounted")?;
+                    expect_str_list(argument(1), "dependency_resolution_facts_accounted")?;
                 let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_accounted")?;
+                    expect_str_list(argument(2), "dependency_resolution_facts_accounted")?;
                 refuse_roots_that_are_not_walkable_directories(
                     "dependency_resolution_facts_accounted",
                     &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
@@ -23705,17 +23672,15 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(rows.into_iter().map(|r| str_value(r)).collect::<Vec<_>>())))
             },
             arm "free_call.contiguous_loop_elementwise_float_kernel" { "contiguous_loop_elementwise_float_kernel" } => {
-                let op_codes = expect_int_list_flex($positional.first().copied(), $name)?;
-                let fma_policy = expect_fma_contraction_policy_wire($positional.get(1).copied(), $name)?;
-                let a = expect_float_list_flex($positional.get(2).copied(), $name)?;
-                let b = expect_float_list_flex($positional.get(3).copied(), $name)?;
-                let c = expect_float_list_flex($positional.get(4).copied(), $name)?;
+                let op_codes = expect_int_list_flex(argument(0), $name)?;
+                let fma_policy = expect_fma_contraction_policy_wire(argument(1), $name)?;
+                let a = expect_float_list_flex(argument(2), $name)?;
+                let b = expect_float_list_flex(argument(3), $name)?;
+                let c = expect_float_list_flex(argument(4), $name)?;
                 if a.len() != b.len() || b.len() != c.len() {
                     return Err(type_error(format!(
-                            "{name} requires equal-length List<Float> buffer arguments, got lengths {}, {}, {}",
-                            a.len(),
-                            b.len(),
-                            c.len()
+                        "{} requires equal-length List<Float> buffer arguments, got lengths {}, {}, {}",
+                        $name, a.len(), b.len(), c.len()
                         )));
                 }
                 let out =
@@ -23726,12 +23691,12 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
-                let path = expect_str($positional.first().copied(), $name)?;
-                let service = expect_str($positional.get(1).copied(), $name)?;
-                let operation = expect_str($positional.get(2).copied(), $name)?;
+                let path = expect_str(argument(0), $name)?;
+                let service = expect_str(argument(1), $name)?;
+                let operation = expect_str(argument(2), $name)?;
                 let empty;
-                let bindings = match $positional.get(3) {
-                    Some(bindings) => *bindings,
+                let bindings = match argument(3) {
+                    Some(bindings) => bindings,
                     None => {
                         empty = list_value(RrbVector::new());
                         &empty
@@ -23755,8 +23720,8 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
-                let file = expect_str($positional.first().copied(), $name)?;
-                let source = expect_str($positional.get(1).copied(), $name)?;
+                let file = expect_str(argument(0), $name)?;
+                let source = expect_str(argument(1), $name)?;
                 let (artifact, source_index) = ($ctx.host.artifact)(&file, &source);
                 let observed =
                     crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
@@ -23769,12 +23734,12 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.namespace_structural_observation_admissions" { "namespace_structural_observation_admissions" } => {
-                let file = expect_str($positional.first().copied(), $name)?;
-                let source = expect_str($positional.get(1).copied(), $name)?;
-                let neighbour_name = expect_str($positional.get(2).copied(), $name)?;
-                let branch_binder_name = expect_str($positional.get(3).copied(), $name)?;
-                let later_name = expect_str($positional.get(4).copied(), $name)?;
-                let homonym_name = expect_str($positional.get(5).copied(), $name)?;
+                let file = expect_str(argument(0), $name)?;
+                let source = expect_str(argument(1), $name)?;
+                let neighbour_name = expect_str(argument(2), $name)?;
+                let branch_binder_name = expect_str(argument(3), $name)?;
+                let later_name = expect_str(argument(4), $name)?;
+                let homonym_name = expect_str(argument(5), $name)?;
                 let producer = crate::v1_gunbc_namespace_reference_derived_closure_production_observations::namespace_structural_observation_admissions(
                     file.clone(),
                     source.clone(),
@@ -23815,8 +23780,7 @@ fn eval_builtin_inner(
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
-    let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
-    v1_builtin_arms!(v1_builtin_dispatch, name, positional, ctx)
+    v1_builtin_arms!(v1_builtin_dispatch, name, args, ctx)
 }
 
 fn apply_closure(
@@ -23894,17 +23858,15 @@ fn apply_closure_inner(
             }
         }
         Value::Fn { node } => {
-            let node = node.clone();
-            let named: Vec<(Option<String>, Value)> =
-                args.iter().map(|v| (None, v.clone())).collect();
+            let named: Vec<_> = args.iter().cloned().map(|v| (None, v)).collect();
             // TAIL FRAME REUSE: calling a Fn VALUE whose declaration is the innermost frame
             // loop's own fn, from a rung-dispatched tail position, records into that loop.
-            if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(&node) as usize)) {
+            if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(node) as usize)) {
                 tail_capture_record_last(named);
                 CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
                 return Ok(Value::Unit);
             }
-            call_function(ctx, &node, &named, env)
+            call_function(ctx, node, &named, env)
         }
         _ => Err(type_error(format!(
             "expected closure, got {}",
@@ -24360,6 +24322,7 @@ mod slice_cost_tests {
                 r#"module reads
 fn middle(xs: List<Int>) -> List<Int> { xs[1..3] }
 fn picked(xs: List<Int>) -> Optional<Int> { xs[1] }
+fn decimal(acc: Int, x: Int) -> Int { acc * 10 + x }
 "#,
             )],
             |ctx| {
@@ -24392,6 +24355,21 @@ fn picked(xs: List<Int>) -> Optional<Int> { xs[1] }
                     matches!(expect_float_list_flex(Some(&list), "floats"), Err(InterpError::TypeError { msg }) if msg == "floats expects a List<Float>, got element Int")
                 );
 
+                // A noncommutative step distinguishes the two traversal orders.
+                let step = Value::Fn {
+                    node: ctx.lookup_fn_node("reads.decimal").unwrap(),
+                };
+                let digits = list_value(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
+                let fold = [(None, digits), (None, Value::Int(0)), (None, step)];
+                let env = Env::empty();
+                assert_eq!(
+                    eval_fold_list_native(&fold, &env, ctx).unwrap(),
+                    Value::Int(123)
+                );
+                assert_eq!(
+                    eval_fold_list_right_native(&fold, &env, ctx).unwrap(),
+                    Value::Int(321)
+                );
                 let items = value_to_list_carrier(&list).expect("a list is a free monoid");
                 assert_eq!(items.len(), N);
                 assert_eq!(
@@ -24542,9 +24520,9 @@ fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<HamtMap<CanonKey, V
     }
 }
 
-fn expect_string(val: &Value, context: &str) -> InterpResult<String> {
+fn expect_string<'a>(val: &'a Value, context: &str) -> InterpResult<&'a str> {
     match val {
-        Value::Str(s) => Ok(s.to_string()),
+        Value::Str(s) => Ok(s.as_ref()),
         _ => Err(type_error(format!(
             "{} expects a string, got {}",
             context,
@@ -24604,9 +24582,7 @@ mod hmac_sha256_hex_tests {
     }
 }
 
-/// Like `expect_str`, but returns the `Value::Str` carrier itself instead of an owned
-/// copy: the caller gets the `&str` view AND the carried ASCII fact, and pays no O(n)
-/// `.to_string()` for a read-only use (STRING-INDEX-0).
+/// Borrow the native string and its cached ASCII flag.
 fn expect_value_str<'a>(val: Option<&'a Value>, context: &str) -> InterpResult<&'a RcStr> {
     match val {
         Some(Value::Str(s)) => Ok(s),
@@ -24626,12 +24602,8 @@ fn expect_str(val: Option<&Value>, context: &str) -> InterpResult<String> {
     expect_value_str(val, context).map(ToString::to_string)
 }
 
-/// Like `expect_str`, but grounds a modeled String first: a String reaches a consumer in any
-/// of its realizations — native `Str`, `Empty`/`Cons` codepoint chain, or a compacted mix —
-/// and `free_monoid_to_string` already decides which values ARE strings (a generic
-/// `Value::List` and a non-codepoint chain are not, and keep `expect_str`'s typed refusal).
-/// `length`/`fold_list` already read every realization through `free_monoid_to_vec`; this is
-/// the same realization-agnosticism for a consumer that needs the codepoints as one string.
+/// Accept native strings and modeled codepoint chains. An arbitrary
+/// list still gets the ordinary string argument error.
 fn expect_str_free_monoid(val: Option<&Value>, context: &str) -> InterpResult<String> {
     match val.and_then(free_monoid_to_string) {
         Some(s) => Ok(s),
