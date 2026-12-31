@@ -338,22 +338,23 @@ pub fn collect_type_node_import_surface_occurrences(
         let child_names = Rc::new({
             let mut __result = Vec::new();
             for ch in peeled.children.clone().iter().cloned() {
-                __result.extend(
-                    (*{
-                        let walked = if children_are_applied_arguments.clone() {
-                            ch.clone()
-                        } else {
-                            crate::v1_compiler_infer_types::child_type_node(ch.clone())
-                        };
-                        collect_type_node_import_surface_occurrences(
-                            walked.clone(),
-                            children_are_applied_arguments.clone(),
-                            source_indices.clone(),
-                        )
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*{
+                    let walked = if children_are_applied_arguments.clone() {
+                        ch.clone()
+                    } else {
+                        crate::v1_compiler_infer_types::child_type_node(ch.clone())
+                    };
+                    collect_type_node_import_surface_occurrences(
+                        walked.clone(),
+                        children_are_applied_arguments.clone(),
+                        source_indices.clone(),
+                    )
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -1554,8 +1555,8 @@ pub fn find_variant_parent(
     } {
         std::option::Option::None
     } else {
-        Rc::new({
-            let mut __result = Vec::new();
+        {
+            let mut __result = std::option::Option::None;
             for en in scope_enums.iter().cloned() {
                 if match (*variant_belongs_to_enum(
                     type_summaries.clone(),
@@ -1570,13 +1571,11 @@ pub fn find_variant_parent(
                     } => v.clone(),
                     _ => false,
                 } {
-                    __result.push(en);
+                    __result = __result.or(std::option::Option::Some(en));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
+        }
     }
 }
 
@@ -1626,38 +1625,33 @@ pub fn struct_field_summary(
 ) -> Option<Rc<FieldSummary>> {
     {
         let is_pair = is_tuple_type(parent.clone());
-        Rc::new(
-            parent
-                .children
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            std::option::Option::None,
-            |acc: _, pair: (i64, Rc<Node>)| {
-                let child = pair.1.clone();
-                if ((child.inferred.clone() != std::option::Option::None)
-                    && (crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        child.clone(),
-                    ) == field_name.clone()))
-                {
-                    Some(struct_field_summary_at(
-                        is_pair.clone(),
-                        pair.0.clone(),
-                        child.clone(),
-                    ))
-                } else {
-                    acc.clone()
-                }
-            },
-        )
+        parent
+            .children
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                std::option::Option::None,
+                |acc: _, pair: (i64, Rc<Node>)| {
+                    let child = pair.1.clone();
+                    if ((child.inferred.clone() != std::option::Option::None)
+                        && (crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            child.clone(),
+                        ) == field_name.clone()))
+                    {
+                        Some(struct_field_summary_at(
+                            is_pair.clone(),
+                            pair.0.clone(),
+                            child.clone(),
+                        ))
+                    } else {
+                        acc.clone()
+                    }
+                },
+            )
     }
 }
 
@@ -1667,39 +1661,38 @@ pub fn build_struct_field_summaries(
 ) -> Rc<HashMap<String, Rc<FieldSummary>>> {
     {
         let is_pair = is_tuple_type(parent.clone());
-        Rc::new(
-            parent
-                .children
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
-            |acc: Rc<HashMap<String, Rc<FieldSummary>>>, pair: (i64, Rc<Node>)| {
-                let child = pair.1.clone();
-                if (child.inferred.clone() == std::option::Option::None) {
-                    acc.clone()
-                } else {
-                    {
-                        let key = crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            child.clone(),
-                        );
-                        v1_rt::rc_map_insert(
-                            acc.clone(),
-                            key.clone(),
-                            struct_field_summary_at(is_pair.clone(), pair.0.clone(), child.clone()),
-                        )
+        parent
+            .children
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
+                |acc: Rc<HashMap<String, Rc<FieldSummary>>>, pair: (i64, Rc<Node>)| {
+                    let child = pair.1.clone();
+                    if (child.inferred.clone() == std::option::Option::None) {
+                        acc.clone()
+                    } else {
+                        {
+                            let key = crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                child.clone(),
+                            );
+                            v1_rt::rc_map_insert(
+                                acc.clone(),
+                                key.clone(),
+                                struct_field_summary_at(
+                                    is_pair.clone(),
+                                    pair.0.clone(),
+                                    child.clone(),
+                                ),
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
     }
 }
 
@@ -1956,14 +1949,15 @@ pub fn enum_variant_payload_surface_names(
     dedupe_nonempty_strings(Rc::new({
         let mut __result = Vec::new();
         for v in variants.iter().cloned() {
-            __result.extend(
-                (*{
-                    let built = build_field_type_map(v.children.clone(), source_indices.clone());
-                    built.import_surface_names.clone()
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*{
+                let built = build_field_type_map(v.children.clone(), source_indices.clone());
+                built.import_surface_names.clone()
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     }))

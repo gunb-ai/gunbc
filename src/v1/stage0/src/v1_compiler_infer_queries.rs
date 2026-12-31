@@ -71,21 +71,18 @@ pub fn established_resource_binding(
 ) -> Option<String> {
     match resource_declaration_identity(scope.clone(), required.resource.clone()) {
         std::option::Option::None => std::option::Option::None,
-        Some(required_decl) => match Rc::new({
-            let mut __result = Vec::new();
+        Some(required_decl) => match {
+            let mut __result = std::option::Option::None;
             for e in established.iter().cloned() {
                 if match resource_declaration_identity(scope.clone(), e.resource.clone()) {
                     Some(e_decl) => (e_decl.clone() == required_decl.clone()),
                     std::option::Option::None => false,
                 } {
-                    __result.push(e);
+                    __result = __result.or(std::option::Option::Some(e));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(e) => Some(e.binding_name.clone()),
             std::option::Option::None => std::option::Option::None,
         },
@@ -121,33 +118,27 @@ pub fn is_where_refinement_type(ty: Rc<Node>) -> bool {
 }
 
 pub fn match_unguarded_absent_arm_index(arm_nodes: Rc<Vec<Rc<Node>>>) -> i64 {
-    Rc::new(
-        arm_nodes
-            .clone()
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, v)| (i as i64, v))
-            .collect::<Vec<_>>(),
-    )
-    .iter()
-    .cloned()
-    .fold(v1_rt::int_neg(1), |acc: i64, pair: (i64, Rc<Node>)| {
-        if (acc.clone() >= 0) {
-            acc.clone()
-        } else {
-            if ((crate::v1_std_core::arm_guard(pair.1.clone()) == std::option::Option::None)
-                && crate::v1_compiler_infer_patterns::pattern_matches_constructor(
-                    crate::v1_std_core::arm_pattern(pair.1.clone()),
-                    "Absent".to_string(),
-                ))
-            {
-                pair.0.clone()
-            } else {
+    arm_nodes
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, v)| (i as i64, v))
+        .fold(v1_rt::int_neg(1), |acc: i64, pair: (i64, Rc<Node>)| {
+            if (acc.clone() >= 0) {
                 acc.clone()
+            } else {
+                if ((crate::v1_std_core::arm_guard(pair.1.clone()) == std::option::Option::None)
+                    && crate::v1_compiler_infer_patterns::pattern_matches_constructor(
+                        crate::v1_std_core::arm_pattern(pair.1.clone()),
+                        "Absent".to_string(),
+                    ))
+                {
+                    pair.0.clone()
+                } else {
+                    acc.clone()
+                }
             }
-        }
-    })
+        })
 }
 
 pub fn optional_match_arm_sees_present_value(
@@ -369,13 +360,14 @@ pub fn descent_pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>>
             } => Rc::new({
                 let mut __result = Vec::new();
                 for fb in bindings.iter().cloned() {
-                    __result.extend(
-                        (*descent_pattern_bound_names(crate::v1_std_core::field_binding_pattern(
-                            fb.clone(),
-                        )))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*descent_pattern_bound_names(
+                        crate::v1_std_core::field_binding_pattern(fb.clone()),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -637,38 +629,33 @@ pub fn alias_chain_type_arg_subst(
             std::option::Option::None
         } else {
             Some(
-                Rc::new(
-                    decl.params
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                .fold(
-                    v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::Node>>(),
-                    |acc: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
-                     pair: (i64, Rc<Node>)| {
-                        let slot = crate::v1_std_core::generic_param_name_at(
-                            pair.1.clone(),
-                            env.source_indices.clone(),
-                        );
-                        match type_args.clone().get((pair.0.clone()) as usize).cloned() {
-                            Some(arg) => v1_rt::rc_map_insert(
-                                acc.clone(),
-                                slot.clone(),
-                                crate::v1_compiler_infer_lookup::resolve_scrutinee_type_node(
-                                    env.clone(),
-                                    arg.clone(),
+                decl.params
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .fold(
+                        v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::Node>>(),
+                        |acc: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
+                         pair: (i64, Rc<Node>)| {
+                            let slot = crate::v1_std_core::generic_param_name_at(
+                                pair.1.clone(),
+                                env.source_indices.clone(),
+                            );
+                            match type_args.clone().get((pair.0.clone()) as usize).cloned() {
+                                Some(arg) => v1_rt::rc_map_insert(
+                                    acc.clone(),
+                                    slot.clone(),
+                                    crate::v1_compiler_infer_lookup::resolve_scrutinee_type_node(
+                                        env.clone(),
+                                        arg.clone(),
+                                    ),
                                 ),
-                            ),
-                            std::option::Option::None => acc.clone(),
-                        }
-                    },
-                ),
+                                std::option::Option::None => acc.clone(),
+                            }
+                        },
+                    ),
             )
         }
     }

@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-    paths: [dag/**, src/v2/**, src/v1/**, .cargo/config.toml, dag/gunbc/stage0/stage0_crate_layout_generated.dag, dag/gunbc/stage0/stage0_crate_partition_generated.dag, dag/gunbc/stage0/stage0_executable_assembly_generated.dag, src/v1/stage0/linked_partition_crates.generated.txt, src/v1/stage0/src/v1_interpreter_dispatch_generated.rs, src/v1/stage0/src/evaluation_budget_consequence_generated.rs, src/v1/stage0/src/release_locus_seed_constants_generated.rs, src/v1/stage0/src/gunbc_file_transport_generated.rs, src/v1/stage0/src/native_route_seed_boundary_generated.rs, src/v1/stage0/src/citation_site_roster_seed_projection_generated.rs, src/v1/stage0/src/source_layout_seed_projection_generated.rs, src/v1/stage0/src/remote_client_admission_generated.rs, src/v1/stage0/src/instrument_registry_generated.rs]
+    paths: [dag/**, src/v2/**, src/v1/**, Cargo.lock, .cargo/config.toml, dag/gunbc/stage0/stage0_crate_layout_generated.dag, dag/gunbc/stage0/stage0_crate_partition_generated.dag, dag/gunbc/stage0/stage0_executable_assembly_generated.dag, src/v1/stage0/linked_partition_crates.generated.txt, src/v1/stage0/src/v1_interpreter_dispatch_generated.rs, src/v1/stage0/src/evaluation_budget_consequence_generated.rs, src/v1/stage0/src/release_locus_seed_constants_generated.rs, src/v1/stage0/src/gunbc_file_transport_generated.rs, src/v1/stage0/src/native_route_seed_boundary_generated.rs, src/v1/stage0/src/citation_site_roster_seed_projection_generated.rs, src/v1/stage0/src/source_layout_seed_projection_generated.rs, src/v1/stage0/src/remote_client_admission_generated.rs, src/v1/stage0/src/instrument_registry_generated.rs]
   workflow_dispatch:
     inputs:
       pull_number:
@@ -26,7 +26,7 @@ env:
   MALLOC_ARENA_MAX: "2"
 jobs:
   heal-generated-artifacts:
-    runs-on: [self-hosted, linux, arm64]
+    runs-on: [self-hosted, linux, arm64, gunbc-heavy]
     timeout-minutes: 90
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     permissions:
@@ -105,12 +105,16 @@ jobs:
         run: |-
           ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/instruments/new_piece_goal_gate.dag --function run_new_piece_goal_gate
+      - name: Warn when no approved remote-build bundle matches Cargo.lock
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/instruments/approved_bundle_lockfile_check.dag --function warn_when_no_approved_bundle_matches
       - name: Check that the generated files are the candidate's own fixed point
         run: |-
           ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/heal_check.dag --function heal_check
   heal-fork-skipped:
-    runs-on: [self-hosted, linux, arm64]
+    runs-on: [self-hosted, linux, arm64, gunbc-heavy]
     timeout-minutes: 5
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     permissions:

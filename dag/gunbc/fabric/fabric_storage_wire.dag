@@ -98,7 +98,7 @@ fn fabric_storage_wire_identity(principal: FabricDoorPrincipal) -> String {
 }
 
 fn undecodable(line: String) -> std.fabric_storage.FabricStorageFault {
-  std.fabric_storage.FabricReplyUndecodable { detail: (if line == "" { "empty reply" } else { line }) as std.types.NonEmptyStr }
+  std.fabric_storage.FabricReplyUndecodable { detail: (if line == "" { "empty reply" } else { "the reply is not a line this protocol has" }) as std.types.NonEmptyStr }
 }
 
 type WireReply {
@@ -161,7 +161,7 @@ fn decode_fault(ws: std.types.List<String>, i: Int, line: String) -> std.fabric_
     "writer-partition" => if length(ws) == i + 3 && word_at(ws: ws, i: i + 1) != "" && word_at(ws: ws, i: i + 2) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr, head: word_at(ws: ws, i: i + 2) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
     "writer-login" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
     "unreachable" => std.fabric_storage.FabricStoreUnreachable { detail: nonempty_or(text: detail, fallback: "unspecified") }
-    "undecodable" => std.fabric_storage.FabricReplyUndecodable { detail: nonempty_or(text: detail, fallback: "unspecified") }
+    "undecodable" => std.fabric_storage.FabricReplyUndecodable { detail: (if detail == "empty reply" { "empty reply" } else { "the reply is not a line this protocol has" }) as std.types.NonEmptyStr }
     "store-publish" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } }
     "store-malformed" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
     "store-read-refused" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
