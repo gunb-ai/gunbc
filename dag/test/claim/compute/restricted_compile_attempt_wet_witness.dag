@@ -101,6 +101,7 @@ fn producer_held_then_released(p: gunbc.compute.restricted_compile_serve.Restric
         std.optional.Absent => true
         std.optional.Present { value: _ } => false
       }
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerOccupied { response: _ } => false
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: _ } => false
   }
 }
@@ -108,7 +109,8 @@ fn producer_held_then_released(p: gunbc.compute.restricted_compile_serve.Restric
 fn producer_answers_an_attach(p: gunbc.compute.restricted_compile_serve.RestrictedCompileProducer, identity: String) -> Bool {
   match p {
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerHeld { leases: _, hold: _ } => false
-    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response } => response_reads_as_an_attach(response: response, identity: identity)
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerOccupied { response } => response_reads_as_an_attach(response: response, identity: identity)
   }
 }
 
@@ -207,4 +209,25 @@ test fn a_door_on_a_host_with_no_compute_directory_takes_the_lease_and_opens_the
     && producer_back
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: bare).success && extdeps.shell.shell.Remove.RecursiveForce(path: ledger).success
   verdict && removed
+}
+
+test fn one_request_derives_a_new_tree_and_the_next_reads_it_by_real_execution() -> Bool {
+  let root = test.claim.compute.host_capacity_wet_witness.fresh_root()
+  let instance = test.claim.compute.host_capacity_wet_witness.instance_at(root: root)
+  let take: fn(String) -> gunbc.compute.restricted_compile_serve.RestrictedCompileProducer = id => gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: id, holder: "/wet/source", term: 600)
+  let derived = test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: take)
+  let again = test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: take)
+  let holder = take(test.claim.compute.restricted_compile_source_demand_witness.w_identity)
+  let settled = test.claim.compute.restricted_compile_source_demand_witness.w_produced_paths(read: _ => test.claim.compute.restricted_compile_source_demand_witness.w_stored(), lease: take)
+  let released = producer_held_then_released(p: holder)
+  let under_lease = test.claim.compute.restricted_compile_source_demand_witness.w_produced_paths(read: _ => test.claim.compute.restricted_compile_source_demand_witness.w_stored(), lease: take)
+  let verdict = root != "" && derived == ["derived"] && again == ["derived"] && settled == ["stored"] && released && under_lease == ["stored"]
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+test fn a_known_tree_is_supplied_without_a_lease_and_an_unreadable_record_stops_the_demand_by_real_execution() -> Bool {
+  test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => test.claim.compute.restricted_compile_source_demand_witness.w_stored(), lease: test.claim.compute.restricted_compile_source_demand_witness.w_unleased) == ["stored"]
+    && test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => gunbc.compute.prerequisites.Refused { detail: "damaged" }, lease: test.claim.compute.restricted_compile_source_demand_witness.w_occupied) == ["stopped"]
+    && test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: test.claim.compute.restricted_compile_source_demand_witness.w_unleased) == ["stopped"]
 }

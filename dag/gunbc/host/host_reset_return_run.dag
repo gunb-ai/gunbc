@@ -194,6 +194,8 @@ fn acknowledgement_of_handoff(outcome: gunbc.machine_intake.oob_boot_handoff.Oob
       }
     gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } =>
       gunbc.host.host_reset_return.ResetNotAttempted { cause: "the controller was not admitted for out-of-band drive; no write was attempted" }
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffFansNotReady { cause } =>
+      gunbc.host.host_reset_return.ResetNotAttempted { cause: concat("the machine was not reset, because its fans are not held at the fleet's duty: ", cause as String) as std.types.NonEmptyStr }
   }
 }
 
@@ -338,6 +340,7 @@ fn host_reset_return_issue_and_watch(
       )
     std.optional.Present { value: account } => {
       let outcome = gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff(
+        host: candidate.host.host,
         observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: candidate.route),
         username: account,
         password_file: password_file,

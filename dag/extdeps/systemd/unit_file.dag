@@ -302,6 +302,7 @@ type SystemdOutputStream
   | OutputJournalAndConsole
   | OutputNull
   | OutputAppendFile { path: std.types.NonEmptyStr }
+  | OutputTruncateFile { path: std.types.NonEmptyStr }
 
 fn systemd_output_stream_wire(stream: SystemdOutputStream) -> String {
   match stream {
@@ -311,6 +312,7 @@ fn systemd_output_stream_wire(stream: SystemdOutputStream) -> String {
     OutputJournalAndConsole => "journal+console"
     OutputNull => "null"
     OutputAppendFile { path: p } => join(["append:", p as String], "")
+    OutputTruncateFile { path: p } => join(["truncate:", p as String], "")
   }
 }
 
@@ -666,6 +668,12 @@ data systemd_system_unit_directory: std.types.NonEmptyStr = "/etc/systemd/system
 data systemd_system_manager_default_path: std.types.NonEmptyStr = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
 
 data systemd_sockets_target: std.types.NonEmptyStr = "sockets.target"
+
+data systemd_multi_user_target: std.types.NonEmptyStr = "multi-user.target"
+
+data systemd_network_target: std.types.NonEmptyStr = "network.target"
+
+data systemd_modules_load_service: std.types.NonEmptyStr = "systemd-modules-load.service"
 
 data systemd_unit_section_header: String = "[Unit]"
 

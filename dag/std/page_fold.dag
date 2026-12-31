@@ -195,7 +195,7 @@ fn page_fold_observe<I>(state: PageFoldState<I>, page: PageObservation<I>) -> Pa
               subject: state.subject
               bound: state.bound
               pages_read: read
-              items: state.items
+              items: carried
               shape: state.shape
               demanded: state.demanded
               status: FoldRefused {
@@ -208,7 +208,7 @@ fn page_fold_observe<I>(state: PageFoldState<I>, page: PageObservation<I>) -> Pa
                 subject: state.subject
                 bound: state.bound
                 pages_read: read
-                items: state.items
+                items: carried
                 shape: state.shape
                 demanded: state.demanded
                 status: FoldRefused {
@@ -226,7 +226,7 @@ fn page_fold_observe<I>(state: PageFoldState<I>, page: PageObservation<I>) -> Pa
                     subject: state.subject
                     bound: state.bound
                     pages_read: read
-                    items: state.items
+                    items: carried
                     shape: ShapeSeen { key: next_shape }
                     demanded: state.demanded
                     status: FoldRefused {
@@ -299,22 +299,42 @@ fn page_fold_run<I>(
 fn page_fold_live<I>(
   subject: PageFoldSubject,
   bound: PageBound,
-  first: PageCursor,
-  fetch: fn(PageCursor) -> PageObservation<I>
+  first: std.page_fold.PageCursor,
+  fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageObservation<I>
 ) -> PageFoldOutcome<I> {
-  page_fold_pump(
+  match std.page_fold.page_fold_walk(
     state: page_fold_begin(subject: subject, bound: bound, first: first),
-    fetch: fetch
-  )
+    fetch: fn(cursor) { std.page_fold.PageDelivered { observation: fetch(cursor) } }
+  ) {
+    std.page_fold.PageWalked { outcome: outcome, state: _ } => outcome
+    std.page_fold.PageWalkFailed { cursor: _, cause: _, state: state } => std.page_fold.page_fold_finish(state: state)
+  }
 }
 
-fn page_fold_pump<I>(
+type PageRead<I, X>
+  = PageDelivered { observation: PageObservation<I> }
+  | PageReadFailed { cause: X }
+
+type PageWalkOutcome<I, X>
+  = PageWalked { outcome: PageFoldOutcome<I>, state: PageFoldState<I> }
+  | PageWalkFailed { cursor: PageCursor, cause: X, state: PageFoldState<I> }
+
+fn page_fold_walk<I, X>(
   state: PageFoldState<I>,
-  fetch: fn(PageCursor) -> PageObservation<I>
-) -> PageFoldOutcome<I> {
+  fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<I, X>
+) -> std.page_fold.PageWalkOutcome<I, X> {
   match page_fold_demand(state: state) {
-    DemandNone => page_fold_finish(state: state)
-    DemandPage { cursor: c } =>
-      page_fold_pump(state: page_fold_observe(state: state, page: fetch(c)), fetch: fetch)
+    std.page_fold.DemandNone =>
+      std.page_fold.PageWalked { outcome: std.page_fold.page_fold_finish(state: state), state: state }
+    std.page_fold.DemandPage { cursor: cursor } =>
+      match fetch(cursor) {
+        std.page_fold.PageDelivered { observation: observation } =>
+          std.page_fold.page_fold_walk(
+            state: std.page_fold.page_fold_observe(state: state, page: observation),
+            fetch: fetch
+          )
+        std.page_fold.PageReadFailed { cause: cause } =>
+          std.page_fold.PageWalkFailed { cursor: cursor, cause: cause, state: state }
+      }
   }
 }
