@@ -48,7 +48,6 @@ fn two_providers_for_one_full_path_refuse_naming_both() {
         ),
         src("dup_a_two.dag", "module dup.a\ntype Thing { y: Int }\n"),
     ]);
-    eprintln!("[two_providers] error messages:\n{}", msgs.join("\n"));
 
     let named: Vec<&String> = msgs
         .iter()
@@ -83,7 +82,6 @@ fn one_provider_per_full_path_is_accepted() {
             "module ok.b\ntype Thing { y: Int }\nfn use_b(v: Thing) -> Thing { v }\n",
         ),
     ]);
-    eprintln!("[one_provider] error messages:\n{}", msgs.join("\n"));
 
     let named: Vec<&String> = msgs
         .iter()
@@ -108,7 +106,6 @@ fn intra_module_two_declarations_of_one_name_are_refused_by_the_census() {
         "dup_c.dag",
         "module dup.c\ntype Thing { x: Int }\ntype Thing { y: Int }\n",
     )]);
-    eprintln!("[intra_module] error messages:\n{}", msgs.join("\n"));
 
     let named: Vec<&String> = msgs
         .iter()

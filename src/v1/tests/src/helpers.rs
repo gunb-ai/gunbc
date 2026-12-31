@@ -11,6 +11,28 @@ pub fn workspace_root() -> std::path::PathBuf {
         .to_path_buf()
 }
 
+pub fn interpreter_fixture(source: &str) -> v1_compiler::v1_interpreter::InterpContext {
+    use v1_compiler::{
+        cli_run, v1_compiler_compile::compile_to_resolved, v1_interpreter::ExecutionMode,
+    };
+    let ws = workspace_root();
+    let roots = [ws.join("src/v2"), ws.join("dag")];
+    let sources = resolve_imports_transitively_with_source_roots("test.dag", source, &roots);
+    let resolved = compile_to_resolved(Rc::new(sources.into()));
+    let hard: Vec<_> = resolved
+        .diagnostics
+        .iter()
+        .filter(|d| cli_run::compile_clean_diagnostic_is_hard(d))
+        .map(|d| v1_compiler::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+        .collect();
+    assert!(hard.is_empty(), "fixture must resolve, got {hard:?}");
+    cli_run::make_eval_context(
+        resolved.graph.as_ref().expect("resolved fixture graph"),
+        resolved.source_indices.clone(),
+        ExecutionMode::Wet,
+    )
+}
+
 pub fn resolve_imports_transitively_with_source_roots(
     entry_path: &str,
     entry_content: &str,

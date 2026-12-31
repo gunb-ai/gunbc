@@ -902,6 +902,19 @@ pub(crate) fn map_value(entries: HamtMap<CanonKey, Value>) -> Value {
     Value::Map(Rc::new(entries))
 }
 
+fn insert_map_entry(
+    ctx: &InterpContext,
+    parent: &Rc<HamtMap<CanonKey, Value>>,
+    key: CanonKey,
+    value: &Value,
+) -> Value {
+    #[cfg(feature = "test_hooks")]
+    ctx.map_insert_calls.set(ctx.map_insert_calls.get() + 1);
+    let inserted = map_value(parent.update(key.clone(), value.clone()));
+    eval_recompute_extend_insert_hash(ctx, parent, &key, value, &inserted);
+    inserted
+}
+
 fn optional_present(value: Value, ctx: &InterpContext) -> Value {
     Value::Variant {
         type_name: ctx.sym("Optional"),
@@ -6050,11 +6063,6 @@ fn note_effect_observation(ctx: &InterpContext) {
         .set(ctx.effect_observation_count.get().wrapping_add(1));
 }
 
-#[derive(Default, Clone)]
-pub struct MutationCounters {
-    pub map_insert_calls: u64,
-}
-
 /// Which declaration a written type name denotes ([`wire_type_declaration`]).
 pub(crate) enum WireTypeDeclaration {
     Found { module: String, item: Rc<Node> },
@@ -6564,7 +6572,8 @@ pub struct InterpContext {
     // found via the artifact-store List-after-Delete staleness).
     effect_observation_count: std::cell::Cell<u64>,
     eval_recompute_hash_memo: std::cell::RefCell<EvalRecomputeHashMemo>,
-    mutation_counters: std::cell::RefCell<MutationCounters>,
+    #[cfg(feature = "test_hooks")]
+    map_insert_calls: Cell<u64>,
     symbols: RefCell<SymbolInterner>,
     free_monoid_symbols: [Symbol; 4],
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
@@ -6698,9 +6707,9 @@ impl InterpContext {
         )
     }
 
-    #[cfg(any(test, feature = "test_hooks"))]
-    pub fn mutation_counters_snapshot(&self) -> MutationCounters {
-        self.mutation_counters.borrow().clone()
+    #[cfg(feature = "test_hooks")]
+    pub fn map_insert_calls(&self) -> u64 {
+        self.map_insert_calls.get()
     }
 
     #[cfg(test)]
@@ -6938,7 +6947,8 @@ impl InterpContext {
             demand_share: std::cell::RefCell::new(DemandShare::default()),
             effect_observation_count: std::cell::Cell::new(0),
             eval_recompute_hash_memo: std::cell::RefCell::new(EvalRecomputeHashMemo::default()),
-            mutation_counters: std::cell::RefCell::new(MutationCounters::default()),
+            #[cfg(feature = "test_hooks")]
+            map_insert_calls: Cell::new(0),
             symbols: RefCell::new(symbols),
             free_monoid_symbols,
             published_mock_keys: RefCell::new(None),
@@ -15348,23 +15358,15 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.insert" { "insert" | "map_insert" } => {
                 let m = expect_map(&$receiver, "insert")?;
-                let (key, val) = match $args {
-                    [k, v] => (k.clone(), v.clone()),
-                    _ => {
-                        return Err(InterpError::TypeError {
-                            msg: "insert requires (key, value) arguments".to_string(),
-                        })
-                    }
+                let [key, value] = $args else {
+                    return Err(InterpError::TypeError {
+                        msg: "insert requires (key, value) arguments".to_string(),
+                    });
                 };
-                let ck = CanonKey::new(key).ok_or_else(|| InterpError::TypeError {
+                let key = CanonKey::new(key.clone()).ok_or_else(|| InterpError::TypeError {
                     msg: "insert key is not a valid map key (closure/fn/NaN)".to_string(),
                 })?;
-                let mut counters = $ctx.mutation_counters.borrow_mut();
-                counters.map_insert_calls += 1;
-                drop(counters);
-                let inserted = map_value(m.update(ck.clone(), val.clone()));
-                eval_recompute_extend_insert_hash($ctx, &m, &ck, &val, &inserted);
-                Ok(inserted)
+                Ok(insert_map_entry($ctx, &m, key, value))
             },
 
             arm "method_call.merge" { "merge" } => {
@@ -24312,14 +24314,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_insert" { "map_insert" } => match $positional.as_slice() {
                 [Value::Map(m), k, v] => match CanonKey::new((*k).clone()) {
-                    Some(ck) => {
-                        let mut counters = $ctx.mutation_counters.borrow_mut();
-                        counters.map_insert_calls += 1;
-                        drop(counters);
-                        let inserted = map_value(m.update(ck.clone(), (*v).clone()));
-                        eval_recompute_extend_insert_hash($ctx, m, &ck, v, &inserted);
-                        Ok(Some(inserted))
-                    }
+                    Some(ck) => Ok(Some(insert_map_entry($ctx, m, ck, v))),
                     None => Err(InterpError::TypeError {
                         msg: format!(
                             "map_insert key has no decidable identity (closure/fn/NaN): {}",

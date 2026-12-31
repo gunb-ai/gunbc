@@ -6,12 +6,7 @@
 //! single authority at dag/std/algebra.dag and desynchronize from it). Reads corpus SHAPE
 //! (a per-file top-level `type FieldOfFractions` declaration head), not contents.
 
-fn workspace_root() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .expect("workspace root")
-}
+use crate::helpers::workspace_root;
 
 fn collect_dag_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let mut entries: Vec<_> = match std::fs::read_dir(dir) {
