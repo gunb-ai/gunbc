@@ -21590,73 +21590,85 @@ fn toolchain_probe_refused(ctx: &InterpContext, cause: &str, fields: Vec<(&str, 
     )
 }
 
+// Reserve the last component exclusively. A previous run's directory is
+// never a workspace this call may populate or remove.
+#[allow(clippy::disallowed_macros)]
+fn with_temporary_workspace<T>(
+    operation: &str,
+    workspace: &std::path::Path,
+    run: impl FnOnce() -> T,
+) -> std::io::Result<T> {
+    use std::os::unix::fs::DirBuilderExt;
+    if let Some(base) = workspace.parent() {
+        std::fs::create_dir_all(base)?;
+    }
+    std::fs::DirBuilder::new().mode(0o700).create(workspace)?;
+    let result = run();
+    if let Err(cleanup) = std::fs::remove_dir_all(workspace) {
+        eprintln!(
+            "{operation}: workspace cleanup failed ({}): {cleanup}",
+            workspace.display()
+        );
+    }
+    Ok(result)
+}
+
 fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value {
     note_effect_observation(ctx);
+    use std::fs;
     use std::path::Path;
     use std::process::Command;
-    use std::sync::{Arc, Barrier};
+    use std::sync::Barrier;
 
     fn run_arm(reader_home: &Path, legacy_home: &Path, tag: &str) -> Result<bool, String> {
         let reader_bin = reader_home.join("bin");
         let legacy_bin = legacy_home.join("bin");
-        std::fs::create_dir_all(&reader_bin).map_err(|e| format!("create reader bin: {e}"))?;
-        std::fs::create_dir_all(&legacy_bin).map_err(|e| format!("create legacy bin: {e}"))?;
-        let probe_name = format!("gunbc-toolchain-interference-{}-{tag}", std::process::id());
-        let reader_probe = reader_bin.join(&probe_name);
-        let legacy_probe = legacy_bin.join(&probe_name);
-        std::fs::copy("/bin/true", &reader_probe)
+        fs::create_dir_all(&reader_bin).map_err(|e| format!("create reader bin: {e}"))?;
+        fs::create_dir_all(&legacy_bin).map_err(|e| format!("create legacy bin: {e}"))?;
+        let name = format!("gunbc-toolchain-interference-{}-{tag}", std::process::id());
+        let reader = reader_bin.join(&name);
+        let writer = legacy_bin.join(&name);
+        // The private reader runs directly in CARGO_HOME/bin, outside the
+        // temporary workspace. Publish its executable only if the name is free.
+        let path = reader.to_str().ok_or("reader path is not UTF-8")?;
+        fs::read("/bin/true")
+            .and_then(|bytes| write_file_create_new(path, &bytes, Some(0o700)))
             .map_err(|e| format!("install safe probe: {e}"))?;
 
-        // The hostile tool replacement makes the discriminator deterministic. Mutating the same
-        // tool again during exec is not portable (Linux may return ETXTBSY), so the writer
-        // mutates a neighboring bin entry inside the readers' start/finish interval — real
-        // concurrent toolchain-home mutation without an executable-open race becoming fixture
-        // failure.
-        let start = Arc::new(Barrier::new(3));
-        let finish = Arc::new(Barrier::new(3));
-        let spawn_reader =
-            |probe: std::path::PathBuf, start: Arc<Barrier>, finish: Arc<Barrier>| {
-                std::thread::spawn(move || {
-                    start.wait();
-                    let result = Command::new(probe)
-                        .status()
-                        .map(|s| s.success())
-                        .map_err(|e| e.to_string());
-                    finish.wait();
-                    result
-                })
+        // Replace the executable before the two readers start. Mutate a
+        // neighbour during their interval to avoid racing exec with a write.
+        let start = Barrier::new(3);
+        let finish = Barrier::new(3);
+        let result = std::thread::scope(|scope| {
+            let replacement = writer.with_extension("replacement");
+            fs::copy("/bin/false", &replacement)
+                .map_err(|e| format!("stage hostile probe: {e}"))?;
+            fs::rename(replacement, &writer).map_err(|e| format!("replace probe: {e}"))?;
+            let read = || {
+                start.wait();
+                let result = Command::new(&reader).status();
+                finish.wait();
+                result.map(|s| s.success()).map_err(|e| e.to_string())
             };
-        let a = spawn_reader(reader_probe.clone(), start.clone(), finish.clone());
-        let b = spawn_reader(reader_probe.clone(), start.clone(), finish.clone());
-        let writer_start = start.clone();
-        let writer_finish = finish.clone();
-        let writer = std::thread::spawn(move || -> Result<(), String> {
-            let replace = || -> Result<(), String> {
-                let replacement = legacy_probe.with_extension("replacement");
-                std::fs::copy("/bin/false", &replacement)
-                    .map_err(|e| format!("stage hostile probe: {e}"))?;
-                std::fs::rename(&replacement, &legacy_probe)
-                    .map_err(|e| format!("replace probe: {e}"))?;
-                Ok(())
-            };
-            let initial = replace();
-            writer_start.wait();
-            let concurrent = initial.and_then(|_| {
-                let staged = legacy_probe.with_extension("concurrent-staged");
-                let installed = legacy_probe.with_extension("concurrent");
-                std::fs::write(&staged, b"hostile-writer")
-                    .map_err(|e| format!("stage concurrent toolchain mutation: {e}"))?;
-                std::fs::rename(staged, installed)
-                    .map_err(|e| format!("install concurrent toolchain mutation: {e}"))
-            });
-            writer_finish.wait();
-            concurrent
+            let a = scope.spawn(read);
+            let b = scope.spawn(read);
+            start.wait();
+            let staged = writer.with_extension("concurrent-staged");
+            let mutation = fs::write(&staged, b"hostile-writer")
+                .map_err(|e| format!("stage concurrent toolchain mutation: {e}"))
+                .and_then(|()| {
+                    fs::rename(staged, writer.with_extension("concurrent"))
+                        .map_err(|e| format!("install concurrent toolchain mutation: {e}"))
+                });
+            finish.wait();
+            let (a, b) = (a.join(), b.join());
+            mutation?;
+            let a = a.map_err(|_| "reader-a panicked")??;
+            let b = b.map_err(|_| "reader-b panicked")??;
+            Ok::<_, String>(a && b)
         });
-        writer.join().map_err(|_| "writer panicked".to_string())??;
-        let ar = a.join().map_err(|_| "reader-a panicked".to_string())??;
-        let br = b.join().map_err(|_| "reader-b panicked".to_string())??;
-        let _ = std::fs::remove_file(reader_probe);
-        Ok(ar && br)
+        fs::remove_file(reader).map_err(|e| format!("remove safe probe: {e}"))?;
+        result
     }
 
     let runner_temp = std::env::var("RUNNER_TEMP").unwrap_or_default();
@@ -21680,8 +21692,7 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
         "gunbc-toolchain-interference-{}",
         std::process::id()
     ));
-    let result = (|| -> Result<Value, String> {
-        std::fs::create_dir_all(&root).map_err(|e| format!("create fixture root: {e}"))?;
+    let result = with_temporary_workspace("toolchain_home_interference_probe", &root, || {
         let shared = root.join("shared");
         if run_arm(&shared, &shared, "shared")? {
             return Ok(toolchain_probe_refused(
@@ -21703,8 +21714,9 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
             "ToolchainInterferenceDiscriminated",
             vec![],
         ))
-    })();
-    let _ = std::fs::remove_dir_all(&root);
+    })
+    .map_err(|e| format!("create fixture root: {e}"))
+    .and_then(|result| result);
     result.unwrap_or_else(|detail| {
         toolchain_probe_refused(
             ctx,
@@ -21854,7 +21866,6 @@ fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution(
     }
 }
 
-#[allow(clippy::disallowed_macros)]
 fn eval_emit_host_run_transport_builtin(
     operation: &str,
     args: &[(Option<String>, Value)],
@@ -21884,7 +21895,6 @@ fn eval_emit_host_run_transport_builtin(
         return run_cached_process_spec(ctx, dir, &process, &admitted_names);
     }
 
-    use std::os::unix::fs::DirBuilderExt;
     use std::sync::atomic::{AtomicU64, Ordering};
     static EMIT_HOST_WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
     let base = std::env::temp_dir();
@@ -21893,26 +21903,18 @@ fn eval_emit_host_run_transport_builtin(
         std::process::id(),
         EMIT_HOST_WORKSPACE_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    // Only a workspace this invocation created may be removed on return.
-    std::fs::create_dir_all(&base)
-        .and_then(|()| std::fs::DirBuilder::new().mode(0o700).create(&workspace))
-        .map_err(|e| {
-            InterpError::host_io("emit_host_run_transport: workspace create", &workspace, &e)
-        })?;
-    let result = emit_host_run_transport_in_workspace(
-        &workspace,
-        &process,
-        &emit_host_constructed_build_environment(&admitted_names),
-        EmitHostWorkspace::Temporary,
-        ctx,
-    );
-    if let Err(cleanup) = std::fs::remove_dir_all(&workspace) {
-        eprintln!(
-            "emit_host_run_transport: workspace cleanup failed ({}): {cleanup}",
-            workspace.display()
-        );
-    }
-    result
+    with_temporary_workspace("emit_host_run_transport", &workspace, || {
+        emit_host_run_transport_in_workspace(
+            &workspace,
+            &process,
+            &emit_host_constructed_build_environment(&admitted_names),
+            EmitHostWorkspace::Temporary,
+            ctx,
+        )
+    })
+    .map_err(|e| {
+        InterpError::host_io("emit_host_run_transport: workspace create", &workspace, &e)
+    })?
 }
 
 /// SCAFFOLD (gunbc.design_argument::self_hosting seed-retained HAND-RUST — authority: gunbc.roadmap.roadmap_authority
