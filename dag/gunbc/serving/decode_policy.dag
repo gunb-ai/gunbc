@@ -15,6 +15,7 @@ type OperatingPoint {
   setup: std.types.NonEmptyStr
   requests: std.nat.Nat
   together: std.measure.MilliTokensPerSecond
+  slowest: std.measure.MilliTokensPerSecond
   turns_per_hour: std.nat.Nat
   watts: std.nat.Nat?
   tested: Bool
@@ -48,7 +49,7 @@ fn tokens_per_kilojoule(p: OperatingPoint) -> std.nat.Nat {
 }
 
 fn fast_enough(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> std.types.List<OperatingPoint> {
-  filter(points, p => rate(r: each(p: p)) >= std.measure.tokens_per_second_count(r: policy.slowest_reply) * 1000)
+  filter(points, p => rate(r: p.slowest) >= std.measure.tokens_per_second_count(r: policy.slowest_reply) * 1000)
 }
 
 fn most_written(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? {

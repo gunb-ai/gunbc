@@ -1104,7 +1104,7 @@ fn router_dev_card_naming(d: gunbc.serving.serving_deployment.ServingDeployment,
 
 fn router_dev_plan_namings(plan: gunbc.serving.serving_layout.CardPlan) -> std.types.List<RouterDevReplicaNaming> {
   let figures = gunbc.serving.serving_replica_profile.benchmarked_figures(setup: plan.setup)
-  flat_map(plan.deployments, d => map(gunbc.serving.serving_layout.card_rows_of(d: d, class: plan.class), r =>
+  flat_map(plan.deployments, d => map(gunbc.serving.serving_layout.card_rows_of(d: d, class: plan.class, facts: plan.facts), r =>
     router_dev_card_naming(d: d, row: r, profile: gunbc.serving.serving_replica_profile.card_profile(plan: plan, row: r, figures: figures))))
 }
 
@@ -1113,7 +1113,11 @@ type RouterDevReplicaProjection
   | RouterDevReplicaRefused { reason: String }
 
 fn router_dev_replica_projection(host: product.host_identity.HostIdentity, layout: gunbc.serving.serving_layout.ServingLayoutResult, namings: std.types.List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
-  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host) {
+  router_dev_projection_at(address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host), host: host, layout: layout, namings: namings)
+}
+
+fn router_dev_projection_at(address: std.types.NonEmptyStr?, host: product.host_identity.HostIdentity, layout: gunbc.serving.serving_layout.ServingLayoutResult, namings: std.types.List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
+  match address {
     std.optional.Absent => RouterDevReplicaRefused { reason: concat("router upstream refused: the machine ", concat(host as String, " has no tailnet name (it is not in the fleet machine registry, or it carries no canonical hostname), so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a LAN address — register the machine's hostname (gunbc.hostname_allocation) or take it off the router route")) }
     std.optional.Present { value: engine_host } => match layout {
     gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => RouterDevReplicaRefused { reason: concat("the serving layout of ", concat(host as String, " is refused, so no row set can be derived for it")) }
@@ -1149,13 +1153,18 @@ type RouterDevFirstParty
   | RouterDevFirstPartyRefused { reason: String }
 
 type RouterDevHostRoster {
+  address: std.types.NonEmptyStr?
   host: product.host_identity.HostIdentity
   layout: gunbc.serving.serving_layout.ServingLayoutResult
   namings: std.types.List<RouterDevReplicaNaming>
 }
 
-fn router_dev_host_roster(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<RouterDevHostRoster> {
-  map(gunbc.serving.serving_layout.card_plans_of(roster: roster), p => RouterDevHostRoster { host: p.grant.host, layout: p.layout, namings: router_dev_plan_namings(plan: p) })
+fn machine_address(m: gunbc.serving.serving_deployment.ServingMachine) -> std.types.NonEmptyStr {
+  gunbc.fleet.fleet_tailnet.tailnet_host_of_name(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: m.allocation))
+}
+
+fn router_dev_host_roster(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> std.types.List<RouterDevHostRoster> {
+  map(gunbc.serving.serving_layout.card_plans_of(roster: roster, facts: facts), p => RouterDevHostRoster { address: std.optional.Present { value: machine_address(m: p.machine) }, host: p.grant.host, layout: p.layout, namings: router_dev_plan_namings(plan: p) })
 }
 
 fn by_hand(d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
@@ -1190,7 +1199,7 @@ fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployme
     name: gunbc.serving.serving_deployment.deployment_name(d: d),
     turn: gunbc.serving.router_card_turns.card_turn(setup: d.setup),
     scheme: match certificate { std.optional.Present { value: _ } => UpstreamHttps, std.optional.Absent => UpstreamHttp },
-    host: gunbc.fleet.fleet_tailnet.tailnet_host_of_name(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: d.machine.allocation)) as String, port: d.port,
+    host: machine_address(m: d.machine) as String, port: d.port,
     tls_name: match certificate { std.optional.Present { value: c } => std.optional.Present { value: c.name }, std.optional.Absent => std.optional.Absent },
     model: d.setup.serves.name as String,
     variant: std.optional.Present { value: gunbc.serving.serving_deployment.served_variant(setup: d.setup) },
@@ -1221,21 +1230,21 @@ fn router_dev_first_party_for_roster(roster: std.types.List<RouterDevHostRoster>
     match acc {
       RouterDevFirstPartyRefused { reason: rr } => RouterDevFirstPartyRefused { reason: rr }
       RouterDevFirstPartyRows { rows: so_far } =>
-        match router_dev_replica_projection(host: r.host, layout: r.layout, namings: r.namings) {
+        match router_dev_projection_at(address: r.address, host: r.host, layout: r.layout, namings: r.namings) {
           RouterDevReplicaRefused { reason: rr } => RouterDevFirstPartyRefused { reason: rr }
           RouterDevReplicaProjected { rows: hr } => RouterDevFirstPartyRows { rows: concat(so_far, hr) }
         }
     })
 }
 
-fn router_dev_first_party_of(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> RouterDevFirstParty {
-  match router_dev_first_party_for_roster(router_dev_host_roster(roster: roster)) {
+fn router_dev_first_party_of(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> RouterDevFirstParty {
+  match router_dev_first_party_for_roster(router_dev_host_roster(roster: roster, facts: facts)) {
     RouterDevFirstPartyRefused { reason: r } => RouterDevFirstPartyRefused { reason: r }
     RouterDevFirstPartyRows { rows: rs } => RouterDevFirstPartyRows { rows: rows_by_starting_turn(rows: concat(rs, map(routed_by_hand(roster: roster), d => router_dev_deployment_row(d: d)))) }
   }
 }
 
-fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.serving_deployment.serving_deployments) }
+fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.serving_deployment.serving_deployments, facts: gunbc.serving.serving_layout.fleet_facts) }
 
 fn starting_turn_seconds(u: RouterDevUpstream) -> std.types.List<Int> {
   match u.turn {

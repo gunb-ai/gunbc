@@ -55,8 +55,8 @@ fn strata_card_replica(layout: gunbc.serving.serving_layout.ServingLayoutResult,
   }
 }
 
-fn strata_card_cap_watts(host: product.host_identity.HostIdentity, row: gunbc.serving.serving_layout.ServingCardRow) -> std.nat.Nat? {
-  match std.list.first_where(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, c => (c.host as String) == (host as String) && (c.board as String) == (row.board as String)) {
+fn strata_card_cap_watts(caps: std.types.List<gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent>, host: product.host_identity.HostIdentity, row: gunbc.serving.serving_layout.ServingCardRow) -> std.nat.Nat? {
+  match std.list.first_where(caps, c => (c.host as String) == (host as String) && (c.board as String) == (row.board as String)) {
     std.optional.Present { value: c } => std.optional.Present { value: std.measure.watt_count(w: gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: c.selection)) }
     std.optional.Absent => std.optional.Absent
   }
@@ -101,7 +101,7 @@ fn strata_card_render_one(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.ser
     std.optional.Present { value: replica } => match p.class.memory_high {
       gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: why } => StrataCardRenderRefused { cause: concat("the card class's MemoryHigh is unread: ", why as String) as std.types.NonEmptyStr }
       gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: why } => StrataCardRenderRefused { cause: concat("the card class's MemoryHigh is assumed, not read: ", why as String) as std.types.NonEmptyStr }
-      gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: high, provenance: _ } => match strata_card_cap_watts(host: p.grant.host, row: row) {
+      gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: high, provenance: _ } => match strata_card_cap_watts(caps: p.facts.caps, host: p.grant.host, row: row) {
         std.optional.Absent => StrataCardRenderRefused { cause: concat("no installed power-cap intent names this card's board on ", concat(p.grant.host as String, ": the unit applies the host's cap and does not invent one")) as std.types.NonEmptyStr }
         std.optional.Present { value: w } => match p.launch {
           std.optional.Absent => StrataCardRenderRefused { cause: concat("the engine has no conversation memory format named ", p.setup.configuration.kv_cache as String) as std.types.NonEmptyStr }
@@ -118,13 +118,15 @@ fn strata_card_render_one(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.ser
   }
 }
 
-fn strata_deployment_render(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> StrataCardRenderResult {
-  let p = gunbc.serving.serving_layout.card_plan(d: d, roster: roster)
+fn strata_deployment_render(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> StrataCardRenderResult {
+  let p = gunbc.serving.serving_layout.card_plan(d: d, roster: roster, facts: facts)
   match d.install {
     gunbc.serving.serving_deployment.UnitByHand { installed: i } => StrataCardRenderRefused { cause: concat(i.unit, " was installed by hand; nothing renders it") as std.types.NonEmptyStr }
     gunbc.serving.serving_deployment.UnitFromLayout { install: i } => match first(filter(p.cards, r => r.card == d.card)) {
       std.optional.Absent => StrataCardRenderRefused { cause: concat(gunbc.serving.serving_deployment.deployment_name(d: d), " names no board") as std.types.NonEmptyStr }
-      std.optional.Present { value: row } => strata_card_render_one(p: p, i: i, row: row)
+      std.optional.Present { value: row } => if gunbc.serving.serving_deployment.driver_index(host: p.grant.host, board: row.board, seen: facts.boards) == std.optional.Present { value: row.card } { strata_card_render_one(p: p, i: i, row: row) } else {
+        StrataCardRenderRefused { cause: join([gunbc.serving.serving_deployment.deployment_name(d: d), " names board ", row.board as String, ", and the driver does not count that board as card ", to_string(row.card)], "") as std.types.NonEmptyStr }
+      }
     }
   }
 }
@@ -133,7 +135,7 @@ fn strata_card_render(host: String, card: Int) -> StrataCardRenderResult {
   let roster = gunbc.serving.serving_deployment.serving_deployments
   match first(filter(roster, d => (gunbc.serving.serving_deployment.host_of(d: d) as String) == host && (d.card as Int) == card)) {
     std.optional.Absent => StrataCardRenderRefused { cause: join([host, " has no serving card ", to_string(card)], "") as std.types.NonEmptyStr }
-    std.optional.Present { value: d } => strata_deployment_render(d: d, roster: roster)
+    std.optional.Present { value: d } => strata_deployment_render(d: d, roster: roster, facts: gunbc.serving.serving_layout.fleet_facts)
   }
 }
 

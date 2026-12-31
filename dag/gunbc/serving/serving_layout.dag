@@ -708,15 +708,15 @@ data rtx_2000_ada_board: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(mod
 
 data tesla_t10_board: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_catalog")
 
-fn rtx_2000_ada_class(requests: std.nat.Nat) -> ServingCardClass { ServingCardClass {
+data rtx_2000_ada_class: ServingCardClass = ServingCardClass {
   name: "rtx2000ada" as std.types.NonEmptyStr,
   board: rtx_2000_ada_board,
   cuda_arch: "89",
   packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack,
   usable_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15951)), provenance: "nvidia-smi memory.used + memory.free at load, 12650 + 3301 MiB (memory.total 16380 MiB; the rest is the driver's), read 2026-12-19 and 2026-12-20" as std.types.NonEmptyStr },
-  profile: qwen4_compact_sm89_no_pack_profile(slots: requests),
+  profile: qwen4_compact_sm89_no_pack_profile(slots: 1),
   memory_high: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)), provenance: "MemoryHigh=6G on both srv3 per-card units and srv4's card 0 (2026-12-19/20): at it the kernel reclaimed the PLE table's clean page cache the load leaves charged to the unit, holding memory.current at 5.6-5.86 GB with no memory.events max; an 18 GiB MemoryMax with no MemoryHigh was crossed at load (19.33 GB peak)" as std.types.NonEmptyStr },
-} }
+}
 
 fn unread_memory(figure: String, class: String) -> gunbc.serving.serving_host_memory.ServingMemoryReading {
   gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: join(["read ", figure, " for ", class, ": a figure read on another card, weights file or conversation memory format does not stand in for it"], "") as std.types.NonEmptyStr }
@@ -743,16 +743,46 @@ fn unread_card_class(name: String, board: std.decl_ref.DeclarationRef, cuda_arch
   memory_high: unread_memory(figure: "memory.current and memory.events under a MemoryHigh", class: name),
 } }
 
-fn memory_was_read_for(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Bool {
-  (setup.configuration.model as String) == qwen4_compact_file && (setup.configuration.kv_cache as String) == "int8"
+type CardFigures {
+  model: String
+  kv_cache: String
+  class: ServingCardClass
 }
 
-fn card_class(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, board: std.decl_ref.DeclarationRef) -> ServingCardClass {
+type FleetFacts {
+  memory: std.types.List<CardHostMemory>
+  boards: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>
+  caps: std.types.List<gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent>
+  assets: std.types.List<product.placement_supply.PhysicalAsset>
+  figures: std.types.List<CardFigures>
+}
+
+data fleet_facts: FleetFacts = FleetFacts {
+  memory: card_host_memory,
+  boards: gunbc.fleet.gpu_device_observation.current_gpu_device_observations,
+  caps: gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents,
+  assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets,
+  figures: [CardFigures { model: qwen4_compact_file, kv_cache: "int8", class: rtx_2000_ada_class }],
+}
+
+fn with_slots(class: ServingCardClass, slots: std.nat.Nat) -> ServingCardClass {
+  let p = class.profile
+  ServingCardClass {
+    name: class.name, board: class.board, cuda_arch: class.cuda_arch, packing: class.packing, usable_vram: class.usable_vram, memory_high: class.memory_high,
+    profile: ServingBackendProfile {
+      backend: p.backend, device_fixed_vram: p.device_fixed_vram, device_min_elastic_vram: p.device_min_elastic_vram, replica_base_ram: p.replica_base_ram, active_slots: slots, active_slot_ram: p.active_slot_ram,
+      retention: qwen4_compact_in_device(slots: slots), park_free_floor: p.park_free_floor, max_devices_with_retention: p.max_devices_with_retention, max_context: p.max_context,
+    },
+  }
+}
+
+fn card_class(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, board: std.decl_ref.DeclarationRef, figures: std.types.List<CardFigures>) -> ServingCardClass {
   let requests = laid_out_requests(setup: setup)
-  let named = join([board.decl_name as String, " with ", setup.configuration.model as String, " at ", setup.configuration.kv_cache as String], "")
-  if board == rtx_2000_ada_board {
-    if memory_was_read_for(setup: setup) { rtx_2000_ada_class(requests: requests) } else { unread_card_class(name: named, board: board, cuda_arch: "89", requests: requests) }
-  } else { unread_card_class(name: named, board: board, cuda_arch: if board == tesla_t10_board { "75" } else { "unread" }, requests: requests) }
+  match first(filter(figures, f => f.class.board == board && f.model == (setup.configuration.model as String) && f.kv_cache == (setup.configuration.kv_cache as String))) {
+    std.optional.Present { value: f } => with_slots(class: f.class, slots: requests)
+    std.optional.Absent => unread_card_class(name: join([board.decl_name as String, " with ", setup.configuration.model as String, " at ", setup.configuration.kv_cache as String], ""), board: board,
+      cuda_arch: if board == rtx_2000_ada_board { "89" } else if board == tesla_t10_board { "75" } else { "unread" }, requests: requests)
+  }
 }
 
 fn card_launch(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, class: ServingCardClass) -> extdeps.strata.q4_lite.StrataQ4LiteLaunch? {
@@ -785,42 +815,43 @@ type CardPlan {
   cards: std.types.List<ServingCardRow>
   grant: ServingResourceGrant
   layout: ServingLayoutResult
+  facts: FleetFacts
 }
 
-fn same_plan(a: gunbc.serving.serving_deployment.ServingDeployment, b: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
-  product.host_identity.host_identity_eq(a: gunbc.serving.serving_deployment.host_of(d: a), b: gunbc.serving.serving_deployment.host_of(d: b)) && a.setup == b.setup
+fn same_plan(a: gunbc.serving.serving_deployment.ServingDeployment, b: gunbc.serving.serving_deployment.ServingDeployment, facts: FleetFacts) -> Bool {
+  product.host_identity.host_identity_eq(a: gunbc.serving.serving_deployment.host_of(d: a), b: gunbc.serving.serving_deployment.host_of(d: b)) && a.setup == b.setup && plan_board(d: a, facts: facts) == plan_board(d: b, facts: facts)
 }
 
 fn laid_out(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
   filter(roster, d => match d.install { gunbc.serving.serving_deployment.UnitFromLayout { install: _ } => true, gunbc.serving.serving_deployment.UnitByHand { installed: _ } => false })
 }
 
-fn card_bus(d: gunbc.serving.serving_deployment.ServingDeployment, board: product.placement_supply.PhysicalAssetIdentity) -> String {
-  match first(gunbc.serving.serving_deployment.found_boards(host: gunbc.serving.serving_deployment.host_of(d: d), boards: [board])) {
+fn card_bus(d: gunbc.serving.serving_deployment.ServingDeployment, board: product.placement_supply.PhysicalAssetIdentity, facts: FleetFacts) -> String {
+  match first(gunbc.serving.serving_deployment.found_boards(host: gunbc.serving.serving_deployment.host_of(d: d), boards: [board], seen: facts.boards)) {
     std.optional.Present { value: found } => join(split(s: found.address, delimiter: ":").take(n: 2), "-")
     std.optional.Absent => board as String
   }
 }
 
-fn card_rows_of(d: gunbc.serving.serving_deployment.ServingDeployment, class: ServingCardClass) -> std.types.List<ServingCardRow> {
-  map(d.boards, b => ServingCardRow { bus: card_bus(d: d, board: b), card: d.card, board: b, port: d.port, vram: class.usable_vram })
+fn card_rows_of(d: gunbc.serving.serving_deployment.ServingDeployment, class: ServingCardClass, facts: FleetFacts) -> std.types.List<ServingCardRow> {
+  map(d.boards, b => ServingCardRow { bus: card_bus(d: d, board: b, facts: facts), card: d.card, board: b, port: d.port, vram: class.usable_vram })
 }
 
-fn plan_board(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.decl_ref.DeclarationRef {
-  match first(flat_map(d.boards, b => match gunbc.serving.serving_deployment.board_catalog(board: b) { std.optional.Present { value: c } => [c], std.optional.Absent => [] })) {
+fn plan_board(d: gunbc.serving.serving_deployment.ServingDeployment, facts: FleetFacts) -> std.decl_ref.DeclarationRef {
+  match first(flat_map(d.boards, b => match gunbc.serving.serving_deployment.board_catalog(board: b, assets: facts.assets) { std.optional.Present { value: c } => [c], std.optional.Absent => [] })) {
     std.optional.Present { value: c } => c
     std.optional.Absent => std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_assets")
   }
 }
 
-fn card_plan(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> CardPlan {
-  let members = filter(laid_out(roster: roster), other => same_plan(a: other, b: d))
-  let class = card_class(setup: d.setup, board: plan_board(d: d))
-  let cards = flat_map(members, m => card_rows_of(d: m, class: class))
+fn card_plan(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: FleetFacts) -> CardPlan {
+  let members = filter(laid_out(roster: roster), other => same_plan(a: other, b: d, facts: facts))
+  let class = card_class(setup: d.setup, board: plan_board(d: d, facts: facts), figures: facts.figures)
+  let cards = flat_map(members, m => card_rows_of(d: m, class: class, facts: facts))
   let host = gunbc.serving.serving_deployment.host_of(d: d)
   let grant = ServingResourceGrant {
     host: host,
-    usable_ram: match first(filter(card_host_memory, m => product.host_identity.host_identity_eq(a: m.host, b: host))) {
+    usable_ram: match first(filter(facts.memory, m => product.host_identity.host_identity_eq(a: m.host, b: host))) {
       std.optional.Present { value: m } => m.usable_ram
       std.optional.Absent => gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: concat("read /proc/meminfo MemTotal on ", host as String) as std.types.NonEmptyStr }
     },
@@ -831,6 +862,7 @@ fn card_plan(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.
     devices: serving_card_devices(class: class, cards: cards),
   }
   CardPlan {
+    facts: facts,
     machine: d.machine, setup: d.setup, class: class, launch: card_launch(setup: d.setup, class: class), deployments: members, cards: cards, grant: grant,
     layout: serving_layout_with_qualification(
       result: serving_per_card_layout(g: grant, names: gunbc.serving.serving_deployment.machine_names(m: d.machine), class: class, cards: cards, r: serving_context_ceiling_requirement),
@@ -839,13 +871,13 @@ fn card_plan(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.
   }
 }
 
-fn card_plans_of(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<CardPlan> {
+fn card_plans_of(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: FleetFacts) -> std.types.List<CardPlan> {
   let members = laid_out(roster: roster)
-  let leads = filter(members, d => first(filter(members, other => same_plan(a: other, b: d))) == std.optional.Present { value: d })
-  map(leads, d => card_plan(d: d, roster: roster))
+  let leads = filter(members, d => first(filter(members, other => same_plan(a: other, b: d, facts: facts))) == std.optional.Present { value: d })
+  map(leads, d => card_plan(d: d, roster: roster, facts: facts))
 }
 
-data card_plans: std.types.List<CardPlan> = card_plans_of(roster: gunbc.serving.serving_deployment.serving_deployments)
+data card_plans: std.types.List<CardPlan> = card_plans_of(roster: gunbc.serving.serving_deployment.serving_deployments, facts: fleet_facts)
 
 fn per_card_charging(host: String) -> std.types.List<std.types.NonEmptyStr> {
   [

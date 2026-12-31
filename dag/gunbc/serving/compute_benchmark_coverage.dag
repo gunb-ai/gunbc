@@ -444,6 +444,8 @@ fn draft_text(d: DraftUse, width: std.nat.Nat) -> String {
   }
 }
 
+fn distinct_words(ws: std.types.List<String>) -> std.types.List<String> { fold(ws, init: [] as std.types.List<String>, f: (acc, w) => if any(acc, a => a == w) { acc } else { concat(acc, [w]) }) }
+
 fn hundredths(n: std.nat.Nat, of: std.nat.Nat) -> String {
   let h = if of == 0 { 0 } else { (n * 100 + of / 2) / of }
   join([to_string(h / 100), ".", if h % 100 < 10 { "0" } else { "" }, to_string(h % 100)], "")
@@ -452,8 +454,8 @@ fn hundredths(n: std.nat.Nat, of: std.nat.Nat) -> String {
 fn drafted_text(d: gunbc.serving.compute_benchmark.DraftReading) -> String? {
   match d {
     gunbc.serving.compute_benchmark.DraftsNotCounted => std.optional.Absent
-    gunbc.serving.compute_benchmark.DraftsCounted { written: w, offered: o, accepted: a } => std.optional.Present { value: join([
-      hundredths(n: tokens(t: w), of: std.nat.nat_saturating_sub(a: tokens(t: w), b: tokens(t: a))), " tokens a pass, ", to_string(tokens(t: a)), " of ", to_string(tokens(t: o)), " guesses right"], "") }
+    gunbc.serving.compute_benchmark.DraftsCounted { written: w, offered: o, accepted: a } => std.optional.Present { value: if tokens(t: o) == 0 { "off, read from the engine" } else { join([
+      hundredths(n: tokens(t: w), of: std.nat.nat_saturating_sub(a: tokens(t: w), b: tokens(t: a))), " tokens a pass, ", to_string(tokens(t: a)), " of ", to_string(tokens(t: o)), " guesses right"], "") } }
   }
 }
 

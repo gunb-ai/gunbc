@@ -71,6 +71,7 @@ type Speed {
   requests: std.nat.Nat
   watts: std.nat.Nat?
   together: std.measure.MilliTokensPerSecond
+  slowest: std.measure.MilliTokensPerSecond
 }
 
 fn cost_between(fewer: Speed, more: Speed) -> StepCost {
@@ -114,12 +115,12 @@ type Decoded {
 
 fn decoded(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> std.types.List<Decoded> {
   sort_by(flat_map(filter(cells, c => c.prompt == prompt), c => match c.standing {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: first, first_token_p95: _ }, decode: d, returned: _, card: card } => [Decoded { width: c.width, watts: match card { std.optional.Present { value: r } => r.decode_watts, std.optional.Absent => std.optional.Absent }, reading: first, decode: d }]
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: first, first_token_p95: _ }, decode: d, returned: _, card: card } => [Decoded { width: c.width, watts: match card { std.optional.Present { value: r } => if d.rounds_counted == d.rounds { r.decode_watts } else { std.optional.Absent }, std.optional.Absent => std.optional.Absent }, reading: first, decode: d }]
     _ => []
   }), d => d.width)
 }
 
-fn speed_of(d: Decoded) -> Speed { Speed { requests: d.width, watts: d.watts, together: d.decode.every_round } }
+fn speed_of(d: Decoded) -> Speed { Speed { requests: d.width, watts: d.watts, together: d.decode.every_round, slowest: d.decode.slowest } }
 
 fn batching_of(alone: Decoded, more: std.types.List<Decoded>) -> Batching {
   let shared = filter(more, d => gunbc.serving.compute_benchmark_coverage.together(d: d.decode))
@@ -151,13 +152,18 @@ fn model_of(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>, promp
 
 data widths_considered: std.types.List<std.nat.Nat> = [1, 2, 3, 4, 5, 6, 7, 8]
 
-fn most_that_fit(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, turns: RealTurns) -> std.nat.Nat { tokens(t: setup.configuration.context) / tokens(t: turns.conversation) }
+fn most_that_fit(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, turns: RealTurns) -> std.nat.Nat {
+  let by_context = tokens(t: setup.configuration.context) / tokens(t: turns.conversation)
+  let holds = fn(n) { match gunbc.serving.setup_memory.memory_fit(memory: setup.memory, held_tokens: std.measure.token_count(count: n * tokens(t: turns.conversation))) { gunbc.serving.setup_memory.OverflowsCard { short: _ } => false, _ => true } }
+  fold(filter(widths_considered, n => n <= by_context && holds(n)), init: 0, f: (acc, n) => std.nat.nat_max(a: acc, b: n))
+}
 
 fn sizings_of(m: SpeedModel, fit: std.nat.Nat, turns: RealTurns) -> std.types.List<gunbc.serving.decode_policy.OperatingPoint> {
   let most = match m.batching { SharesStep { cost: _ } => fit, _ => 1 }
   map(filter(widths_considered, n => n == 1 || n <= most), n => gunbc.serving.decode_policy.OperatingPoint {
     setup: m.setup, requests: n, turns_per_hour: turns_per_hour(m: m, requests: n, written: turns.written),
     together: writing_speed(m: m, requests: n),
+    slowest: match first(filter(m.tested, s => s.requests == n)) { std.optional.Present { value: s } => s.slowest, std.optional.Absent => std.measure.milli_tokens_per_second(count: rate(r: writing_speed(m: m, requests: n)) / std.nat.nat_max(a: n, b: 1)) },
     watts: match first(filter(m.tested, s => s.requests == n)) { std.optional.Present { value: s } => s.watts, std.optional.Absent => std.optional.Absent },
     tested: any(m.tested, s => s.requests == n),
   })
@@ -204,7 +210,7 @@ fn answer_text(c: RequestCount) -> String {
 }
 
 fn sizings_text(c: RequestCount) -> String {
-  join(map(sizings(c: c), s => join([to_string(s.requests), ": ", to_string(s.turns_per_hour), " warm jobs/h, ", to_string(rate(r: s.together) / 1000), " tokens/s in all, ", to_string(rate(r: gunbc.serving.decode_policy.each(p: s)) / 1000), " tokens/s each", if s.tested { "" } else { ", calculated" }], "")), "; ")
+  join(map(sizings(c: c), s => join([to_string(s.requests), ": ", to_string(s.turns_per_hour), " warm jobs/h, ", to_string(rate(r: s.together) / 1000), " tokens/s in all, ", to_string(rate(r: gunbc.serving.decode_policy.each(p: s)) / 1000), " tokens/s each on average, ", to_string(rate(r: s.slowest) / 1000), " for the slowest", if s.tested { "" } else { ", calculated" }], "")), "; ")
 }
 
 fn proven(c: RequestCount) -> gunbc.serving.decode_policy.OperatingPoint? { gunbc.serving.decode_policy.confirmed(points: sizings(c: c), policy: gunbc.serving.decode_policy.fleet_policy) }
@@ -225,6 +231,33 @@ fn published(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Re
 
 fn deployed(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat {
   match settled(c: published(setup: setup)) { std.optional.Present { value: n } => n, std.optional.Absent => 0 }
+}
+
+type WayRefused = OutputNotGraded | NoTaskSucceeded
+
+fn way_refused(way: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> WayRefused? {
+  match gunbc.serving.task_benchmark.profile_of(runs: gunbc.serving.task_benchmark_20261231.results.runs, setup: way) {
+    std.optional.Absent => std.optional.Present { value: OutputNotGraded }
+    std.optional.Present { value: w } => if w.succeeded == 0 { std.optional.Present { value: NoTaskSucceeded } } else { std.optional.Absent }
+  }
+}
+
+type DecodeDecision {
+  deployed: gunbc.serving.decode_policy.OperatingPoint?
+  best: gunbc.serving.decode_policy.OperatingPoint?
+  points: std.types.List<gunbc.serving.decode_policy.OperatingPoint>
+  pending: gunbc.serving.compute_benchmark_coverage.ServingSetup?
+}
+
+fn decision(deployed: gunbc.serving.compute_benchmark_coverage.ServingSetup, ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, counted: fn(gunbc.serving.compute_benchmark_coverage.ServingSetup) -> RequestCount, policy: gunbc.serving.decode_policy.DecodePolicy) -> DecodeDecision {
+  let admitted = filter(ways, w => w.key == deployed.key || way_refused(way: w) == std.optional.Absent)
+  let points = flat_map(admitted, w => sizings(c: counted(w)))
+  let now = proven(c: counted(deployed))
+  let best = gunbc.serving.decode_policy.deployed_or_better(deployed: now, other: gunbc.serving.decode_policy.confirmed(points: points, policy: policy), policy: policy)
+  DecodeDecision {
+    deployed: now, best: best, points: points,
+    pending: match best { std.optional.Present { value: b } => first(filter(admitted, w => w.key == b.setup && w.key != deployed.key)), std.optional.Absent => std.optional.Absent },
+  }
 }
 
 type DeployedCell {

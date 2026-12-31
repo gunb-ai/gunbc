@@ -508,9 +508,9 @@ fn h11_with_a_duplicate_naming() -> std.types.List<gunbc.serving.router_dev_poli
 
 fn h11_refused_layout() -> gunbc.serving.serving_layout.ServingLayoutResult { gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups } }
 
-data srv3: gunbc.serving.serving_layout.CardPlan = gunbc.serving.serving_layout.card_plan(d: gunbc.serving.serving_deployment.card_74c35a_0, roster: gunbc.serving.serving_deployment.serving_deployments)
+data srv3: gunbc.serving.serving_layout.CardPlan = gunbc.serving.serving_layout.card_plan(d: gunbc.serving.serving_deployment.card_74c35a_0, roster: gunbc.serving.serving_deployment.serving_deployments, facts: gunbc.serving.serving_layout.fleet_facts)
 
-data srv4: gunbc.serving.serving_layout.CardPlan = gunbc.serving.serving_layout.card_plan(d: gunbc.serving.serving_deployment.card_ab7230_0, roster: gunbc.serving.serving_deployment.serving_deployments)
+data srv4: gunbc.serving.serving_layout.CardPlan = gunbc.serving.serving_layout.card_plan(d: gunbc.serving.serving_deployment.card_ab7230_0, roster: gunbc.serving.serving_deployment.serving_deployments, facts: gunbc.serving.serving_layout.fleet_facts)
 
 fn first_profile(p: gunbc.serving.serving_layout.CardPlan, figures: gunbc.serving.serving_replica_profile.ReplicaFigures) -> std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile> {
   map(p.cards.take(n: 1), r => gunbc.serving.serving_replica_profile.card_profile(plan: p, row: r, figures: figures))
@@ -868,10 +868,10 @@ fn b4a_card_namings(prefix: String, port_0: std.nat.Nat, port_1: std.nat.Nat, an
 
 fn fourth_strata_host_joins_as_a_row() -> Bool {
   let roster = [
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings() },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: srv3.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv3) },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: srv4.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv4) },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: b4a_read_identity, layout: srv4.layout, namings: flat_map(first_profile(p: srv3, figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: srv3.setup)), a => b4a_card_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: a })) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: srv3.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv3) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: srv4.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv4) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: b4a_read_identity), host: b4a_read_identity, layout: srv4.layout, namings: flat_map(first_profile(p: srv3, figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: srv3.setup)), a => b4a_card_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: a })) },
   ]
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
@@ -881,9 +881,9 @@ fn fourth_strata_host_joins_as_a_row() -> Bool {
 
 fn unread_replica_named_not_in_service() -> Bool {
   let roster = [
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: srv3.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv3) },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: srv4.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv4) },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: b4a_unread_identity, layout: srv4.layout, namings: flat_map(first_profile(p: srv4, figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: no engine log has been read for this machine" as std.types.NonEmptyStr }), a => b4a_card_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: a })) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: srv3.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv3) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: srv4.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: srv4) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: b4a_unread_identity), host: b4a_unread_identity, layout: srv4.layout, namings: flat_map(first_profile(p: srv4, figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: no engine log has been read for this machine" as std.types.NonEmptyStr }), a => b4a_card_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: a })) },
   ]
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false

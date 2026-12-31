@@ -129,8 +129,8 @@ type FoundBoard {
   amd: Bool
 }
 
-fn found_boards(host: product.host_identity.HostIdentity, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> std.types.List<FoundBoard> {
-  flat_map(boards, b => flat_map(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, o => match o {
+fn found_boards(host: product.host_identity.HostIdentity, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> std.types.List<FoundBoard> {
+  flat_map(boards, b => flat_map(seen, o => match o {
     gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: seen, gpu_uuid: _, pci_address: at, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: control, read_on: _ } =>
       if product.host_identity.host_identity_eq(a: h, b: host) && (seen as String) == (b as String) {
         [FoundBoard { address: at as String, amd: match control { gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit => false, gunbc.fleet.gpu_device_observation.AmdgpuHwmonPowerCap { attribute: _ } => true } }]
@@ -139,8 +139,17 @@ fn found_boards(host: product.host_identity.HostIdentity, boards: std.types.List
   }))
 }
 
-fn board_catalog(board: product.placement_supply.PhysicalAssetIdentity) -> std.decl_ref.DeclarationRef? {
-  first(map(filter(gunbc.fleet.fleet_physical_inventory.gpu_board_assets, a => (a.identity as String) == (board as String)), a => a.catalog))
+fn driver_index(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> std.nat.Nat? {
+  let on_host = flat_map(filter(seen, o => product.host_identity.host_identity_eq(a: gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o), b: host)), o => found_boards(host: host, boards: [gunbc.fleet.gpu_device_observation.gpu_device_observation_board(o: o)], seen: [o]))
+  let in_order = map(sort_by(filter(on_host, b => !b.amd), b => b.address), b => b.address)
+  match first(found_boards(host: host, boards: [board], seen: seen)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: own } => if own.amd { std.optional.Absent } else { first(filter([0, 1, 2, 3, 4, 5, 6, 7].take(n: count(in_order)), n => get(xs: in_order, index: n) == std.optional.Present { value: own.address })) }
+  }
+}
+
+fn board_catalog(board: product.placement_supply.PhysicalAssetIdentity, assets: std.types.List<product.placement_supply.PhysicalAsset>) -> std.decl_ref.DeclarationRef? {
+  first(map(filter(assets, a => (a.identity as String) == (board as String)), a => a.catalog))
 }
 
 fn by_hand(unit: String, launch: String, key_file: String, run_as: String?) -> EngineInstall {

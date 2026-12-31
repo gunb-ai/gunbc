@@ -21,7 +21,7 @@ fn overlapped_cell(context: std.nat.Nat, prompt: std.nat.Nat, width: std.nat.Nat
       output: std.measure.token_count(count: 512), evidence: gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: [] },
       cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: std.measure.token_count(count: prompt), first_token_median: std.measure.microsecond(count: 1000000), first_token_p95: std.measure.microsecond(count: 1000000), rate: rate(1000) },
       cached: resumed, resumed: resumed, returned: std.optional.Absent, card: std.optional.Absent,
-      decode: gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsNotCounted, generated: std.measure.token_count(count: 2048), per_request_median: rate(together / width), aggregate: rate(together), every_round: rate(together), together_percent: 90, rounds_counted: overlapped, rounds: 2 },
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsNotCounted, generated: std.measure.token_count(count: 2048), per_request_median: rate(together / width), slowest: rate(together / width), aggregate: rate(together), every_round: rate(together), together_percent: 90, rounds_counted: overlapped, rounds: 2 },
     },
   }
 }
@@ -38,7 +38,7 @@ fn at(width: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchm
 
 fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunbc.serving.request_count.SpeedModel {
   gunbc.serving.request_count.SpeedModel {
-    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000) }],
+    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000), slowest: std.measure.milli_tokens_per_second(count: alone * 1000) }],
     batching: gunbc.serving.request_count.SharesStep { cost: gunbc.serving.request_count.StepCost { once: std.measure.microsecond(count: once_ms * 1000), each: std.measure.microsecond(count: each_ms * 1000) } },
   }
 }
@@ -46,7 +46,7 @@ fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunb
 fn near(got: std.nat.Nat, want: std.nat.Nat) -> Bool { got <= want && got + 1 >= want }
 
 test fn a_shared_step_splits_into_a_cost_paid_once_and_a_cost_per_request() -> Bool {
-  let speed = fn(n, t) { gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: n, together: std.measure.milli_tokens_per_second(count: t) } }
+  let speed = fn(n, t) { gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: n, together: std.measure.milli_tokens_per_second(count: t), slowest: std.measure.milli_tokens_per_second(count: t / n) } }
   let c = gunbc.serving.request_count.cost_between(fewer: speed(2, 100000), more: speed(4, 125000))
   let worse = gunbc.serving.request_count.cost_between(fewer: speed(1, 40000), more: speed(2, 20000))
   std.measure.microsecond_count(m: c.once) == 8000 && std.measure.microsecond_count(m: c.each) == 6000
@@ -100,4 +100,37 @@ test fn a_test_whose_replies_never_overlapped_puts_nothing_on_a_machine() -> Boo
   kept(cells: [at(width: 1, together: 50), at(width: 2, together: 80), four(0)]) == std.optional.Present { value: 2 }
     && kept(cells: [at(width: 1, together: 50), at(width: 2, together: 80), four(2)]) == std.optional.Present { value: 2 }
     && kept(cells: [at(width: 1, together: 50), at(width: 2, together: 80), at(width: 4, together: 120)]) == std.optional.Present { value: 4 }
+}
+
+fn point(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, requests: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.decode_policy.OperatingPoint {
+  let rate = std.measure.milli_tokens_per_second(count: together * 1000)
+  gunbc.serving.decode_policy.OperatingPoint { setup: setup.key, requests: requests, together: rate, slowest: std.measure.milli_tokens_per_second(count: together * 1000 / requests), turns_per_hour: together, watts: std.optional.Absent, tested: true }
+}
+
+fn waiting(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, speeds: std.types.List<std.nat.Nat>) -> String {
+  let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
+  let points = map([0, 1, 2].take(n: count(ways)), i => point(setup: match get(xs: ways, index: i) { std.optional.Present { value: w } => w, std.optional.Absent => ken }, requests: 1, together: match get(xs: speeds, index: i) { std.optional.Present { value: s } => s, std.optional.Absent => 0 }))
+  let counted = fn(w) { gunbc.serving.request_count.TooSlowAtOne { sizings: filter(points, p => p.setup == w.key) } }
+  match gunbc.serving.request_count.decision(deployed: ken, ways: ways, counted: counted, policy: gunbc.serving.decode_policy.fleet_policy).pending { std.optional.Present { value: w } => w.key as String, std.optional.Absent => "nothing" }
+}
+
+test fn a_faster_way_to_draft_is_named_and_waits_for_a_person() -> Bool {
+  let ways = gunbc.serving.compute_benchmark_coverage.ways_to_run(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10)
+  waiting(ways: ways, speeds: [30, 40, 20]) == (gunbc.serving.compute_benchmark_coverage.ken_batch_drafts.key as String)
+    && waiting(ways: ways, speeds: [30, 31, 20]) == "nothing"
+}
+
+test fn a_way_whose_answers_were_never_graded_cannot_win() -> Bool {
+  let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
+  let ungraded = setup(context: 229376)
+  gunbc.serving.request_count.way_refused(way: ungraded) == std.optional.Present { value: gunbc.serving.request_count.OutputNotGraded }
+    && waiting(ways: [ken, ungraded], speeds: [30, 90]) == "nothing"
+}
+
+test fn power_read_over_some_rounds_is_not_paired_with_the_speed_of_all_of_them() -> Bool {
+  let s = gunbc.serving.compute_benchmark_coverage.srv1_blackwell
+  let cells = gunbc.serving.request_count.published_cells(setup: s)
+  let at_four = filter(gunbc.serving.request_count.sizings(c: gunbc.serving.request_count.published(setup: s)), p => p.requests == 4)
+  let partly = any(cells, c => match c.standing { gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: _ } => c.width == 4 && d.rounds_counted < d.rounds, _ => false })
+  partly && count(at_four) == 1 && all(at_four, p => p.watts == std.optional.Absent)
 }

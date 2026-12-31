@@ -3,19 +3,36 @@ module test.claim.serving.serving_deployment_witness
 
 data roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment> = gunbc.serving.serving_deployment.serving_deployments
 
-fn rows_of(of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
-  match gunbc.serving.router_dev_policy.router_dev_first_party_of(roster: of) {
+fn rows_in(of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
+  match gunbc.serving.router_dev_policy.router_dev_first_party_of(roster: of, facts: facts) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => []
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => rs
   }
 }
 
+fn rows_of(of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> { rows_in(of: of, facts: known) }
+
+data known: gunbc.serving.serving_layout.FleetFacts = gunbc.serving.serving_layout.fleet_facts
+
 fn rows_named(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> { filter(rows, u => u.name == name) }
 
-fn unit_text(d: gunbc.serving.serving_deployment.ServingDeployment, of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> String {
-  match gunbc.serving.strata_card_unit.strata_deployment_render(d: d, roster: of) {
-    gunbc.serving.strata_card_unit.StrataCardRendered { render: r } => join([r.unit_name, r.unit_text, r.config_text], "\n")
-    gunbc.serving.strata_card_unit.StrataCardRenderRefused { cause: c } => concat("REFUSED: ", c as String)
+fn unit_in(d: gunbc.serving.serving_deployment.ServingDeployment, of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> String? {
+  match gunbc.serving.strata_card_unit.strata_deployment_render(d: d, roster: of, facts: facts) {
+    gunbc.serving.strata_card_unit.StrataCardRendered { render: r } => std.optional.Present { value: join([r.unit_name, r.unit_text, r.config_text], "\n") }
+    gunbc.serving.strata_card_unit.StrataCardRenderRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn unit_text(d: gunbc.serving.serving_deployment.ServingDeployment, of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> String? { unit_in(d: d, of: of, facts: known) }
+
+fn says(unit: String?, words: std.types.List<String>) -> Bool { match unit { std.optional.Present { value: u } => all(words, w => string_contains(s: u, pattern: w)), std.optional.Absent => false } }
+
+fn plan_in(d: gunbc.serving.serving_deployment.ServingDeployment, of: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> gunbc.serving.serving_layout.CardPlan { gunbc.serving.serving_layout.card_plan(d: d, roster: of, facts: known) }
+
+fn read_for(model: String, kv_cache: String) -> gunbc.serving.serving_layout.FleetFacts {
+  gunbc.serving.serving_layout.FleetFacts {
+    memory: known.memory, boards: known.boards, caps: known.caps, assets: known.assets,
+    figures: concat(known.figures, [gunbc.serving.serving_layout.CardFigures { model: model, kv_cache: kv_cache, class: gunbc.serving.serving_layout.rtx_2000_ada_class }]),
   }
 }
 
@@ -51,40 +68,75 @@ fn renamed(m: gunbc.serving.serving_deployment.ServingMachine, to: String) -> gu
 
 test fn a_renamed_machine_moves_its_rows_and_keeps_its_units_and_old_names() -> Bool {
   let fox = placed(d: zero, machine: renamed(m: zero.machine, to: "fox"), card: 0, boards: zero.boards, setup: zero.setup)
-  let of = replacing(old: zero, new: fox)
+  let of = map(replacing(old: zero, new: fox), d => if d == one { placed(d: one, machine: fox.machine, card: 1, boards: one.boards, setup: one.setup) } else { d })
   let before = rows_named(rows: rows_of(of: roster), name: "srv4-0")
-  let after = filter(rows_of(of: map(of, d => if d == one { placed(d: one, machine: fox.machine, card: 1, boards: one.boards, setup: one.setup) } else { d })), u => starts_with(s: u.name, prefix: "fox-"))
+  let after = filter(rows_of(of: of), u => starts_with(s: u.name, prefix: "fox-"))
   count(before) == 1 && count(after) == 2
-    && all(rows_named(rows: after, name: "fox-0"), u => any(u.retiring_names, n => n == "srv4-0") && all(before, b => all(b.retiring_names, n => any(u.retiring_names, m => m == n)) && u.capacity == b.capacity && u.turn == b.turn))
-    && gunbc.serving.serving_deployment.installed_unit(d: fox) == gunbc.serving.serving_deployment.installed_unit(d: zero)
+    && all(after, u => starts_with(s: u.host, prefix: "fox.")) && all(before, b => starts_with(s: b.host, prefix: "srv4."))
+    && all(rows_named(rows: after, name: "fox-0"), u => any(u.retiring_names, n => n == "srv4-0") && all(before, b => all(b.retiring_names, n => any(u.retiring_names, m => m == n)) && u.capacity == b.capacity && u.turn == b.turn && u.port == b.port))
+    && unit_text(d: fox, of: of) == unit_text(d: zero, of: roster) && unit_text(d: fox, of: of) != std.optional.Absent
 }
 
-test fn a_third_machine_with_the_same_cards_needs_only_its_own_row() -> Bool {
-  let third = placed(d: gunbc.serving.serving_deployment.card_74c35a_0, card: 0, boards: gunbc.serving.serving_deployment.card_74c35a_0.boards, setup: gunbc.serving.compute_benchmark_coverage.srv3_ada,
+data srv2: product.host_identity.HostIdentity = gunbc.hostname_allocation.fleet_machine_srv2.fleet_slot
+
+fn on_srv2(card: std.nat.Nat) -> gunbc.serving.serving_deployment.ServingDeployment {
+  placed(d: gunbc.serving.serving_deployment.card_74c35a_0, card: card, boards: [new_board(card: card)], setup: gunbc.serving.compute_benchmark_coverage.srv3_ada,
     machine: gunbc.serving.serving_deployment.ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_srv2, installed_as: "srv2"))
-  let of = concat(roster, [third])
-  let plan = gunbc.serving.serving_layout.card_plan(d: third, roster: of)
-  count(gunbc.serving.serving_layout.card_plans_of(roster: of)) == count(gunbc.serving.serving_layout.card_plans) + 1
-    && plan.class == test.claim.serving.card_fixtures.srv3.class && plan.launch == test.claim.serving.card_fixtures.srv3.launch
-    && any(gunbc.instruments.compute_benchmark_run.running_of(roster: of), r => r.name == "srv2-0" && r.bench.serving_unit == "srv2-strata-0.service")
+}
+
+fn new_board(card: std.nat.Nat) -> product.placement_supply.PhysicalAssetIdentity { concat("fixture-ada-", to_string(card)) as product.placement_supply.PhysicalAssetIdentity }
+
+fn seen_at(card: std.nat.Nat, address: String) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation {
+  gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
+    host: srv2, board: new_board(card: card), gpu_uuid: std.optional.Absent, pci_address: address as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 30), power_limit_maximum: std.measure.watt(count: 70), power_limit_current: std.measure.watt(count: 40), power_limit_default: std.optional.Absent,
+    power_limit_control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit, read_on: "fixture" as std.types.NonEmptyStr,
+  }
+}
+
+fn with_srv2(first_address: String, second_address: String) -> gunbc.serving.serving_layout.FleetFacts {
+  gunbc.serving.serving_layout.FleetFacts {
+    memory: concat(known.memory, [gunbc.serving.serving_layout.card_host_ram(host: srv2, kibibytes: 526643036)]),
+    boards: concat(known.boards, [seen_at(card: 0, address: first_address), seen_at(card: 1, address: second_address)]),
+    caps: concat(known.caps, map([0, 1], c => gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent { host: srv2, board: new_board(card: c), selection: gunbc.serving.gpu_power_state_policy.srv3_rtx_2000_ada_cap_decision })),
+    assets: concat(known.assets, map([0, 1], c => product.placement_supply.PhysicalAsset { identity: new_board(card: c), catalog: gunbc.serving.serving_layout.rtx_2000_ada_board, physical_serial: std.optional.Absent, procurement: std.optional.Absent })),
+    figures: known.figures,
+  }
+}
+
+test fn a_third_machine_with_the_same_cards_needs_only_its_own_rows() -> Bool {
+  let of = concat(roster, [on_srv2(card: 0), on_srv2(card: 1)])
+  let facts = with_srv2(first_address: "0000:01:00.0", second_address: "0004:01:00.0")
+  let rows = filter(rows_in(of: of, facts: facts), u => starts_with(s: u.name, prefix: "srv2-"))
+  let checked = filter(gunbc.instruments.compute_benchmark_run.running_of(roster: of, facts: facts), r => starts_with(s: r.name, prefix: "srv2-"))
+  count(rows) == 2 && all(rows, u => u.in_service && starts_with(s: u.host, prefix: "srv2.") && u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) })
+    && map(checked, r => r.bench.sampler) == [gunbc.instruments.compute_benchmark_run.NvidiaSampler { cards: ["-i", "0000:01:00.0"] }, gunbc.instruments.compute_benchmark_run.NvidiaSampler { cards: ["-i", "0004:01:00.0"] }]
+    && says(unit: unit_in(d: on_srv2(card: 1), of: of, facts: facts), words: ["srv2-strata-1.service", "CUDA_VISIBLE_DEVICES=1", "nvidia-smi -i 1 -pl 40", "--port 18081"])
+    && filter(rows_in(of: of, facts: facts), u => !starts_with(s: u.name, prefix: "srv2-")) == rows_of(of: roster)
+}
+
+test fn a_card_whose_board_the_driver_counts_elsewhere_refuses_to_render() -> Bool {
+  let of = concat(roster, [on_srv2(card: 0), on_srv2(card: 1)])
+  let swapped = with_srv2(first_address: "0004:01:00.0", second_address: "0000:01:00.0")
+  unit_in(d: on_srv2(card: 0), of: of, facts: swapped) == std.optional.Absent && unit_in(d: on_srv2(card: 1), of: of, facts: swapped) == std.optional.Absent
+    && unit_in(d: on_srv2(card: 0), of: of, facts: with_srv2(first_address: "0000:01:00.0", second_address: "0004:01:00.0")) != std.optional.Absent
 }
 
 test fn two_models_on_identical_cards_of_one_machine_do_not_mix() -> Bool {
   let other = at_setup(d: one, setup: gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced)
   let of = replacing(old: one, new: other)
-  let zero_plan = gunbc.serving.serving_layout.card_plan(d: zero, roster: of)
-  let one_plan = gunbc.serving.serving_layout.card_plan(d: other, roster: of)
-  zero_plan.deployments == [zero] && one_plan.deployments == [other]
-    && unit_text(d: zero, of: of) == unit_text(d: zero, of: roster)
-    && (zero_plan.class.profile.device_fixed_vram != one_plan.class.profile.device_fixed_vram)
-    && starts_with(s: unit_text(d: other, of: of), prefix: "REFUSED: ")
+  let facts = read_for(model: "Qwen4-35B-A3B-Balanced.strata", kv_cache: "int8")
+  plan_in(d: zero, of: of).deployments == [zero] && plan_in(d: other, of: of).deployments == [other]
+    && unit_in(d: zero, of: of, facts: facts) == unit_text(d: zero, of: roster) && unit_text(d: zero, of: roster) != std.optional.Absent
+    && says(unit: unit_in(d: other, of: of, facts: facts), words: ["models/Qwen4-35B-A3B-Balanced.strata"])
+    && unit_text(d: other, of: of) == std.optional.Absent
 }
 
 test fn two_kinds_of_card_on_one_machine_get_their_own_figures() -> Bool {
   let t10 = placed(d: one, machine: one.machine, card: 1, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_19], setup: gunbc.serving.compute_benchmark_coverage.dan_t10)
   let of = replacing(old: one, new: t10)
-  gunbc.serving.serving_layout.card_plan(d: zero, roster: of).class.board == gunbc.serving.serving_layout.rtx_2000_ada_board
-    && gunbc.serving.serving_layout.card_plan(d: t10, roster: of).class.board == gunbc.serving.serving_layout.tesla_t10_board
+  plan_in(d: zero, of: of).class.board == gunbc.serving.serving_layout.rtx_2000_ada_board
+    && plan_in(d: t10, of: of).class.board == gunbc.serving.serving_layout.tesla_t10_board
     && unit_text(d: zero, of: of) == unit_text(d: zero, of: roster)
 }
 
@@ -101,14 +153,15 @@ test fn one_card_at_another_power_limit_loses_only_its_own_measurements() -> Boo
 test fn one_card_with_another_memory_format_changes_only_its_own_output() -> Bool {
   let other = at_setup(d: one, setup: changed(s: one.setup, watts: 30, kv_cache: "q4_0"))
   let of = replacing(old: one, new: other)
+  let facts = read_for(model: "Qwen4-35B-A3B-Compact.strata", kv_cache: "q4_0")
   gunbc.serving.serving_deployment.served_variant(setup: other.setup).kv_cache == std.optional.Present { value: "q4_0" }
     && gunbc.serving.serving_deployment.served_variant(setup: zero.setup).kv_cache == std.optional.Present { value: "int8" }
-    && unit_text(d: zero, of: of) == unit_text(d: zero, of: roster) && unit_text(d: other, of: of) != unit_text(d: one, of: roster)
+    && unit_in(d: zero, of: of, facts: facts) == unit_text(d: zero, of: roster) && says(unit: unit_in(d: other, of: of, facts: facts), words: ["\"--kv\"", "q4_0"]) && !says(unit: unit_text(d: one, of: roster), words: ["q4_0"])
 }
 
 test fn a_replaced_card_keeps_its_name_and_moves_to_the_new_board() -> Bool {
   let swapped = placed(d: zero, machine: zero.machine, card: 0, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_17], setup: zero.setup)
-  let cards = gunbc.serving.serving_layout.card_rows_of(d: swapped, class: test.claim.serving.card_fixtures.srv4.class)
+  let cards = gunbc.serving.serving_layout.card_rows_of(d: swapped, class: test.claim.serving.card_fixtures.srv4.class, facts: known)
   gunbc.serving.serving_deployment.deployment_name(d: swapped) == "srv4-0" && gunbc.serving.serving_deployment.installed_unit(d: swapped) == gunbc.serving.serving_deployment.installed_unit(d: zero)
     && map(cards, c => c.board) == [gunbc.fleet.fleet_asset_identity.gpu_board_17]
 }
@@ -121,7 +174,7 @@ test fn saved_results_are_found_by_their_permanent_key() -> Bool {
 
 test fn an_engine_on_several_cards_uses_every_card_its_machine_reports() -> Bool {
   let several = filter(roster, d => count(d.boards) > 1)
-  count(several) > 0 && all(several, d => count(gunbc.serving.serving_deployment.found_boards(host: gunbc.serving.serving_deployment.host_of(d: d), boards: d.boards)) == count(filter(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, o => gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o) == gunbc.serving.serving_deployment.host_of(d: d))))
+  count(several) > 0 && all(several, d => count(gunbc.serving.serving_deployment.found_boards(host: gunbc.serving.serving_deployment.host_of(d: d), boards: d.boards, seen: known.boards)) == count(filter(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, o => gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o) == gunbc.serving.serving_deployment.host_of(d: d))))
 }
 
 fn caps_of(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<std.nat.Nat> {
