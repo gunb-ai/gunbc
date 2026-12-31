@@ -9006,102 +9006,87 @@ fn eval_unaryop(op: &UnaryOpKind, val: Value) -> InterpResult<Value> {
 
 #[cfg(test)]
 mod argv_representation_ambiguity_tests {
-    //! THE RED FOR THE ARGV AMBIGUITY REFUSAL.
-    //!
-    //! A unit-level construction, not an executed process, by necessity: in hermetic mode
-    //! `eval_mock_response` replays an operation's RESULT off its declaration and never touches
-    //! argv, so NO argv is constructed in the mode CI runs; a witness waiting for one would
-    //! assert nothing.
-    //!
-    //! What discriminates: both cases carry the SAME two strings and declared meaning; only the
-    //! runtime representation differs. The native list expands to two argv words; the
-    //! monoid-encoded form used to collapse to the single word "mainHEAD" and now refuses. Delete
-    //! the refusal and `monoid_encoded_string_sequence_refuses` fails with one argv word.
-    use crate::v1_rt::RcStr;
-    use std::rc::Rc;
+    use super::{
+        flatten_counters_snapshot, fresh_ctx, list_value, push_shell_argv_tokens, record_value,
+        str_value, variant_value, InterpContext, InterpError, Value,
+    };
 
-    use super::{fresh_ctx, list_value, push_shell_argv_tokens, InterpContext, InterpError, Value};
-
-    /// `Cons { head, tail }` over `Empty` — the representation a fold produces.
-    fn monoid_of(ctx: &InterpContext, items: &[&str]) -> Value {
-        let mut cur = Value::Variant {
-            type_name: ctx.sym("FreeMonoid"),
-            variant_name: ctx.sym("Empty"),
-            fields: Rc::new(Vec::new()),
-        };
-        for s in items.iter().rev() {
-            cur = Value::Variant {
-                type_name: ctx.sym("FreeMonoid"),
-                variant_name: ctx.sym("Cons"),
-                fields: Rc::new(vec![
-                    (ctx.sym("head"), Value::Str(RcStr::from(*s))),
-                    (ctx.sym("tail"), cur),
-                ]),
-            };
-        }
-        cur
+    fn monoid_of(ctx: &InterpContext, items: Vec<Value>) -> Value {
+        let empty = variant_value(ctx, "FreeMonoid", "Empty", vec![]);
+        items.into_iter().rfold(empty, |tail, head| {
+            variant_value(
+                ctx,
+                "FreeMonoid",
+                "Cons",
+                vec![("head", head), ("tail", tail)],
+            )
+        })
     }
 
     #[test]
     fn native_list_of_two_strings_expands_to_two_argv_words() {
         let mut argv = Vec::new();
-        push_shell_argv_tokens(
-            &mut argv,
-            list_value(vec![
-                Value::Str(RcStr::from("main")),
-                Value::Str(RcStr::from("HEAD")),
-            ]),
-        )
-        .expect("a native list is unambiguous and must expand");
-        assert_eq!(argv, vec!["main".to_string(), "HEAD".to_string()]);
+        let list = list_value(vec![str_value("main"), str_value("HEAD")]);
+        let before = flatten_counters_snapshot();
+        push_shell_argv_tokens(&mut argv, &list).unwrap();
+        assert_eq!(argv, ["main", "HEAD"]);
+        assert_eq!(flatten_counters_snapshot(), before);
     }
 
     #[test]
     fn monoid_encoded_string_sequence_refuses() {
         let ctx = fresh_ctx();
         let mut argv = Vec::new();
-        let result = push_shell_argv_tokens(&mut argv, monoid_of(&ctx, &["main", "HEAD"]));
-        match result {
-            Err(InterpError::TypeError { msg }) => {
-                assert!(
-                    msg.contains("ambiguous"),
-                    "the refusal must name the ambiguity, got: {msg}"
-                );
-            }
-            // The pre-refusal behaviour: one concatenated word. Named explicitly so the
-            // regression is legible rather than appearing as a bare count mismatch.
-            Ok(()) => panic!(
-                "expected a refusal; the ambiguity was resolved silently into argv {argv:?} \
-                     (pre-fix this was the single word \"mainHEAD\")"
-            ),
-            Err(other) => panic!("expected a TypeError naming the ambiguity, got {other:?}"),
-        }
+        let parts = monoid_of(&ctx, vec![str_value("main"), str_value("HEAD")]);
+        let error = push_shell_argv_tokens(&mut argv, &parts).unwrap_err();
+        assert!(
+            matches!(error, InterpError::TypeError {ref msg} if msg.contains("ambiguous")),
+            "{error:?}"
+        );
+        assert!(argv.is_empty());
     }
 
     #[test]
     fn codepoint_monoid_still_decodes_to_one_word() {
         let ctx = fresh_ctx();
-        // An Int-element monoid is a code-point sequence: unambiguous under one reading only,
-        // so it must keep decoding. This is the control that keeps the refusal from widening
-        // into every modeled string.
-        let mut cur = Value::Variant {
-            type_name: ctx.sym("FreeMonoid"),
-            variant_name: ctx.sym("Empty"),
-            fields: Rc::new(Vec::new()),
-        };
-        for c in "hi".chars().rev() {
-            cur = Value::Variant {
-                type_name: ctx.sym("FreeMonoid"),
-                variant_name: ctx.sym("Cons"),
-                fields: Rc::new(vec![
-                    (ctx.sym("head"), Value::Int(c as i64)),
-                    (ctx.sym("tail"), cur),
-                ]),
-            };
-        }
         let mut argv = Vec::new();
-        push_shell_argv_tokens(&mut argv, cur).expect("a codepoint monoid is a host string");
-        assert_eq!(argv, vec!["hi".to_string()]);
+        let text = monoid_of(&ctx, "hi".chars().map(|c| Value::Int(c as i64)).collect());
+        let (calls, total) = flatten_counters_snapshot();
+        push_shell_argv_tokens(&mut argv, &text).unwrap();
+        assert_eq!(flatten_counters_snapshot(), (calls + 1, total + 2));
+        push_shell_argv_tokens(&mut argv, &monoid_of(&ctx, vec![])).unwrap();
+        assert_eq!(argv, ["hi", ""]);
+    }
+
+    #[test]
+    fn process_expansion_joins_only_the_fragments_inside_each_argument() {
+        let ctx = fresh_ctx();
+        let word = |text| record_value(&ctx, "cli.CliArgument", vec![("cli.text", text)]);
+        let expansion = |xs| {
+            let surface = record_value(&ctx, "cli.CliSurface", vec![("cli.arguments", xs)]);
+            record_value(
+                &ctx,
+                "cli.ProcessArgvExpansion",
+                vec![("cli.surface", surface)],
+            )
+        };
+        let words = vec![
+            word(monoid_of(&ctx, vec![str_value("a "), str_value("b")])),
+            word(str_value("")),
+        ];
+        for xs in [list_value(words.clone()), monoid_of(&ctx, words)] {
+            let mut argv = Vec::new();
+            push_shell_argv_tokens(&mut argv, &expansion(xs)).unwrap();
+            assert_eq!(argv, ["a b", ""]);
+        }
+        let mut argv = vec!["command".to_owned()];
+        let bad = expansion(list_value(vec![word(str_value("a\0b"))]));
+        let err = push_shell_argv_tokens(&mut argv, &bad).unwrap_err();
+        assert!(
+            matches!(err, InterpError::TypeError {ref msg} if msg.contains("NUL at argv position 1")),
+            "{err:?}"
+        );
+        assert_eq!(argv, ["command"]);
     }
 }
 
@@ -9988,7 +9973,7 @@ fn bound_operation_invocation_value(
             // seed realization of v2.std.compilers.cli_surface ProcessArgvExpansion the shell
             // dispatcher uses, never as a rendering of the carrier.
             Value::Record { type_name, fields }
-                if type_name.0.rsplit('.').next() == Some("ProcessArgvExpansion") =>
+                if last_qualified_segment(type_name.0) == "ProcessArgvExpansion" =>
             {
                 let mut words = Vec::new();
                 push_process_argv_expansion(&mut words, fields)?;
@@ -15960,68 +15945,48 @@ pub(crate) enum ShellLegExec {
     Overran { wall_deadline_seconds: Value },
 }
 
-/// Expand a `ProcessArgvExpansion` into argv words, one word per `CliArgument`.
-///
-/// SEED REALIZATION OF A MODELED LAW, not a seed-only special case. The authority is
-/// `v2.std.compilers.cli_surface` `ProcessArgvExpansion`, which states:
-///
-///     across the surface's arguments   -- ITERATE, never concatenate
-///     within one argument's fragments  -- CONCATENATE into exactly one word
-///
-/// WHY AN EXPLICIT ARM RATHER THAN A BETTER GUESS. `push_shell_argv_tokens` below decides
-/// "one word or many?" from the RUNTIME ENCODING, which erases the distinction: a
-/// `FreeMonoid<Str>` is equally a String assembled from fragments and a list of strings.
-/// `value_as_host_string` and `free_monoid_to_vec` BOTH succeed on it, so no branch order
-/// recovers intent -- reordering splices lists correctly and shreds modeled strings. The
-/// missing fact is the transport ROLE, supplied nominally by this carrier.
-///
-/// FAIL-CLOSED. Every shape mismatch is a typed error; no arm falls through to the guessing
-/// path — a carrier saying "expand this" that silently produced one joined word would be the
-/// defect it exists to remove (gunbc.design_argument::fail_closed).
+// A qualified record label still denotes the authored member of the CLI surface.
+fn argv_field<'a>(fields: &'a [(Symbol, Value)], key: &str) -> Option<&'a Value> {
+    fields
+        .iter()
+        .find(|(name, _)| last_qualified_segment(name.0) == key)
+        .map(|(_, value)| value)
+}
+
+/// v2.std.compilers.cli_surface.ProcessArgvExpansion declares one word per
+/// CliArgument. Only the fragments within an argument may be joined.
 fn push_process_argv_expansion(
     argv: &mut Vec<String>,
     fields: &[(Symbol, Value)],
 ) -> InterpResult<()> {
-    let surface = fields
-        .iter()
-        .find(|(name, _)| name.0.rsplit('.').next() == Some("surface"))
-        .map(|(_, v)| v)
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "ProcessArgvExpansion carries no `surface` field; argv expansion refuses rather \
-                  than emitting a guessed word"
-                .to_string(),
-        })?;
+    let surface = argv_field(fields, "surface").ok_or_else(|| InterpError::TypeError {
+        msg: "ProcessArgvExpansion carries no `surface` field; argv expansion refuses rather \
+              than emitting a guessed word"
+            .to_string(),
+    })?;
     let arguments = match surface {
-        Value::Record { type_name, fields } => {
-            if type_name.0.rsplit('.').next() != Some("CliSurface") {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
-                        type_name.0
-                    ),
-                });
-            }
-            fields
-                .iter()
-                .find(|(name, _)| name.0.rsplit('.').next() == Some("arguments"))
-                .map(|(_, v)| v.clone())
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: "CliSurface carries no `arguments` field".to_string(),
-                })?
+        Value::Record { type_name, fields }
+            if last_qualified_segment(type_name.0) == "CliSurface" =>
+        {
+            argv_field(fields, "arguments").ok_or_else(|| InterpError::TypeError {
+                msg: "CliSurface carries no `arguments` field".to_string(),
+            })?
         }
         other => {
+            let found = match other {
+                Value::Record { type_name, .. } => type_name.0.to_owned(),
+                _ => other.type_and_arm(),
+            };
             return Err(InterpError::TypeError {
                 msg: format!(
-                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
-                    other.type_and_arm()
+                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{found}`"
                 ),
-            })
+            });
         }
     };
-    let items = match &arguments {
-        Value::List(items) => items.iter().cloned().collect::<Vec<_>>(),
-        variant @ Value::Variant { .. } => {
-            free_monoid_to_vec(variant).ok_or_else(|| InterpError::TypeError {
+    let items = match arguments {
+        Value::List(_) | Value::Variant { .. } => {
+            value_to_list_carrier(arguments).ok_or_else(|| InterpError::TypeError {
                 msg: "CliSurface.arguments is neither a native list nor a list-shaped value"
                     .to_string(),
             })?
@@ -16035,46 +16000,29 @@ fn push_process_argv_expansion(
             })
         }
     };
-    for item in items {
-        let text = match &item {
-            Value::Record { type_name, fields } => {
-                if type_name.0.rsplit('.').next() != Some("CliArgument") {
-                    return Err(InterpError::TypeError {
-                        msg: format!(
-                            "CliSurface.arguments member must be a CliArgument record, found `{}`",
-                            type_name.0
-                        ),
-                    });
-                }
-                fields
-                    .iter()
-                    .find(|(name, _)| name.0.rsplit('.').next() == Some("text"))
-                    .map(|(_, v)| v.clone())
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "CliArgument carries no `text` field".to_string(),
-                    })?
-            }
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "CliSurface.arguments member must be a CliArgument, found `{}`",
-                        other.type_and_arm()
-                    ),
-                })
-            }
+    for item in items.iter() {
+        let Value::Record { type_name, fields } = item else {
+            return Err(InterpError::TypeError {
+                msg: format!(
+                    "CliSurface.arguments member must be a CliArgument, found `{}`",
+                    item.type_and_arm()
+                ),
+            });
         };
-        // Concatenation is CORRECT here and only here: this is one argument's own text.
-        let word = value_as_host_string(&text).ok_or_else(|| InterpError::TypeError {
+        if last_qualified_segment(type_name.0) != "CliArgument" {
+            return Err(InterpError::TypeError {
+                msg: format!(
+                    "CliSurface.arguments member must be a CliArgument record, found `{}`",
+                    type_name.0
+                ),
+            });
+        }
+        let text = argv_field(fields, "text").ok_or_else(|| InterpError::TypeError {
+            msg: "CliArgument carries no `text` field".to_string(),
+        })?;
+        let word = value_as_host_string(text).ok_or_else(|| InterpError::TypeError {
             msg: "CliArgument.text is not a host string".to_string(),
         })?;
-        // An EMPTY argument is real and pushed unchanged: `jq ""` passes one empty word, and
-        // dropping it would change arity -- the concatenating path's boundary destruction in
-        // the other direction.
-        //
-        // An embedded NUL REFUSES before the exec boundary: a C argv is NUL-terminated, so
-        // std::process would reject it at spawn with an errno-shaped error naming neither the
-        // argument nor the surface. Refusing here yields a located diagnostic (DESIGN section
-        // 5: refuse, never widen or fabricate).
         if word.contains('\0') {
             return Err(InterpError::TypeError {
                 msg: format!(
@@ -16089,113 +16037,75 @@ fn push_process_argv_expansion(
     Ok(())
 }
 
-fn push_shell_argv_tokens(argv: &mut Vec<String>, val: Value) -> InterpResult<()> {
+fn push_shell_argv_tokens(argv: &mut Vec<String>, val: &Value) -> InterpResult<()> {
     value_depth_guarded(|| {
-        match &val {
+        match val {
             Value::Record { type_name, fields }
-                if type_name.0.rsplit('.').next() == Some("ProcessArgvExpansion") =>
+                if last_qualified_segment(type_name.0) == "ProcessArgvExpansion" =>
             {
-                push_process_argv_expansion(argv, fields)
+                push_process_argv_expansion(argv, fields)?
             }
-            Value::Str(s) => {
-                argv.push(s.to_string());
-                Ok(())
-            }
+            Value::Str(s) => argv.push(s.to_string()),
             Value::List(items) => {
                 for item in items.iter() {
-                    push_shell_argv_tokens(argv, item.clone())?;
+                    push_shell_argv_tokens(argv, item)?;
                 }
-                Ok(())
             }
-            // THE AMBIGUITY IS REFUSED HERE, NOT RESOLVED — both readings are well-formed, so no
-            // ordering of the old arms could be correct.
-            //
-            // A free monoid of `Str` satisfies BOTH: `value_as_host_string` folds it into one word
-            // (its `Value::Str(s) => out.push_str(&s)` arm), `free_monoid_to_vec` splices it into N.
-            // The value records no choice, so the previous code took the first — one declared
-            // `List<String>` produced ONE argv word monoid-encoded and N words as a native list.
-            // Same type, opposite arity, decided by a representation the author never selected.
-            //
-            // The measured specimen: `extdeps.git.git` `git_diff_range_argv` returns `[base, head]`
-            // on its TwoDot arm, spliced into `git diff -U0 <range>`. Monoid-encoded it reaches the
-            // process as `mainHEAD` — and on any pair whose concatenation names a real object git
-            // succeeds with a diff of the WRONG RANGE: fabricated plausible output, not a crash
-            // (gunbc.design_argument::fail_closed).
-            //
-            // A state-space conflation, not a missing wall: "one argument whose text is the
-            // concatenation" and "N arguments" are different states with different remedies, and a
-            // position that cannot tell them apart must refuse rather than pick.
-            //
-            // WHAT DELIBERATELY DOES NOT CHANGE:
-            //   * Int-element monoids stay char-decoded into one word: a code-point sequence is a
-            //     host string under one reading only.
-            //   * A native `Value::List` keeps its N-word expansion (arm above) — it states the list
-            //     reading structurally.
-            //   * `ProcessArgvExpansion` stays authoritative (arm at the top) — it states the role.
-            //   * `value_as_host_string` is UNTOUCHED. `value_to_host_string` wraps it for general
-            //     use, and narrowing a shared helper for one caller is the forked-logic trap this
-            //     lane removes. The discrimination belongs to the argv position, so it lives here.
-            //
-            // An EMPTY monoid is the empty string, preserving existing behaviour. Stated explicitly:
-            // it is the one input where the two readings differ in arity (one empty word vs none)
-            // and this arm still picks — a deliberate narrow choice with no observed consumer.
             Value::Variant { .. } => {
-                if let Some(items) = free_monoid_to_vec(&val) {
-                    let has_str_element = items.iter().any(|i| matches!(i, Value::Str(_)));
-                    if has_str_element {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "argv position {}: a modeled sequence of {} string element(s) is \
+                let Some(items) = free_monoid_to_vec(val) else {
+                    argv.push(val.to_string());
+                    return Ok(());
+                };
+                // A modeled sequence of strings could be one word in fragments
+                // or several arguments. Only an explicit role distinguishes them.
+                if items.iter().any(|v| matches!(v, Value::Str(_))) {
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "argv position {}: a modeled sequence of {} string element(s) is \
                              ambiguous here — it reads BOTH as one argument whose text is their \
                              concatenation AND as {} separate arguments, and the value records no \
                              choice. Refusing rather than picking. Say which is meant: wrap the \
                              surface in ProcessArgvExpansion for the argument-list reading, or \
                              join the parts explicitly for the single-word reading",
-                                argv.len(),
-                                items.len(),
-                                items.len()
-                            ),
-                        });
-                    }
+                            argv.len(),
+                            items.len(),
+                            items.len()
+                        ),
+                    });
                 }
-                if let Some(s) = value_as_host_string(&val) {
-                    argv.push(s);
-                    Ok(())
-                } else if let Some(items) = free_monoid_to_vec(&val) {
-                    for item in items {
+                // Code points form one word. Empty denotes the empty word here.
+                if let Some(word) = host_string_from_members(items.iter()) {
+                    argv.push(word);
+                } else {
+                    for item in &items {
                         push_shell_argv_tokens(argv, item)?;
                     }
-                    Ok(())
-                } else {
-                    argv.push(format!("{}", val));
-                    Ok(())
                 }
             }
-            _ => {
-                argv.push(format!("{}", val));
-                Ok(())
-            }
+            _ => argv.push(val.to_string()),
         }
+        Ok(())
     })
 }
 
-fn value_as_host_string(val: &Value) -> Option<String> {
-    if let Value::Str(s) = val {
-        return Some(s.to_string());
-    }
-    let items = free_monoid_to_vec(val)?;
+fn host_string_from_members<'a>(items: impl Iterator<Item = &'a Value>) -> Option<String> {
     let mut out = String::new();
     for item in items {
         match item {
-            Value::Int(code) => {
-                let ch = char::from_u32(code as u32)?;
-                out.push(ch);
-            }
-            Value::Str(ref s) => out.push_str(s),
+            Value::Int(code) => out.push(char::from_u32(*code as u32)?),
+            Value::Str(s) => out.push_str(s),
             _ => return None,
         }
     }
     Some(out)
+}
+
+fn value_as_host_string(val: &Value) -> Option<String> {
+    match val {
+        Value::Str(s) => Some(s.to_string()),
+        Value::List(items) => host_string_from_members(items.iter()),
+        _ => host_string_from_members(free_monoid_to_vec(val)?.iter()),
+    }
 }
 
 fn value_to_host_string(val: &Value) -> String {
@@ -16498,7 +16408,7 @@ pub fn materialize_operation_argv(
     let mut argv: Vec<String> = Vec::new();
     for node in declaration.argv.iter() {
         let val = bind_argv_expr(node, &env, &declaration)?;
-        push_shell_argv_tokens(&mut argv, val).map_err(|e| {
+        push_shell_argv_tokens(&mut argv, &val).map_err(|e| {
             ArgvRefusalCause::ArgvExpressionUnsupported(format!("argv token flatten failed: {e:?}"))
         })?;
     }
@@ -17866,7 +17776,7 @@ fn dispatch_shell(
     let mut argv: Vec<String> = Vec::new();
     for node in argv_nodes.iter() {
         let val = eval_expr(node, param_env, ctx)?;
-        push_shell_argv_tokens(&mut argv, val)?;
+        push_shell_argv_tokens(&mut argv, &val)?;
     }
 
     if argv.is_empty() {
