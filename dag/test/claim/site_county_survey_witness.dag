@@ -99,6 +99,11 @@ test fn own_use_exemption_stays_open_when_your_people_are_elsewhere() -> Bool {
     && verdict(town: "Bayonne City", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "not a data center"
 }
 
+test fn a_town_that_allows_mostly_supporting_use_asks_about_customers_instead_of_deciding() -> Bool {
+  let selling = activity(facts: Facts { supports: yes(), away: yes(), customers: yes() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)
+  verdict(town: "Bayonne City", activity: selling).contains("not run as a separate business") && verdict(town: "Bethlehem township", activity: selling) != verdict(town: "Bayonne City", activity: selling)
+}
+
 test fn no_written_exemption_is_not_proof_that_a_supporting_room_is_covered() -> Bool {
   let palmer = verdict(town: "Palmer township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
   palmer.contains("because its rule does not say")

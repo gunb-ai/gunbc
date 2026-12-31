@@ -20,8 +20,8 @@
 
 use crate::cli_run::pool_acquire;
 use crate::v1_std_core::{
-    authored_name_at, byte_to_line_col, diagnostic_to_message, diagnostic_to_span, module_items,
-    CompilerDiagnostic, DeclarationMarker, NewlineIndex, Node,
+    authored_name_at, diagnostic_to_message, diagnostic_to_span, module_items, CompilerDiagnostic,
+    DeclarationMarker, NewlineIndex, Node,
 };
 use std::rc::Rc;
 

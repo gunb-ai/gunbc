@@ -810,7 +810,7 @@ pub fn select_text_crossing_plan(
                         Rc::new(CrossingPlanSelection::CrossingPlanSeveral {
                             routes: Rc::new({
                                 let mut __result = Vec::new();
-                                for r in between.iter().cloned() {
+                                for r in between.iter() {
                                     __result.push(r.route.clone());
                                 }
                                 __result

@@ -1,28 +1,6 @@
-//! THE HANDOVER-CROSSING DRY-RUN CONTROLS (gunb-ai/gunbc#18210 review P1-3).
-//!
-//! The six host-side controls inject the flag on either side of the handover independently, so
-//! hard-coding `dry_run: false` where main.rs hands the clap-parsed flag over (the `test_route`
-//! call and the `TestInvocationOptions` construction in `invoke_bound_target_producer`) left every
-//! one of them green. These controls cross the REAL handover: they drive the shipped binary with
-//! raw argv, so the flag a test asserts on is the flag clap parsed and main.rs handed over -- a
-//! handover-only mutation drops the refusal and turns these red (stub branch
-//! `red/18210-handover-crossing`).
-//!
-//! THE FORBIDDEN PRODUCER IS OBSERVABLE, not inferred: every refused request must (a) carry its
-//! own typed admission refusal in the output, (b) never reach the remote dispatch -- no `gunbc
-//! remote test` child, no ssh, no bundle -- and (c) never reach the memory-cgroup prelude, whose
-//! `memory-cgroup-bind:` note the bind itself prints before it binds (a hoisted refusal means a
-//! request that was always going to refuse causes NO host effect: the same note absence proves
-//! the P1-1 hoist).
-//!
-//! THE VALID FIXTURE STORE is exercised at the boundary: the record controls pass a real,
-//! existing store directory, so the refusals they assert can only come from the mocked-mode arm,
-//! never from a blank-store accident; the GRANTED record arm over that same valid store is
-//! exercised variant-for-variant by the differential witness
-//! (`src/target_invocation_host.rs` `admission_differential`), which runs every combination
-//! including record-with-valid-store on both realizations. Entering record's producer here would
-//! build a full corpus index for one absent label, so the granted arm is not executed as a
-//! subprocess; its admission equality is what this layer can decide.
+//! Exercise test admission across the handover from the shipped CLI.
+//! Passing the wrong dry-run flag at either call site changes the refusal.
+//! Keep a real store for record controls so a missing directory cannot explain them.
 
 use std::path::Path;
 use std::process::Command;
@@ -34,9 +12,7 @@ fn repo_root() -> &'static Path {
         .expect("the repo root sits three levels above src/v1/stage0")
 }
 
-/// One shipped-binary invocation, argv as the operator would type it, under a stripped
-/// environment: no `GUNBC_WORKSPACE_ROOT`, no `GITHUB_ACTIONS`, no `GUNBC_TEST_ROUTE` -- so the
-/// route is decided by the argv alone, exactly as the handover decides it in production.
+// Exercise the installed argument parser without any routing overrides.
 fn gunbc(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_gunbc"))
         .args(args)
@@ -55,6 +31,21 @@ fn text(o: &std::process::Output) -> String {
     )
 }
 
+/// Check the exit code and both prelude markers at the real CLI boundary.
+/// A message alone could come from a refusal after dispatch or re-execution.
+fn refused(args: &[&str]) -> String {
+    let out = gunbc(args);
+    let message = text(&out);
+    assert_eq!(out.status.code(), Some(2), "{args:?}: {message}");
+    for marker in ["memory-cgroup-bind:", "user_work_scope:"] {
+        assert!(
+            !message.contains(marker),
+            "{args:?} reached {marker}: {message}"
+        );
+    }
+    message
+}
+
 const CLAIM: &str = "//test/claim/self_control/handover_dry_run/no_such_witness:all";
 
 /// `--dry-run` on the remote route: the dispatch IS a service call, so the request refuses before
@@ -62,13 +53,7 @@ const CLAIM: &str = "//test/claim/self_control/handover_dry_run/no_such_witness:
 /// the `test_route` call.
 #[test]
 fn dry_run_refuses_the_remote_dispatch_before_any_service_call() {
-    let out = gunbc(&["test", "--dry-run", CLAIM]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused dispatch exits 2; output: {t}"
-    );
+    let t = refused(&["test", "--dry-run", CLAIM]);
     assert!(
         t.contains("--dry-run mocks all service calls, and dispatching"),
         "the remote dry-run refusal must name the dispatch it refuses; output: {t}"
@@ -84,22 +69,12 @@ fn dry_run_refuses_the_remote_dispatch_before_any_service_call() {
 /// that promised mocks. Also proves the P1-1 hoist: the refusal precedes the cgroup prelude.
 #[test]
 fn dry_run_refuses_the_wet_local_producer_before_any_host_effect() {
-    let out = gunbc(&["test", "--local", "--wet", "--dry-run", CLAIM]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused admission exits 2; output: {t}"
-    );
+    let t = refused(&["test", "--local", "--wet", "--dry-run", CLAIM]);
     assert!(
         t.contains(
             "--dry-run mocks all service calls and --wet asks for this batch's real effects"
         ),
         "the wet-under-mock admission refusal must appear; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a request refused on its options must not pay for the cgroup prelude; output: {t}"
     );
 }
 
@@ -107,12 +82,8 @@ fn dry_run_refuses_the_wet_local_producer_before_any_host_effect() {
 /// from the mocked-record arm -- the store is there, recording is not missing, mocking it is.
 #[test]
 fn dry_run_refuses_record_even_over_a_valid_fixture_store() {
-    let store = std::env::temp_dir().join(format!(
-        "gunbc-handover-record-store-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&store).expect("the fixture store exists; it is the control");
-    let out = gunbc(&[
+    let store = v1_compiler::cli_run::local_emit_compile_probe_root().expect("valid store");
+    let t = refused(&[
         "test",
         "--local",
         "--record",
@@ -121,12 +92,6 @@ fn dry_run_refuses_record_even_over_a_valid_fixture_store() {
         store.to_str().expect("utf-8 temp dir"),
         CLAIM,
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused admission exits 2; output: {t}"
-    );
     assert!(
         t.contains("--dry-run mocks all service calls and --record writes fixtures"),
         "the record-under-mock admission refusal must appear; output: {t}"
@@ -135,11 +100,11 @@ fn dry_run_refuses_record_even_over_a_valid_fixture_store() {
         !t.contains("was given nowhere to write them"),
         "the store is valid, so the blank-store refusal is the wrong cause; output: {t}"
     );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a request refused on its options must not pay for the cgroup prelude; output: {t}"
+    assert_eq!(
+        std::fs::read_dir(store.path()).unwrap().count(),
+        0,
+        "a refused request wrote a fixture"
     );
-    let _ = std::fs::remove_dir_all(&store);
 }
 
 /// `--local --hermetic --record` over the SAME valid store: record is a mode of its own, so two
@@ -147,12 +112,8 @@ fn dry_run_refuses_record_even_over_a_valid_fixture_store() {
 /// two-mode-flag arm can produce it. Granted over that store is the differential's ground.
 #[test]
 fn two_mode_flags_refuse_over_a_valid_fixture_store() {
-    let store = std::env::temp_dir().join(format!(
-        "gunbc-handover-twoflags-store-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&store).expect("the fixture store exists; it is the control");
-    let out = gunbc(&[
+    let store = v1_compiler::cli_run::local_emit_compile_probe_root().expect("valid store");
+    let t = refused(&[
         "test",
         "--local",
         "--hermetic",
@@ -161,21 +122,15 @@ fn two_mode_flags_refuse_over_a_valid_fixture_store() {
         store.to_str().expect("utf-8 temp dir"),
         CLAIM,
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused admission exits 2; output: {t}"
-    );
     assert!(
         t.contains("two mode flags are not one batch's mode: --hermetic and --record"),
         "the two-mode-flag refusal must name both flags in host order; output: {t}"
     );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a request refused on its options must not pay for the cgroup prelude; output: {t}"
+    assert_eq!(
+        std::fs::read_dir(store.path()).unwrap().count(),
+        0,
+        "a refused request wrote a fixture"
     );
-    let _ = std::fs::remove_dir_all(&store);
 }
 
 /// THE CANARY LABEL IS ADMITTED, NOT REFUSED AS A REGISTRY REQUEST (round 3, review P1-1).
@@ -243,30 +198,16 @@ fn a_canary_mixed_with_a_claim_pattern_is_not_refused_as_mixed() {
 /// appear).
 #[test]
 fn a_claim_mode_conflict_refuses_before_any_host_effect() {
-    let out = gunbc(&[
+    let t = refused(&[
         "test",
         "--local",
         "--wet",
         "--dry-run",
         "//test/claim/x:all-targets",
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused request exits 2; output: {t}"
-    );
     assert!(
         t.contains("REFUSED") || t.contains("gunbc test:"),
         "the refusal names itself; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "an option-decidable refusal must not pay for the cgroup prelude; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "an option-decidable refusal must not pay for the user-work re-exec; output: {t}"
     );
 }
 
@@ -280,25 +221,7 @@ fn a_claim_mode_conflict_refuses_before_any_host_effect() {
 fn the_canary_label_with_wet_and_dry_run_refuses_before_any_host_effect() {
     const CANARY: &str =
         "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
-    let out = gunbc(&["test", "--local", "--wet", "--dry-run", CANARY]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused request exits 2; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
-    );
-    // ROUND-2 REVIEW P2, regression guard: this refusal's diagnostic carries NO counts, so it
-    // must not carry a counts sentence. The unanimity arm's qualification speaks of the
-    // hypothetical ASSUMPTION; if a variant that names "N native, N claim and N registry
-    // operand(s)" returns for a count-free refusal, this goes red.
+    let t = refused(&["test", "--local", "--wet", "--dry-run", CANARY]);
     assert!(
         !t.contains("operand(s)") && !t.contains("claim and"),
         "a count-free unanimity refusal must not name operand counts; output: {t}"
@@ -312,30 +235,16 @@ fn the_canary_label_with_wet_and_dry_run_refuses_before_any_host_effect() {
 /// discard and this control goes red on the prelude notes.
 #[test]
 fn an_unreadable_operand_refuses_before_any_host_effect() {
-    let out = gunbc(&[
+    let t = refused(&[
         "test",
         "--local",
         "--wet",
         "--dry-run",
         "//outside/universe:...",
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused request exits 2; output: {t}"
-    );
     assert!(
         t.contains("not an admitted target pattern") || t.contains("set form"),
         "the fold's own refusal must be reported, not discarded; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a classification refusal must not pay for the cgroup prelude; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "a classification refusal must not pay for the user-work re-exec; output: {t}"
     );
 }
 
@@ -348,7 +257,7 @@ fn an_unreadable_operand_refuses_before_any_host_effect() {
 /// control goes red on the prelude notes.
 #[test]
 fn the_blank_source_root_refuses_before_any_host_effect() {
-    let out = gunbc(&[
+    let t = refused(&[
         "test",
         "--local",
         "--dry-run",
@@ -356,23 +265,9 @@ fn the_blank_source_root_refuses_before_any_host_effect() {
         "  ",
         "//test/claim/x:all",
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused request exits 2; output: {t}"
-    );
     assert!(
         t.contains("--source-root") && t.contains("was given without a value"),
         "the refusal must be the ROOT-specific one, not a selection miss; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "an argv-decidable root refusal must not pay for the cgroup prelude; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "an argv-decidable root refusal must not pay for the user-work re-exec; output: {t}"
     );
 }
 
@@ -388,7 +283,7 @@ fn the_blank_source_root_refuses_before_any_host_effect() {
 fn a_doomed_combination_with_an_unbound_label_refuses_before_the_probe() {
     const CANARY: &str =
         "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
-    let out = gunbc(&[
+    let t = refused(&[
         "test",
         "--local",
         "--dry-run",
@@ -396,23 +291,9 @@ fn a_doomed_combination_with_an_unbound_label_refuses_before_the_probe() {
         "  ",
         CANARY,
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused request exits 2; output: {t}"
-    );
     assert!(
         t.contains("--source-root") && t.contains("was given without a value"),
         "the refusal must be the ROOT-specific one under the promoted reading; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a combination refused under every promotion outcome is decidable pre-prelude; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "the promotion probe must not run outside the envelope for a doomed request; output: {t}"
     );
 }
 
@@ -421,24 +302,10 @@ fn a_doomed_combination_with_an_unbound_label_refuses_before_the_probe() {
 /// prelude. Production reached this only at the route dispatch, after the bind.
 #[test]
 fn two_native_patterns_refuse_before_any_host_effect() {
-    let out = gunbc(&["test", "--local", "//v2/alpha:one", "//v2/beta:two"]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a refused request exits 2; output: {t}"
-    );
+    let t = refused(&["test", "--local", "//v2/alpha:one", "//v2/beta:two"]);
     assert!(
         t.contains("one operand per invocation") && t.contains("named 2"),
         "the single-operand refusal must name the route and the count; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a count-decidable refusal must not pay for the cgroup prelude; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "a count-decidable refusal must not pay for the user-work re-exec; output: {t}"
     );
 }
 
@@ -458,29 +325,15 @@ fn two_native_patterns_refuse_before_any_host_effect() {
 /// in `mod admission_differential` are the same witness at the other two heights.
 #[test]
 fn native_plus_registry_batch_refuses_before_any_host_effect() {
-    let out = gunbc(&[
+    let t = refused(&[
         "test",
         "--local",
         "//v2/alpha:one",
         "//gunbc/instruments:v2-native-cli",
     ]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a mixed batch refuses with exit 2; output: {t}"
-    );
     assert!(
         t.contains("1 native") && t.contains("1 registry") && t.contains("0 claim"),
         "the mixed refusal must name all three counts; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a mixed batch is refused before the cgroup prelude, so no operand is run; output: {t}"
-    );
-    assert!(
-        !t.contains("user_work_scope:"),
-        "a mixed batch is refused before the promotion probe and the user-work re-exec; output: {t}"
     );
 }
 
@@ -490,13 +343,7 @@ fn native_plus_registry_batch_refuses_before_any_host_effect() {
 /// running the batch on this host.
 #[test]
 fn a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here() {
-    let out = gunbc(&["test", CLAIM]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "an unserved claim refuses with exit 2; output: {t}"
-    );
+    let t = refused(&["test", CLAIM]);
     assert!(
         t.contains("gunbc test: REFUSED: remote-client-unavailable (identity-unconfigured)")
             && t.contains("nothing ran on this host")
@@ -507,30 +354,16 @@ fn a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here() {
         !t.contains("falling back to local execution"),
         "the request fell back to a local run; output: {t}"
     );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "the local claim prelude ran after the remote refused; output: {t}"
-    );
 }
 
 /// A blank `--fixture-store` used to select the local route and then be discarded at admission, so
 /// an ordinary hermetic claim ran here. It now refuses before any host effect.
 #[test]
 fn a_blank_fixture_store_refuses_before_any_host_effect() {
-    let out = gunbc(&["test", "--fixture-store", " ", CLAIM]);
-    let t = text(&out);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a blank store refuses with exit 2; output: {t}"
-    );
+    let t = refused(&["test", "--fixture-store", " ", CLAIM]);
     assert!(
         t.contains("--fixture-store names no directory"),
         "the refusal must name the blank store; output: {t}"
-    );
-    assert!(
-        !t.contains("memory-cgroup-bind:"),
-        "a refused blank store reached the local prelude; output: {t}"
     );
 }
 

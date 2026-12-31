@@ -381,10 +381,7 @@ pub fn collect_type_node_import_surface_names(
 ) -> Rc<Vec<String>> {
     dedupe_nonempty_strings(Rc::new({
         let mut __result = Vec::new();
-        for o in collect_type_node_import_surface_occurrences(n, false, source_indices)
-            .iter()
-            .cloned()
-        {
+        for o in collect_type_node_import_surface_occurrences(n, false, source_indices).iter() {
             __result.push(o.name.clone());
         }
         __result

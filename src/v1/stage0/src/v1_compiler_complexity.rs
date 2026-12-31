@@ -5784,7 +5784,7 @@ pub fn build_call_graph(
     {
         let local_func_set = crate::v1_compiler_infer_sigs::build_name_set(Rc::new({
             let mut __result = Vec::new();
-            for entry in func_entries.iter().cloned() {
+            for entry in func_entries.iter() {
                 __result.push(entry.name.clone());
             }
             __result
@@ -7288,7 +7288,7 @@ pub fn build_scc_index(
     {
         let names = Rc::new({
             let mut __result = Vec::new();
-            for entry in func_entries.iter().cloned() {
+            for entry in func_entries.iter() {
                 __result.push(entry.name.clone());
             }
             __result
@@ -10155,7 +10155,7 @@ pub fn build_complexity_report(
         let call_forward = crate::std_graph::forward_adjacency(
             Rc::new({
                 let mut __result = Vec::new();
-                for entry in func_entries.iter().cloned() {
+                for entry in func_entries.iter() {
                     __result.push(entry.name.clone());
                 }
                 __result
