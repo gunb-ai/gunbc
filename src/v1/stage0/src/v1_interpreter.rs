@@ -26988,7 +26988,7 @@ mod evaluator_step_work_measure_tests {
         module: &str,
         budget: Option<u64>,
     ) -> u64 {
-        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
+        let ctx = super::fixture_context(result, ExecutionMode::Hermetic);
         let _scope = ctx.enter_evaluation_budget(module, budget, None);
         let before = evaluator_steps();
         let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
