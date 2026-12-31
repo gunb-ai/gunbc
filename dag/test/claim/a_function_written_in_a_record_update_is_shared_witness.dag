@@ -1,0 +1,32 @@
+module test.claim.a_function_written_in_a_record_update_is_shared_witness
+
+data library: String = "module lp.reader\n\ntype Person { name: String }\n\ntype Holder { label: String, slot: fn(lp.reader.Person) -> Bool }\n\nfn named(person: lp.reader.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn maker(name: String) -> fn(lp.reader.Person) -> Bool {\n  fn(person) { person.name == name }\n}\n\n"
+
+fn written(reader: String, includes: List<String>, excludes: List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(test.claim.a_function_written_in_a_record_update_is_shared_witness.library, reader))),
+    emitted_file: "src/lp_reader.rs",
+    includes: includes,
+    excludes: excludes,
+  )
+}
+
+test fn a_lambda_in_a_record_update_is_shared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_function_written_in_a_record_update_is_shared_witness.written(reader: "fn read(holder: lp.reader.Holder) -> lp.reader.Holder {\n  with(holder, { slot: fn(person) { person.name == \"a\" } })\n}\n", includes: ["slot: { Rc::new(move |person| "], excludes: ["slot: |person|"])
+}
+
+test fn a_branch_between_two_lambdas_in_a_record_update_is_shared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_function_written_in_a_record_update_is_shared_witness.written(reader: "fn read(holder: lp.reader.Holder, strict: Bool) -> lp.reader.Holder {\n  with(holder, { slot: if strict { fn(person) { person.name == \"a\" } } else { fn(person) { true } } })\n}\n", includes: ["slot: Rc::new(if strict.clone() {"], excludes: ["slot: if strict"])
+}
+
+test fn a_match_over_two_lambdas_in_a_record_update_is_shared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_function_written_in_a_record_update_is_shared_witness.written(reader: "fn read(holder: lp.reader.Holder, strict: Bool) -> lp.reader.Holder {\n  with(holder, { slot: match strict {\n    true => fn(person) { person.name == \"a\" }\n    false => fn(person) { true }\n  } })\n}\n", includes: ["slot: Rc::new(match strict.clone()"], excludes: ["slot: match strict"])
+}
+
+test fn the_function_of_another_record_is_shared_once_in_a_record_update() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_function_written_in_a_record_update_is_shared_witness.written(reader: "fn read(holder: lp.reader.Holder, other: lp.reader.Holder) -> lp.reader.Holder {\n  with(holder, { slot: other.slot })\n}\n", includes: ["slot: other.slot.clone()"], excludes: ["Rc::new(other.slot"])
+}
+
+test fn a_returned_function_is_shared_once_in_a_record_update() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_function_written_in_a_record_update_is_shared_witness.written(reader: "fn read(holder: lp.reader.Holder) -> lp.reader.Holder {\n  with(holder, { slot: lp.reader.maker(name: \"a\") })\n}\n", includes: ["slot: maker(\"a\".to_string())"], excludes: ["Rc::new(maker("])
+}

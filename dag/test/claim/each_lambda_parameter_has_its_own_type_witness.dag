@@ -1,0 +1,214 @@
+module test.claim.each_lambda_parameter_has_its_own_type_witness
+
+data record_types: String = "module lp.reader\n\ntype Person { name: String }\n\ntype Ticket { holder: lp.reader.Person }\n\n"
+
+fn accepted(reader: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(test.claim.each_lambda_parameter_has_its_own_type_witness.record_types, reader))),
+    emitted_file: "src/lp_reader.rs",
+    includes: ["pub fn read"],
+    excludes: [],
+  )
+}
+
+fn refused(reader: String, diagnostic_class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(test.claim.each_lambda_parameter_has_its_own_type_witness.record_types, reader))),
+    rendered_path: "src/lp_reader.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: diagnostic_class, subject: subject)],
+  )
+}
+
+test fn two_unnamed_parameters_of_two_record_types_are_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, _) { true })\n}\n")
+}
+
+test fn three_unnamed_parameters_of_a_number_and_two_records_are_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(Int, lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, _, _) { true })\n}\n")
+}
+
+test fn a_named_parameter_between_two_unnamed_ones_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket, Int) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, ticket, _) { ticket.holder.name == \"a\" })\n}\n")
+}
+
+test fn two_unnamed_parameters_are_accepted_in_a_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "type Check { run: fn(lp.reader.Person, lp.reader.Ticket) -> Bool }\n\nfn read() -> lp.reader.Check {\n  lp.reader.Check { run: fn(_, _) { true } }\n}\n")
+}
+
+test fn two_unnamed_parameters_are_accepted_beside_a_generic_result() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply<R>(f: fn(lp.reader.Person, lp.reader.Ticket) -> R) -> R {\n  f(lp.reader.Person { name: \"a\" }, lp.reader.Ticket { holder: lp.reader.Person { name: \"b\" } })\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, _) { true })\n}\n")
+}
+
+test fn two_named_parameters_of_two_record_types_are_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(person, ticket) { person.name == ticket.holder.name })\n}\n")
+}
+
+test fn two_parameters_in_the_arrow_spelling_are_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: (a, b) => a.name == b.holder.name)\n}\n")
+}
+
+test fn a_field_of_the_second_parameter_is_refused_on_the_first() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(person, ticket) { person.holder.name == \"a\" })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "no field 'holder' on type 'Person'",
+  )
+}
+
+test fn a_field_of_the_last_parameter_is_refused_on_the_middle_one() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket, lp.reader.Person) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, ticket, _) { ticket.name == \"a\" })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "no field 'name' on type 'Ticket'",
+  )
+}
+
+test fn a_function_with_the_two_record_types_swapped_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn swapped(a: lp.reader.Ticket, b: lp.reader.Person) -> Bool {\n  true\n}\n\nfn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: lp.reader.swapped)\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject: "Callable(Primitive(lp.reader.Ticket),Primitive(lp.reader.Person)->Primitive(Bool))",
+  )
+}
+
+test fn unnamed_parameters_with_another_result_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Int) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, _) { \"x\" })\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject: "Callable(Product(Person),Product(Ticket)->Primitive(String))",
+  )
+}
+
+test fn a_name_for_two_parameters_of_two_record_types_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(x, x) { true })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "the name 'x' is bound twice in the parameters of a lambda",
+  )
+}
+
+test fn a_name_for_two_parameters_of_one_record_type_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Person) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: (x, x) => x.name == \"a\")\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "the name 'x' is bound twice in the parameters of a lambda",
+  )
+}
+
+test fn a_lambda_with_a_surplus_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, _, _) { true })\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject: "Callable(Product(Person),Product(Ticket),Primitive()->Primitive(Bool))",
+  )
+}
+
+test fn a_lambda_with_a_missing_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> Bool) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_) { true })\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject: "Callable(Product(Person)->Primitive(Bool))",
+  )
+}
+
+test fn reading_the_one_unnamed_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person) -> String) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_) { _.name })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn reading_one_of_two_unnamed_parameters_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Person, lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read() -> Bool {\n  lp.reader.apply(f: fn(_, _) { _.holder.name })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_lambda_reading_its_unnamed_parameter_beside_an_outer_one_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read(_: lp.reader.Person) -> Bool {\n  lp.reader.apply(f: fn(_) { _.name })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_lambda_reading_its_unnamed_parameter_beside_an_outer_let_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn apply(f: fn(lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read(p: lp.reader.Person) -> Bool {\n  let _ = p\n  lp.reader.apply(f: fn(_) { _.name })\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_function_reading_its_own_unnamed_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn read(_: lp.reader.Person) -> String {\n  _.name\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_lambda_reading_a_named_parameter_of_the_function_around_it_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.accepted(reader: "fn apply(f: fn(lp.reader.Ticket) -> String) -> Bool {\n  true\n}\n\nfn read(p: lp.reader.Person) -> Bool {\n  lp.reader.apply(f: fn(_) { p.name })\n}\n")
+}
+
+test fn a_function_reading_its_unnamed_parameter_beside_module_data_of_that_name_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "data _: lp.reader.Person = lp.reader.Person { name: \"a\" }\n\nfn read(_: lp.reader.Ticket) -> String {\n  _.name\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn module_data_written_as_unnamed_is_refused_where_it_is_read() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "data _: lp.reader.Person = lp.reader.Person { name: \"a\" }\n\nfn read() -> String {\n  _.name\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_match_arm_reading_its_unnamed_payload_beside_an_outer_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "type Full = One { value: lp.reader.Person } | Two\n\nfn read(full: lp.reader.Full, _: lp.reader.Person) -> String {\n  match full {\n    lp.reader.One { value: _ } => _.name\n    lp.reader.Two => \"\"\n  }\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_call_of_an_unnamed_function_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "fn read(_: fn(Int) -> Int) -> Int {\n  _(3)\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn a_variant_written_as_unnamed_is_refused_where_it_is_read_without_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "type Choice = _ | Second\n\nfn read() -> lp.reader.Choice {\n  _\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn the_list_of_a_types_variants_is_accepted_with_a_variant_written_as_unnamed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module lp.reader\n\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\n\ntype Choice = _ | Second\n\nfn kind(value: lp.reader.Choice) -> v2.std.node.Symbol {\n  ^Choice\n}\n\nfn read() -> v2.std.diagnostic.Outcome<List<lp.reader.Choice>> {\n  coproduct_nullary_inhabitants(type_name: ^Choice, discriminant_of: lp.reader.kind)\n}\n")),
+    emitted_file: "src/lp_reader.rs",
+    includes: ["pub fn read"],
+    excludes: [],
+  )
+}
+
+test fn two_unnamed_parameters_are_accepted_in_a_record_update() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(test.claim.each_lambda_parameter_has_its_own_type_witness.record_types, "type Check { label: String, run: fn(lp.reader.Person, lp.reader.Ticket) -> Bool }\n\nfn read(check: lp.reader.Check) -> lp.reader.Check {\n  with(check, { run: fn(_, _) { true } })\n}\n"))),
+    emitted_file: "src/lp_reader.rs",
+    includes: ["run: { Rc::new(move |_, _| "],
+    excludes: ["run: |_, _|"],
+  )
+}

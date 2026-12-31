@@ -798,6 +798,32 @@ fn missing_function_error(name: String, span: std.types.SourceSpan, module_name:
   inference_error(message: concat("function '", name, "' not found in scope"), span: span, module_name: module_name)
 }
 
+fn reads_an_unnamed_binding(texpr: v1.std.core.Node, source_indices: std.types.Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match texpr.expr_data {
+    v1.std.core.ExprVar { binding_kind: std.optional.Absent } => v1.compiler.infer.is_anonymous_bound_name(name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: source_indices))
+    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => v1.compiler.infer.is_anonymous_bound_name(name: v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices))
+    _ => false
+  }
+}
+
+fn undefined_variable_refusal(texpr: v1.std.core.Node, name: String, scope: v1.compiler.infer.InferScope) -> v1.compiler.infer.InferResult {
+  v1.compiler.infer.InferResult {
+    typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+      name: name,
+      expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Absent },
+      children: [],
+      inferred: std.optional.Present { value: v1.std.core.Resolved { node: v1.std.core.error_type } },
+      span: texpr.span,
+      name_span: texpr.span
+    ),
+    emissions: v1.compiler.infer.infer_emissions_of_diagnostics(diagnostics: [v1.compiler.infer.inference_error(
+      message: concat("undefined variable '", name, "'"),
+      span: texpr.span,
+      module_name: scope.module_name
+    )])
+  }
+}
+
 fn ambiguous_reference_refusal(name: String, candidates: List<String>, span: std.types.SourceSpan, scope: InferScope) -> InferResult {
   InferResult {
     typed: semantic_expr_error_node(message: concat("ambiguous reference '", name, "'"), span: span),
@@ -2441,7 +2467,11 @@ fn stamped_variant_arm_admission(texpr: v1.std.core.Node, name: String, expected
 
 fn infer_expr(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.core.Node?) -> InferResult {
   with_expected_where_refinement_diags(
-    result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
+    result: if v1.compiler.infer.reads_an_unnamed_binding(texpr: texpr, source_indices: scope.type_env.source_indices) {
+      v1.compiler.infer.undefined_variable_refusal(texpr: texpr, name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: scope.type_env.source_indices), scope: scope)
+    } else {
+      v1.compiler.infer.infer_expr_body(texpr: v1.compiler.infer.nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected)
+    },
     expected: expected,
     scope: scope
   )
@@ -6002,6 +6032,33 @@ fn first_live_branch_value_type(branches: List<v1.std.core.Node>, fallback: v1.s
   }
 }
 
+fn lambda_parameter_types(expected: v1.std.core.Node?, params: List<String>, source_indices: std.types.Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
+  params |> enumerate |> map(pair =>
+    match expected {
+      std.optional.Absent => v1.compiler.infer.type_variable_node(id: "lambda_param")
+      std.optional.Present { value: exp } =>
+        if exp.params |> count > 0 {
+          match exp.params |> skip(pair.first) |> first {
+            std.optional.Present { value: cp } =>
+              let cpt = v1.std.core.param_node_type_expr(n: cp)
+              if v1.compiler.infer.type_node_is_established(n: cpt, source_indices: source_indices) || v1.compiler.infer_env.is_unsolved_type_variable(n: cpt) { cpt }
+              else { v1.compiler.infer.type_variable_node(id: "callable_param") }
+            std.optional.Absent => v1.compiler.infer.type_variable_node(id: "callable_param")
+          }
+        } else if pair.first == (params |> count) - 1 { exp }
+        else { v1.compiler.infer.type_variable_node(id: "lambda_param") }
+    }
+  )
+}
+
+fn repeated_lambda_parameter_diags(params: List<String>, span: std.types.SourceSpan, module_name: String) -> List<v1.std.core.ErrorNode> {
+  match v1.compiler.infer_resolve.first_duplicate_type_param_name(names: params |> filter(p => !v1.compiler.infer.is_anonymous_bound_name(name: p))) {
+    std.optional.Present { value: name } =>
+      [v1.compiler.infer.inference_error(message: concat("the name '", name, "' is bound twice in the parameters of a lambda"), span: span, module_name: module_name)]
+    std.optional.Absent => []
+  }
+}
+
 fn lambda_arrow_param(lambda_param: v1.std.core.Node) -> v1.std.core.Node {
   let param_type = v1.compiler.infer_types.resolved_type(n: lambda_param)
   v1.std.core.Node {
@@ -7480,29 +7537,6 @@ fn extend_scope_match_bound(scope: InferScope, name: String, resolved: v1.std.co
   }
 }
 
-fn extend_scope_with_params(scope: InferScope, params: List<String>) -> InferScope {
-  let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
-    map_insert(acc, p, v1.compiler.infer_env.TypeBinding { name: p, resolved: type_variable_node(id: "lambda_param"), provenance: std.induction.SubValueUnknown, alias_rhs: none })
-  )
-  let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
-    map_insert(acc, p, true)
-  )
-  InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
-    locals: new_locals,
-    body_locals: new_body_locals,
-    match_bound_names: scope.match_bound_names,
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
-    lambda_param_provenance: scope.lambda_param_provenance,
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-  }
-}
-
 fn scope_after_stmt_node(stmt: v1.std.core.Node, stmt_type: v1.std.core.Node, scope: InferScope) -> InferScope {
   match stmt.expr_data {
     v1.std.core.ExprLet =>
@@ -8946,22 +8980,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                       if (var_ambiguity_cands |> count) > 0 {
                         ambiguous_reference_refusal(name: name, candidates: var_ambiguity_cands, span: span, scope: scope)
                       } else {
-                      let err_texpr = v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: name,
-                        expr_data: v1.std.core.ExprVar { binding_kind: none },
-                        children: [],
-                        inferred: Present { value: v1.std.core.Resolved { node: v1.std.core.error_type } },
-                        span: span,
-                        name_span: span
-                      )
-                      InferResult {
-                        typed: err_texpr,
-                        emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(
-                          message: concat("undefined variable '", name, "'"),
-                          span: span,
-                          module_name: scope.module_name
-                        )])
-                      }
+                      v1.compiler.infer.undefined_variable_refusal(texpr: texpr, name: name, scope: scope)
                       }
                   }
               }
@@ -10169,43 +10188,14 @@ let bo_texpr = match eq_admission.derived {
         Present { value: p } => p
         Absent => std.induction.SubValueUnknown
       }
-      let lam_scope = if expected != none {
-        let exp = expected.value
-        if exp.params |> count > 0 {
-          fold(lam_params |> enumerate, init: scope, f: (acc, pair) =>
-            let param_prov = if pair.first == (lam_params |> count) - 1 { elem_prov } else { std.induction.SubValueUnknown }
-            match exp.params |> skip(pair.first) |> first {
-              Present { value: cp } =>
-                let cpt = v1.std.core.param_node_type_expr(n: cp)
-                if type_node_is_established(n: cpt, source_indices: scope.type_env.source_indices) {
-                  extend_scope(scope: acc, name: pair.second, resolved: cpt, provenance: param_prov)
-                } else if v1.compiler.infer_env.is_unsolved_type_variable(n: cpt) {
-                  extend_scope(scope: acc, name: pair.second, resolved: cpt, provenance: param_prov)
-                } else {
-                  extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: "callable_param"), provenance: param_prov)
-                }
-              Absent => extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: "callable_param"), provenance: param_prov)
-            }
-          )
-        } else if lam_params |> count == 1 {
-          match lam_params |> first {
-            Present { value: p } =>
-              extend_scope(scope: scope, name: p, resolved: exp, provenance: elem_prov)
-            Absent => scope
-          }
-        } else {
-          fold(lam_params |> enumerate, init: scope, f: (acc, pair) =>
-            let param_prov = if pair.first == (lam_params |> count) - 1 { elem_prov } else { std.induction.SubValueUnknown }
-            if pair.first == (lam_params |> count) - 1 {
-              extend_scope(scope: acc, name: pair.second, resolved: exp, provenance: param_prov)
-            } else {
-              extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: "lambda_param"), provenance: param_prov)
-            }
-          )
+      let lam_param_types = v1.compiler.infer.lambda_parameter_types(expected: expected, params: lam_params, source_indices: scope.type_env.source_indices)
+      let lam_scope = fold(lam_params |> enumerate, init: scope, f: (acc, pair) =>
+        let param_prov = if expected != none && pair.first == (lam_params |> count) - 1 { elem_prov } else { std.induction.SubValueUnknown }
+        match lam_param_types |> skip(pair.first) |> first {
+          std.optional.Present { value: t } => v1.compiler.infer.extend_scope(scope: acc, name: pair.second, resolved: t, provenance: param_prov)
+          std.optional.Absent => acc
         }
-      } else {
-        extend_scope_with_params(scope: scope, params: lam_params)
-      }
+      )
       let body_expected = if expected != none {
         let exp = expected.value
         if exp.params |> count > 0 {
@@ -10230,13 +10220,14 @@ let bo_texpr = match eq_admission.derived {
       }
       let body_result = infer_expr(texpr: lam_body, scope: body_scope, expected: body_expected)
       let body_typed = body_result.typed
-      let body_emissions = body_result.emissions
+      let body_emissions = v1.compiler.infer.infer_emissions_concat(
+        left: v1.compiler.infer.infer_emissions_of_diagnostics(diagnostics: v1.compiler.infer.repeated_lambda_parameter_diags(params: lam_params, span: span, module_name: scope.module_name)),
+        right: body_result.emissions)
       let typed_param_nodes = lam_param_nodes |> enumerate |> map(pair =>
         let pn = pair.second
-        let param_name = match lam_params |> skip(pair.first) |> first { Present { value: n } => n  Absent => "" }
-        let param_type = match map_get(lam_scope.locals, param_name) {
-          Present { value: binding } => Present { value: v1.std.core.Resolved { node: binding.resolved } }
-          Absent => none
+        let param_type = match lam_param_types |> skip(pair.first) |> first {
+          std.optional.Present { value: t } => std.optional.Present { value: v1.std.core.Resolved { node: t } }
+          std.optional.Absent => none
         }
         v1.std.core.Node {
           occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: pn.name, ident: pn.ident, span: pn.span, ident_span: pn.ident_span, children: pn.children,
