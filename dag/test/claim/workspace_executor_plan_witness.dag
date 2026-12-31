@@ -31,7 +31,7 @@ fn executor_plan_fixture_credential() -> String {
 fn exact_bundle_and_credential_join_without_a_circular_hash_control() -> Bool {
   let body = executor_plan_fixture_body()
   match gunbc.workspace_commissioning_executor_plan.workspace_executor_plan_bytes(plan_body: body, apply_shell: "reviewed-shell",
-    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: "srv1", scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
+    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
     credential: executor_plan_fixture_credential()) {
     gunbc.workspace_commissioning_executor_plan.WorkspaceExecutorPlanBytesVerified { verified } => verified.provenance == test.claim.workspace_commissioning_directive_witness.directive_fixture_provenance()
     _ => false
@@ -41,7 +41,7 @@ fn exact_bundle_and_credential_join_without_a_circular_hash_control() -> Bool {
 fn replaced_apply_bytes_refuse_even_with_the_same_credential_control() -> Bool {
   let body = executor_plan_fixture_body()
   match gunbc.workspace_commissioning_executor_plan.workspace_executor_plan_bytes(plan_body: body, apply_shell: "substituted-shell",
-    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: "srv1", scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
+    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
     credential: executor_plan_fixture_credential()) {
     gunbc.workspace_commissioning_executor_plan.WorkspaceExecutorPlanBytesRefused { reason } => reason == "reviewed fleet bundle digest does not match its bytes"
     _ => false
@@ -49,9 +49,10 @@ fn replaced_apply_bytes_refuse_even_with_the_same_credential_control() -> Bool {
 }
 
 fn duplicated_credential_row_refuses_a_self_consistent_bundle_control() -> Bool {
-  let body = join([executor_plan_fixture_body(), executor_plan_fixture_body()], "\n")
+  let credential_row = gunbc.workspace_commissioning_executor_plan.workspace_executor_credential_row(provenance: test.claim.workspace_commissioning_directive_witness.directive_fixture_provenance())
+  let body = concat(concat(credential_row, "\n"), executor_plan_fixture_body())
   match gunbc.workspace_commissioning_executor_plan.workspace_executor_plan_bytes(plan_body: body, apply_shell: "reviewed-shell",
-    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: "srv1", scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
+    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
     credential: executor_plan_fixture_credential()) {
     gunbc.workspace_commissioning_executor_plan.WorkspaceExecutorPlanBytesRefused { reason } => reason == "commissioning credential and reviewed receipt disagree"
     _ => false
@@ -71,7 +72,7 @@ fn another_host_cannot_supply_a_commissioning_receipt_control() -> Bool {
 fn generic_fleet_receipt_is_not_a_commissioning_subject_control() -> Bool {
   let body = executor_plan_fixture_body()
   match gunbc.workspace_commissioning_executor_plan.workspace_executor_plan_bytes(plan_body: body, apply_shell: "reviewed-shell",
-    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: "srv1", scope: "full_host"),
+    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, scope: "full_host"),
     credential: executor_plan_fixture_credential()) {
     gunbc.workspace_commissioning_executor_plan.WorkspaceExecutorPlanBytesRefused { reason } => reason == "commissioning credential and reviewed receipt disagree"
     _ => false
@@ -81,7 +82,7 @@ fn generic_fleet_receipt_is_not_a_commissioning_subject_control() -> Bool {
 fn absent_prestate_refuses_even_a_self_consistent_bundle_control() -> Bool {
   let body = gunbc.workspace_commissioning_executor_plan.workspace_executor_credential_row(provenance: test.claim.workspace_commissioning_directive_witness.directive_fixture_provenance())
   match gunbc.workspace_commissioning_executor_plan.workspace_executor_plan_bytes(plan_body: body, apply_shell: "reviewed-shell",
-    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: "srv1", scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
+    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
     credential: executor_plan_fixture_credential()) {
     gunbc.workspace_commissioning_executor_plan.WorkspaceExecutorPlanBytesRefused { reason } => reason == "reviewed commissioning prestate is missing or ambiguous"
     _ => false
@@ -91,7 +92,7 @@ fn absent_prestate_refuses_even_a_self_consistent_bundle_control() -> Bool {
 fn duplicate_prestate_refuses_even_a_self_consistent_bundle_control() -> Bool {
   let body = concat(executor_plan_fixture_body(), "\ncommissioning-prestate:other")
   match gunbc.workspace_commissioning_executor_plan.workspace_executor_plan_bytes(plan_body: body, apply_shell: "reviewed-shell",
-    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: "srv1", scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
+    receipt_text: executor_plan_fixture_receipt(body: body, shell: "reviewed-shell", host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, scope: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire),
     credential: executor_plan_fixture_credential()) {
     gunbc.workspace_commissioning_executor_plan.WorkspaceExecutorPlanBytesRefused { reason } => reason == "reviewed commissioning prestate is missing or ambiguous"
     _ => false
