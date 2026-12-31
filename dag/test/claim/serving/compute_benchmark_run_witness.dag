@@ -65,9 +65,10 @@ test fn an_engine_that_needs_no_restart_is_never_stopped() -> Bool {
 
 test fn a_setup_that_is_not_the_declared_one_is_named() -> Bool {
   let declared = gunbc.serving.compute_benchmark_coverage.dan_r9700.configuration
-  let report = fn(version, kv) { join(["qwen3.8-flash-next-iq3_s", version, "229376", "unreported", kv, ""], "\n") }
+  let report = fn(version, kv) { join(["qwen3.8-flash-next-iq3_s", version, "229376", "2", kv, ""], "\n") }
   gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.38", "q4_0")) == []
     && gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.39", "q4_0")) == ["version declared 0.1.38 reported 0.1.39"]
+    && gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.38", "unreported")) == ["kv cache declared q4_0 reported unreported"]
     && count(gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: "")) == 5
     && gunbc.instruments.compute_benchmark_run.power_limits_of(report: "power.limit [W]\n100.00 W\n150.00 W\n") == ["100", "150"]
 }
@@ -180,4 +181,44 @@ fn first_two(xs: std.types.List<gunbc.instruments.compute_benchmark_run.SavedFil
 
 test fn a_field_the_engine_does_not_report_stays_named_as_declared() -> Bool {
   gunbc.serving.compute_benchmark_records.evidence_line(facts: "m\nv\n229376\nunreported\nq4_0\n\n300.00 W\n") == "evidence read live, declared only: seats"
+}
+
+fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, host: "srv3", card: 0) }
+
+fn live(seats: String, cap: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  step => gunbc.instruments.compute_benchmark_run.Done {
+    output: if step.payload == gunbc.instruments.compute_benchmark_run.router_cap { cap }
+      else if any(step.argv, w => w == "--query-gpu=power.limit") { "power.limit [W]\n40.00 W\n" }
+      else if has(step: step, words: [card().serving.launch]) { join(["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", seats, "int8", ""], "\n") }
+      else { "" },
+  }
+}
+
+fn started_with(seats: String, cap: String) -> String { ending(o: gunbc.instruments.compute_benchmark_run.converged(act: live(seats: seats, cap: cap), b: card())) }
+
+test fn a_machine_that_differs_or_cannot_be_read_is_not_benchmarked() -> Bool {
+  let wrong = "the running setup is not the declared one"
+  started_with(seats: "2", cap: "2\n") != wrong
+    && all(["1", "4", "unset", "unreported", ""], s => started_with(seats: s, cap: "2\n") == wrong)
+    && all(["3", "0", "", "x"], c => started_with(seats: "2", cap: c) == "the router does not fit the engine")
+    && started_with(seats: "2", cap: "1\n") == started_with(seats: "2", cap: "2\n")
+}
+
+fn breaks_on(word: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  let otherwise = live(seats: "2", cap: "2")
+  step => if any(step.argv, w => w == "is-active" || w == "show") { gunbc.instruments.compute_benchmark_run.Done { output: "inactive\n" } }
+    else if step.payload == word { gunbc.instruments.compute_benchmark_run.Stopped { step: "broken", reason: "" } }
+    else { otherwise(step) }
+}
+
+test fn a_change_that_fails_is_put_back() -> Bool {
+  let changed = fn(act) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: act, b: card(), requests: 2)) }
+  changed(breaks_on(word: gunbc.serving.benchmark_engine.write_requests)) == "put back after: broken"
+    && ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: breaks_on(word: "none"), b: card(), requests: 3)) == "put back after: the running setup is not the declared one"
+}
+
+test fn putting_a_change_back_loads_the_engine_before_traffic_returns() -> Bool {
+  let steps = gunbc.instruments.compute_benchmark_run.undo_steps(b: card())
+  position(steps: steps, word: "restart") > 0 && position(steps: steps, word: "in") > position(steps: steps, word: "restart") + 1
+    && match first(steps) { std.optional.Present { value: s } => s.payload == gunbc.serving.benchmark_engine.put_requests_back, std.optional.Absent => false }
 }

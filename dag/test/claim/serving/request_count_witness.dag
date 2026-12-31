@@ -1,0 +1,61 @@
+module test.claim.serving.request_count_witness
+
+
+fn setup(context: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.ServingSetup {
+  let s = gunbc.serving.compute_benchmark_coverage.srv3_ada
+  gunbc.serving.compute_benchmark_coverage.ServingSetup {
+    name: s.name, model: s.model, precision: s.precision, drafting: s.drafting, engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
+    configuration: gunbc.serving.benchmark_engine.configured(model: "m", version: "v", context: context, seats: 4, kv_cache: "int8"),
+  }
+}
+
+fn cell(context: std.nat.Nat, prompt: std.nat.Nat, width: std.nat.Nat, first_token_ms: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell {
+  let rate = fn(n) { std.measure.milli_tokens_per_second(count: n * 1000) }
+  let resumed = gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: 4, reused_median: std.measure.token_count(count: prompt), new_median: std.measure.token_count(count: 2000), first_token_median: std.measure.microsecond(count: first_token_ms * 1000), first_token_p95: std.measure.microsecond(count: first_token_ms * 1000) }
+  gunbc.serving.compute_benchmark_coverage.CoverageCell {
+    setup: setup(context: context), prompt: std.measure.token_count(count: prompt), width: width, source: gunbc.serving.compute_benchmark_coverage.Unpublished,
+    memory: gunbc.serving.setup_memory.memory_fit(memory: setup(context: context).memory, held_tokens: std.measure.token_count(count: prompt)),
+    standing: gunbc.serving.compute_benchmark_coverage.CellMeasured {
+      output: std.measure.token_count(count: 512), evidence: gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: [] },
+      cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: std.measure.token_count(count: prompt), first_token_median: std.measure.microsecond(count: 1000000), first_token_p95: std.measure.microsecond(count: 1000000), rate: rate(1000) },
+      cached: resumed, resumed: resumed, returned: std.optional.Absent, card: std.optional.Absent,
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: std.measure.token_count(count: 2048), per_request_median: rate(together / width), aggregate: rate(together), every_round: rate(together), together_percent: 90, rounds_counted: 2, rounds: 2 },
+    },
+  }
+}
+
+fn turns() -> gunbc.serving.request_count.RealTurns {
+  gunbc.serving.request_count.RealTurns { read_from: "fixture" as std.types.NonEmptyStr, read_on: gunbc.serving.request_count.real_turns.read_on, turns: 10, conversation: std.measure.token_count(count: 100000), written: std.measure.token_count(count: 600) }
+}
+
+fn answer(context: std.nat.Nat, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> String {
+  gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.request_count(setup: setup(context: context), cells: gunbc.serving.request_count.measured_of(cells: cells), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, turns: turns(), slowest: std.measure.tokens_per_second(count: 10)))
+}
+
+fn at(width: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell { cell(context: 900000, prompt: 100400, width: width, first_token_ms: 5000, together: together) }
+
+test fn a_turn_is_its_first_token_and_then_its_reply() -> Bool {
+  gunbc.serving.request_count.turns_per_hour(requests: 1, first_token: std.measure.microsecond(count: 10000000), together: std.measure.milli_tokens_per_second(count: 60000), written: std.measure.token_count(count: 600)) == 180
+    && gunbc.serving.request_count.turns_per_hour(requests: 2, first_token: std.measure.microsecond(count: 10000000), together: std.measure.milli_tokens_per_second(count: 60000), written: std.measure.token_count(count: 600)) == 240
+}
+
+test fn the_number_that_finishes_most_turns_is_kept() -> Bool {
+  answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 40)]) == "1 (settled)"
+    && answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 80), at(width: 4, together: 60)]) == "2 (settled)"
+}
+
+test fn more_is_tested_only_while_it_helps_and_fits() -> Bool {
+  answer(context: 900000, cells: [at(width: 1, together: 50)]) == "1 so far; test 2 next"
+    && answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 80)]) == "2 so far; test 4 next"
+    && answer(context: 229376, cells: [at(width: 1, together: 50), at(width: 2, together: 80)]) == "2 (settled)"
+    && answer(context: 150000, cells: [at(width: 1, together: 50)]) == "1 (settled)"
+}
+
+test fn a_number_that_makes_each_reply_too_slow_is_never_kept() -> Bool {
+  answer(context: 900000, cells: [at(width: 1, together: 11), at(width: 2, together: 18)]) == "1 (settled)"
+    && answer(context: 900000, cells: [at(width: 1, together: 9)]) == "too slow at every number tested"
+}
+
+test fn figures_for_short_conversations_do_not_answer_for_real_ones() -> Bool {
+  answer(context: 900000, cells: [cell(context: 900000, prompt: 6300, width: 1, first_token_ms: 500, together: 50)]) == "not tested"
+}

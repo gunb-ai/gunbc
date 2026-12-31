@@ -1,0 +1,159 @@
+module gunbc.serving.request_count
+
+
+type RealTurns {
+  read_from: std.types.NonEmptyStr
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  turns: std.nat.Nat
+  conversation: std.measure.TokenCount
+  written: std.measure.TokenCount
+}
+
+data real_turns: RealTurns = RealTurns {
+  read_from: "the request size totals both srv1 engines kept since 2026-12-28" as std.types.NonEmptyStr,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 31 },
+  turns: 100151,
+  conversation: std.measure.token_count(count: 102518),
+  written: std.measure.token_count(count: 692),
+}
+
+type Measured {
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  standing: gunbc.serving.compute_benchmark_coverage.CellStanding
+}
+
+fn measured_of(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.types.List<Measured> { map(cells, c => Measured { prompt: c.prompt, width: c.width, standing: c.standing }) }
+
+type Tried {
+  requests: std.nat.Nat
+  prompt: std.measure.TokenCount
+  turns_per_hour: std.nat.Nat
+  each: std.measure.MilliTokensPerSecond
+}
+
+type RequestCount
+  = Settled { requests: std.nat.Nat, tried: std.types.List<Tried> }
+  | TryNext { requests: std.nat.Nat, best: std.nat.Nat, tried: std.types.List<Tried> }
+  | NothingTried
+  | TooSlowAtOne { tried: std.types.List<Tried> }
+
+fn tokens(t: std.measure.TokenCount) -> std.nat.Nat { std.measure.token_count_value(t: t) }
+
+fn turns_per_hour(requests: std.nat.Nat, first_token: std.measure.Microsecond, together: std.measure.MilliTokensPerSecond, written: std.measure.TokenCount) -> std.nat.Nat {
+  let rate = std.measure.milli_tokens_per_second_count(r: together)
+  if rate == 0 || requests == 0 { 0 } else {
+    let turn = std.measure.microsecond_count(m: first_token) / 1000 + tokens(t: written) * requests * 1000000 / rate
+    requests * 3600000 / turn
+  }
+}
+
+fn tried_at(c: Measured, turns: RealTurns) -> std.types.List<Tried> {
+  match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: first, first_token_p95: _ }, decode: d, returned: _, card: _ } =>
+      [Tried { requests: c.width, prompt: c.prompt, turns_per_hour: turns_per_hour(requests: c.width, first_token: first, together: d.every_round, written: turns.written), each: d.per_request_median }]
+    _ => []
+  }
+}
+
+fn nearest_prompt(workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, turns: RealTurns) -> std.measure.TokenCount? {
+  let distance = fn(p) { std.nat.nat_saturating_sub(a: tokens(t: p), b: tokens(t: turns.conversation)) + std.nat.nat_saturating_sub(a: tokens(t: turns.conversation), b: tokens(t: p)) }
+  first(sort_by(workload.prompts, p => distance(p)))
+}
+
+fn most_that_fit(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, turns: RealTurns) -> std.nat.Nat { tokens(t: setup.configuration.context) / tokens(t: turns.conversation) }
+
+fn next_width(workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, above: std.nat.Nat) -> std.nat.Nat? { first(sort_by(filter(workload.widths, w => w > above), w => w)) }
+
+fn request_count(
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup,
+  cells: std.types.List<Measured>,
+  workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload,
+  turns: RealTurns,
+  slowest: std.measure.TokensPerSecond,
+) -> RequestCount {
+  let tried = flat_map(filter(cells, c => nearest_prompt(workload: workload, turns: turns) == std.optional.Present { value: c.prompt }), c => tried_at(c: c, turns: turns))
+  let usable = filter(tried, t => std.measure.milli_tokens_per_second_count(r: t.each) >= std.measure.tokens_per_second_count(r: slowest) * 1000)
+  if count(tried) == 0 { NothingTried } else {
+    match first(sort_by(usable, t => 1000000000 / (t.turns_per_hour + 1) * 100 + t.requests)) {
+      std.optional.Absent => TooSlowAtOne { tried: tried }
+      std.optional.Present { value: best } => {
+        let widest = gunbc.serving.compute_benchmark.at_percent(values: map(tried, t => t.requests), percent: 100)
+        match next_width(workload: workload, above: widest) {
+          std.optional.Present { value: n } => if best.requests == widest && n <= most_that_fit(setup: setup, turns: turns) { TryNext { requests: n, best: best.requests, tried: tried } } else { Settled { requests: best.requests, tried: tried } }
+          std.optional.Absent => Settled { requests: best.requests, tried: tried }
+        }
+      }
+    }
+  }
+}
+
+fn count_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cells: std.types.List<Measured>) -> RequestCount {
+  request_count(setup: setup, cells: cells, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, turns: real_turns, slowest: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.min_stream_rate)
+}
+
+fn answer_text(c: RequestCount) -> String {
+  match c {
+    Settled { requests: n, tried: _ } => join([to_string(n), " (settled)"], "")
+    TryNext { requests: n, best: b, tried: _ } => join([to_string(b), " so far; test ", to_string(n), " next"], "")
+    NothingTried => "not tested"
+    TooSlowAtOne { tried: _ } => "too slow at every number tested"
+  }
+}
+
+fn tries(c: RequestCount) -> std.types.List<Tried> {
+  match c {
+    Settled { requests: _, tried: ts } => ts
+    TryNext { requests: _, best: _, tried: ts } => ts
+    NothingTried => []
+    TooSlowAtOne { tried: ts } => ts
+  }
+}
+
+fn tried_text(c: RequestCount) -> String {
+  join(map(tries(c: c), t => join([to_string(t.requests), ": ", to_string(t.turns_per_hour), " turns/h, ", to_string(std.measure.milli_tokens_per_second_count(r: t.each) / 1000), " tokens/s each"], "")), "; ")
+}
+
+fn settled(c: RequestCount) -> std.nat.Nat? {
+  match c {
+    Settled { requests: n, tried: _ } => std.optional.Present { value: n }
+    _ => std.optional.Absent
+  }
+}
+
+data latest: gunbc.serving.compute_benchmark_coverage.BenchmarkResults = gunbc.serving.compute_benchmark_20261230.results
+
+fn published_cells(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<Measured> {
+  map(gunbc.serving.compute_benchmark_results.saved_cells(results: latest, setup: setup, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1), c => Measured { prompt: c.prompt, width: c.width, standing: c.standing })
+}
+
+fn published(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> RequestCount {
+  count_of(setup: setup, cells: published_cells(setup: setup))
+}
+
+fn deployed(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat {
+  match settled(c: published(setup: setup)) { std.optional.Present { value: n } => n, std.optional.Absent => 0 }
+}
+
+type DeployedCell {
+  tried: Tried
+  cold: std.measure.MilliTokensPerSecond
+}
+
+fn cold_rate(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> std.measure.MilliTokensPerSecond? {
+  first(flat_map(filter(cells, c => c.width == 1 && c.prompt == prompt), c => match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: _, returned: _, card: _ } => [r]
+    _ => []
+  }))
+}
+
+fn deployed_cell(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> DeployedCell? {
+  let cells = published_cells(setup: setup)
+  match first(filter(tries(c: published(setup: setup)), t => t.requests == deployed(setup: setup))) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: t } => match cold_rate(cells: cells, prompt: t.prompt) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } => std.optional.Present { value: DeployedCell { tried: t, cold: r } }
+    }
+  }
+}

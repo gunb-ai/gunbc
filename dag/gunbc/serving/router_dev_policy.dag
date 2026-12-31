@@ -1163,13 +1163,17 @@ fn router_dev_host_roster() -> std.types.List<RouterDevHostRoster> {
   ]
 }
 
+type DeclaredRetention
+  = EngineConversationCache { conversations: std.nat.Nat }
+  | OnePerRequest
+
 type RouterDevDeclaredCard {
   hostname: extdeps.dns.domain_name.DnsLabel
   card: std.nat.Nat
   port: std.types.Port
   weights: gunbc.serving.served_layers.ServedWeights
-  turns: std.nat.Nat
-  conversations: std.nat.Nat
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  retention: DeclaredRetention
   in_service: Bool
   retiring: std.types.List<String>
   rests_on: std.types.List<std.types.NonEmptyStr>
@@ -1178,15 +1182,15 @@ type RouterDevDeclaredCard {
 fn dan_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>) -> RouterDevDeclaredCard {
   RouterDevDeclaredCard {
     hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_dan),
-    card: card, port: port, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 1, conversations: 4, in_service: true, retiring: retiring,
-    rests_on: ["retain is the engine's --conversation-cache-slots 4; cap is set by hand: read both from the running engine" as std.types.NonEmptyStr],
+    card: card, port: port, weights: gunbc.serving.served_layers.WeightsIq3S, setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, retention: EngineConversationCache { conversations: 4 }, in_service: true, retiring: retiring,
+    rests_on: ["retain is the engine's --conversation-cache-slots 4: read it from the running engine" as std.types.NonEmptyStr],
   }
 }
 
 fn lionel_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>, in_service: Bool, since: std.types.NonEmptyStr) -> RouterDevDeclaredCard {
   RouterDevDeclaredCard {
     hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_lionel),
-    card: card, port: port, weights: gunbc.serving.served_layers.WeightsQ4Lite, turns: 1, conversations: 1, in_service: in_service, retiring: retiring,
+    card: card, port: port, weights: gunbc.serving.served_layers.WeightsQ4Lite, setup: gunbc.serving.compute_benchmark_coverage.lionel_t10, retention: OnePerRequest, in_service: in_service, retiring: retiring,
     rests_on: [
       "Tesla T10, 100 W cap, three cards at once, 5,938-token prompts from a cool card: 36-46 tok/s decode, 392-469 tok/s prompt (2026-12-26T22:51-22:53Z, one 150 s run)" as std.types.NonEmptyStr,
       "at 84 C a card drops to its low-power state until 75 C and keeps working: ~76 tok/s prompt, ~7 tok/s decode (2026-12-26)" as std.types.NonEmptyStr,
@@ -1205,13 +1209,13 @@ fn router_dev_declared_cards() -> std.types.List<RouterDevDeclaredCard> {
     dan_card(card: 1, port: 18081, retiring: ["dan-strata-1", "h11-03"]),
     RouterDevDeclaredCard {
       hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_ken),
-      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 2, conversations: 6, in_service: true, retiring: ["ken"],
-      rests_on: ["retain is the engine's six conversation-cache slots, trimmed 2026-11-19; cap is set by hand: read both from the running engine" as std.types.NonEmptyStr],
+      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, retention: EngineConversationCache { conversations: 6 }, in_service: true, retiring: ["ken"],
+      rests_on: ["retain is the engine's six conversation-cache slots, trimmed 2026-11-19: read it from the running engine" as std.types.NonEmptyStr],
     },
     RouterDevDeclaredCard {
       hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_john),
-      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 2, conversations: 6, in_service: true, retiring: ["john"],
-      rests_on: ["cap and retain are set by hand, 2026-11-27: read both from the running engine" as std.types.NonEmptyStr],
+      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, retention: EngineConversationCache { conversations: 6 }, in_service: true, retiring: ["john"],
+      rests_on: ["retain is set by hand, 2026-11-27: read it from the running engine" as std.types.NonEmptyStr],
     },
     lionel_card(card: 0, port: 18083, retiring: ["lionel-t10-0"], in_service: true, since: lionel_serves_on_two_cards),
     lionel_card(card: 1, port: 18081, retiring: ["lionel-t10-1"], in_service: true, since: lionel_serves_on_two_cards),
@@ -1250,9 +1254,9 @@ fn declared_card_row(c: RouterDevDeclaredCard) -> RouterDevUpstream {
     model: declared_card_model(weights: c.weights),
     variant: std.optional.Present { value: gunbc.serving.served_layers.ServedVariant { family: declared_card_family(weights: c.weights), weights: c.weights, kv_cache: std.optional.Absent } },
     preference: gunbc.serving.router_placement_preference.PreferenceUndecided,
-    capacity: OwnedCap { turns: c.turns }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+    capacity: OwnedCap { turns: gunbc.serving.request_count.deployed(setup: c.setup) }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: c.retiring, in_service: c.in_service,
-    retention: RetentionAdmitted { conversations: c.conversations },
+    retention: RetentionAdmitted { conversations: match c.retention { EngineConversationCache { conversations: n } => n, OnePerRequest => gunbc.serving.request_count.deployed(setup: c.setup) } },
     effort_effects: declared_card_effort_rules(weights: c.weights),
     capacity_rests_on: map(c.rests_on, o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
   }
