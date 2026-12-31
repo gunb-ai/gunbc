@@ -1488,7 +1488,8 @@ test fn a_flush_that_failed_links_nothing() -> Bool {
   let run = staging_run(s: staging_flush_fails(), observe: false)
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
-  let files_flush = staging_flushed_paths(words: staging_call_words(route: route, tool: staging_sync_tool(), needle: staging_stage_path()))
+  let flush_words = staging_first_words(xs: staging_words_of(route: route, tool: staging_sync_tool(), needle: staging_stage_path()))
+  let files_flush = staging_flushed_paths(words: flush_words)
   let ln_tool = staging_ln_tool()
   staging_refused_only_at(outcome: o, step: "flush before the links")
     && string_contains(s: staging_refusal_of(outcome: o), pattern: "nothing was linked")
@@ -2048,6 +2049,10 @@ fn staging_install_tool() -> String { staging_basename(program: extdeps.tools.gn
 fn staging_cat_tool() -> String { staging_basename(program: extdeps.tools.gnu_coreutils.cat_program().invocation as String) }
 
 fn staging_ln_tool() -> String { staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String) }
+
+fn staging_first_words(xs: std.types.List<std.types.List<String>>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: xs, empty: [], cons: fn(acc, x) { if length(acc) > 0 { acc } else { x } })
+}
 
 fn staging_sync_tool() -> String { staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String) }
 
