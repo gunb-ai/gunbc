@@ -33,6 +33,7 @@ fn g_state_eq(a: v2.std.demand_engine.DemandState<Int>, b: v2.std.demand_engine.
     v2.std.demand_engine.DemandWaiting => match b { v2.std.demand_engine.DemandWaiting => true  _ => false }
     v2.std.demand_engine.DemandReady => match b { v2.std.demand_engine.DemandReady => true  _ => false }
     v2.std.demand_engine.DemandRefused => match b { v2.std.demand_engine.DemandRefused => true  _ => false }
+    v2.std.demand_engine.DemandRunning => match b { v2.std.demand_engine.DemandRunning => true  _ => false }
     v2.std.demand_engine.DemandAvailable { value: av } =>
       match b { v2.std.demand_engine.DemandAvailable { value: bv } => av == bv  _ => false }
     v2.std.demand_engine.DemandBlocked { cause: ac } =>
@@ -694,4 +695,21 @@ test fn only_a_running_demand_suspends_and_only_a_suspended_one_resumes_holds() 
   g_state_is(e: v2.std.demand_engine.demand_engine_suspend(e: e, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandReady)
     && g_state_is(e: v2.std.demand_engine.demand_engine_suspend(e: settled, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
     && g_state_is(e: v2.std.demand_engine.demand_engine_resume(e: settled, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
+}
+
+test fn starting_takes_the_seat_of_a_ready_demand_only_and_completes_nothing_holds() -> Bool {
+  let e = g_independent_peer()
+  let started = v2.std.demand_engine.demand_engine_start(e: e, id: g_a())
+  let twice = v2.std.demand_engine.demand_engine_start(e: started, id: g_a())
+  let waiting = v2.std.demand_engine.demand_engine_start(e: e, id: g_b())
+  let finished = v2.std.demand_engine.demand_engine_settle(e: started, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  v2.std.demand_engine.demand_engine_in_flight(e: started) == 1
+    && v2.std.demand_engine.demand_engine_in_flight(e: twice) == 1
+    && g_state_is(e: started, id: g_a(), want: v2.std.demand_engine.DemandRunning)
+    && g_state_is(e: started, id: g_b(), want: v2.std.demand_engine.DemandWaiting)
+    && std.algebra.length(xs: started.completion_order) == std.algebra.length(xs: e.completion_order)
+    && v2.std.demand_engine.demand_engine_in_flight(e: waiting) == 0 && g_state_is(e: waiting, id: g_b(), want: v2.std.demand_engine.DemandWaiting)
+    && v2.std.demand_engine.demand_engine_in_flight(e: finished) == 0
+    && std.algebra.length(xs: finished.completion_order) == std.algebra.length(xs: e.completion_order) + 1
+    && g_state_is(e: finished, id: g_b(), want: v2.std.demand_engine.DemandReady)
 }

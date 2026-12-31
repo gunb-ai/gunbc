@@ -232,6 +232,19 @@ fn mtcollins1_host_key_mint_effect() -> gunbc.auth.authorization_pattern_selecti
   }
 }
 
+fn lionel_host_key_mint_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: "as the fleet identity at main, generate the stable ed25519 host keypair for lionel in a create-only tmpfs directory and add its private half as a version of lionel-ssh-host-key; the receipt names only the public key, its fingerprint and the version" as std.types.NonEmptyStr,
+    frequency: std.human_intervention.FleetOnce,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.fleet_workload_identity.convergence_principal(),
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+  }
+}
+
 fn accessor_grant(subject: std.types.NonEmptyStr) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
     subject: subject,
@@ -1013,6 +1026,12 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.operating_point_converge", decl_name: "operating_point_converge_ci_wet"),
     effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one fleet host, on one operator approval that names the host, its boot, its present clock, the wanted clock and the digests of both files, as the administrator over the fleet SSH edge: where the power plan gives the processor another clock or its boot files differ, write the script that sets it and its boot unit, reload systemd, enable the unit for the next boot, run the script once and read every cpufreq policy back; a higher clock also needs every circuit above the host to allow a raise and every card's power limit read and standing as planned; it starts and restarts no unit" as std.types.NonEmptyStr),
+    realized: RealizedApprovalCapability,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.host.administrator_access_step", decl_name: "administrator_access_converge_ci_wet"),
+    effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one fleet host, on one operator approval that names the host, the account, the principals added, the digests of its authorized_keys before and after and whether password login is turned off, as the administrator over the fleet SSH edge: append the granted keys the account lacks, write an sshd_config.d drop-in that turns password login off for every account, validate it, reload ssh, prove a fresh administrator login and otherwise take the drop-in back out; it removes no key and creates no account" as std.types.NonEmptyStr),
     realized: RealizedApprovalCapability,
     divergence_reason: none,
   },
@@ -1918,6 +1937,12 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.host.mtcollins1_ssh_host_key_mint", decl_name: "mtcollins1_host_key_mint_wet"),
     effect: mtcollins1_host_key_mint_effect(),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.host.lionel_ssh_host_key_mint", decl_name: "lionel_host_key_mint_wet"),
+    effect: lionel_host_key_mint_effect(),
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },

@@ -555,6 +555,16 @@ test fn the_cardinality_realization_operand_routes_to_its_own_producer() -> Bool
   }
 }
 
+test fn the_anonymous_record_literal_census_operand_routes_to_its_own_producer() -> Bool {
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:anonymous-record-literal-census") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.anonymous_record_literal_census_label())
+        && (b.producer == gunbc.target_binding.AnonymousRecordLiteralCensusProducer {})
+        && !(b.producer == gunbc.target_binding.CardinalityRealizationProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
+  }
+}
+
 test fn the_compute_wrong_capture_operand_routes_to_its_own_producer() -> Bool {
   match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:compute-wrong-capture") {
     gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
