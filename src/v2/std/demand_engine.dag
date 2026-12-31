@@ -98,6 +98,20 @@ fn demand_state_is_running<V>(s: DemandState<V>) -> Bool {
   }
 }
 
+fn demand_state_is_suspended<V>(s: DemandState<V>) -> Bool {
+  match s {
+    DemandSuspended => true
+    DemandWaiting => false
+    DemandReady => false
+    DemandLeasePending => false
+    DemandRunning => false
+    DemandCommitPending => false
+    DemandAvailable { value: _ } => false
+    DemandRefused => false
+    DemandBlocked { cause: _ } => false
+  }
+}
+
 fn demand_state_is_cycle_blocked<V>(s: DemandState<V>) -> Bool {
   match s {
     DemandBlocked { cause: c } =>
@@ -526,7 +540,7 @@ fn demand_readiness<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdent
         entry.state
       } else {
         let derived = demand_readiness_from_prerequisites(e: e, id: id)
-        if demand_entry_holds_seat(entry: entry) && !demand_state_is_blocked(s: derived) { entry.state } else { derived }
+        if (demand_entry_holds_seat(entry: entry) || demand_state_is_suspended(s: entry.state)) && !demand_state_is_blocked(s: derived) { entry.state } else { derived }
       }
   }
 }
@@ -764,6 +778,52 @@ fn demand_engine_settle<V>(
     completion_order: settled.completion_order,
     readiness_computations: settled.readiness_computations + std.algebra.length(xs: direct),
     entries_visited: settled.entries_visited + std.algebra.length(xs: direct)
+  }
+}
+
+fn demand_engine_moved<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity, entry: DemandEntry<V>, state: DemandState<V>) -> DemandEngine<V> {
+  DemandEngine {
+    entries: std.algebra.map_insert(m: e.entries, key: id, value: DemandEntry {
+      identity: entry.identity,
+      nature: entry.nature,
+      state: state,
+      attachments: entry.attachments,
+      productions: entry.productions,
+      seat_held: demand_state_is_running(s: state)
+    }),
+    entry_order: e.entry_order,
+    relations: e.relations,
+    dependents_of: e.dependents_of,
+    prerequisites_of: e.prerequisites_of,
+    ready: demand_ready_sync(ready: e.ready, id: id, state: state),
+    in_flight: e.in_flight + demand_in_flight_delta(before: demand_entry_holds_seat(entry: entry), after: demand_state_is_running(s: state)),
+    completion_order: e.completion_order,
+    readiness_computations: e.readiness_computations,
+    entries_visited: e.entries_visited + 1
+  }
+}
+
+fn demand_engine_start<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> DemandEngine<V> {
+  match demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => e
+    std.optional.Present { value: entry } =>
+      if demand_state_is_ready(s: entry.state) { demand_engine_moved(e: e, id: id, entry: entry, state: DemandRunning) } else { e }
+  }
+}
+
+fn demand_engine_suspend<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> DemandEngine<V> {
+  match demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => e
+    std.optional.Present { value: entry } =>
+      if demand_state_is_running(s: entry.state) { demand_engine_moved(e: e, id: id, entry: entry, state: DemandSuspended) } else { e }
+  }
+}
+
+fn demand_engine_resume<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> DemandEngine<V> {
+  match demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => e
+    std.optional.Present { value: entry } =>
+      if demand_state_is_suspended(s: entry.state) { demand_engine_moved(e: e, id: id, entry: entry, state: demand_readiness_from_prerequisites(e: e, id: id)) } else { e }
   }
 }
 

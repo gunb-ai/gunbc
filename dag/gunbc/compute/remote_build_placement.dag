@@ -37,15 +37,24 @@ fn remote_build_survey_cannot_serve(candidate: gunbc.compute.remote_build.Remote
   SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: candidate.host, answer: gunbc.compute.remote_build.HostCannotServe { detail: detail } } }
 }
 
-fn remote_build_survey(
+fn remote_build_survey<E, A>(
   candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>,
-  refuse: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build.RemoteBuildHostAnswer?,
-  probe: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> RemoteBuildSurveyed,
-) -> std.types.List<RemoteBuildSurveyed> {
-  candidates |> map(c => match refuse(c) {
-    std.optional.Present { value: refused } => SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: c.host, answer: refused } }
-    std.optional.Absent => probe(c)
-  })
+  refuse: fn(gunbc.compute.remote_build.RemoteBuildCandidate, std.types.EpochSecs?) -> gunbc.compute.remote_build.RemoteBuildHostAnswer?,
+  probe: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> E,
+  read: fn(gunbc.compute.remote_build.RemoteBuildCandidate, A) -> RemoteBuildSurveyed,
+  surveyed: std.types.List<RemoteBuildSurveyed>,
+  now: std.types.EpochSecs?,
+) -> v2.std.demand_walk.Walk<E, A, std.types.List<RemoteBuildSurveyed>> {
+  match candidates {
+    std.algebra.Empty => v2.std.demand_walk.WalkDone { result: surveyed, now: now }
+    std.algebra.Cons { head: c, tail: rest } =>
+      match refuse(c, now) {
+        std.optional.Present { value: refused } =>
+          remote_build_survey(candidates: rest, refuse: refuse, probe: probe, read: read, surveyed: append(surveyed, items: [SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: c.host, answer: refused } }]), now: now)
+        std.optional.Absent => v2.std.demand_walk.WalkCalls { call: probe(c), resume: (answer, at) =>
+          remote_build_survey(candidates: rest, refuse: refuse, probe: probe, read: read, surveyed: append(surveyed, items: [read(c, answer)]), now: at) }
+      }
+  }
 }
 
 data remote_build_placement_module: String = "gunbc.compute.remote_build_placement"
