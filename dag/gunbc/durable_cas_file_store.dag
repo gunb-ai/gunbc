@@ -133,16 +133,28 @@ fn cas_probe_bisect(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, pre
   }
 }
 
-fn cas_first_generation_absent(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr) -> CasSlotProbe {
-  let name = cas_file_slot_name(key: key, generation: std.durable_compare_and_set.cas_generation_first())
-  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
-  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error), name: name) {
-    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => ProbedAbsent
-    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => ProbedAbsenceUnestablished { cause: c }
-    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => ProbedAbsenceUnestablished { cause: c }
-    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: d, name: n } =>
-      ProbedAbsenceUnestablished { cause: join(["the read of ", n, " answered not found while the listing of ", d as String, " names it; the slot moved while it was being observed"], "") }
+fn cas_listing_unlisted_cause(error_kind: String) -> String {
+  join(["the store's directory could not be listed (", extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: error_kind), ")"], "")
+}
+
+fn cas_first_generation_probe_observation(observation: extdeps.filesystem.filesystem_io.FilesystemListingObservation, error_kind: String, name: String) -> CasSlotProbe {
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: observation, name: name) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => gunbc.durable_cas_file_store.ProbedAbsent
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => gunbc.durable_cas_file_store.ProbedAbsenceUnestablished { cause: gunbc.durable_cas_file_store.cas_listing_unlisted_cause(error_kind: error_kind) }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => gunbc.durable_cas_file_store.ProbedAbsenceUnestablished { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } =>
+      gunbc.durable_cas_file_store.ProbedAbsenceUnestablished { cause: "the read answered not found while the listing names it; the slot moved while it was being observed" }
   }
+}
+
+fn cas_first_generation_absent(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr) -> CasSlotProbe {
+  let name = gunbc.durable_cas_file_store.cas_file_slot_name(key: key, generation: std.durable_compare_and_set.cas_generation_first())
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  gunbc.durable_cas_file_store.cas_first_generation_probe_observation(
+    observation: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error),
+    error_kind: listed.error_kind,
+    name: name,
+  )
 }
 
 fn cas_absence_unestablished(cause: String) -> std.durable_compare_and_set.CasUnreadableSlot {
@@ -210,12 +222,20 @@ fn cas_window_generations(root: std.types.NonEmptyStr, key: std.types.NonEmptySt
   ]
 {
   let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
-  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => CasWindowGenerationsUnlisted { cause: c }
-    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => CasWindowGenerationsUnlisted { cause: e }
+  gunbc.durable_cas_file_store.cas_window_generations_probe_observation(
+    observation: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error),
+    error_kind: listing.error_kind,
+    key: key,
+  )
+}
+
+fn cas_window_generations_probe_observation(observation: extdeps.filesystem.filesystem_io.FilesystemListingObservation, error_kind: String, key: std.types.NonEmptyStr) -> CasWindowGenerations {
+  match observation {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => gunbc.durable_cas_file_store.CasWindowGenerationsUnlisted { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => gunbc.durable_cas_file_store.CasWindowGenerationsUnlisted { cause: gunbc.durable_cas_file_store.cas_listing_unlisted_cause(error_kind: error_kind) }
     extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) =>
-      CasWindowGenerationsListed {
-        generations: fold(extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed), init: [], f: (acc, n) => match cas_key_generation_of_name(key: key, name: std.algebra.trim(s: n)) {
+      gunbc.durable_cas_file_store.CasWindowGenerationsListed {
+        generations: fold(extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed), init: [], f: (acc, n) => match gunbc.durable_cas_file_store.cas_key_generation_of_name(key: key, name: std.algebra.trim(s: n)) {
           Absent => acc
           Present { value: g } => acc |> list_push(g)
         })
@@ -315,11 +335,11 @@ fn cas_generation_unreadable(generation: std.durable_compare_and_set.CasGenerati
   }
 }
 
-fn cas_generation_read_kind_unrecognized(generation: std.durable_compare_and_set.CasGeneration, observed: String) -> std.durable_compare_and_set.CasUnreadableSlot {
+fn cas_generation_read_kind_unrecognized(generation: std.durable_compare_and_set.CasGeneration) -> std.durable_compare_and_set.CasUnreadableSlot {
   std.durable_compare_and_set.CasUnreadableMalformed {
     detail: concat(
       concat("generation ", std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g: generation))),
-      concat(" read failure kind unrecognized: ", observed),
+      " read failure kind unrecognized",
     ) as std.types.NonEmptyStr
   }
 }
@@ -328,8 +348,8 @@ fn cas_probe_as_observation(probe: CasSlotProbe) -> std.durable_compare_and_set.
   match probe {
     ProbedUnreadable { generation: g, kind: k } =>
       std.durable_compare_and_set.CasObservedUnreadable { cause: cas_generation_unreadable(generation: g, kind: k) }
-    ProbedReadKindUnrecognized { generation: g, observed: o } =>
-      std.durable_compare_and_set.CasObservedUnreadable { cause: cas_generation_read_kind_unrecognized(generation: g, observed: o) }
+    gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: g, observed: _ } =>
+      std.durable_compare_and_set.CasObservedUnreadable { cause: gunbc.durable_cas_file_store.cas_generation_read_kind_unrecognized(generation: g) }
     ProbedAbsent => std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent }
     ProbedAbsenceUnestablished { cause: c } => std.durable_compare_and_set.CasObservedUnreadable { cause: cas_absence_unestablished(cause: c) }
     ProbedWindowHeadUnsettled { attempts: a } => std.durable_compare_and_set.CasObservedUnreadable { cause: cas_window_head_unsettled(attempts: a) }
@@ -460,7 +480,7 @@ fn cas_commit_at(admitted: AdmittedCasPublication) -> std.durable_compare_and_se
           committed: std.durable_compare_and_set.CasSlotVersion { generation: target, content: attempt.proposed_content, value: attempt.proposed }
         }
       } else {
-        cas_owner_only_failed_publication(root: root, retention: admitted.retention, attempt: attempt, target: target, detail: write.error)
+        gunbc.durable_cas_file_store.cas_owner_only_failed_publication(root: root, retention: admitted.retention, attempt: attempt, target: target)
       }
     }
   }
@@ -476,8 +496,8 @@ fn cas_create_refusal(
     extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => Present { value: cas_occupied_publication_outcome(attempt: attempt, post: post) }
     extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: k, error: _ } =>
       Present { value: cas_publication_refused(detail: concat("the store refused publication: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k))) }
-    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
-      Present { value: cas_publication_refused(detail: concat("the store refused publication with an unrecognized failure kind: ", o)) }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } =>
+      Present { value: gunbc.durable_cas_file_store.cas_publication_refused(detail: "the store refused publication with an unrecognized failure kind") }
   }
 }
 
@@ -502,7 +522,6 @@ fn cas_owner_only_failed_publication(
   retention: CasSlotRetention,
   attempt: std.durable_compare_and_set.CasAttempt<std.types.NonEmptyStr>,
   target: std.durable_compare_and_set.CasGeneration,
-  detail: String,
 ) -> std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>
   admit_callers: [
     decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_commit_at"),
@@ -517,15 +536,15 @@ fn cas_owner_only_failed_publication(
           observed: cas_head_as_readable(generation: h, value: v),
         }
       } else {
-        cas_publication_refused(detail: detail)
+        gunbc.durable_cas_file_store.cas_publication_refused(detail: "the store refused publication")
       }
-    ProbedAbsent => cas_publication_refused(detail: detail)
+    gunbc.durable_cas_file_store.ProbedAbsent => gunbc.durable_cas_file_store.cas_publication_refused(detail: "the store refused publication")
     ProbedAbsenceUnestablished { cause: c } => std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: cas_absence_unestablished(cause: c) } }
     ProbedUnreadable { generation: g, kind: k } =>
       std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: cas_generation_unreadable(generation: g, kind: k) } }
-    ProbedReadKindUnrecognized { generation: g, observed: o } =>
+    gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: g, observed: _ } =>
       std.durable_compare_and_set.CasStoreRefused {
-        cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: cas_generation_read_kind_unrecognized(generation: g, observed: o) }
+        cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: gunbc.durable_cas_file_store.cas_generation_read_kind_unrecognized(generation: g) }
       }
     ProbedWindowHeadUnsettled { attempts: a } =>
       std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: cas_window_head_unsettled(attempts: a) } }

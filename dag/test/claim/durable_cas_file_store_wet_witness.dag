@@ -367,7 +367,7 @@ test fn a_census_of_an_unreadable_store_refuses_naming_the_kind_by_real_executio
   planted.success && answered && removed.success
 }
 
-fn census_shape(c: CasSlotKeys) -> String {
+fn census_shape(c: gunbc.durable_cas_file_store.CasSlotKeys) -> String {
   match c {
     gunbc.durable_cas_file_store.CasSlotKeysListed { keys: _ } => "listed"
     gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: _ } => "absent"
@@ -406,7 +406,7 @@ test fn an_admission_of_an_established_store_still_admits_it_by_real_execution()
   let root_path = fresh_root()
   let here = concat(root_path, "/established-store")
   let here_root = here as std.types.NonEmptyStr
-  let made = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: here as FilePath).success
+  let made = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: here as std.types.FilePath).success
   let admitted = match gunbc.durable_cas_file_store.listed_slot_store(member: "carry_source_store", root: here_root) {
     gunbc.durable_cas_file_store.SlotStoreListed { root: r } => r == here_root
     gunbc.durable_cas_file_store.SlotStoreAbsent { member: _, root: _ } => false
@@ -428,4 +428,38 @@ test fn an_admission_of_an_unreadable_store_refuses_naming_the_kind_by_real_exec
   }
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted.success && answer && removed.success
+}
+
+test fn the_listed_first_generation_absence_says_the_read_answered_not_found_without_naming_slot_or_root() -> Bool {
+  let dir = test.claim.durable_cas_file_store_wet_witness.fresh_root()
+  let listed_name = gunbc.durable_cas_file_store.cas_file_slot_name(key: "slot-marker", generation: std.durable_compare_and_set.cas_generation_first())
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(concat(dir as String, "/"), listed_name), content: "x")
+  let verdict = match gunbc.durable_cas_file_store.cas_first_generation_absent(root: dir as std.types.NonEmptyStr, key: "slot-marker" as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.ProbedAbsenceUnestablished { cause: c } =>
+      c == "the read answered not found while the listing names it; the slot moved while it was being observed"
+    _ => false
+  }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  verdict
+}
+
+test fn the_owner_only_write_refusal_publishes_fixed_words_whatever_the_host_says() -> Bool {
+  let dir = test.claim.durable_cas_file_store_wet_witness.fresh_root()
+  let _c = gunbc.command_runner.process_outcome_admitted(
+    outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "500" as std.types.NonEmptyStr, path: dir as String), transport: extdeps.exec.command.LocalExec),
+  )
+  let verdict = match gunbc.durable_cas_file_store.admit_cas_attempt(attempt: test.claim.durable_cas_file_store_wet_witness.honest(key: "slot-a", payload: "state-A", expected: std.durable_compare_and_set.ExpectSlotAbsent)) {
+    gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.file_compare_and_set(root: dir as std.types.NonEmptyStr, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: v) {
+        std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } } =>
+          (d as String) == "the store refused publication"
+        _ => false
+      }
+    _ => false
+  }
+  let _r = gunbc.command_runner.process_outcome_admitted(
+    outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "700" as std.types.NonEmptyStr, path: dir as String), transport: extdeps.exec.command.LocalExec),
+  )
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  verdict
 }

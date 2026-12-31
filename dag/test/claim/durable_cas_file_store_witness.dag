@@ -222,3 +222,79 @@ test fn an_unrecognized_read_kind_is_refused_as_unrecognized_not_as_other() -> B
     std.durable_compare_and_set.CasObservedReadable { readable: _ } => false
   }
 }
+
+
+test fn the_unrecognized_read_kind_detail_names_the_generation_and_not_the_observed_words() -> Bool {
+  let probe = match gunbc.durable_cas_file_store.cas_classify_generation_read(
+    generation: std.durable_compare_and_set.cas_generation_first(),
+    exact: (extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: "/cas/slot-marker.1", observed: "MARKER observed words", error: "ignored text" }),
+  ) {
+    gunbc.durable_cas_file_store.GenerationRefused { probe: p } => p
+    _ => gunbc.durable_cas_file_store.ProbedAbsent
+  }
+  match gunbc.durable_cas_file_store.cas_probe_as_observation(probe: probe) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } =>
+      match c {
+        std.durable_compare_and_set.CasUnreadableMalformed { detail: d } => (d as String) == "generation 1 read failure kind unrecognized"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_unrecognized_create_kind_detail_is_the_store_refusal_without_the_observed_words() -> Bool {
+  let attempt = test.claim.durable_cas_file_store_witness.honest_absent(payload: "state-A")
+  match gunbc.durable_cas_file_store.cas_create_refusal(
+    attempt: attempt,
+    created: (extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: "/cas/slot-a.1", observed: "MARKER observed", error: "ignored text" }),
+    post: test.claim.durable_cas_file_store_witness.empty_observation(),
+  ) {
+    std.optional.Present { value: o } =>
+      match o {
+        std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } } =>
+          (d as String) == "the store refused publication with an unrecognized failure kind"
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+
+test fn an_unlistable_first_generation_directory_refuses_in_our_words_never_the_host_s() -> Bool {
+  let observation = extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: "/cas/store" as std.types.FilePath, error: "foreign-host-word: opendir refused" }
+  match gunbc.durable_cas_file_store.cas_first_generation_probe_observation(observation: observation, error_kind: "permission_denied", name: "slot-a.1") {
+    gunbc.durable_cas_file_store.ProbedAbsenceUnestablished { cause: c } =>
+      match gunbc.durable_cas_file_store.cas_absence_unestablished(cause: c) {
+        std.durable_compare_and_set.CasUnreadableReadRefused { detail: d } =>
+          (d as String) == "an absent first generation is not an empty slot here: the store's directory could not be listed (permission_denied)" && !std.algebra.string_contains(s: d as String, pattern: "foreign-host-word")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn an_unlistable_window_directory_refuses_in_our_words_never_the_host_s() -> Bool {
+  let observation = extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: "/cas/store" as std.types.FilePath, error: "foreign-host-word: opendir refused" }
+  match gunbc.durable_cas_file_store.cas_window_generations_probe_observation(observation: observation, error_kind: "permission_denied", key: "slot-a") {
+    gunbc.durable_cas_file_store.CasWindowGenerationsUnlisted { cause: c } =>
+      match gunbc.durable_cas_file_store.cas_absence_unestablished(cause: c) {
+        std.durable_compare_and_set.CasUnreadableReadRefused { detail: d } =>
+          (d as String) == "an absent first generation is not an empty slot here: the store's directory could not be listed (permission_denied)" && !std.algebra.string_contains(s: d as String, pattern: "foreign-host-word")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn an_unadmitted_store_directory_keeps_its_own_path_words() -> Bool {
+  let observation = extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "", success: false, entries: "", error: "foreign-host-word")
+  match gunbc.durable_cas_file_store.cas_first_generation_probe_observation(observation: observation, error_kind: "", name: "slot-a.1") {
+    gunbc.durable_cas_file_store.ProbedAbsenceUnestablished { cause: c } =>
+      match gunbc.durable_cas_file_store.cas_absence_unestablished(cause: c) {
+        std.durable_compare_and_set.CasUnreadableReadRefused { detail: d } =>
+          (d as String) == "an absent first generation is not an empty slot here: a directory subject is empty, so it denotes no directory -- and every path derived from it would be joined to the host root instead" && !std.algebra.string_contains(s: d as String, pattern: "foreign-host-word")
+        _ => false
+      }
+    _ => false
+  }
+}
