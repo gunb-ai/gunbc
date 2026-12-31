@@ -63,12 +63,14 @@ fn settled(control: String, main: String, paths: Paths, stopped: Ran) -> Ran {
     gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.conflicts(control: control, at: gunbc.roadmap.piece_control.compared_paths(paths: paths)), next: compared =>
       if all_of == "" || compared != "" { stopped }
       else { gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.taken_from_main(control: control, main: main, files: gunbc.roadmap.piece_control.lines(text: all_of)), next: _ =>
-        gunbc.roadmap.piece_control.git(dir: control, args: ["revert", "--quit"])) }))
+        gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: ["revert", "--quit"]), next: _ =>
+          gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.conflicts(control: control, at: []), next: left =>
+            if left == "" { gunbc.roadmap.piece_control.Done { text: "" } } else { stopped }))) }))
 }
 
 fn revert(control: String, main: String, paths: Paths, id: String) -> Ran {
   gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: ["show", "-s", "--format=%P", id]), next: parents => {
-    let tried = gunbc.roadmap.piece_control.git(dir: control, args: concat(concat(["revert", "--no-commit"], if count(split(s: parents, delimiter: " ")) > 1 { ["-m", "1"] } else { [] }), [id]))
+    let tried = gunbc.roadmap.piece_control.git(dir: control, args: concat(concat(["-c", "merge.renames=false", "-c", "merge.directoryRenames=false", "revert", "--no-commit"], if count(split(s: parents, delimiter: " ")) > 1 { ["-m", "1"] } else { [] }), [id]))
     match tried {
       gunbc.roadmap.piece_control.Done { text: _ } => tried
       gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => gunbc.roadmap.piece_control.settled(control: control, main: main, paths: paths, stopped: tried)

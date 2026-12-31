@@ -111,12 +111,62 @@ fn unread_conflicts(root: String) -> Bool {
     && said(c: code) == concat("overlaid ", second)
 }
 
-test fn a_conflict_outside_the_compared_code_leaves_the_work_undone() -> Bool {
-  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { unread_conflicts(root: scratch.path as String) }) {
+fn fresh(root: String) -> Bool {
+  map([["init", "-q", "-b", "main", concat(root, "/repo")], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a)) == ["", ""]
+    && folders(paths: map(["/src", "/test"], d => join([root, "/repo", d], "")))
+}
+
+fn moved(repo: String, from: String, to: String, text: String) -> String {
+  let gone = git(dir: repo, args: ["rm", "-q", from])
+  if gone == "" { put(repo: repo, files: [to], text: text) } else { gone }
+}
+
+fn long_text(line: String) -> String { join(["one", "two", "three", "four", "five", "six", line], "\n") }
+
+fn a_quoted_name(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/a", "src/b", "test/q\"t"], text: "old")
+  let first = put(repo: repo, files: ["src/b"], text: "new")
+  let second = put(repo: repo, files: ["src/a", "test/q\"t"], text: "newer")
+  let main = put(repo: repo, files: ["test/q\"t"], text: "later")
+  ready && base != first && said(c: built(root: root, name: "one", main: main, merges: [first, second])) == concat("overlaid ", second)
+}
+
+fn a_test_turned_code(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["test/m", "src/a"], text: long_text(line: "old"))
+  let work = moved(repo: repo, from: "test/m", to: "src/m", text: long_text(line: "new"))
+  let main = put(repo: repo, files: ["src/m"], text: long_text(line: "later"))
+  ready && base != work && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+}
+
+fn code_turned_test(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/m", "src/a"], text: long_text(line: "old"))
+  let first = moved(repo: repo, from: "src/m", to: "test/m", text: long_text(line: "old"))
+  let second = put(repo: repo, files: ["test/m"], text: long_text(line: "new"))
+  let main = put(repo: repo, files: ["test/m"], text: long_text(line: "later"))
+  let c = built(root: root, name: "one", main: main, merges: [first, second])
+  ready && base != first && code_at(c: c, path: "src/m") == long_text(line: "old") && code_at(c: c, path: "test/m") == long_text(line: "later")
+}
+
+fn in_scratch(body: fn(String) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { body(scratch.path as String) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
   }
 }
+
+test fn a_conflict_left_in_the_index_stops_the_undo() -> Bool { in_scratch(body: root => a_quoted_name(root: root)) }
+
+test fn a_test_that_became_code_is_not_taken_out_unseen() -> Bool { in_scratch(body: root => a_test_turned_code(root: root)) }
+
+test fn code_that_became_a_test_comes_back_as_it_was() -> Bool { in_scratch(body: root => code_turned_test(root: root)) }
+
+test fn a_conflict_outside_the_compared_code_leaves_the_work_undone() -> Bool { in_scratch(body: root => unread_conflicts(root: root)) }
 
 test fn the_control_lacks_the_work_and_nothing_else() -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { judged(root: scratch.path as String) }) {
