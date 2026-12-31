@@ -4,6 +4,7 @@ module v2.std.demand_walk
 type WalkWake
   = WokeAt { now: std.types.EpochSecs }
   | WakeFailed
+  | WakeUnclocked
 
 type Walk<E, A, R>
   = WalkDone { result: R, now: std.types.EpochSecs? }
@@ -25,29 +26,46 @@ fn walk_pause_seconds(until: std.types.EpochSecs, now: std.types.EpochSecs) -> s
   }
 }
 
-fn walk_waited(until: std.types.EpochSecs, now: std.types.EpochSecs?, nap: fn(std.nat.Nat) -> Bool) -> Bool {
+type WalkWait
+  = WaitKept
+  | WaitRefused
+  | WaitUnclocked
+
+fn walk_napped(kept: Bool) -> WalkWait {
+  if kept { WaitKept } else { WaitRefused }
+}
+
+fn walk_waited(until: std.types.EpochSecs, now: std.types.EpochSecs?, nap: fn(std.nat.Nat) -> Bool) -> WalkWait {
   match now {
-    std.optional.Absent => false
+    std.optional.Absent => WaitUnclocked
     std.optional.Present { value: at } => {
       let seconds = walk_pause_seconds(until: until, now: at)
-      seconds == 0 || nap(seconds)
+      walk_napped(kept: seconds == 0 || nap(seconds))
     }
   }
 }
 
-fn walk_wake_at(now: std.types.EpochSecs?) -> WalkWake {
-  match now {
-    std.optional.Absent => WakeFailed
-    std.optional.Present { value: at } => WokeAt { now: at }
+fn walk_wake(wait: WalkWait, now: std.types.EpochSecs?) -> WalkWake {
+  match wait {
+    WaitRefused => WakeFailed
+    WaitUnclocked => WakeUnclocked
+    WaitKept => match now {
+      std.optional.Absent => WakeUnclocked
+      std.optional.Present { value: at } => WokeAt { now: at }
+    }
   }
+}
+
+fn walk_wait_kept(wait: WalkWait) -> Bool {
+  match wait { WaitKept => true  WaitRefused => false  WaitUnclocked => false }
 }
 
 fn walk_settled<E, A, R>(walk: Walk<E, A, R>, clock: fn(Bool) -> std.types.EpochSecs?, nap: fn(std.nat.Nat) -> Bool, perform: fn(E) -> A) -> R {
   match walk {
     WalkDone { result, now: _ } => result
     WalkPaused { until, resume } => {
-      let wake = if walk_waited(until: until, now: clock(true), nap: nap) { walk_wake_at(now: clock(true)) } else { WakeFailed }
-      walk_settled(walk: resume(wake), clock: clock, nap: nap, perform: perform)
+      let wait = walk_waited(until: until, now: clock(true), nap: nap)
+      walk_settled(walk: resume(walk_wake(wait: wait, now: clock(true))), clock: clock, nap: nap, perform: perform)
     }
     WalkCalls { call, resume } => {
       let answer = perform(call)
@@ -75,7 +93,7 @@ type WalkParked<E, A, V> {
 type WalkWoken<E, A, V> {
   id: std.judgment_contract.DemandIdentity
   until: std.types.EpochSecs
-  kept: Bool
+  wait: WalkWait
   resume: fn(WalkWake) -> Walk<E, A, V>
 }
 
@@ -139,26 +157,24 @@ fn walk_due(until: std.types.EpochSecs, now: std.types.EpochSecs?) -> Bool {
   }
 }
 
-fn walk_flow_wake<E, A, V, H>(flow: WalkFlow<E, A, V, H>, now: std.types.EpochSecs?, kept: Bool) -> WalkFlow<E, A, V, H> {
+fn walk_flow_wake<E, A, V, H>(flow: WalkFlow<E, A, V, H>, now: std.types.EpochSecs?, wait: WalkWait) -> WalkFlow<E, A, V, H> {
   fold(flow.parked, init: WalkFlow { engine: flow.engine, running: flow.running, parked: [], woken: flow.woken, started: flow.started }, f: fn(acc, job) {
-    if kept && !walk_due(until: job.until, now: now) {
+    if walk_wait_kept(wait: wait) && !walk_due(until: job.until, now: now) {
       WalkFlow { engine: acc.engine, running: acc.running, parked: append(acc.parked, items: [job]), woken: acc.woken, started: acc.started }
     } else {
       WalkFlow {
         engine: v2.std.demand_engine.demand_engine_resume(e: acc.engine, id: job.id),
-        running: acc.running, parked: acc.parked, woken: append(acc.woken, items: [WalkWoken { id: job.id, until: job.until, kept: kept, resume: job.resume }]), started: acc.started,
+        running: acc.running, parked: acc.parked, woken: append(acc.woken, items: [WalkWoken { id: job.id, until: job.until, wait: wait, resume: job.resume }]), started: acc.started,
       }
     }
   })
 }
 
 fn walk_woken<E, A, V>(job: WalkWoken<E, A, V>, now: std.types.EpochSecs?) -> Walk<E, A, V> {
-  if !job.kept {
-    job.resume(WakeFailed)
-  } else if walk_due(until: job.until, now: now) {
-    job.resume(walk_wake_at(now: now))
-  } else {
+  if walk_wait_kept(wait: job.wait) && !walk_due(until: job.until, now: now) {
     WalkPaused { until: job.until, resume: job.resume }
+  } else {
+    job.resume(walk_wake(wait: job.wait, now: now))
   }
 }
 
@@ -201,7 +217,7 @@ fn walk_flow_round<E, A, V, H>(
   poll: fn(H, std.types.EpochSecs?) -> A?
 ) -> WalkFlow<E, A, V, H> {
   let collected = walk_flow_collect(flow: flow, now: now, poll: poll, start: start)
-  walk_flow_admit(flow: walk_flow_wake(flow: collected, now: now, kept: true), seats: seats, now: now, fresh: fresh, start: start)
+  walk_flow_admit(flow: walk_flow_wake(flow: collected, now: now, wait: WaitKept), seats: seats, now: now, fresh: fresh, start: start)
 }
 
 fn walk_flow_next_at<E, A, V, H>(flow: WalkFlow<E, A, V, H>) -> std.types.EpochSecs? {
@@ -211,12 +227,12 @@ fn walk_flow_next_at<E, A, V, H>(flow: WalkFlow<E, A, V, H>) -> std.types.EpochS
   }
 }
 
-fn walk_flow_waited<E, A, V, H>(flow: WalkFlow<E, A, V, H>, now: std.types.EpochSecs?, nap: fn(std.nat.Nat) -> Bool) -> Bool {
+fn walk_flow_waited<E, A, V, H>(flow: WalkFlow<E, A, V, H>, now: std.types.EpochSecs?, nap: fn(std.nat.Nat) -> Bool) -> WalkWait {
   match flow.running {
-    std.algebra.Cons { head: _, tail: _ } => nap(1)
+    std.algebra.Cons { head: _, tail: _ } => walk_napped(kept: nap(1))
     std.algebra.Empty =>
       match walk_flow_next_at(flow: flow) {
-        std.optional.Absent => true
+        std.optional.Absent => WaitKept
         std.optional.Present { value: until } => walk_waited(until: until, now: now, nap: nap)
       }
   }
@@ -236,8 +252,9 @@ fn walk_flow_drive<E, A, V, H>(
   if count(next.running) == 0 && count(next.parked) == 0 {
     next.engine
   } else {
+    let wait = walk_flow_waited(flow: next, now: now, nap: nap)
     walk_flow_drive(
-      flow: if walk_flow_waited(flow: next, now: now, nap: nap) { next } else { walk_flow_wake(flow: next, now: now, kept: false) },
+      flow: if walk_wait_kept(wait: wait) { next } else { walk_flow_wake(flow: next, now: now, wait: wait) },
       seats: seats, clock: clock, nap: nap, fresh: fresh, start: start, poll: poll,
     )
   }
