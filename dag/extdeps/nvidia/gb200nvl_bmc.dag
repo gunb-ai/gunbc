@@ -1,0 +1,470 @@
+module extdeps.nvidia.gb200nvl_bmc
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/arch/arm/boot/dts/aspeed/aspeed-bmc-nvidia-gb200nvl-bmc.dts"
+  }
+}
+
+data gb200nvl_bmc_ready_script: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/meta-graceblackwell/meta-gb200nvl/meta-bmc/recipes-nvidia/bmc-post-boot-cfg/files/bmc_ready.sh"
+  }
+}
+
+data gb200nvl_powerctrl_script: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/meta-graceblackwell/meta-gb200nvl/meta-bmc/recipes-nvidia/powerctrl/files/powerctrl.sh"
+  }
+}
+
+data gb200nvl_host_poweron_unit: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/meta-graceblackwell/meta-gb200nvl/meta-bmc/recipes-nvidia/powerctrl/files/host-poweron@.service"
+  }
+}
+
+data gb200nvl_standby_poweron_unit: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/meta-graceblackwell/meta-gb200nvl/meta-bmc/recipes-nvidia/powerctrl/files/nvidia-standby-poweron.service"
+  }
+}
+
+data nvidia_bmc_boot_complete_unit: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/meta-bmc-common/recipes-nvidia/bmc-post-boot-cfg/files/bmc-boot-complete.service"
+  }
+}
+
+data nvidia_bmc_common_power_status_recipe: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/tree/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/meta-bmc-common/recipes-nvidia/powerstatus/files"
+  }
+}
+
+data nvidia_fpga_ready_monitor_script: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/meta-prime/recipes-nvidia/fpga-ready-monitor/files/fpga_ready_monitor.sh"
+  }
+}
+
+type I2cMuxChannel {
+  mux_address: std.nat.Nat
+  channel: std.nat.Nat
+}
+
+type LineCarrier
+  = SocGpio
+  | SocGpio1v8
+  | SocSerialGpio
+  | I2cExpander { soc_i2c_node: std.nat.Nat, behind: std.types.List<I2cMuxChannel>, address: std.nat.Nat }
+
+type NamedLine {
+  name: std.types.NonEmptyStr
+  carrier: LineCarrier
+  offset: std.nat.Nat
+}
+
+fn soc_line(name: std.types.NonEmptyStr, offset: std.nat.Nat) -> NamedLine {
+  NamedLine { name: name, carrier: SocGpio, offset: offset }
+}
+
+fn soc_1v8_line(name: std.types.NonEmptyStr, offset: std.nat.Nat) -> NamedLine {
+  NamedLine { name: name, carrier: SocGpio1v8, offset: offset }
+}
+
+fn serial_line(name: std.types.NonEmptyStr, offset: std.nat.Nat) -> NamedLine {
+  NamedLine { name: name, carrier: SocSerialGpio, offset: offset }
+}
+
+fn expander_line(name: std.types.NonEmptyStr, expander: LineCarrier, offset: std.nat.Nat) -> NamedLine {
+  NamedLine { name: name, carrier: expander, offset: offset }
+}
+
+data gb200nvl_expander_i2c4_21: LineCarrier = I2cExpander { soc_i2c_node: 4, behind: [], address: 33 }
+data gb200nvl_expander_i2c5_mux72_1_21: LineCarrier = I2cExpander { soc_i2c_node: 5, behind: [I2cMuxChannel { mux_address: 114, channel: 1 }], address: 33 }
+data gb200nvl_expander_i2c5_mux76_1_21: LineCarrier = I2cExpander { soc_i2c_node: 5, behind: [I2cMuxChannel { mux_address: 118, channel: 1 }], address: 33 }
+data gb200nvl_expander_i2c9_20: LineCarrier = I2cExpander { soc_i2c_node: 9, behind: [], address: 32 }
+data gb200nvl_expander_i2c9_21: LineCarrier = I2cExpander { soc_i2c_node: 9, behind: [], address: 33 }
+data gb200nvl_expander_i2c9_27: LineCarrier = I2cExpander { soc_i2c_node: 9, behind: [], address: 39 }
+data gb200nvl_expander_i2c9_74: LineCarrier = I2cExpander { soc_i2c_node: 9, behind: [], address: 116 }
+
+type Gb200nvlController {
+  machine: std.types.NonEmptyStr
+  model_string: std.types.NonEmptyStr
+  processor: extdeps.bmc.aspeed_ast2600.AspeedAst2600CatalogRow
+  kernel_release: std.types.NonEmptyStr
+  host_console_uart: std.nat.Nat
+  output_suffix: std.types.NonEmptyStr
+  input_suffix: std.types.NonEmptyStr
+  lines: std.types.List<NamedLine>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data gb200nvl_bmc: Gb200nvlController = Gb200nvlController {
+  machine: "gb200nvl-bmc",
+  model_string: "AST2600 GB200NVL BMC",
+  processor: extdeps.bmc.aspeed_ast2600.aspeed_ast2600,
+  kernel_release: extdeps.bmc.aspeed_ast2600.ast2600_package_gpio.kernel_release,
+  host_console_uart: 3,
+  output_suffix: "-O",
+  input_suffix: "-I",
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  lines: [
+    serial_line(name: "RUN_POWER_FAULT_L-I", offset: 16),
+    serial_line(name: "SYS_RST_IN_L-O", offset: 17),
+    serial_line(name: "RUN_POWER_PG-I", offset: 18),
+    serial_line(name: "PWR_BRAKE_L-O", offset: 19),
+    serial_line(name: "SYS_RST_OUT_L-I", offset: 20),
+    serial_line(name: "RUN_POWER_EN-O", offset: 21),
+    serial_line(name: "L0L1_RST_REQ_OUT_L-I", offset: 22),
+    serial_line(name: "SHDN_FORCE_L-O", offset: 23),
+    serial_line(name: "L2_RST_REQ_OUT_L-I", offset: 24),
+    serial_line(name: "SHDN_REQ_L-O", offset: 25),
+    serial_line(name: "SHDN_OK_L-I", offset: 26),
+    serial_line(name: "UID_LED_N-O", offset: 27),
+    serial_line(name: "BMC_I2C1_FPGA_ALERT_L-I", offset: 28),
+    serial_line(name: "SYS_FAULT_LED_N-O", offset: 29),
+    serial_line(name: "BMC_I2C0_FPGA_ALERT_L-I", offset: 30),
+    serial_line(name: "PWR_LED_N-O", offset: 31),
+    serial_line(name: "FPGA_RSVD_FFU3-I", offset: 32),
+    serial_line(name: "FPGA_RSVD_FFU2-I", offset: 34),
+    serial_line(name: "FPGA_RSVD_FFU1-I", offset: 36),
+    serial_line(name: "FPGA_RSVD_FFU0-I", offset: 38),
+    serial_line(name: "BMC_I2C_SSIF_ALERT_L-O", offset: 39),
+    serial_line(name: "CPU_BOOT_DONE-I", offset: 40),
+    serial_line(name: "JTAG_MUX_SELECT-O", offset: 41),
+    serial_line(name: "SPI_BMC_FPGA_INT_L-I", offset: 42),
+    serial_line(name: "RTC_CLR_L-O", offset: 43),
+    serial_line(name: "THERM_BB_WARN_L-I", offset: 44),
+    serial_line(name: "UART_MUX_SEL-O", offset: 45),
+    serial_line(name: "THERM_BB_OVERT_L-I", offset: 46),
+    serial_line(name: "CPU0_UPHY3_PRSNT1_L-I", offset: 48),
+    serial_line(name: "IOBRD0_RUN_POWER_EN-O", offset: 49),
+    serial_line(name: "CPU0_UPHY3_PRSNT0_L-I", offset: 50),
+    serial_line(name: "IOBRD1_RUN_POWER_EN-O", offset: 51),
+    serial_line(name: "CPU0_UPHY2_PRSNT1_L-I", offset: 52),
+    serial_line(name: "FPGA_RSVD_FFU4-O", offset: 53),
+    serial_line(name: "CPU0_UPHY2_PRSNT0_L-I", offset: 54),
+    serial_line(name: "FPGA_RSVD_FFU5-O", offset: 55),
+    serial_line(name: "CPU0_UPHY1_PRSNT1_L-I", offset: 56),
+    serial_line(name: "FPGA_RSVD_FFU6-O", offset: 57),
+    serial_line(name: "CPU0_UPHY1_PRSNT0_L-I", offset: 58),
+    serial_line(name: "FPGA_RSVD_FFU7-O", offset: 59),
+    serial_line(name: "CPU0_UPHY0_PRSNT1_L-I", offset: 60),
+    serial_line(name: "RSVD_NV_PLT_DETECT-O", offset: 61),
+    serial_line(name: "CPU0_UPHY0_PRSNT0_L-I", offset: 62),
+    serial_line(name: "SPI1_INT_L-O", offset: 63),
+    serial_line(name: "CPU1_UPHY3_PRSNT1_L-I", offset: 64),
+    serial_line(name: "CPU1_UPHY3_PRSNT0_L-I", offset: 66),
+    serial_line(name: "HMC_EROT_MUX_STATUS", offset: 67),
+    serial_line(name: "CPU1_UPHY2_PRSNT1_L-I", offset: 68),
+    serial_line(name: "CPU1_UPHY2_PRSNT0_L-I", offset: 70),
+    serial_line(name: "CPU1_UPHY1_PRSNT1_L-I", offset: 72),
+    serial_line(name: "CPU1_UPHY1_PRSNT0_L-I", offset: 74),
+    serial_line(name: "CPU1_UPHY0_PRSNT1_L-I", offset: 76),
+    serial_line(name: "CPU1_UPHY0_PRSNT0_L-I", offset: 78),
+    serial_line(name: "FAN1_PRESENT_L-I", offset: 80),
+    serial_line(name: "FAN0_PRESENT_L-I", offset: 82),
+    serial_line(name: "IPEX_CABLE_PRSNT_L-I", offset: 86),
+    serial_line(name: "M2_1_PRSNT_L-I", offset: 88),
+    serial_line(name: "M2_0_PRSNT_L-I", offset: 90),
+    serial_line(name: "CPU1_UPHY4_PRSNT1_L-I", offset: 92),
+    serial_line(name: "CPU0_UPHY4_PRSNT0_L-I", offset: 94),
+    serial_line(name: "I2C_RTC_ALERT_L-I", offset: 98),
+    serial_line(name: "FAN7_PRESENT_L-I", offset: 100),
+    serial_line(name: "FAN6_PRESENT_L-I", offset: 102),
+    serial_line(name: "FAN5_PRESENT_L-I", offset: 104),
+    serial_line(name: "FAN4_PRESENT_L-I", offset: 106),
+    serial_line(name: "FAN3_PRESENT_L-I", offset: 108),
+    serial_line(name: "FAN2_PRESENT_L-I", offset: 110),
+    serial_line(name: "IOBRD0_IOX_INT_L-I", offset: 112),
+    serial_line(name: "IOBRD1_PRSNT_L-I", offset: 114),
+    serial_line(name: "IOBRD0_PRSNT_L-I", offset: 116),
+    serial_line(name: "IOBRD1_PWR_GOOD-I", offset: 118),
+    serial_line(name: "IOBRD0_PWR_GOOD-I", offset: 120),
+    serial_line(name: "FAN_FAIL_IN_L-I", offset: 126),
+    serial_line(name: "PDB_CABLE_PRESENT_L-I", offset: 134),
+    serial_line(name: "CHASSIS_PWR_BRK_L-I", offset: 138),
+    serial_line(name: "IOBRD1_IOX_INT_L-I", offset: 142),
+    serial_line(name: "10GBE_SMBALRT_L-I", offset: 144),
+    serial_line(name: "PCIE_WAKE_L-I", offset: 146),
+    serial_line(name: "I2C_M21_ALERT_L-I", offset: 148),
+    serial_line(name: "I2C_M20_ALERT_L-I", offset: 150),
+    serial_line(name: "TRAY_FAST_SHDN_L-I", offset: 152),
+    serial_line(name: "UID_BTN_N-I", offset: 154),
+    serial_line(name: "PWR_BTN_L-I", offset: 156),
+    serial_line(name: "PSU_SMB_ALERT_L-I", offset: 158),
+    serial_line(name: "NODE_LOC_ID[0]-I", offset: 164),
+    serial_line(name: "NODE_LOC_ID[1]-I", offset: 166),
+    serial_line(name: "NODE_LOC_ID[2]-I", offset: 168),
+    serial_line(name: "NODE_LOC_ID[3]-I", offset: 170),
+    serial_line(name: "NODE_LOC_ID[4]-I", offset: 172),
+    serial_line(name: "NODE_LOC_ID[5]-I", offset: 174),
+    serial_line(name: "FAN10_PRESENT_L-I", offset: 176),
+    serial_line(name: "FAN9_PRESENT_L-I", offset: 178),
+    serial_line(name: "FAN8_PRESENT_L-I", offset: 180),
+    serial_line(name: "FPGA1_READY_HMC-I", offset: 182),
+    serial_line(name: "DP_HPD-I", offset: 184),
+    serial_line(name: "HMC_I2C3_FPGA_ALERT_L-I", offset: 186),
+    serial_line(name: "HMC_I2C2_FPGA_ALERT_L-I", offset: 188),
+    serial_line(name: "FPGA0_READY_HMC-I", offset: 190),
+    serial_line(name: "LEAK_DETECT_ALERT_L-I", offset: 200),
+    serial_line(name: "MOD1_B2B_CABLE_PRESENT_L-I", offset: 202),
+    serial_line(name: "MOD1_CLINK_CABLE_PRESENT_L-I", offset: 204),
+    serial_line(name: "FAN11_PRESENT_L-I", offset: 206),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[0]", offset: 240),
+    serial_line(name: "RSVD_SGPIO_O_CRC[7]", offset: 241),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[1]", offset: 242),
+    serial_line(name: "RSVD_SGPIO_O_CRC[6]", offset: 243),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[2]", offset: 244),
+    serial_line(name: "RSVD_SGPIO_O_CRC[5]", offset: 245),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[3]", offset: 246),
+    serial_line(name: "RSVD_SGPIO_O_CRC[4]", offset: 247),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[4]", offset: 248),
+    serial_line(name: "RSVD_SGPIO_O_CRC[3]", offset: 249),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[5]", offset: 250),
+    serial_line(name: "RSVD_SGPIO_O_CRC[2]", offset: 251),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[6]", offset: 252),
+    serial_line(name: "RSVD_SGPIO_O_CRC[1]", offset: 253),
+    serial_line(name: "RSVD_SGPIO_IN_CRC[7]", offset: 254),
+    serial_line(name: "RSVD_SGPIO_O_CRC[0]", offset: 255),
+    expander_line(name: "RTC_MUX_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 0),
+    expander_line(name: "PCI_MUX_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 1),
+    expander_line(name: "TPM_MUX_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 2),
+    expander_line(name: "FAN_MUX-SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 3),
+    expander_line(name: "SGMII_MUX_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 4),
+    expander_line(name: "DP_MUX_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 5),
+    expander_line(name: "UPHY3_USB_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 6),
+    expander_line(name: "NCSI_MUX_SEL-O", expander: gb200nvl_expander_i2c4_21, offset: 7),
+    expander_line(name: "BMC_PHY_RST-O", expander: gb200nvl_expander_i2c4_21, offset: 8),
+    expander_line(name: "RTC_CLR_L-O", expander: gb200nvl_expander_i2c4_21, offset: 9),
+    expander_line(name: "BMC_12V_CTRL-O", expander: gb200nvl_expander_i2c4_21, offset: 10),
+    expander_line(name: "PS_RUN_IO0_PG-I", expander: gb200nvl_expander_i2c4_21, offset: 11),
+    expander_line(name: "RST_CX_0_L-O", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 0),
+    expander_line(name: "RST_CX_1_L-O", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 1),
+    expander_line(name: "CX0_SSD0_PRSNT_L-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 2),
+    expander_line(name: "CX1_SSD1_PRSNT_L-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 3),
+    expander_line(name: "CX_BOOT_CMPLT_CX0-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 4),
+    expander_line(name: "CX_BOOT_CMPLT_CX1-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 5),
+    expander_line(name: "CX_TWARN_CX0_L-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 6),
+    expander_line(name: "CX_TWARN_CX1_L-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 7),
+    expander_line(name: "CX_OVT_SHDN_CX0-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 8),
+    expander_line(name: "CX_OVT_SHDN_CX1-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 9),
+    expander_line(name: "FNP_L_CX0-O", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 10),
+    expander_line(name: "FNP_L_CX1-O", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 11),
+    expander_line(name: "MCU_GPIO-I", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 13),
+    expander_line(name: "MCU_RST_N-O", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 14),
+    expander_line(name: "MCU_RECOVERY_N-O", expander: gb200nvl_expander_i2c5_mux72_1_21, offset: 15),
+    expander_line(name: "SEC_RST_CX_0_L-O", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 0),
+    expander_line(name: "SEC_RST_CX_1_L-O", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 1),
+    expander_line(name: "SEC_CX0_SSD0_PRSNT_L-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 2),
+    expander_line(name: "SEC_CX1_SSD1_PRSNT_L-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 3),
+    expander_line(name: "SEC_CX_BOOT_CMPLT_CX0-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 4),
+    expander_line(name: "SEC_CX_BOOT_CMPLT_CX1-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 5),
+    expander_line(name: "SEC_CX_TWARN_CX0_L-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 6),
+    expander_line(name: "SEC_CX_TWARN_CX1_L-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 7),
+    expander_line(name: "SEC_CX_OVT_SHDN_CX0-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 8),
+    expander_line(name: "SEC_CX_OVT_SHDN_CX1-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 9),
+    expander_line(name: "SEC_FNP_L_CX0-O", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 10),
+    expander_line(name: "SEC_FNP_L_CX1-O", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 11),
+    expander_line(name: "SEC_MCU_GPIO-I", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 13),
+    expander_line(name: "SEC_MCU_RST_N-O", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 14),
+    expander_line(name: "SEC_MCU_RECOVERY_N-O", expander: gb200nvl_expander_i2c5_mux76_1_21, offset: 15),
+    expander_line(name: "FPGA_THERM_OVERT_L-I", expander: gb200nvl_expander_i2c9_20, offset: 0),
+    expander_line(name: "FPGA_READY_BMC-I", expander: gb200nvl_expander_i2c9_20, offset: 1),
+    expander_line(name: "HMC_BMC_DETECT-O", expander: gb200nvl_expander_i2c9_20, offset: 2),
+    expander_line(name: "HMC_PGOOD-O", expander: gb200nvl_expander_i2c9_20, offset: 3),
+    expander_line(name: "BMC_STBY_CYCLE-O", expander: gb200nvl_expander_i2c9_20, offset: 5),
+    expander_line(name: "FPGA_EROT_FATAL_ERROR_L-I", expander: gb200nvl_expander_i2c9_20, offset: 6),
+    expander_line(name: "WP_HW_EXT_CTRL_L-O", expander: gb200nvl_expander_i2c9_20, offset: 7),
+    expander_line(name: "EROT_FPGA_RST_L-O", expander: gb200nvl_expander_i2c9_20, offset: 8),
+    expander_line(name: "FPGA_EROT_RECOVERY_L-O", expander: gb200nvl_expander_i2c9_20, offset: 9),
+    expander_line(name: "BMC_EROT_FPGA_SPI_MUX_SEL-O", expander: gb200nvl_expander_i2c9_20, offset: 10),
+    expander_line(name: "USB_HUB_RESET_L-O", expander: gb200nvl_expander_i2c9_20, offset: 11),
+    expander_line(name: "NCSI_CS1_SEL-O", expander: gb200nvl_expander_i2c9_20, offset: 12),
+    expander_line(name: "SGPIO_EN_L-O", expander: gb200nvl_expander_i2c9_20, offset: 13),
+    expander_line(name: "B2B_IOEXP_INT_L-I", expander: gb200nvl_expander_i2c9_20, offset: 14),
+    expander_line(name: "I2C_BUS_MUX_RESET_L-O", expander: gb200nvl_expander_i2c9_20, offset: 15),
+    expander_line(name: "SEC_FPGA_THERM_OVERT_L-I", expander: gb200nvl_expander_i2c9_21, offset: 0),
+    expander_line(name: "SEC_FPGA_READY_BMC-I", expander: gb200nvl_expander_i2c9_21, offset: 1),
+    expander_line(name: "SEC_FPGA_EROT_FATAL_ERROR_L-I", expander: gb200nvl_expander_i2c9_21, offset: 6),
+    expander_line(name: "SEC_WP_HW_EXT_CTRL_L-O", expander: gb200nvl_expander_i2c9_21, offset: 7),
+    expander_line(name: "SEC_EROT_FPGA_RST_L-O", expander: gb200nvl_expander_i2c9_21, offset: 8),
+    expander_line(name: "SEC_FPGA_EROT_RECOVERY_L-O", expander: gb200nvl_expander_i2c9_21, offset: 9),
+    expander_line(name: "SEC_BMC_EROT_FPGA_SPI_MUX_SEL-O", expander: gb200nvl_expander_i2c9_21, offset: 10),
+    expander_line(name: "SEC_USB2_HUB_RST_L-O", expander: gb200nvl_expander_i2c9_21, offset: 11),
+    expander_line(name: "SEC_I2C_BUS_MUX_RESET_L-O", expander: gb200nvl_expander_i2c9_21, offset: 15),
+    expander_line(name: "HMC_PRSNT_L-I", expander: gb200nvl_expander_i2c9_27, offset: 0),
+    expander_line(name: "HMC_READY-I", expander: gb200nvl_expander_i2c9_27, offset: 1),
+    expander_line(name: "HMC_EROT_FATAL_ERROR_L-I", expander: gb200nvl_expander_i2c9_27, offset: 2),
+    expander_line(name: "I2C_MUX_SEL-O", expander: gb200nvl_expander_i2c9_27, offset: 3),
+    expander_line(name: "HMC_EROT_SPI_MUX_SEL-O", expander: gb200nvl_expander_i2c9_27, offset: 4),
+    expander_line(name: "HMC_EROT_RECOVERY_L-O", expander: gb200nvl_expander_i2c9_27, offset: 5),
+    expander_line(name: "HMC_EROT_RST_L-O", expander: gb200nvl_expander_i2c9_27, offset: 6),
+    expander_line(name: "GLOBAL_WP_HMC-O", expander: gb200nvl_expander_i2c9_27, offset: 7),
+    expander_line(name: "FPGA_RST_L-O", expander: gb200nvl_expander_i2c9_27, offset: 8),
+    expander_line(name: "USB2_HUB_RST-O", expander: gb200nvl_expander_i2c9_27, offset: 9),
+    expander_line(name: "CPU_UART_MUX_SEL-O", expander: gb200nvl_expander_i2c9_27, offset: 10),
+    expander_line(name: "IOB_PRSNT_L", expander: gb200nvl_expander_i2c9_74, offset: 0),
+    expander_line(name: "IOB_DP_HPD", expander: gb200nvl_expander_i2c9_74, offset: 1),
+    expander_line(name: "IOX_BMC_RESET", expander: gb200nvl_expander_i2c9_74, offset: 2),
+    expander_line(name: "IOB_IOEXP_INT_L", expander: gb200nvl_expander_i2c9_74, offset: 3),
+    expander_line(name: "IOB_UID_LED_L", expander: gb200nvl_expander_i2c9_74, offset: 4),
+    expander_line(name: "IOB_UID_BTN_L", expander: gb200nvl_expander_i2c9_74, offset: 5),
+    expander_line(name: "IOB_SYS_RST_BTN_L", expander: gb200nvl_expander_i2c9_74, offset: 6),
+    expander_line(name: "IOB_PWR_LED_L", expander: gb200nvl_expander_i2c9_74, offset: 7),
+    expander_line(name: "IOB_PWR_BTN_L", expander: gb200nvl_expander_i2c9_74, offset: 8),
+    expander_line(name: "IOB_PHY_RST", expander: gb200nvl_expander_i2c9_74, offset: 9),
+    expander_line(name: "CPLD_JTAG_MUX_SEL", expander: gb200nvl_expander_i2c9_74, offset: 10),
+    soc_line(name: "SGPIO_I2C_MUX_SEL-O", offset: 16),
+    soc_line(name: "UART1_MUX_SEL-O", offset: 27),
+    soc_line(name: "FPGA_PEX_RST_L-O", offset: 29),
+    soc_line(name: "RTL8221_PHY_RST_L-O", offset: 32),
+    soc_line(name: "RTL8211_PHY_INT_L-I", offset: 33),
+    soc_line(name: "UART3_MUX_SEL-O", offset: 35),
+    soc_line(name: "SGPIO_BMC_EN-O", offset: 39),
+    soc_line(name: "QSPI2_RST_L-O", offset: 69),
+    soc_line(name: "GLOBAL_WP_BMC-O", offset: 70),
+    soc_line(name: "BMC_DDR4_TEN-O", offset: 71),
+    soc_line(name: "PCIE_EP_RST_EN-O", offset: 96),
+    soc_line(name: "BMC_FRU_WP-O", offset: 97),
+    soc_line(name: "FPGA_RST_L-O", offset: 98),
+    soc_line(name: "STBY_POWER_EN-O", offset: 99),
+    soc_line(name: "STBY_POWER_PG-I", offset: 100),
+    soc_line(name: "PCIE_EP_RST_L-O", offset: 101),
+    soc_line(name: "AP_EROT_REQ-O", offset: 168),
+    soc_line(name: "EROT_AP_GNT-I", offset: 169),
+    soc_line(name: "PCB_TEMP_ALERT-I", offset: 172),
+    soc_line(name: "TPM_MUX_SEL-O", offset: 186),
+    soc_line(name: "EMMC_RST-O", offset: 195),
+    soc_line(name: "BMC_READY-O", offset: 200),
+    soc_1v8_line(name: "IO_EXPANDER_INT_L-I", offset: 14),
+    soc_1v8_line(name: "SPI_HOST_TPM_RST_L-O", offset: 30),
+    soc_1v8_line(name: "SPI_BMC_FPGA_INT_L-I", offset: 31),
+  ],
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.nvidia.gb200nvl_bmc",
+      decl_name: "gb200nvl_bmc",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [
+    gb200nvl_bmc_ready_script,
+    gb200nvl_powerctrl_script,
+    gb200nvl_host_poweron_unit,
+    gb200nvl_standby_poweron_unit,
+    nvidia_bmc_boot_complete_unit,
+    nvidia_bmc_common_power_status_recipe,
+    nvidia_fpga_ready_monitor_script,
+  ]
+}
+
+fn lines_named(controller: Gb200nvlController, name: String) -> std.types.List<NamedLine> {
+  filter(controller.lines, line => (line.name as String) == name)
+}
+
+type WaitMiss
+  = MissSetsLineThenFails { line: std.types.NonEmptyStr, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | MissFails
+  | MissIsOnlyLogged
+  | MissForcesShutdownThenFails
+  | MissReleasesShutdownRequestsThenFails
+  | MissRestoresTheRequestedHostState
+
+type Gb200nvlOperation
+  = ControllerStart
+  | HostPowerOn
+  | ForcedShutdown
+  | RequestedShutdown
+
+type PolledWait {
+  operation: Gb200nvlOperation
+  line: std.types.NonEmptyStr
+  until: extdeps.electronic_component.logic_level.LogicLevel
+  passes: std.nat.Nat
+  pause_ms: std.nat.Nat
+  announced_as: std.types.NonEmptyStr
+  on_miss: WaitMiss
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn bmc_ready_wait(line: std.types.NonEmptyStr, passes: std.nat.Nat, announced_as: std.types.NonEmptyStr, on_miss: WaitMiss) -> PolledWait {
+  PolledWait { operation: ControllerStart, line: line, until: extdeps.electronic_component.logic_level.High, passes: passes, pause_ms: 100, announced_as: announced_as, on_miss: on_miss, standing: extdeps.external_authority.CitedToAuthority { authority: gb200nvl_bmc_ready_script } }
+}
+
+fn powerctrl_wait(operation: Gb200nvlOperation, line: std.types.NonEmptyStr, until: extdeps.electronic_component.logic_level.LogicLevel, passes: std.nat.Nat, pause_ms: std.nat.Nat, announced_as: std.types.NonEmptyStr, on_miss: WaitMiss) -> PolledWait {
+  PolledWait { operation: operation, line: line, until: until, passes: passes, pause_ms: pause_ms, announced_as: announced_as, on_miss: on_miss, standing: extdeps.external_authority.CitedToAuthority { authority: gb200nvl_powerctrl_script } }
+}
+
+data gb200nvl_polled_waits: std.types.List<PolledWait> = [
+  bmc_ready_wait(line: "STBY_POWER_PG-I", passes: 200, announced_as: "Waiting for STBY_POWER_PG-I to assert", on_miss: MissSetsLineThenFails { line: "STBY_POWER_EN-O", level: extdeps.electronic_component.logic_level.Low }),
+  bmc_ready_wait(line: "HMC_READY-I", passes: 1800, announced_as: "Waiting for HMC_READY-I to assert high", on_miss: MissFails),
+  bmc_ready_wait(line: "FPGA_READY_BMC-I", passes: 1800, announced_as: "Waiting for FPGA_READY_BMC-I to assert high", on_miss: MissFails),
+  bmc_ready_wait(line: "SEC_FPGA_READY_BMC-I", passes: 1800, announced_as: "Waiting for SEC_FPGA_READY_BMC-I to assert high", on_miss: MissIsOnlyLogged),
+  powerctrl_wait(operation: HostPowerOn, line: "RUN_POWER_PG-I", until: extdeps.electronic_component.logic_level.High, passes: 200, pause_ms: 100, announced_as: "Waiting for RUN_POWER_PG-I to go high", on_miss: MissForcesShutdownThenFails),
+  powerctrl_wait(operation: HostPowerOn, line: "SYS_RST_OUT_L-I", until: extdeps.electronic_component.logic_level.High, passes: 200, pause_ms: 0, announced_as: "Waiting for SYS_RST_OUT_L-I to go high", on_miss: MissFails),
+  powerctrl_wait(operation: ForcedShutdown, line: "SHDN_OK_L-I", until: extdeps.electronic_component.logic_level.Low, passes: 80, pause_ms: 500, announced_as: "Waiting for SHDN_OK_L-I to assert (low)", on_miss: MissReleasesShutdownRequestsThenFails),
+  powerctrl_wait(operation: ForcedShutdown, line: "RUN_POWER_PG-I", until: extdeps.electronic_component.logic_level.Low, passes: 80, pause_ms: 500, announced_as: "Waiting for RUN_POWER_PG-I to go low", on_miss: MissReleasesShutdownRequestsThenFails),
+  powerctrl_wait(operation: RequestedShutdown, line: "RUN_POWER_PG-I", until: extdeps.electronic_component.logic_level.Low, passes: 240, pause_ms: 500, announced_as: "Waiting for RUN_POWER_PG-I to go low", on_miss: MissRestoresTheRequestedHostState),
+]
+
+fn polled_wait_nominal_ms(wait: PolledWait) -> std.nat.Nat {
+  wait.passes * wait.pause_ms
+}
+
+type PublicServiceUnit {
+  unit: std.types.NonEmptyStr
+  service: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>
+  required_by_units: std.types.List<std.types.NonEmptyStr>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data nvidia_bmc_boot_complete: PublicServiceUnit = PublicServiceUnit {
+  unit: "bmc-boot-complete.service",
+  service: [
+    extdeps.systemd.unit_file.Restart { policy: "no" },
+    extdeps.systemd.unit_file.RemainAfterExit { active: true },
+    extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+    extdeps.systemd.unit_file.ExecStart { command: "/usr/bin/env bmc_ready.sh" },
+  ],
+  required_by_units: ["nvidia-standby-poweron.service", "host-poweron@.service"],
+  standing: extdeps.external_authority.CitedToAuthority { authority: nvidia_bmc_boot_complete_unit },
+}
+
+fn unit_start_commands(unit: PublicServiceUnit) -> std.types.List<String> {
+  flat_map(unit.service, d => match d {
+    extdeps.systemd.unit_file.ExecStart { command } => [command as String],
+    _ => [],
+  })
+}
+
+type RecipeScripts {
+  recipe: std.types.NonEmptyStr
+  script_file_names: std.types.List<std.types.NonEmptyStr>
+}
+
+data nvidia_bmc_recipe_scripts: std.types.List<RecipeScripts> = [
+  RecipeScripts { recipe: "bmc-post-boot-cfg", script_file_names: ["bmc_ready.sh", "create_eeprom_devices.sh", "multi_module_detection.sh", "usb_status_monitor.sh"] },
+  RecipeScripts { recipe: "powerctrl", script_file_names: ["powerctrl.sh", "powerctrl_hooks.sh", "stbypowerctrl.sh", "powerctrl-e4830-gh-bmc.sh"] },
+  RecipeScripts { recipe: "powerstatus", script_file_names: ["check_cpu_boot_status.sh", "power_status_monitor.sh", "shutdown_ok_monitor.sh", "standby_power_status_monitor.sh"] },
+  RecipeScripts { recipe: "fpga-ready-monitor", script_file_names: ["fpga_ready_monitor.sh"] },
+]
+
+fn recipes_with_script(recipes: std.types.List<RecipeScripts>, file_name: String) -> std.types.List<RecipeScripts> {
+  filter(recipes, r => any(r.script_file_names, n => (n as String) == file_name))
+}

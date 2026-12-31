@@ -1,0 +1,58 @@
+module extdeps.tools.dmidecode
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/mirror/dmidecode/blob/b70f6ee0f2e879deebc630da20d27d350407889e/dmidecode.c"
+  }
+}
+
+type BaseBoardType {
+  code: std.nat.Nat
+  printed_as: std.types.NonEmptyStr
+}
+
+type BaseBoardPrinting {
+  product_name_attribute: std.types.NonEmptyStr
+  type_attribute: std.types.NonEmptyStr
+  types: std.types.List<BaseBoardType>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data dmidecode_base_board: BaseBoardPrinting = BaseBoardPrinting {
+  product_name_attribute: "Product Name",
+  type_attribute: "Type",
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  types: [
+    BaseBoardType { code: 1, printed_as: "Unknown" },
+    BaseBoardType { code: 2, printed_as: "Other" },
+    BaseBoardType { code: 3, printed_as: "Server Blade" },
+    BaseBoardType { code: 4, printed_as: "Connectivity Switch" },
+    BaseBoardType { code: 5, printed_as: "System Management Module" },
+    BaseBoardType { code: 6, printed_as: "Processor Module" },
+    BaseBoardType { code: 7, printed_as: "I/O Module" },
+    BaseBoardType { code: 8, printed_as: "Memory Module" },
+    BaseBoardType { code: 9, printed_as: "Daughter Board" },
+    BaseBoardType { code: 10, printed_as: "Motherboard" },
+    BaseBoardType { code: 11, printed_as: "Processor+Memory Module" },
+    BaseBoardType { code: 12, printed_as: "Processor+I/O Module" },
+    BaseBoardType { code: 13, printed_as: "Interconnect Board" },
+  ],
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.tools.dmidecode",
+      decl_name: "dmidecode_base_board",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn base_board_types_printed_as(printing: BaseBoardPrinting, text: String) -> std.types.List<BaseBoardType> {
+  filter(printing.types, row => (row.printed_as as String) == text)
+}

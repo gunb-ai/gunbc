@@ -139,10 +139,6 @@ fn bindings_sharing_a_pin(bs: std.types.List<SignalBinding>) -> std.types.List<S
   filter(bs, b => count(filter(bs, o => gpio_offset(pin: o.pin) == gpio_offset(pin: b.pin))) != 1 || count(filter(bs, o => (o.ball as String) == (b.ball as String))) != 1)
 }
 
-type LogicLevel
-  = Low
-  | High
-
 type WaitLimit
   = LimitNotStated
   | LimitPasses { passes: std.nat.Nat, nominal_seconds: std.nat.Nat }
@@ -151,7 +147,7 @@ type WaitLimit
 
 type OnMiss
   = MissNotStated
-  | MissSetsBack { signal: RangerSignal, level: LogicLevel }
+  | MissSetsBack { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel }
   | MissForcesShutdown
 
 type ControllerI2cBus {
@@ -308,19 +304,19 @@ fn bindings_past_the_controller(bs: std.types.List<SignalBinding>) -> std.types.
 }
 
 type ScriptAction
-  = OnlyWhenReads { signal: RangerSignal, level: LogicLevel }
-  | SetLine { signal: RangerSignal, level: LogicLevel }
-  | SetTogether { signals: std.types.List<RangerSignal>, level: LogicLevel }
-  | SetInOrder { signals: std.types.List<RangerSignal>, level: LogicLevel, pause_between: Bool }
-  | SetThenRelease { signal: RangerSignal, level: LogicLevel }
-  | KeepsAt { signal: RangerSignal, level: LogicLevel }
-  | MustRead { signal: RangerSignal, level: LogicLevel }
-  | WaitUntil { signal: RangerSignal, level: LogicLevel, limit: WaitLimit, on_miss: OnMiss }
-  | PulseLine { signal: RangerSignal, level: LogicLevel, tenths_of_second: std.nat.Nat }
+  = OnlyWhenReads { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | SetLine { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | SetTogether { signals: std.types.List<RangerSignal>, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | SetInOrder { signals: std.types.List<RangerSignal>, level: extdeps.electronic_component.logic_level.LogicLevel, pause_between: Bool }
+  | SetThenRelease { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | KeepsAt { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | MustRead { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel }
+  | WaitUntil { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel, limit: WaitLimit, on_miss: OnMiss }
+  | PulseLine { signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel, tenths_of_second: std.nat.Nat }
   | DelayTenths { tenths_of_second: std.nat.Nat }
   | ReadAgainAfter { signal: RangerSignal, seconds: std.nat.Nat }
-  | SetIfPresent { condition: std.types.NonEmptyStr, signal: RangerSignal, level: LogicLevel, taken_on_reported_tray: Bool }
-  | AllDrivenLines { level: LogicLevel }
+  | SetIfPresent { condition: std.types.NonEmptyStr, signal: RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel, taken_on_reported_tray: Bool }
+  | AllDrivenLines { level: extdeps.electronic_component.logic_level.LogicLevel }
   | BusStep { work: BusWork }
   | BoardAnswersOn { signal: RangerSignal }
 
@@ -339,64 +335,64 @@ type Script {
 }
 
 data script_controller_boot: Script = Script { name: ControllerBoot, actions: [
-  OnlyWhenReads { signal: FpgaReady, level: Low },
+  OnlyWhenReads { signal: FpgaReady, level: extdeps.electronic_component.logic_level.Low },
   BusStep { work: ControllerPcieResetAsserted { reset: ranger_controller_pcie_reset } },
-  SetTogether { signals: [BmcReady, RunPowerEn, LocalRunPwrEn, IomPwrEn, ErotFpgaRstL, FpgaRstL, BmcEpPerstEn, PwrBrakeL, ShdnReqL, ShdnForceL, SysRstInL, GlobalWp], level: Low },
-  MustRead { signal: BbPrsntL, level: Low },
+  SetTogether { signals: [BmcReady, RunPowerEn, LocalRunPwrEn, IomPwrEn, ErotFpgaRstL, FpgaRstL, BmcEpPerstEn, PwrBrakeL, ShdnReqL, ShdnForceL, SysRstInL, GlobalWp], level: extdeps.electronic_component.logic_level.Low },
+  MustRead { signal: BbPrsntL, level: extdeps.electronic_component.logic_level.Low },
 ] }
 
 data script_standby: Script = Script { name: Standby, actions: [
-  SetLine { signal: StbyPowerEn, level: High },
-  WaitUntil { signal: StbyPowerPg, level: High, limit: LimitPasses { passes: 200, nominal_seconds: 20 }, on_miss: MissSetsBack { signal: StbyPowerEn, level: Low } },
-  SetThenRelease { signal: BmcErotFpgaSpiMuxSel, level: High },
-  SetLine { signal: FpgaErotRecoveryL, level: High },
-  SetTogether { signals: [PwrBrakeL, ShdnReqL, ShdnForceL], level: High },
-  KeepsAt { signal: SysRstInL, level: Low },
-  SetInOrder { signals: [ErotFpgaRstL, FpgaRstL], level: High, pause_between: false },
-  WaitUntil { signal: FpgaReady, level: High, limit: LimitAboutSeconds { seconds: 60 }, on_miss: MissNotStated },
+  SetLine { signal: StbyPowerEn, level: extdeps.electronic_component.logic_level.High },
+  WaitUntil { signal: StbyPowerPg, level: extdeps.electronic_component.logic_level.High, limit: LimitPasses { passes: 200, nominal_seconds: 20 }, on_miss: MissSetsBack { signal: StbyPowerEn, level: extdeps.electronic_component.logic_level.Low } },
+  SetThenRelease { signal: BmcErotFpgaSpiMuxSel, level: extdeps.electronic_component.logic_level.High },
+  SetLine { signal: FpgaErotRecoveryL, level: extdeps.electronic_component.logic_level.High },
+  SetTogether { signals: [PwrBrakeL, ShdnReqL, ShdnForceL], level: extdeps.electronic_component.logic_level.High },
+  KeepsAt { signal: SysRstInL, level: extdeps.electronic_component.logic_level.Low },
+  SetInOrder { signals: [ErotFpgaRstL, FpgaRstL], level: extdeps.electronic_component.logic_level.High, pause_between: false },
+  WaitUntil { signal: FpgaReady, level: extdeps.electronic_component.logic_level.High, limit: LimitAboutSeconds { seconds: 60 }, on_miss: MissNotStated },
   DelayTenths { tenths_of_second: ranger_controller_pcie_reset.pause_before_release_tenths },
   BusStep { work: ControllerPcieResetReleased { reset: ranger_controller_pcie_reset } },
   BusStep { work: EepromsDeclared { bus: ranger_board_i2c_bus, devices: ranger_declared_eeproms } },
   BusStep { work: ranger_threshold_writes },
-  SetLine { signal: BmcReady, level: High },
+  SetLine { signal: BmcReady, level: extdeps.electronic_component.logic_level.High },
 ] }
 
 data script_run_power: Script = Script { name: RunPower, actions: [
-  SetTogether { signals: [ShdnReqL, ShdnForceL], level: High },
-  SetLine { signal: SysRstInL, level: Low },
-  SetLine { signal: BmcEpPerstEn, level: High },
-  SetLine { signal: LocalRunPwrEn, level: High },
-  SetLine { signal: RunPowerEn, level: High },
-  WaitUntil { signal: RunPowerPg, level: High, limit: LimitPasses { passes: 200, nominal_seconds: 20 }, on_miss: MissForcesShutdown },
-  SetIfPresent { condition: "an IO module is present", signal: IomPwrEn, level: High, taken_on_reported_tray: false },
-  SetLine { signal: SysRstInL, level: High },
-  WaitUntil { signal: SysRstOutL, level: High, limit: LimitNotStated, on_miss: MissNotStated },
+  SetTogether { signals: [ShdnReqL, ShdnForceL], level: extdeps.electronic_component.logic_level.High },
+  SetLine { signal: SysRstInL, level: extdeps.electronic_component.logic_level.Low },
+  SetLine { signal: BmcEpPerstEn, level: extdeps.electronic_component.logic_level.High },
+  SetLine { signal: LocalRunPwrEn, level: extdeps.electronic_component.logic_level.High },
+  SetLine { signal: RunPowerEn, level: extdeps.electronic_component.logic_level.High },
+  WaitUntil { signal: RunPowerPg, level: extdeps.electronic_component.logic_level.High, limit: LimitPasses { passes: 200, nominal_seconds: 20 }, on_miss: MissForcesShutdown },
+  SetIfPresent { condition: "an IO module is present", signal: IomPwrEn, level: extdeps.electronic_component.logic_level.High, taken_on_reported_tray: false },
+  SetLine { signal: SysRstInL, level: extdeps.electronic_component.logic_level.High },
+  WaitUntil { signal: SysRstOutL, level: extdeps.electronic_component.logic_level.High, limit: LimitNotStated, on_miss: MissNotStated },
   ReadAgainAfter { signal: RunPowerPg, seconds: 5 },
 ] }
 
 data script_graceful_off: Script = Script { name: GracefulOff, actions: [
-  PulseLine { signal: ShdnReqL, level: Low, tenths_of_second: 5 },
+  PulseLine { signal: ShdnReqL, level: extdeps.electronic_component.logic_level.Low, tenths_of_second: 5 },
   BoardAnswersOn { signal: ShdnOkL },
 ] }
 
 data script_forced_off: Script = Script { name: ForcedOff, actions: [
-  SetTogether { signals: [ShdnReqL, ShdnForceL], level: Low },
-  SetLine { signal: BmcEpPerstEn, level: Low },
-  WaitUntil { signal: ShdnOkL, level: Low, limit: LimitUpToSeconds { seconds: 40 }, on_miss: MissNotStated },
+  SetTogether { signals: [ShdnReqL, ShdnForceL], level: extdeps.electronic_component.logic_level.Low },
+  SetLine { signal: BmcEpPerstEn, level: extdeps.electronic_component.logic_level.Low },
+  WaitUntil { signal: ShdnOkL, level: extdeps.electronic_component.logic_level.Low, limit: LimitUpToSeconds { seconds: 40 }, on_miss: MissNotStated },
   DelayTenths { tenths_of_second: 20 },
-  SetLine { signal: RunPowerEn, level: Low },
-  WaitUntil { signal: RunPowerPg, level: Low, limit: LimitNotStated, on_miss: MissNotStated },
-  SetLine { signal: LocalRunPwrEn, level: Low },
-  SetTogether { signals: [ShdnReqL, ShdnForceL], level: High },
+  SetLine { signal: RunPowerEn, level: extdeps.electronic_component.logic_level.Low },
+  WaitUntil { signal: RunPowerPg, level: extdeps.electronic_component.logic_level.Low, limit: LimitNotStated, on_miss: MissNotStated },
+  SetLine { signal: LocalRunPwrEn, level: extdeps.electronic_component.logic_level.Low },
+  SetTogether { signals: [ShdnReqL, ShdnForceL], level: extdeps.electronic_component.logic_level.High },
 ] }
 
 data script_host_reset: Script = Script { name: HostReset, actions: [
-  PulseLine { signal: SysRstInL, level: Low, tenths_of_second: 1 },
+  PulseLine { signal: SysRstInL, level: extdeps.electronic_component.logic_level.Low, tenths_of_second: 1 },
 ] }
 
 data script_standby_off: Script = Script { name: StandbyOff, actions: [
-  AllDrivenLines { level: Low },
-  SetLine { signal: StbyPowerEn, level: Low },
+  AllDrivenLines { level: extdeps.electronic_component.logic_level.Low },
+  SetLine { signal: StbyPowerEn, level: extdeps.electronic_component.logic_level.Low },
 ] }
 
 data ranger_scripts: std.types.List<Script> = [script_controller_boot, script_standby, script_run_power, script_graceful_off, script_forced_off, script_host_reset, script_standby_off]
@@ -420,7 +416,7 @@ type PassCountedWait {
 fn pass_counted_waits_for(s: Script, awaited: RangerSignal) -> std.types.List<PassCountedWait> {
   flat_map(s.actions, action => match action {
     WaitUntil { signal, level, limit, on_miss } =>
-      if same_signal(a: signal, b: awaited) && (match level { High => true, _ => false }) {
+      if same_signal(a: signal, b: awaited) && (match level { extdeps.electronic_component.logic_level.High => true, _ => false }) {
         match limit {
           LimitPasses { passes, nominal_seconds } => [PassCountedWait { signal: signal, passes: passes, nominal_seconds: nominal_seconds, on_miss: on_miss }],
           _ => [],
@@ -522,13 +518,13 @@ type WatchRule {
 }
 
 data ranger_watch_rules: std.types.List<WatchRule> = [
-  WatchRule { signal: ShdnOkL, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: Low }, DelayTenths { tenths_of_second: 20 }, SetLine { signal: RunPowerEn, level: Low }] } },
+  WatchRule { signal: ShdnOkL, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: extdeps.electronic_component.logic_level.Low }, DelayTenths { tenths_of_second: 20 }, SetLine { signal: RunPowerEn, level: extdeps.electronic_component.logic_level.Low }] } },
   WatchRule { signal: RunPowerFaultL, reaction: HardPowerOff },
   WatchRule { signal: ThermBbOvertL, reaction: HardPowerOff },
   WatchRule { signal: ThermFpgaOvertL, reaction: HardPowerOff },
   WatchRule { signal: ThermBbWarnL, reaction: LoggedOnly },
   WatchRule { signal: FpgaErotFatalErrorL, reaction: LoggedOnly },
-  WatchRule { signal: RunPowerPg, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: Low }] } },
+  WatchRule { signal: RunPowerPg, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: extdeps.electronic_component.logic_level.Low }] } },
 ]
 
 fn signals_set(a: ScriptAction) -> std.types.List<RangerSignal> {
@@ -598,10 +594,10 @@ fn is_watched(s: RangerSignal) -> Bool {
   any(ranger_watch_rules, r => same_signal(a: r.signal, b: s))
 }
 
-fn level_text(l: LogicLevel) -> String {
+fn level_text(l: extdeps.electronic_component.logic_level.LogicLevel) -> String {
   match l {
-    Low => "0"
-    High => "1"
+    extdeps.electronic_component.logic_level.Low => "0"
+    extdeps.electronic_component.logic_level.High => "1"
   }
 }
 

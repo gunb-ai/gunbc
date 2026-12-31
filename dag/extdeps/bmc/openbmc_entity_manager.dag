@@ -1,0 +1,59 @@
+module extdeps.bmc.openbmc_entity_manager
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/openbmc/entity-manager/blob/7fc486f5072a492029ac09374f6238bdadce6690/src/fru_utils.cpp"
+  }
+}
+
+data entity_manager_fru_device_source: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/openbmc/entity-manager/blob/7fc486f5072a492029ac09374f6238bdadce6690/src/fru_device.cpp"
+  }
+}
+
+type FruNameField
+  = BoardProductName
+  | ProductProductName
+
+fn fru_name_field_key(field: FruNameField) -> String {
+  match field {
+    BoardProductName => "BOARD_PRODUCT_NAME",
+    ProductProductName => "PRODUCT_PRODUCT_NAME",
+  }
+}
+
+type FruObjectNaming {
+  source_revision_date: std.types.NonEmptyStr
+  field_preference: std.types.List<FruNameField>
+  repeat_separator: std.types.NonEmptyStr
+  first_repeat_index: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data entity_manager_fru_object_naming: FruObjectNaming = FruObjectNaming {
+  source_revision_date: "2023-03-16",
+  field_preference: [BoardProductName, ProductProductName],
+  repeat_separator: "_",
+  first_repeat_index: 0,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.bmc.openbmc_entity_manager",
+      decl_name: "entity_manager_fru_object_naming",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [entity_manager_fru_device_source]
+}
+
+fn fru_repeat_object_name(naming: FruObjectNaming, first_name: String, earlier_repeats: std.nat.Nat) -> String {
+  join([first_name, naming.repeat_separator as String, to_string(naming.first_repeat_index + earlier_repeats)], "")
+}

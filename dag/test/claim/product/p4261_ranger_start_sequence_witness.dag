@@ -136,7 +136,7 @@ fn start_log_variant(build: std.types.NonEmptyStr, scripts_read: Bool, failed_at
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
   extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
     controller_build: build, that_builds_scripts_read: scripts_read,
-    standby_wait_logged_at: log.standby_wait_logged_at, unit_failed_at: failed_at, failed_wait_enables: log.failed_wait_enables,
+    standby_wait_logged_at: log.standby_wait_logged_at, standby_wait_announced_as: log.standby_wait_announced_as, unit_failed_at: failed_at, failed_wait_enables: log.failed_wait_enables,
     second_start_after_first_seconds: log.second_start_after_first_seconds, restart_count_read: log.restart_count_read,
     second_start_cause_known: log.second_start_cause_known, second_start_enables: log.second_start_enables,
     stby_power_pg_after_stby_power_en_ms: log.stby_power_pg_after_stby_power_en_ms,
@@ -220,7 +220,7 @@ test fn the_nominal_miss_path_is_a_range_from_another_builds_scripts_and_bounds_
   let accounts = product.p4261.ranger_start_sequence.k1_run_miss_accounts(log: log)
   let run_waits = extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_run_power, awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg)
   let delay_of_the_same_length = extdeps.nvidia.gracebmc_ranger.Script { name: extdeps.nvidia.gracebmc_ranger.ForcedOff, actions: [extdeps.nvidia.gracebmc_ranger.DelayTenths { tenths_of_second: 400 }, extdeps.nvidia.gracebmc_ranger.DelayTenths { tenths_of_second: 20 }] }
-  let wait_without_a_limit = extdeps.nvidia.gracebmc_ranger.Script { name: extdeps.nvidia.gracebmc_ranger.ForcedOff, actions: [extdeps.nvidia.gracebmc_ranger.WaitUntil { signal: extdeps.nvidia.gracebmc_ranger.ShdnOkL, level: extdeps.nvidia.gracebmc_ranger.Low, limit: extdeps.nvidia.gracebmc_ranger.LimitNotStated, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }] }
+  let wait_without_a_limit = extdeps.nvidia.gracebmc_ranger.Script { name: extdeps.nvidia.gracebmc_ranger.ForcedOff, actions: [extdeps.nvidia.gracebmc_ranger.WaitUntil { signal: extdeps.nvidia.gracebmc_ranger.ShdnOkL, level: extdeps.electronic_component.logic_level.Low, limit: extdeps.nvidia.gracebmc_ranger.LimitNotStated, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }] }
   let wait_with_no_follow_up = [extdeps.nvidia.gracebmc_ranger.PassCountedWait { signal: extdeps.nvidia.gracebmc_ranger.RunPowerPg, passes: 200, nominal_seconds: 20, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }]
   log.last_sample_before_quiesced_seconds == 123 && log.sample_period_seconds == 6 && extdeps.nvidia.p4261_k1_chassis.quiesced_by_seconds(log: log) == 129
     && log.run_request_after_bmc_ready_about_seconds == 2
@@ -234,8 +234,8 @@ test fn the_nominal_miss_path_is_a_range_from_another_builds_scripts_and_bounds_
     && extdeps.nvidia.gracebmc_ranger.script_fixed_tenths(s: wait_without_a_limit) == 0 && extdeps.nvidia.gracebmc_ranger.script_wait_limit_tenths(s: wait_without_a_limit) == 0
     && count(extdeps.nvidia.gracebmc_ranger.script_upper_limited_waits(s: wait_without_a_limit)) == 0 && count(extdeps.nvidia.gracebmc_ranger.script_unlimited_waits(s: wait_without_a_limit)) == 1
     && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown) == 20 && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown) == 400
-    && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.nvidia.gracebmc_ranger.Low }) == 0
-    && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.nvidia.gracebmc_ranger.Low }) == 0
+    && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.electronic_component.logic_level.Low }) == 0
+    && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.electronic_component.logic_level.Low }) == 0
     && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0 && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0
     && count(extdeps.nvidia.gracebmc_ranger.after_miss_upper_limited_waits(m: extdeps.nvidia.gracebmc_ranger.MissNotStated)) == 0
     && count(run_waits) == 1
@@ -322,4 +322,31 @@ test fn a_reported_bundle_can_be_missing_the_controller() -> Bool {
     && !supply.original_reseller_reported_more_stock && !supply.original_reseller_still_trading && !supply.found_outside_ebay
     && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("2026-12-24") && l.contains("4 baseboard cables") && l.contains("The original reseller no longer trades."))
     && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("J18 DC-SCM"))
+}
+
+fn capture_with_rows(chassis: std.types.List<extdeps.nvidia.gh200_redfish_capture.CapturedChassis>) -> extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture {
+  let real = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
+  extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture { captured_on: real.captured_on, manager_firmware: real.manager_firmware, chassis_with_part_numbers: chassis, controller_chassis_sensors: real.controller_chassis_sensors, standing: real.standing }
+}
+
+test fn the_bench_report_carries_the_public_checks_and_the_board_code_holds_on_the_public_capture() -> Bool {
+  let capture = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
+  let misnamed = capture_with_rows(chassis: [extdeps.nvidia.gh200_redfish_capture.CapturedChassis { id: "FIXTURE_0", model: std.optional.Present { value: "P9999" }, part_number: "699-13809-0401-500" }])
+  let report = product.p4261.ranger_start_sequence.first_boot_lines()
+  let public = product.p4261.ranger_public_corroboration.public_corroboration_lines()
+  let unnamed = capture_with_rows(chassis: [extdeps.nvidia.gh200_redfish_capture.CapturedChassis { id: "FIXTURE_0", model: std.optional.Absent, part_number: "699-13809-0401-500" }])
+  count(product.p4261.ranger_start_sequence.capture_rows_with_a_model_and_a_board_code(capture: capture)) == 4
+    && count(product.p4261.ranger_start_sequence.capture_rows_named_by_their_board_code(capture: capture)) == 4
+    && all(["BMC_0", "HGX_BMC_0", "HGX_ProcessorModule_0", "HGX_ProcessorModule_1"], id => any(product.p4261.ranger_start_sequence.capture_rows_named_by_their_board_code(capture: capture), c => (c.id as String) == id))
+    && count(product.p4261.ranger_start_sequence.capture_rows_with_a_model_and_a_board_code(capture: misnamed)) == 1
+    && count(product.p4261.ranger_start_sequence.capture_rows_named_by_their_board_code(capture: misnamed)) == 0
+    && count(product.p4261.ranger_start_sequence.capture_rows_with_a_model_and_a_board_code(capture: unnamed)) == 0
+    && product.p4261.ranger_start_sequence.capture_board_code_line(capture: capture).contains("the model begins with P and the board code of the part number on 4 of 4 chassis rows that carry both: BMC_0 699-13809-0401-500, HGX_BMC_0 699-24764-0000-TS2")
+    && product.p4261.ranger_start_sequence.capture_board_code_line(capture: misnamed).contains("on 0 of 1 chassis rows that carry both.")
+    && count(public) > 0 && all(public, line => any(report, l => l == line))
+    && any(report, l => l.contains("26 of 26 reported balls are the balls of their pins."))
+    && any(report, l => l.contains("19 of 26 Ranger line names exist there with the same direction"))
+    && any(report, l => l.contains("establish the loop of neither Ranger build"))
+    && any(report, l => l.contains("A candidate for the module in J18 DC-SCM, not an identification."))
+    && any(report, l => l.contains("4 of 4 chassis rows that carry both"))
 }

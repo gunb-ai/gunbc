@@ -1,0 +1,101 @@
+module extdeps.nvidia.gh200_redfish_capture
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/cholcombe973/libredfish/tree/2bd6254a3a74f0e1a179a9bda96d4aed0fc93385/tests/mockups/nvidia_gh200"
+  }
+}
+
+type CapturedChassis {
+  id: std.types.NonEmptyStr
+  model: std.types.NonEmptyStr?
+  part_number: std.types.NonEmptyStr
+}
+
+type CapturedSensor {
+  chassis: std.types.NonEmptyStr
+  id: std.types.NonEmptyStr
+  kind: extdeps.bmc.redfish_telemetry.RedfishPointKind
+}
+
+fn fan_sensor(id: std.types.NonEmptyStr) -> CapturedSensor {
+  CapturedSensor { chassis: "BMC_0", id: id, kind: extdeps.bmc.redfish_telemetry.RedfishRotationalRpm }
+}
+
+fn temperature_sensor(id: std.types.NonEmptyStr) -> CapturedSensor {
+  CapturedSensor { chassis: "BMC_0", id: id, kind: extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius }
+}
+
+type Gh200RedfishCapture {
+  captured_on: std.types.NonEmptyStr
+  manager_firmware: std.types.NonEmptyStr
+  chassis_with_part_numbers: std.types.List<CapturedChassis>
+  controller_chassis_sensors: std.types.List<CapturedSensor>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data gh200_redfish_capture: Gh200RedfishCapture = Gh200RedfishCapture {
+  captured_on: "2024-08-23",
+  manager_firmware: "GH200-24.05-2",
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  chassis_with_part_numbers: [
+    CapturedChassis { id: "BMC_0", model: std.optional.Present { value: "P3809" }, part_number: "699-13809-0401-500" },
+    CapturedChassis { id: "CBC_0", model: std.optional.Present { value: "OberonCBCL" }, part_number: "750-0572-000" },
+    CapturedChassis { id: "CBC_1", model: std.optional.Present { value: "OberonCBCR" }, part_number: "750-0573-000" },
+    CapturedChassis { id: "HGX_BMC_0", model: std.optional.Present { value: "P4764-A01" }, part_number: "699-24764-0000-TS2" },
+    CapturedChassis { id: "HGX_Chassis_0", model: std.optional.Absent, part_number: "694-24486-0000-EV2" },
+    CapturedChassis { id: "HGX_GPU_0", model: std.optional.Present { value: "NVIDIA GH200 96GB HBM3" }, part_number: "2342-888-A1" },
+    CapturedChassis { id: "HGX_GPU_1", model: std.optional.Present { value: "NVIDIA GH200 96GB HBM3" }, part_number: "2342-888-A1" },
+    CapturedChassis { id: "HGX_ProcessorModule_0", model: std.optional.Present { value: "PG530-A02" }, part_number: "699-2G530-0225-DV1" },
+    CapturedChassis { id: "HGX_ProcessorModule_1", model: std.optional.Present { value: "PG530-A02" }, part_number: "699-2G530-0225-DV1" },
+  ],
+  controller_chassis_sensors: [
+    fan_sensor(id: "FAN_1_F"),
+    fan_sensor(id: "FAN_1_R"),
+    fan_sensor(id: "FAN_2_F"),
+    fan_sensor(id: "FAN_2_R"),
+    fan_sensor(id: "FAN_3_F"),
+    fan_sensor(id: "FAN_3_R"),
+    fan_sensor(id: "FAN_4_F"),
+    fan_sensor(id: "FAN_4_R"),
+    fan_sensor(id: "FAN_5_F"),
+    fan_sensor(id: "FAN_5_R"),
+    fan_sensor(id: "FAN_6_F"),
+    fan_sensor(id: "FAN_6_R"),
+    fan_sensor(id: "FAN_7_F"),
+    fan_sensor(id: "FAN_7_R"),
+    fan_sensor(id: "FAN_8_F"),
+    fan_sensor(id: "FAN_8_R"),
+    temperature_sensor(id: "TEMP_DCSCM"),
+    temperature_sensor(id: "TEMP_IO_BOARD"),
+    temperature_sensor(id: "TEMP_M_2_0_NVME"),
+    temperature_sensor(id: "TEMP_M_2_1_NVME"),
+    temperature_sensor(id: "TEMP_PDB"),
+    temperature_sensor(id: "TEMP_SSD_00"),
+    temperature_sensor(id: "TEMP_SSD_01"),
+    temperature_sensor(id: "TEMP_SSD_02"),
+    temperature_sensor(id: "TEMP_SSD_03"),
+  ],
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.nvidia.gh200_redfish_capture",
+      decl_name: "gh200_redfish_capture",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn sensors_with_id(capture: Gh200RedfishCapture, id: String) -> std.types.List<CapturedSensor> {
+  filter(capture.controller_chassis_sensors, sensor => (sensor.id as String) == id)
+}
+
+fn chassis_with_id(capture: Gh200RedfishCapture, id: String) -> std.types.List<CapturedChassis> {
+  filter(capture.chassis_with_part_numbers, chassis => (chassis.id as String) == id)
+}
