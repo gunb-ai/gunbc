@@ -129,6 +129,7 @@
 // src/std_workspace_artifact.rs
 // src/v1_compiler_annotation_bind.rs
 // src/v1_compiler_artifact.rs
+// src/v1_compiler_call_keys.rs
 // src/v1_compiler_closure_stub_v2_std_integer_rust.rs
 // src/v1_compiler_closure_stub_v2_std_text_rust.rs
 // src/v1_compiler_coercion.rs
@@ -170,6 +171,8 @@
 // src/v1_compiler_rest_cause_text.rs
 // src/v1_compiler_runtime_go.rs
 // src/v1_compiler_runtime_rust.rs
+// src/v1_compiler_rust_imports.rs
+// src/v1_compiler_rust_wire.rs
 // src/v1_compiler_seed_host_policy.rs
 // src/v1_compiler_stage0_crates.rs
 // src/v1_compiler_tokenize.rs

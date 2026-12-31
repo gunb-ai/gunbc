@@ -74,11 +74,12 @@ pub fn flatten_parent_envs(
     merge_func_env_views_by_owner(Rc::new({
         let mut __result = Vec::new();
         for p in v1_rt::reverse(direct_parents.clone()).iter().cloned() {
-            __result.extend(
-                (*v1_rt::concat(Rc::new(vec![p.clone()]), p.parents.clone()))
-                    .iter()
-                    .cloned(),
-            );
+            for __item in (*v1_rt::concat(Rc::new(vec![p.clone()]), p.parents.clone()))
+                .iter()
+                .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     }))
@@ -144,14 +145,15 @@ pub fn merge_func_env_views_by_owner(
         Rc::new({
             let mut __result = Vec::new();
             for owner in merged.owner_order.clone().iter().cloned() {
-                __result.extend(
-                    (*match v1_rt::map_get(&merged.by_owner.clone(), owner.clone()) {
-                        Some(env) => Rc::new(vec![env.clone()]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match v1_rt::map_get(&merged.by_owner.clone(), owner.clone()) {
+                    Some(env) => Rc::new(vec![env.clone()]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -576,15 +578,16 @@ pub fn local_callees_in_expr(
             Rc::new({
                 let mut __result = Vec::new();
                 for child in body.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*local_callees_in_expr(
-                            child.clone(),
-                            local_func_set.clone(),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*local_callees_in_expr(
+                        child.clone(),
+                        local_func_set.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
