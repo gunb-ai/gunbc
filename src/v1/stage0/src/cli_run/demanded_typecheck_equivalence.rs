@@ -108,7 +108,6 @@ fn body() {
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             full.2.clone(),
         );
         let p = infer::typecheck_module_demanded(
@@ -118,7 +117,6 @@ fn body() {
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             part.2.clone(),
             demand.clone(),
             None,
@@ -370,7 +368,6 @@ fn grain_typecheck(
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             equality.clone(),
             demand.clone(),
             None,
@@ -1987,7 +1984,6 @@ fn wire_contract_read_seed_body() {
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             eq.clone(),
             demand.clone(),
             None,

@@ -33125,7 +33125,7 @@ pub fn merge_kernel_variant_locals_low_priority(
 ) -> Rc<HashMap<String, Rc<TypeBinding>>> {
     {
         let kernel_locals = kernel_coproduct_variant_locals(env.clone());
-        Rc::new(v1_rt::map_keys(&kernel_locals)).iter().cloned().fold(locals.clone(), |acc: Rc<HashMap<String, Rc<TypeBinding>>>, variant_name: String| match value_name_binding(acc.clone(), env.clone(), variant_name.clone()) {
+        Rc::new(v1_rt::map_keys(&kernel_locals)).iter().cloned().fold(locals.clone(), |acc: Rc<HashMap<String, Rc<TypeBinding>>>, variant_name: String| match v1_rt::map_get(&acc, variant_name.clone()) {
     Some(_) => acc.clone(),
     std::option::Option::None => if ((crate::v1_compiler_infer_env::global_bare_strict_ambiguity_candidates(env.clone(), variant_name.clone()).len() as i64) > 0) {
             acc.clone()
@@ -37656,6 +37656,24 @@ pub fn census_variant_binding(env: Rc<TypeEnv>, name: String) -> Option<Rc<TypeB
         }
         std::option::Option::None => std::option::Option::None,
     }
+}
+
+pub fn with_arms_the_written_items_would_hide(
+    locals: Rc<HashMap<String, Rc<TypeBinding>>>,
+    env: Rc<TypeEnv>,
+    written: Rc<Vec<Rc<Node>>>,
+) -> Rc<HashMap<String, Rc<TypeBinding>>> {
+    written.iter().cloned().fold(
+        locals.clone(),
+        |acc: Rc<HashMap<String, Rc<TypeBinding>>>, item: Rc<Node>| match value_name_binding(
+            acc.clone(),
+            env.clone(),
+            item.name.clone(),
+        ) {
+            Some(binding) => v1_rt::rc_map_insert(acc.clone(), item.name.clone(), binding.clone()),
+            std::option::Option::None => acc.clone(),
+        },
+    )
 }
 
 pub fn value_name_binding(
@@ -43160,8 +43178,13 @@ pub fn typecheck_module_reusing(
             resolved_module_name.clone(),
             service_census,
         );
-        let data_locals = ctx.resolved_items.clone().iter().cloned().fold(
+        let authored_locals = with_arms_the_written_items_would_hide(
             ctx.locals.clone(),
+            env.clone(),
+            realized_out.newly_indexed.clone(),
+        );
+        let data_locals = ctx.resolved_items.clone().iter().cloned().fold(
+            authored_locals.clone(),
             |acc: Rc<HashMap<String, Rc<TypeBinding>>>, item: Rc<Node>| {
                 if ((((item.body.clone() != std::option::Option::None)
                     && ((item.params.clone().len() as i64) == 0))

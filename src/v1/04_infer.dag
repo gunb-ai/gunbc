@@ -15184,7 +15184,7 @@ fn merge_kernel_variant_locals_low_priority(
 ) -> Map<String, v1.compiler.infer_env.TypeBinding> {
   let kernel_locals = kernel_coproduct_variant_locals(env: env)
   fold(kernel_locals |> map_keys, init: locals, f: (acc, variant_name) =>
-    match value_name_binding(locals: acc, env: env, name: variant_name) {
+    match map_get(acc, variant_name) {
       Present { value: _ } => acc
       Absent =>
         if ((v1.compiler.infer_env.global_bare_strict_ambiguity_candidates(env: env, name: variant_name) |> count) > 0) { acc } else {
@@ -16810,6 +16810,15 @@ fn census_variant_binding(env: v1.compiler.infer_env.TypeEnv, name: String) -> v
       if census_binding_is_variant_alias(binding: binding, name: name, source_indices: env.source_indices) { Present { value: binding } } else { none }
     Absent => none
   }
+}
+
+fn with_arms_the_written_items_would_hide(locals: Map<String, v1.compiler.infer_env.TypeBinding>, env: v1.compiler.infer_env.TypeEnv, written: List<v1.std.core.Node>) -> Map<String, v1.compiler.infer_env.TypeBinding> {
+  fold(written, init: locals, f: (acc, item) =>
+    match value_name_binding(locals: acc, env: env, name: item.name) {
+      Present { value: binding } => map_insert(acc, item.name, binding)
+      Absent => acc
+    }
+  )
 }
 
 fn value_name_binding(locals: Map<String, v1.compiler.infer_env.TypeBinding>, env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.compiler.infer_env.TypeBinding? {
@@ -18906,7 +18915,8 @@ fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent
     service_census: service_census
   )
 
-  let data_locals = fold(ctx.resolved_items, init: ctx.locals, f: (acc, item) =>
+  let authored_locals = with_arms_the_written_items_would_hide(locals: ctx.locals, env: env, written: realized_out.newly_indexed)
+  let data_locals = fold(ctx.resolved_items, init: authored_locals, f: (acc, item) =>
     if item.body != none && item.params |> count == 0 && item.inferred == none && item.type_annotation != none {
       map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: item.type_annotation.value, provenance: std.induction.SubValueUnknown, alias_rhs: none })
     } else {
