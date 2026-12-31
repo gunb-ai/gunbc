@@ -3308,46 +3308,33 @@ fn ui_disclosure_world() -> gunbc.machine_intake.mtcollins1_boot_dry_realization
   gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: w, fs: gunbc.filesystem_model.fs_with_file(fs: w.fs, path: ui_disclosure_jar_path, content: ui_disclosure_jar_content))
 }
 
-test fn a_ui_asset_observation_with_a_refused_release_hides_the_admitted_reference_from_the_reason() -> Bool {
-  match run_ui_claim_over(realization: fan_release_stolen(realization: ui_disclosure_bound(realization: fan_claim_production_realization(world: ui_disclosure_world())))) {
-    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
-      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
-        && match value {
-          std.process.ExitFailure { code: _, reason: reason } =>
-            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
-              && ui_receipt_has_line(w: after, pattern: "raw=app.js resolved=/app.js")
-              && ui_receipt_has_line(w: after, pattern: "raw=app.js?v=1 resolved=query_or_fragment")
-              && ui_receipt_has_line(w: after, pattern: "step outcome was: failure:")
-              && ui_receipt_has_line(w: after, pattern: "at the assets")
-              && !string_contains(s: reason, pattern: "app.js")
-              && !string_contains(s: reason, pattern: "v=1")
-              && !string_contains(s: reason, pattern: "disposition=")
-              && !string_contains(s: reason, pattern: "raw=")
-              && !string_contains(s: reason, pattern: "resolved=")
-          _ => false
-        }
+fn ui_disclosure_release_hides_references(value: std.process.ProcessExit, after: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> Bool {
+  match value {
+    std.process.ExitFailure { code: _, reason: reason } =>
+      starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
+        && ui_receipt_has_line(w: after, pattern: "raw=app.js resolved=/app.js")
+        && ui_receipt_has_line(w: after, pattern: "raw=app.js?v=1 resolved=query_or_fragment")
+        && ui_receipt_has_line(w: after, pattern: "disposition=admitted")
+        && ui_receipt_has_line(w: after, pattern: "disposition=query_or_fragment")
+        && ui_receipt_has_line(w: after, pattern: "step outcome was: failure:")
+        && ui_receipt_has_line(w: after, pattern: "at the assets")
+        && !string_contains(s: reason, pattern: "app.js")
+        && !string_contains(s: reason, pattern: "v=1")
+        && !string_contains(s: reason, pattern: "disposition=")
+        && !string_contains(s: reason, pattern: "raw=")
+        && !string_contains(s: reason, pattern: "resolved=")
+        && !string_contains(s: reason, pattern: "asset_ref")
+        && !string_contains(s: reason, pattern: "sha256")
+        && !string_contains(s: reason, pattern: "jar")
     _ => false
   }
 }
 
-test fn a_ui_asset_observation_with_a_refused_release_hides_the_refused_reference_from_the_reason() -> Bool {
+test fn a_ui_asset_observation_with_a_refused_release_hides_the_references_from_the_reason() -> Bool {
   match run_ui_claim_over(realization: fan_release_stolen(realization: ui_disclosure_bound(realization: fan_claim_production_realization(world: ui_disclosure_world())))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
-        && match value {
-          std.process.ExitFailure { code: _, reason: reason } =>
-            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
-              && ui_receipt_has_line(w: after, pattern: "raw=app.js resolved=/app.js")
-              && ui_receipt_has_line(w: after, pattern: "raw=app.js?v=1 resolved=query_or_fragment")
-              && ui_receipt_has_line(w: after, pattern: "step outcome was: failure:")
-              && ui_receipt_has_line(w: after, pattern: "at the assets")
-              && !string_contains(s: reason, pattern: "v=1")
-              && !string_contains(s: reason, pattern: "app.js")
-              && !string_contains(s: reason, pattern: "disposition=")
-              && !string_contains(s: reason, pattern: "raw=")
-              && !string_contains(s: reason, pattern: "resolved=")
-          _ => false
-        }
+        && ui_disclosure_release_hides_references(value: value, after: after)
     _ => false
   }
 }
