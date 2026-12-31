@@ -968,8 +968,8 @@ fn failure_outcome(
   restore: std.optional.Optional<String>, after: gunbc.convergence_failure_disposition.RestartStanding,
 ) -> gunbc.live_deploy.instance_release_move.MoveFailureRestore {
   gunbc.live_deploy.instance_release_move.instance_move_failure_restore(
-    found: gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: restart, prior: prior }, activated: false,
-    restore: fn(activated) { if activated { std.optional.Present { value: "activation was not supplied" } } else { restore } },
+    found: gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: restart, prior: prior },
+    restore: fn() { restore },
     after: fn() { after },
   )
 }
@@ -995,5 +995,44 @@ test fn a_failed_move_restores_only_what_its_derived_disposition_names_and_belie
     && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Absent, after: admitted)) == "restored"
     && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Present { value: "the ref moved" }, after: admitted)) == "refused: the ref moved"
     && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: unread, restore: would_fail, after: admitted)) == "left"
-    && std.algebra.string_contains(s: outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Absent, after: restart_refuses)), pattern: "the restore reported success, but the readback disagrees")
+    && std.algebra.string_contains(s: outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Absent, after: restart_refuses)), pattern: "the restore reported success, but the readback of the exact predecessor disagrees")
+}
+
+fn confirm_recovery(restart: gunbc.convergence_failure_disposition.RestartStanding, prior: gunbc.convergence_failure_disposition.PriorStanding) -> String {
+  let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let root = lab.instance.instance_root as String
+  let subject = gunbc.live_deploy.instance_release_move.InstanceMove {
+    row: lab,
+    current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha, digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as std.types.NonEmptyStr),
+    target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.types.CommitSha, digest: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" as std.types.NonEmptyStr),
+    bootstrap: false, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
+  }
+  gunbc.live_deploy.instance_release_move.instance_move_confirm_recovery_of(subject: subject, facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: restart, prior: prior })
+}
+
+test fn a_refused_confirm_names_one_recovery_for_what_it_observed() -> Bool {
+  let admitted = gunbc.convergence_failure_disposition.RestartStartsAdmitted
+  let to_rollback = confirm_recovery(restart: admitted, prior: gunbc.convergence_failure_disposition.PriorExactIntact)
+  let forward = confirm_recovery(restart: admitted, prior: gunbc.convergence_failure_disposition.PriorAbsent { cause: "no record" })
+  let damaged = confirm_recovery(restart: restart_refuses, prior: gunbc.convergence_failure_disposition.PriorDamaged { cause: "missing" })
+  let unread = confirm_recovery(restart: gunbc.convergence_failure_disposition.RestartUnobservable { cause: "unread" }, prior: gunbc.convergence_failure_disposition.PriorExactIntact)
+  std.algebra.string_contains(s: to_rollback, pattern: "run rollback with revision aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    && !std.algebra.string_contains(s: to_rollback, pattern: "move again")
+    && std.algebra.string_contains(s: forward, pattern: "no predecessor qualifies for rollback; run move again")
+    && !std.algebra.string_contains(s: forward, pattern: "run rollback")
+    && std.algebra.string_contains(s: damaged, pattern: "run move again") && !std.algebra.string_contains(s: damaged, pattern: "run rollback")
+    && std.algebra.string_contains(s: unread, pattern: "no recovery is named") && !std.algebra.string_contains(s: unread, pattern: "run rollback") && !std.algebra.string_contains(s: unread, pattern: "move again")
+}
+
+test fn the_launch_standing_keeps_a_refusal_ahead_of_an_unread_fact_and_an_unread_fact_ahead_of_agreement() -> Bool {
+  let admitted = gunbc.convergence_failure_disposition.RestartStartsAdmitted
+  let unread = gunbc.convergence_failure_disposition.RestartUnobservable { cause: "unread" }
+  gunbc.live_deploy.instance_release_move.instance_move_standing_of(readings: [admitted, unread, restart_refuses]) == restart_refuses
+    && gunbc.live_deploy.instance_release_move.instance_move_standing_of(readings: [admitted, unread]) == unread
+    && gunbc.live_deploy.instance_release_move.instance_move_standing_of(readings: [admitted, admitted]) == admitted
+    && gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "svc 744") == admitted
+    && gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 755") == admitted
+    && gunbc.live_deploy.instance_release_move.instance_move_is_refused(reading: gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "svc 644"))
+    && gunbc.live_deploy.instance_release_move.instance_move_is_refused(reading: gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 750"))
+    && gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "") != admitted
 }
