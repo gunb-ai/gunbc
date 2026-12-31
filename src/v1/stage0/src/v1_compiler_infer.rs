@@ -41367,7 +41367,40 @@ pub fn nullary_row_in_scope(env: Rc<TypeEnv>) -> bool {
         != std::option::Option::None)
 }
 
-pub fn nullary_callee_spelling(n: Rc<Node>, scope: Rc<InferScope>) -> Option<String> {
+pub fn nullary_receiver_as_written(
+    n: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<FieldAccessSpine>> {
+    match (*n.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprMethodCall {
+            method_semantics: _,
+            ..
+        } => crate::v1_std_core::field_access_spine(
+            crate::v1_std_core::method_receiver(n.clone()),
+            scope.type_env.source_indices.clone(),
+        ),
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn nullary_receiver_in_scope(
+    n: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<FieldAccessSpine>> {
+    match (*n.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprMethodCall {
+            method_semantics: _,
+            ..
+        } => unshadowed_field_spine(crate::v1_std_core::method_receiver(n.clone()), scope),
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn nullary_callee_spelling(
+    n: Rc<Node>,
+    scope: Rc<InferScope>,
+    receiver: Option<Rc<FieldAccessSpine>>,
+) -> Option<String> {
     {
         let si = scope.type_env.source_indices.clone();
         match (*n.expr_data.clone()).clone() {
@@ -41379,8 +41412,7 @@ pub fn nullary_callee_spelling(n: Rc<Node>, scope: Rc<InferScope>) -> Option<Str
                 ..
             } => {
                 let method_name = crate::v1_std_core::expr_method_name_at(n.clone(), si.clone());
-                let recv = crate::v1_std_core::method_receiver(n.clone());
-                match crate::v1_std_core::field_access_spine(recv, si.clone()) {
+                match receiver.clone() {
                     std::option::Option::None => std::option::Option::None,
                     Some(spine) => {
                         match qualified_spine_method(spine.clone(), method_name, scope.clone()) {
@@ -41406,8 +41438,9 @@ pub fn nullary_callee_spelling(n: Rc<Node>, scope: Rc<InferScope>) -> Option<Str
 pub fn nullary_callee_identity(
     scope: Rc<InferScope>,
     n: Rc<Node>,
+    receiver: Option<Rc<FieldAccessSpine>>,
 ) -> Option<Rc<DeclaredCallableIdentity>> {
-    match nullary_callee_spelling(n, scope.clone()) {
+    match nullary_callee_spelling(n, scope.clone(), receiver) {
     std::option::Option::None => std::option::Option::None,
     Some(spelling) => match v1_rt::map_get(&scope.body_locals.clone(), spelling.clone()) {
     Some(_) => std::option::Option::None,
@@ -41420,8 +41453,12 @@ pub fn nullary_callee_identity(
 }
 }
 
-pub fn nullary_call_admits(scope: Rc<InferScope>, n: Rc<Node>) -> bool {
-    match nullary_callee_identity(scope, n) {
+pub fn nullary_call_admits(
+    scope: Rc<InferScope>,
+    n: Rc<Node>,
+    receiver: Option<Rc<FieldAccessSpine>>,
+) -> bool {
+    match nullary_callee_identity(scope, n, receiver) {
         std::option::Option::None => false,
         Some(d) => {
             ((d.owner_module_path.clone() == nullary_callee_module())
@@ -41440,7 +41477,11 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
             )
         } else {
             {
-                let here = if nullary_call_admits(scope.clone(), n.clone()) {
+                let here = if nullary_call_admits(
+                    scope.clone(),
+                    n.clone(),
+                    nullary_receiver_as_written(n.clone(), scope.clone()),
+                ) {
                     Rc::new(vec![n.clone()])
                 } else {
                     Rc::new(vec![])
@@ -42187,7 +42228,11 @@ pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node>
         if !nullary_row_in_scope(scope.type_env.clone()) {
             texpr.clone()
         } else {
-            if !nullary_call_admits(scope.clone(), texpr.clone()) {
+            if !nullary_call_admits(
+                scope.clone(),
+                texpr.clone(),
+                nullary_receiver_in_scope(texpr.clone(), scope.clone()),
+            ) {
                 texpr.clone()
             } else {
                 match (*nullary_site_reading(

@@ -85,14 +85,40 @@ test fn an_ancestors_type_named_like_a_kernel_arm_keeps_its_own_arm() -> gunbc.i
   ])
 }
 
+fn inhabitants_call(module_path: String, parameter: String, type_name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: join(["module ", module_path, "\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\ntype Beta = BetaOne | BetaTwo\nfn beta_discriminant(s: Beta) -> String { discriminant(v: s) }\nfn read(", parameter, ") -> Int {\n let value = v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^", type_name, ", discriminant_of: beta_discriminant)\n 1\n}\n"], "")))
+}
+
 test fn an_ancestors_arm_named_like_a_root_does_not_hide_a_malformed_inhabitants_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module test.fixture.arm_named_like_a_root.probe\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\ntype Beta = BetaOne | BetaTwo\nfn beta_discriminant(s: Beta) -> String { discriminant(v: s) }\nfn read() -> Int {\n let value = v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^Gamma, discriminant_of: beta_discriminant)\n 1\n}\n")),
+    inhabitants_call(module_path: "test.fixture.arm_named_like_a_root.probe", parameter: "", type_name: "Gamma"),
     "src/test_fixture_arm_named_like_a_root_probe.rs",
     [
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'std' on type 'Marker'"),
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "coproduct_nullary_inhabitants"),
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "coproduct_nullary_inhabitants: requested type ^Gamma does not match the typed discriminator's type Beta")
+    ]
+  )
+}
+
+test fn an_ancestors_arm_named_like_a_root_shadows_a_well_formed_inhabitants_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    inhabitants_call(module_path: "test.fixture.arm_named_like_a_root.probe", parameter: "", type_name: "Beta"),
+    "src/test_fixture_arm_named_like_a_root_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'std' on type 'Marker'"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "coproduct_nullary_inhabitants")
+    ]
+  )
+}
+
+test fn a_parameter_named_like_a_root_shadows_a_well_formed_inhabitants_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    inhabitants_call(module_path: "fx.inhabitants_call_beside_a_parameter", parameter: "v2: Beta", type_name: "Beta"),
+    "src/fx_inhabitants_call_beside_a_parameter.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'std' on type 'Beta'"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "coproduct_nullary_inhabitants")
     ]
   )
 }

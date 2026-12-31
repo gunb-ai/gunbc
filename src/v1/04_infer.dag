@@ -18209,14 +18209,27 @@ fn nullary_row_in_scope(env: v1.compiler.infer_env.TypeEnv) -> Bool {
   v1.compiler.infer_env.lookup_binding_by_name(env: env, name: nullary_callee_name()) != none
 }
 
-fn nullary_callee_spelling(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> String? {
+fn nullary_receiver_as_written(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
+  match n.expr_data {
+    v1.std.core.ExprMethodCall { method_semantics: _ } => v1.std.core.field_access_spine(texpr: v1.std.core.method_receiver(texpr: n), source_indices: scope.type_env.source_indices)
+    _ => none
+  }
+}
+
+fn nullary_receiver_in_scope(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
+  match n.expr_data {
+    v1.std.core.ExprMethodCall { method_semantics: _ } => unshadowed_field_spine(texpr: v1.std.core.method_receiver(texpr: n), scope: scope)
+    _ => none
+  }
+}
+
+fn nullary_callee_spelling(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, receiver: v1.std.core.FieldAccessSpine?) -> String? {
   let si = scope.type_env.source_indices
   match n.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => Present { value: v1.std.core.expr_call_func_at(texpr: n, source_indices: si) }
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
       let method_name = v1.std.core.expr_method_name_at(texpr: n, source_indices: si)
-      let recv = v1.std.core.method_receiver(texpr: n)
-      match v1.std.core.field_access_spine(texpr: recv, source_indices: si) {
+      match receiver {
         Absent => none
         Present { value: spine } =>
           match qualified_spine_method(spine: spine, method_name: method_name, scope: scope) {
@@ -18232,8 +18245,8 @@ fn nullary_callee_spelling(n: v1.std.core.Node, scope: v1.compiler.infer_queries
   }
 }
 
-fn nullary_callee_identity(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node) -> v1.std.core.DeclaredCallableIdentity? {
-  match nullary_callee_spelling(n: n, scope: scope) {
+fn nullary_callee_identity(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node, receiver: v1.std.core.FieldAccessSpine?) -> v1.std.core.DeclaredCallableIdentity? {
+  match nullary_callee_spelling(n: n, scope: scope, receiver: receiver) {
     Absent => none
     Present { value: spelling } =>
       match map_get(scope.body_locals, spelling) {
@@ -18248,8 +18261,8 @@ fn nullary_callee_identity(scope: v1.compiler.infer_queries.InferScope, n: v1.st
   }
 }
 
-fn nullary_call_admits(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node) -> Bool {
-  match nullary_callee_identity(scope: scope, n: n) {
+fn nullary_call_admits(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node, receiver: v1.std.core.FieldAccessSpine?) -> Bool {
+  match nullary_callee_identity(scope: scope, n: n, receiver: receiver) {
     Absent => false
     Present { value: d } => d.owner_module_path == nullary_callee_module() && d.decl_name == nullary_callee_name()
   }
@@ -18259,7 +18272,7 @@ fn nullary_call_sites(n: v1.std.core.Node, scope: v1.compiler.infer_queries.Infe
   if n.expr_data == v1.std.core.ExprBlock {
     nullary_block_sites(children: n.children, scope: scope, si: scope.type_env.source_indices)
   } else {
-    let here = if nullary_call_admits(scope: scope, n: n) { [n] } else { [] }
+    let here = if nullary_call_admits(scope: scope, n: n, receiver: nullary_receiver_as_written(n: n, scope: scope)) { [n] } else { [] }
     let descent = match n.expr_data {
       v1.std.core.ExprLet => shadow_scope(scope: scope, name: v1.std.core.let_binding_name_at(texpr: n, source_indices: scope.type_env.source_indices))
       _ => if (n.params |> count) > 0 { shadow_scope_all(scope: scope, names: n.params |> map(p => p.name)) } else { scope }
@@ -18600,7 +18613,7 @@ fn nullary_redirect_call(texpr: v1.std.core.Node, scope: v1.compiler.infer_queri
     if !nullary_row_in_scope(env: scope.type_env) {
       texpr
     } else {
-      if !nullary_call_admits(scope: scope, n: texpr) {
+      if !nullary_call_admits(scope: scope, n: texpr, receiver: nullary_receiver_in_scope(n: texpr, scope: scope)) {
         texpr
       } else {
         match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
