@@ -320,13 +320,8 @@ fn compile_stage0_admitted(
 /// entry this read resolves is under `dag`, and nothing in its closure is under `src/v1`, so no
 /// binding is lost by leaving `src/v1` out.
 ///
-/// WHY THE PAIR IS READ AND NOT WRITTEN. `super::witness_layer_roots` projects the list out of
-/// `dag/gunbc/ci/ci_layer_roots.dag` at runtime, and its own note in `cli_run/witness_gates.rs`
-/// rules out the alternative: spelling `["dag", "src/v2"]` here "forks a live authority that is READ
-/// FROM `.dag` at runtime into a hand-written constant that cannot track it" -- a second place that
-/// independently decides it is a fork (gunbc.design_argument::single_authority). The reader is the
-/// one the claim executor already uses, so the two cannot disagree, and it is fail-closed: an
-/// authority it cannot read is a loud failure, not a fallback.
+/// Read the same layer roots as the claim runner. Failure to read the
+/// candidate's declaration is fatal on both routes.
 fn declared_partition_corpus_roots(workspace: &Path) -> Vec<String> {
     super::witness_layer_roots()
         .iter()
@@ -1262,6 +1257,8 @@ mod tests {
 
     #[test]
     fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
+        use super::super::module_index_path_key;
+
         let root =
             workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
         let seed = root.join("src/v1/fixture.dag");
@@ -1306,10 +1303,10 @@ data result: Int = answer
         assert_eq!(
             sources.unwrap(),
             [
-                (super::super::repo_rel(&host), host_text.to_owned()),
-                (super::super::repo_rel(&leaf), leaf_text.to_owned()),
-                (super::super::repo_rel(&provider), provider_text.to_owned()),
-                (super::super::repo_rel(&seed), seed_text.to_owned()),
+                (module_index_path_key(&host), host_text.to_owned()),
+                (module_index_path_key(&leaf), leaf_text.to_owned()),
+                (module_index_path_key(&provider), provider_text.to_owned()),
+                (module_index_path_key(&seed), seed_text.to_owned()),
             ]
         );
         assert_eq!(builds, 0, "the reference emitter built a whole-pool index");

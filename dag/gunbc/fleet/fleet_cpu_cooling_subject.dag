@@ -5,11 +5,13 @@ type CoolerLawSource
   | FromRatedPowerOnly { cooler: extdeps.cooling.types.CpuCoolerCatalogRow, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int }
   | CoolerResistanceEstimated { cooler_model: std.types.NonEmptyStr, fan: extdeps.fans.types.FanCatalogRow, fan_count: Int, estimate: CoolerResistanceEstimate, read_obligation: std.types.NonEmptyStr }
 
+type CoolerFanDuring = FanTurned { speed: std.measure.RevolutionsPerMinute } | FanHeldAt { duty: std.measure.Percent }
+
 type CoolerTemperatureWindow {
   host: product.host_identity.HostIdentity
   mean_package_power: std.measure.Milliwatt
   mean_chip_tenths_celsius: std.nat.Nat
-  fan_speed: std.measure.RevolutionsPerMinute
+  fan: CoolerFanDuring
   observed_on: std.types.NonEmptyStr
 }
 
@@ -35,22 +37,44 @@ fn window_resistance(w: CoolerTemperatureWindow, inlet: std.measure.Celsius) -> 
   }
 }
 
-fn estimated_resistance(e: CoolerResistanceEstimate) -> std.measure.MillikelvinPerWatt? {
-  let read = flat_map(e.windows, w => match window_resistance(w: w, inlet: e.assumed_inlet) {
-    std.optional.Absent => [] as std.types.List<std.measure.MillikelvinPerWatt>
-    std.optional.Present { value: r } => [r]
+fn at_most_work(windows: std.types.List<CoolerTemperatureWindow>) -> CoolerTemperatureWindow? {
+  fold(windows, init: std.optional.Absent, f: (most, w) => match most {
+    std.optional.Absent => std.optional.Present { value: w }
+    std.optional.Present { value: m } => if std.measure.milliwatt_count(w: w.mean_package_power) > std.measure.milliwatt_count(w: m.mean_package_power) { std.optional.Present { value: w } } else { most }
   })
-  if count(read) != count(e.windows) {
-    std.optional.Absent
-  } else {
-    fold(
-      read,
-      init: std.optional.Absent,
-      f: (acc, r) => match acc {
-        std.optional.Absent => std.optional.Present { value: r }
-        std.optional.Present { value: held } => if std.measure.millikelvin_per_watt_count(r: r) > std.measure.millikelvin_per_watt_count(r: held) { std.optional.Present { value: r } } else { acc }
-      },
-    )
+}
+
+fn estimated_resistance(e: CoolerResistanceEstimate) -> std.measure.MillikelvinPerWatt? {
+  match at_most_work(windows: e.windows) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: w } => window_resistance(w: w, inlet: e.assumed_inlet)
+  }
+}
+
+fn fan_said(fan: CoolerFanDuring) -> String {
+  match fan {
+    FanTurned { speed: r } => join(["turning at ", std.nat.nat_to_decimal_string(value: std.measure.rpm_count(r: r)), " rpm"], "")
+    FanHeldAt { duty: d } => join(["held at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %"], "")
+  }
+}
+
+fn windows_on(windows: std.types.List<CoolerTemperatureWindow>, host: product.host_identity.HostIdentity) -> std.types.List<CoolerTemperatureWindow> {
+  filter(windows, w => product.host_identity.host_identity_eq(a: w.host, b: host))
+}
+
+fn estimate_holds_while(e: CoolerResistanceEstimate, host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match at_most_work(windows: e.windows) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: used } => {
+      let last_here = at_most_work(windows: windows_on(windows: e.windows, host: host))
+      std.optional.Present { value: join([
+        "what the cooler of its processor sheds is an estimate from ", used.host as String, " with the cooler's fan ", fan_said(fan: used.fan),
+        match last_here {
+          std.optional.Absent => "; its own cooler was not read"
+          std.optional.Present { value: here } => if product.host_identity.host_identity_eq(a: used.host, b: host) { "" } else { concat("; its own was read with the fan ", fan_said(fan: here.fan)) }
+        },
+      ], "") as std.types.NonEmptyStr }
+    }
   }
 }
 
@@ -87,13 +111,16 @@ data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: extdeps.cooli
 
 data noctua_windows_2026_12_27: std.types.NonEmptyStr = "120 samples over 22 minutes to 2026-12-27 01:59Z, 2000 MHz ceiling, normal work, no test load; artifacts/host-observations/circuit-power-2026-12-27/noctua-srv1.csv and noctua-srv2.csv" as std.types.NonEmptyStr
 
+data srv1_load_test_2026_12_09: std.types.NonEmptyStr = "the last ten minutes with all 128 threads busy, 39 samples from 2026-12-09 05:06:10Z, 2000 MHz ceiling; core and SoC supplies and TEMP_SOC in artifacts/bmc/altrad8ud-thermal-load-srv1-2026-12-09/samples" as std.types.NonEmptyStr
+
 data nh_d9_amp_4926_resistance_estimate: CoolerResistanceEstimate = CoolerResistanceEstimate {
   assumed_inlet: std.measure.celsius(count: 20),
   windows: [
-    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: 38300), mean_chip_tenths_celsius: 434, fan_speed: std.measure.rpm(2400), observed_on: noctua_windows_2026_12_27 },
-    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, mean_package_power: std.measure.milliwatt(count: 35200), mean_chip_tenths_celsius: 375, fan_speed: std.measure.rpm(800), observed_on: noctua_windows_2026_12_27 },
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: 38300), mean_chip_tenths_celsius: 434, fan: FanTurned { speed: std.measure.rpm(2400) }, observed_on: noctua_windows_2026_12_27 },
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, mean_package_power: std.measure.milliwatt(count: 35200), mean_chip_tenths_celsius: 375, fan: FanTurned { speed: std.measure.rpm(800) }, observed_on: noctua_windows_2026_12_27 },
+    CoolerTemperatureWindow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, mean_package_power: std.measure.milliwatt(count: 77179), mean_chip_tenths_celsius: 502, fan: FanHeldAt { duty: std.measure.percent(count: 100) }, observed_on: srv1_load_test_2026_12_09 },
   ],
-  basis: "an estimate, not a rating: the whole chip-over-inlet rise divided by package power, with an inlet assumed cool because none is read (a warmer inlet would make the cooler better than this), the worse of the two hosts used for both. The slope inside each window is not used: the load moved too little to give one" as std.types.NonEmptyStr,
+  basis: "an estimate, not a rating: the whole chip-over-inlet rise divided by package power, with an inlet assumed cool because none is read (a warmer inlet would make the cooler better than this), from the window with the most package power, with the fan held at full speed, used for both hosts: a part of the rise does not depend on the watts, so few watts make the cooler look worse than it is. The slope inside each window is not used: the load moved too little to give one" as std.types.NonEmptyStr,
 }
 
 data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerResistanceEstimated {
@@ -134,7 +161,7 @@ data fleet_cpu_cooling_subjects: std.types.List<HostCpuCoolingSubject> = [
   HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: CoolerInstalled { source: a50_law_source }, bound_on: "dan: Dynatron A50 (operator 2026-12-27, gunbc.design_ruling john_and_dan_coolers_are_a50_2026_12_27; its fan read 2300 rpm at 20 % duty, published 2400); EPYC 7702P (operator 2026-10-17 attestation, gunbc.machine_intake.supermicro_h11ssl_first_contact); cooler operator 2026-12-06" as std.types.NonEmptyStr },
   HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: ken_a38_by_fan_speed, bound_on: "ken: EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit_observation); cooler operator 2026-12-06" as std.types.NonEmptyStr },
   HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, processor: ProcessorKnown { cpu: extdeps.cpu.amd.epyc_7702p_catalog }, cooler: CoolerInstalled { source: a50_law_source }, bound_on: "john: Dynatron A50 (operator 2026-12-27, gunbc.design_ruling john_and_dan_coolers_are_a50_2026_12_27; its fan read 2400 rpm at 20 % duty, as published); EPYC 7702P (gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt); cooler operator 2026-12-06" as std.types.NonEmptyStr },
-  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, processor: ProcessorUnread { read_obligation: "lionel carries two Opteron 6376, which have no catalogue row: read base clock, design power and caches from an AMD document and add the row to extdeps.cpu.amd" as std.types.NonEmptyStr }, cooler: CoolerOneOf { candidates: [], unresolved_because: "two Dynatron A13, one per socket. Dynatron's page dynatroncorp.com/product/a13/, read 2026-12-27, prints MAXIMUM POWER 140W; the cooler has no catalogue row here yet, so no heat is credited to it" as std.types.NonEmptyStr, evidence: [] }, bound_on: "lionel: operator, 2026-12-27 (2x Opteron 6376, 2x Dynatron A13)" as std.types.NonEmptyStr },
+  HostCpuCoolingSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, processor: ProcessorKnown { cpu: extdeps.cpu.amd.opteron_6376_catalog }, cooler: CoolerOneOf { candidates: [], unresolved_because: "two Dynatron A13, one per socket. Dynatron's page dynatroncorp.com/product/a13/, read 2026-12-27, prints MAXIMUM POWER 140W; the cooler has no catalogue row here yet, so no heat is credited to it" as std.types.NonEmptyStr, evidence: [] }, bound_on: "lionel: operator, 2026-12-27 (2x Opteron 6376, 2x Dynatron A13); dmidecode -t processor and lscpu in a read-only probe 2026-12-27T01:0xZ (two sockets, each AMD Opteron(tm) Processor 6376, Core Count 16, Thread Count 16, Max Speed 2300 MHz, Upgrade: Socket G34)" as std.types.NonEmptyStr },
 ]
 
 fn candidate_sources(cooler: HostCoolerCandidates) -> std.types.List<CoolerLawSource> {

@@ -1,0 +1,352 @@
+module test.claim.equipment_site_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn without(label: String) -> std.types.List<product.equipment_site.SiteLayer> {
+  filter(product.equipment_site.site_layers, l => (l.step.label as String) != label)
+}
+
+fn refusals(layers: std.types.List<product.equipment_site.SiteLayer>) -> std.types.List<String> {
+  map(product.equipment_site.unmet_site_needs(layers: layers), u => gunbc.equipment_site_cost.unmet_site_need_text(unmet: u))
+}
+
+fn size(bays: std.nat.Nat, watts: std.nat.Nat) -> product.equipment_site.SiteSize {
+  product.equipment_site.SiteSize { bays: bays, peak: std.measure.watt(count: watts) }
+}
+
+fn low_cost(growth: product.equipment_site.SiteGrowth) -> std.nat.Nat {
+  std.measure.usd_whole_dollars_count(m: product.equipment_site.growth_cost(layers: [flat_layer], growth: growth).low)
+}
+
+data flat_layer: product.equipment_site.SiteLayer = product.equipment_site.site_layer(
+  label: "flat", purpose: "fixture", trade: product.equipment_site.OwnerInstalls, needs: [], provides: [], withdraws: [],
+  guards: [], upkeep: product.equipment_site.untended(because: "fixture"),
+  costs: [
+    product.equipment_site.cost_from(scaling: product.equipment_site.OncePerSite, low: 1000, spread: 0),
+    product.equipment_site.cost_from(scaling: product.equipment_site.EachBay, low: 100, spread: 0),
+    product.equipment_site.cost_from(scaling: product.equipment_site.EachKilowatt, low: 1, spread: 0),
+  ],
+)
+
+test fn the_built_site_holds_servers() -> Bool {
+  match product.equipment_site.site_stack_standing(layers: product.equipment_site.site_layers) {
+    product.equipment_site.StackHoldsServers => true
+    product.equipment_site.StackLayerUnsupported { unmet: _ } => false
+    product.equipment_site.StackHoldsNoServers => false
+  }
+}
+
+fn design_of(bays: std.nat.Nat, watts: std.nat.Nat) -> product.equipment_site_design.SiteDesign {
+  gunbc.equipment_site_cost.site_design(size: size(bays: bays, watts: watts), average: std.measure.watt(count: 10000))
+}
+
+data built: product.equipment_site_design.SiteDesign = design_of(bays: 3, watts: 15709)
+
+type Change { sill: std.nat.Nat, cool_room: std.nat.Nat, width: std.nat.Nat, filter_face: std.nat.Nat, dust: std.nat.Nat, uplift: std.nat.Nat, fan_efficiency: std.nat.Nat, rise: Int, hottest: Int }
+
+data unchanged: Change = Change { sill: 600000, cool_room: 1300000, width: 1200000, filter_face: 2400000, dust: 50, uplift: 1200, fan_efficiency: 50, rise: 15, hottest: 35 }
+
+fn changed(c: Change) -> product.equipment_site_design.SiteDesign {
+  product.equipment_site_design.SiteDesign {
+    layers: built.layers, hazards: built.hazards, size: built.size, average: built.average, swap: built.swap, feeder: built.feeder, slot: built.slot, visit_months: built.visit_months,
+    shape: product.equipment_site_design.BayShape { width: std.measure.micrometer(count: c.width), cool_room: std.measure.micrometer(count: c.cool_room), warm_room: built.shape.warm_room, slot_sill: std.measure.micrometer(count: c.sill) },
+    air: product.equipment_site.AirPath { hottest_outdoor: std.measure.celsius(count: c.hottest), recirculation: built.air.recirculation, server_rise: std.measure.celsius_delta(count: c.rise), inlet_limit: built.air.inlet_limit },
+    drive: product.equipment_site_design.AirDrive { resistance: built.drive.resistance, fan_efficiency: std.measure.percent(count: c.fan_efficiency) },
+    filter: product.site_envelope.FilterBank { face: std.measure.square_millimeter(count: c.filter_face), holds_per_square_metre: built.filter.holds_per_square_metre },
+    dust: std.measure.Measure { count: c.dust },
+    ground: product.equipment_site.BayGround {
+      structure: built.ground.structure, slab: built.ground.slab, contents: built.ground.contents, footprint: built.ground.footprint,
+      roof: built.ground.roof, snow: built.ground.snow, uplift: std.measure.pascal(count: c.uplift), soil_carries: built.ground.soil_carries,
+    },
+  }
+}
+
+fn labels(design: product.equipment_site_design.SiteDesign, verdict: product.equipment_site_design.RequirementVerdict) -> String {
+  gunbc.equipment_site_cost.names_text(names: product.equipment_site_design.requirements_that(
+    assessment: product.equipment_site_design.assess_site(design: design, requirements: product.equipment_site_design.site_requirements), verdict: verdict))
+}
+
+fn failures(design: product.equipment_site_design.SiteDesign) -> String { labels(design: design, verdict: product.equipment_site_design.RequirementFails) }
+
+test fn the_built_site_fails_nothing_and_names_what_is_partial_or_unknown() -> Bool {
+  failures(design: built) == ""
+    && labels(design: built, verdict: product.equipment_site_design.RequirementHoldsInPart) == "keep the servers cool enough to run"
+    && labels(design: built, verdict: product.equipment_site_design.RequirementOpen) == "deliver that air through real filters and servers, be quiet at the property line"
+}
+
+fn read(change: Change, test_by: product.equipment_site_design.RequirementTest) -> String {
+  gunbc.equipment_site_cost.requirement_text(standing: product.equipment_site_design.requirement_standing(design: changed(c: change), requirement: product.equipment_site_design.SiteRequirement { label: "fixture", test_by: test_by }))
+}
+
+fn with_sill(n: std.nat.Nat) -> Change { Change { sill: n, cool_room: 1300000, width: 1200000, filter_face: 2400000, dust: 50, uplift: 1200, fan_efficiency: 50, rise: 15, hottest: 35 } }
+fn with_room(n: std.nat.Nat) -> Change { Change { sill: 600000, cool_room: n, width: 1200000, filter_face: 2400000, dust: 50, uplift: 1200, fan_efficiency: 50, rise: 15, hottest: 35 } }
+fn with_width(n: std.nat.Nat) -> Change { Change { sill: 600000, cool_room: 1300000, width: n, filter_face: 2400000, dust: 50, uplift: 1200, fan_efficiency: 50, rise: 15, hottest: 35 } }
+fn with_dust(n: std.nat.Nat) -> Change { Change { sill: 600000, cool_room: 1300000, width: 1200000, filter_face: 2400000, dust: n, uplift: 1200, fan_efficiency: 50, rise: 15, hottest: 35 } }
+fn with_air(fan: std.nat.Nat, rise: Int, hottest: Int) -> Change { Change { sill: 600000, cool_room: 1300000, width: 1200000, filter_face: 2400000, dust: 50, uplift: 1200, fan_efficiency: fan, rise: rise, hottest: hottest } }
+
+test fn a_swap_needs_reach_a_cart_a_person_and_a_slot() -> Bool {
+  let swap = product.equipment_site_design.SwapHasRoom
+  !starts_with(s: read(change: with_room(n: 1200000), test_by: swap), prefix: "REFUSED")
+    && all([with_sill(n: 900000), with_room(n: 1199000), with_room(n: 0), with_width(n: 89000)], c => starts_with(s: read(change: c, test_by: swap), prefix: "REFUSED"))
+}
+
+test fn cooling_is_partial_on_a_hot_day_and_refused_without_moving_air() -> Bool {
+  let cool = product.equipment_site_design.InletStaysCool
+  starts_with(s: read(change: with_air(fan: 50, rise: 15, hottest: 34), test_by: cool), prefix: "only below 33 C")
+    && read(change: with_air(fan: 50, rise: 15, hottest: 33), test_by: cool) == "at most 35 C at the servers"
+    && starts_with(s: read(change: with_air(fan: 0, rise: 15, hottest: 33), test_by: cool), prefix: "REFUSED")
+    && starts_with(s: read(change: with_air(fan: 50, rise: 0, hottest: 33), test_by: cool), prefix: "REFUSED")
+}
+
+test fn a_small_filter_moves_air_too_fast_and_loads_between_visits() -> Bool {
+  let small = Change { sill: 600000, cool_room: 1300000, width: 1200000, filter_face: 240000, dust: 50, uplift: 1200, fan_efficiency: 50, rise: 15, hottest: 35 }
+  failures(design: changed(c: small)) == "move air slowly through the filters, need only a few visits a year"
+}
+
+test fn a_gale_that_outweighs_a_bay_falls_short() -> Bool {
+  let gale = Change { sill: 600000, cool_room: 1300000, width: 1200000, filter_face: 2400000, dust: 50, uplift: 4000, fan_efficiency: 50, rise: 15, hottest: 35 }
+  starts_with(s: read(change: gale, test_by: product.equipment_site_design.BayStaysPut), prefix: "REFUSED") && !starts_with(s: read(change: unchanged, test_by: product.equipment_site_design.BayStaysPut), prefix: "REFUSED")
+}
+
+fn supplies(design: product.equipment_site_design.SiteDesign) -> std.types.List<std.nat.Nat> {
+  match gunbc.equipment_site_cost.site_monthly(design: design) {
+    std.optional.Present { value: m } => match product.equipment_site_design.design_upkeep(design: design) {
+      product.site_envelope.UpkeepPlanned { year: y } => [std.measure.usd_whole_dollars_count(m: m.supplies), product.site_envelope.ceil_div(a: std.measure.usd_whole_dollars_count(m: y.supplies), b: 12)]
+      product.site_envelope.UpkeepTooOften { tasks: _ } => []
+    }
+    std.optional.Absent => []
+  }
+}
+
+test fn the_monthly_bill_pays_for_the_assessed_dust_and_not_a_default() -> Bool {
+  match std.list.first_where(xs: supplies(design: built), keep: _ => true) {
+    std.optional.Absent => false
+    std.optional.Present { value: clean } => supplies(design: built) == [clean, clean] && match std.list.first_where(xs: supplies(design: changed(c: with_dust(n: 150))), keep: _ => true) {
+      std.optional.Present { value: dusty } => dusty > clean && supplies(design: changed(c: with_dust(n: 150))) == [dusty, dusty]
+      std.optional.Absent => false
+    }
+  }
+}
+
+test fn the_feeder_carries_real_power_not_volt_amperes() -> Bool {
+  std.measure.volt_ampere_count(v: built.feeder.continuous) == 19200
+    && std.measure.watt_count(w: gunbc.equipment_site_cost.server_power_available()) == 15709
+    && failures(design: design_of(bays: 4, watts: 15710)) == "carry the full load on its feeder"
+}
+
+test fn a_site_that_ends_without_server_space_does_not_hold_servers() -> Bool {
+  let cleared = product.equipment_site.site_layer(
+    label: "cleared", purpose: "fixture", trade: product.equipment_site.OwnerInstalls, needs: [], provides: [], withdraws: [product.equipment_site.ServerSpace],
+    guards: [], upkeep: product.equipment_site.untended(because: "fixture"), costs: [])
+  match product.equipment_site.site_stack_standing(layers: concat(product.equipment_site.site_layers, [cleared])) {
+    product.equipment_site.StackHoldsNoServers => true
+    _ => false
+  }
+}
+
+fn opened_by_removing(label: String) -> std.types.List<String> {
+  map(product.site_envelope.open_paths(parts: product.equipment_site.guarded_parts(layers: without(label: label)), reaches: product.site_envelope.site_hazards), p => gunbc.equipment_site_cost.path_text(p: p))
+}
+
+test fn a_roof_without_its_vent_flaps_lets_animals_and_weather_in() -> Bool {
+  opened_by_removing(label: "ridge vent") == [
+    "rain and snow at the air exhaust", "wind at the air exhaust", "fire from outside at the air exhaust", "rodents at the air exhaust",
+    "birds at the air exhaust", "insects at the air exhaust", "intruders at the air exhaust",
+  ]
+}
+
+test fn pollen_needs_the_filter_at_the_intake_and_the_fans_at_every_gap() -> Bool {
+  opened_by_removing(label: "filter wall") == ["pollen at the air intake", "dust at the air intake"]
+    && any(opened_by_removing(label: "fans"), p => p == "pollen at the door")
+}
+
+test fn each_power_and_antenna_line_has_its_own_surge_guard() -> Bool {
+  opened_by_removing(label: "electrical") == ["surge on the power line at the cable entries"]
+    && opened_by_removing(label: "network") == ["surge on the antenna line at the cable entries"]
+}
+
+test fn the_hazards_we_were_asked_about_are_still_considered() -> Bool {
+  let paths = map(product.site_envelope.hazard_paths(reaches: product.site_envelope.site_hazards), p => gunbc.equipment_site_cost.path_text(p: p))
+  all(["wildfire smoke at the air intake", "pollen at the air intake", "sun and outdoor heat at the roof", "rodents at the joints", "rodents at the air exhaust", "fire inside at the server wall"], want => any(paths, p => p == want))
+}
+
+test fn no_layer_guards_a_path_no_hazard_takes() -> Bool {
+  let parts = product.equipment_site.guarded_parts(layers: product.equipment_site.site_layers)
+  std.algebra.length(product.site_envelope.needless_guards(parts: parts, reaches: product.site_envelope.site_hazards)) == 0
+    && std.algebra.length(product.site_envelope.needless_guards(parts: parts, reaches: filter(product.site_envelope.site_hazards, h => h.hazard != product.site_envelope.MainsSurge))) == 1
+}
+
+test fn every_hazard_and_every_face_is_considered() -> Bool {
+  all(product.site_envelope.site_hazards, h => std.algebra.length(h.faces) > 0)
+    && all(product.site_envelope.site_faces, f => any(product.site_envelope.site_hazards, h => any(h.faces, x => x == f)))
+}
+
+test fn a_layer_that_guards_nothing_and_gives_nothing_is_named() -> Bool {
+  let wanted = product.equipment_site_design.required_resources(requirements: product.equipment_site_design.site_requirements)
+  std.algebra.length(product.equipment_site.purposeless_layers(layers: product.equipment_site.site_layers, wanted: wanted)) == 0
+    && gunbc.equipment_site_cost.names_text(names: product.equipment_site.purposeless_layers(layers: [flat_layer], wanted: wanted)) == "flat"
+}
+
+fn life(face: std.nat.Nat, flow: std.nat.Nat) -> std.nat.Nat {
+  match product.site_envelope.filter_life(
+    bank: product.site_envelope.FilterBank { face: std.measure.square_millimeter(count: face), holds_per_square_metre: std.measure.gram(count: 1051) },
+    air: product.site_envelope.FilterAir { flow: std.measure.millilitre_per_second(count: flow), dust: std.measure.Measure { count: 100 } },
+  ) {
+    product.site_envelope.FilterLasts { months: m } => m
+    product.site_envelope.FilterNeverLoads => 0
+  }
+}
+
+test fn a_filter_lasts_with_its_area_and_against_its_air() -> Bool {
+  life(face: 1000000, flow: 1000000) == 3 && life(face: 4000000, flow: 1000000) == 15 && life(face: 4000000, flow: 5000000) == 3 && life(face: 1000000, flow: 0) == 0
+}
+
+fn year(tasks: std.types.List<product.site_envelope.Upkeep>, visit_months: std.nat.Nat) -> String {
+  match product.site_envelope.upkeep_plan(tasks: tasks, filter: product.site_envelope.FilterNeverLoads, visit_months: visit_months, bays: 2) {
+    product.site_envelope.UpkeepPlanned { year: y } => join([to_string(y.visits), to_string(y.minutes), to_string(std.measure.usd_whole_dollars_count(m: y.supplies))], " ")
+    product.site_envelope.UpkeepTooOften { tasks: ts } => gunbc.equipment_site_cost.names_text(names: ts)
+  }
+}
+
+test fn upkeep_is_pulled_forward_to_the_visit_before_it_is_due() -> Bool {
+  let six = product.equipment_site.every(months: 6, task: "six", minutes: 10, supplies: 0)
+  let seven = product.equipment_site.every(months: 7, task: "seven", minutes: 10, supplies: 5)
+  let two = product.equipment_site.every(months: 2, task: "two", minutes: 1, supplies: 0)
+  year(tasks: [six], visit_months: 3) == "2 40 0"
+    && year(tasks: [six, seven], visit_months: 3) == "2 80 20"
+    && year(tasks: [product.equipment_site.once(months: 6, task: "once", minutes: 10, supplies: 0)], visit_months: 3) == "2 20 0"
+    && year(tasks: [six, two], visit_months: 3) == "two"
+}
+
+test fn outside_air_at_the_inlet_limit_suffices() -> Bool {
+  match air(outdoor: 33) {
+    product.equipment_site.OutsideAirSuffices { inlet: i, exhaust: e, flow: f } =>
+      std.measure.celsius_count(c: i) == 35 && std.measure.celsius_count(c: e) == 45 && std.measure.millilitre_per_second_count(f: f) == 413224
+    _ => false
+  }
+}
+
+test fn outside_air_past_the_inlet_limit_is_too_warm() -> Bool {
+  match air(outdoor: 34) {
+    product.equipment_site.OutsideAirTooWarm { inlet: i, limit: l, flow: _ } => std.measure.celsius_count(c: i) == 36 && std.measure.celsius_count(c: l) == 35
+    _ => false
+  }
+}
+
+fn air(outdoor: Int) -> product.equipment_site.OutsideAirFit {
+  product.equipment_site.outside_air_fit(path: product.equipment_site.AirPath {
+    hottest_outdoor: std.measure.celsius(count: outdoor),
+    recirculation: std.measure.celsius_delta(count: 2),
+    server_rise: std.measure.celsius_delta(count: 10),
+    inlet_limit: std.measure.celsius(count: 35),
+  }, heat: std.measure.watt(count: 5000))
+}
+
+test fn a_slab_without_gravel_is_refused() -> Bool {
+  refusals(layers: without(label: "gravel")) == ["REFUSED: slab needs drained base provided-by-nothing"]
+}
+
+test fn conduit_after_the_slab_is_refused_because_the_slab_closed_the_ground() -> Bool {
+  any(refusals(layers: concat(without(label: "conduit"), [product.equipment_site.conduit_layer])), r => r == "REFUSED: conduit needs open ground withdrawn-by=slab")
+}
+
+test fn a_stack_without_unit_frames_holds_no_servers() -> Bool {
+  match product.equipment_site.site_stack_standing(layers: without(label: "unit frames")) {
+    product.equipment_site.StackHoldsNoServers => true
+    product.equipment_site.StackHoldsServers => false
+    product.equipment_site.StackLayerUnsupported { unmet: _ } => false
+  }
+}
+
+test fn unit_frames_without_a_server_wall_name_what_it_gave() -> Bool {
+  any(refusals(layers: without(label: "server wall")), x => string_contains(s: x, pattern: "unit frames needs slot air"))
+}
+
+test fn the_first_bay_pays_every_scaling() -> Bool {
+  low_cost(growth: product.equipment_site.first_build(size: size(bays: 1, watts: 3000))) == 1103
+}
+
+test fn the_next_bay_does_not_pay_the_site_again() -> Bool {
+  low_cost(growth: product.equipment_site.SiteGrowth { from: size(bays: 1, watts: 3000), added_bays: 1, added_peak: std.measure.watt(count: 3000) }) == 103
+}
+
+data trial_module: product.equipment_dock.SlotModule = product.equipment_dock.SlotModule {
+  width: std.measure.micrometer(count: 100), depth: std.measure.micrometer(count: 150), height: std.measure.micrometer(count: 200),
+  carries: std.measure.gram(count: 1000), outlet: std.measure.watt(count: 1000), flow: std.measure.millilitre_per_second(count: 50000),
+}
+
+data trial_rise: std.measure.CelsiusDelta = std.measure.celsius_delta(count: 10)
+
+fn trial_unit(thickness: std.nat.Nat, depth: std.nat.Nat, height: std.nat.Nat, mass: std.nat.Nat, peak: std.nat.Nat) -> product.equipment_dock.DockUnit {
+  corded_unit(thickness: thickness, depth: depth, height: height, mass: mass, peak: peak, cords: 1)
+}
+
+fn corded_unit(thickness: std.nat.Nat, depth: std.nat.Nat, height: std.nat.Nat, mass: std.nat.Nat, peak: std.nat.Nat, cords: std.nat.Nat) -> product.equipment_dock.DockUnit {
+  product.equipment_dock.DockUnit {
+    label: "fixture", thickness: std.measure.micrometer(count: thickness), depth: std.measure.micrometer(count: depth), height: std.measure.micrometer(count: height),
+    mass: std.measure.gram(count: mass), peak: std.measure.watt(count: peak), cords: cords,
+  }
+}
+
+fn admitted(unit: product.equipment_dock.DockUnit, module: product.equipment_dock.SlotModule) -> String {
+  match product.equipment_dock.admit_unit(module: module, unit: unit, rise: trial_rise) {
+    product.equipment_dock.SlotTakes { modules: m, bound: b, flow: _ } => concat(to_string(m), gunbc.equipment_site_cost.slot_bound_text(bound: b))
+    product.equipment_dock.SlotRefused { cause: c } => match c {
+      product.equipment_dock.UnitTooDeep { over: o } => concat("deep", to_string(std.measure.micrometer_count(m: o)))
+      product.equipment_dock.UnitTooTall { over: o } => concat("tall", to_string(std.measure.micrometer_count(m: o)))
+      product.equipment_dock.UnitHasNoCord => "no cord"
+      product.equipment_dock.CordOverOutlet { over: w } => concat("cord", to_string(std.measure.watt_count(w: w)))
+      product.equipment_dock.UnitWarmsAirByNothing => "no rise"
+      product.equipment_dock.ModuleOffersNothing => "nothing"
+    }
+  }
+}
+
+data strong_module: product.equipment_dock.SlotModule = product.equipment_dock.SlotModule {
+  width: trial_module.width, depth: trial_module.depth, height: trial_module.height, carries: trial_module.carries,
+  outlet: trial_module.outlet, flow: std.measure.millilitre_per_second(count: 5000000),
+}
+
+test fn a_unit_takes_the_slots_its_most_demanding_measure_needs() -> Bool {
+  admitted(unit: trial_unit(thickness: 100, depth: 150, height: 200, mass: 1000, peak: 1), module: trial_module) == "1thickness"
+    && admitted(unit: trial_unit(thickness: 101, depth: 150, height: 200, mass: 1000, peak: 1), module: trial_module) == "2thickness"
+    && admitted(unit: trial_unit(thickness: 100, depth: 150, height: 200, mass: 2001, peak: 1), module: trial_module) == "3weight"
+    && admitted(unit: corded_unit(thickness: 100, depth: 150, height: 200, mass: 1000, peak: 2000, cords: 2), module: strong_module) == "2power cords"
+    && admitted(unit: trial_unit(thickness: 300, depth: 150, height: 200, mass: 1000, peak: 1001), module: strong_module) == "cord1"
+    && admitted(unit: trial_unit(thickness: 100, depth: 150, height: 200, mass: 1000, peak: 1000), module: trial_module) == "2air"
+}
+
+test fn a_unit_outside_the_slot_opening_is_refused_at_any_width() -> Bool {
+  admitted(unit: trial_unit(thickness: 1, depth: 151, height: 200, mass: 1, peak: 1), module: trial_module) == "deep1"
+    && admitted(unit: trial_unit(thickness: 1, depth: 150, height: 202, mass: 1, peak: 1), module: trial_module) == "tall2"
+}
+
+fn fills(placement: product.equipment_dock.FleetPlacement) -> std.types.List<String> {
+  match placement {
+    product.equipment_dock.FleetPlaced { bays: bs } => map(bs, b => join([to_string(b.modules), to_string(std.measure.watt_count(w: b.peak))], " "))
+    product.equipment_dock.FleetUnitsRefused { units: us } => [concat("refused ", to_string(std.algebra.length(us)))]
+    product.equipment_dock.FleetUnitsOverBay { units: us } => [concat("over ", to_string(std.algebra.length(us)))]
+  }
+}
+
+fn packed(modules: std.nat.Nat, power: std.nat.Nat, count: std.nat.Nat, each: std.nat.Nat, watts: std.nat.Nat) -> std.types.List<String> {
+  fills(placement: product.equipment_dock.pack_whole_units(
+    limit: product.equipment_dock.BayLimit { modules: modules, power: std.measure.watt(count: power) },
+    units: map(std.nat.nat_range_inclusive(lo: 1, hi: count), _ => product.equipment_dock.WholeUnit { label: "fixture", modules: each, peak: std.measure.watt(count: watts) })))
+}
+
+test fn whole_machines_are_never_split_between_bays() -> Bool {
+  packed(modules: 13, power: 5236, count: 14, each: 1, watts: 350) == ["13 4550", "1 350"]
+    && packed(modules: 13, power: 5236, count: 2, each: 4, watts: 3000) == ["4 3000", "4 3000"]
+    && packed(modules: 13, power: 6000, count: 2, each: 4, watts: 3000) == ["8 6000"]
+    && fills(placement: product.equipment_dock.pack_whole_units(limit: product.equipment_dock.BayLimit { modules: 4, power: std.measure.watt(count: 100) }, units: map([1, 3, 1, 3], m => product.equipment_dock.WholeUnit { label: "fixture", modules: m, peak: std.measure.watt(count: 1) }))) == ["4 2", "4 2"]
+    && packed(modules: 13, power: 2999, count: 2, each: 4, watts: 3000) == ["over 2"]
+}
+
+test fn the_example_fleet_fits_three_bays_and_its_drawn_deck_needs_four() -> Bool {
+  let limit = gunbc.equipment_site_cost.bay_limit
+  limit.modules == product.equipment_site_design.bay_slots(design: built)
+    && std.algebra.length(fills(placement: gunbc.equipment_site_cost.placed_fleet(fleet: gunbc.equipment_site_cost.trial_fleet))) == 3
+    && std.algebra.length(fills(placement: gunbc.equipment_site_cost.placed_fleet(fleet: gunbc.equipment_site_cost.fleet_with(altra: gunbc.equipment_site_cost.altra_as_drawn())))) == 4
+}

@@ -142,6 +142,10 @@ type GpuDeviceCatalogRow {
   dense_tensor_throughput: std.types.List<DenseTensorThroughput>
 }
 
+fn boost_clock_of_single_precision_rate(gigaflops: std.nat.Nat, cores: std.nat.Nat) -> std.measure.Hertz? {
+  if cores == 0 { std.optional.Absent } else { std.optional.Present { value: std.measure.hertz(count: gigaflops * 500000000 / cores) } }
+}
+
 fn gpu_catalog_row_eq(a: GpuDeviceCatalogRow, b: GpuDeviceCatalogRow) -> Bool {
   (a.vendor.legal_name as String) == (b.vendor.legal_name as String)
     && (a.model as String) == (b.model as String)

@@ -1,0 +1,42 @@
+module gunbc.roadmap.acceptance_operation
+
+
+type AcceptanceCommandChoice
+  = BuildAcceptCommand { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence }
+  | BuildRevokeCommand { facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts }
+
+fn roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice) -> String {
+  match choice {
+    BuildAcceptCommand { receipt, evidence: _ } =>
+      join([identity as String, "-acceptance-", roadmap_acceptance_receipt_digest_text(receipt: receipt)], "")
+    BuildRevokeCommand { facts } =>
+      join([identity as String, "-revocation-", roadmap_acceptance_receipt_digest_text(receipt: facts.receipt)], "")
+  }
+}
+
+fn roadmap_acceptance_operation_round(history: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, choice: AcceptanceCommandChoice) -> Int {
+  match choice {
+    BuildAcceptCommand { receipt: _, evidence: _ } =>
+      count(filter(history, e => match e.event.kind {
+        gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => true
+        _ => false
+      }))
+    BuildRevokeCommand { facts: _ } => {
+      let accepted = count(filter(history, e => match e.event.kind {
+        gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
+        _ => false
+      }))
+      if accepted > 1 { accepted - 1 } else { 0 }
+    }
+  }
+}
+
+fn roadmap_acceptance_operation_identity_in(history: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice) -> String {
+  let base = roadmap_acceptance_operation_identity(identity: identity, choice: choice)
+  let round = roadmap_acceptance_operation_round(history: history, choice: choice)
+  if round == 0 { base } else { join([base, "-round-", to_string(value: round)], "") }
+}
+
+fn roadmap_acceptance_receipt_digest_text(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: receipt.criteria_digest)) as String
+}

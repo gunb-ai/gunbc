@@ -1,0 +1,97 @@
+module test.claim.record_literal_realization_witness
+
+
+data rlr_anon_at_nominal_red_source: String = "module rlr_anon_at_nominal_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn takes(s: RlrSpec) -> Int \{\n  s.a\n\}\n\nfn probe() -> Int \{\n  let v = \{ a: 1, b: 2 \}\n  takes(s: v)\n\}\n"
+
+data rlr_anon_at_nominal_ctl_source: String = "module rlr_anon_at_nominal_ctl\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn takes(s: RlrSpec) -> Int \{\n  s.a\n\}\n\nfn probe() -> Int \{\n  let v: RlrSpec = \{ a: 1, b: 2 \}\n  takes(s: v)\n\}\n"
+
+data rlr_optional_payload_ctl_source: String = "module rlr_optional_payload_ctl\n\ntype RlrPairA \{\n  first: Int\n  second: Int\n\}\n\ntype RlrPairB \{\n  first: Int\n  second: Int\n\}\n\nfn split(a: Int, b: Int) -> std.optional.Optional<\{ first: Int, second: Int \}> \{\n  std.optional.Present \{ value: \{ first: a, second: b \} \}\n\}\n"
+
+data rlr_optional_payload_red_source: String = "module rlr_optional_payload_red\n\ntype RlrPairA \{\n  first: Int\n  second: Int\n\}\n\ntype RlrPairB \{\n  first: Int\n  second: Int\n\}\n\nfn split(a: Int, b: Int) -> std.optional.Optional<\{ first: Int, second: Int \}> \{\n  std.optional.Present \{ value: \{ first: true, second: b \} \}\n\}\n"
+
+data rlr_free_monoid_ctl_source: String = "module rlr_free_monoid_ctl\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn templates() -> std.algebra.FreeMonoid<RlrSpec> \{\n  [\{ a: 1, b: 2 \}]\n\}\n"
+
+data rlr_free_monoid_red_source: String = "module rlr_free_monoid_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn templates() -> std.algebra.FreeMonoid<RlrSpec> \{\n  [\{ a: 1 \}]\n\}\n"
+
+data rlr_concat_ctl_source: String = "module rlr_concat_ctl\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn more() -> std.algebra.FreeMonoid<RlrSpec> \{\n  concat([\{ a: 1, b: 2 \}], [\{ a: 3, b: 4 \}])\n\}\n"
+
+data rlr_concat_red_source: String = "module rlr_concat_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn more() -> std.algebra.FreeMonoid<RlrSpec> \{\n  concat([\{ a: 1 \}], [\{ a: 3, b: 4 \}])\n\}\n"
+
+data rlr_type_order_ctl_source: String = "module rlr_type_order_ctl\n\nfn pair() -> \{ first: Int, second: Bool \} \{\n  \{ second: true, first: 7 \}\n\}\n"
+
+data rlr_single_field_ctl_source: String = "module rlr_single_field_ctl\n\ntype RlrTokA \{\n  token: Int\n\}\n\ntype RlrTokB \{\n  token: Int\n\}\n\nfn tok(t: Int) -> \{ token: Int \} \{\n  \{ token: t \}\n\}\n"
+
+data rlr_with_patch_ctl_source: String = "module rlr_with_patch_ctl\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn bump(s: RlrSpec) -> RlrSpec \{\n  with(s, \{ b: 9 \})\n\}\n"
+
+data rlr_with_patch_unknown_red_source: String = "module rlr_with_patch_unknown_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn bump(s: RlrSpec) -> RlrSpec \{\n  with(s, \{ c: 9 \})\n\}\n"
+
+data rlr_with_patch_mistyped_red_source: String = "module rlr_with_patch_mistyped_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn bump(s: RlrSpec) -> RlrSpec \{\n  with(s, \{ b: true \})\n\}\n"
+
+data rlr_with_patch_not_literal_red_source: String = "module rlr_with_patch_not_literal_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn bump(s: RlrSpec) -> RlrSpec \{\n  with(s, 42)\n\}\n"
+
+data rlr_with_patch_surplus_red_source: String = "module rlr_with_patch_surplus_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn bump(s: RlrSpec) -> RlrSpec \{\n  with(s, \{ b: 9 \}, 42)\n\}\n"
+
+data rlr_with_patch_missing_red_source: String = "module rlr_with_patch_missing_red\n\ntype RlrSpec \{\n  a: Int\n  b: Int\n\}\n\nfn bump(s: RlrSpec) -> RlrSpec \{\n  with(s)\n\}\n"
+
+data rlr_map_with_three_ctl_source: String = "module rlr_map_with_three_ctl\n\nfn put(m: Map<String, Int>) -> Map<String, Int> \{\n  with(m, \"k\", 1)\n\}\n"
+
+data rlr_generic_alias_ctl_source: String = "module rlr_generic_alias_ctl\n\ntype RlrPerHour\n\ntype RlrRate<P> \{\n  amount: Int\n  currency: Int\n\}\n\ntype RlrTwinRate<P> \{\n  amount: Int\n  currency: Int\n\}\n\ntype RlrHourRate = RlrRate<RlrPerHour>\n\nfn hourly(a: Int, c: Int) -> RlrHourRate \{\n  RlrHourRate \{ amount: a, currency: c \}\n\}\n"
+
+data rlr_twin_nominal_ctl_source: String = "module rlr_twin_nominal_ctl\n\ntype RlrPairA \{\n  first: Int\n  second: Int\n\}\n\ntype RlrPairB \{\n  first: Int\n  second: Int\n\}\n\nfn x() -> RlrPairA \{\n  \{ first: 1, second: 2 \}\n\}\n\nfn y() -> RlrPairB \{\n  \{ first: 3, second: 4 \}\n\}\n"
+
+test data an_anonymous_product_reaching_a_nominal_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_anon_at_nominal_red_source)), rendered_path: "src/rlr_anon_at_nominal_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 's' [RefusedAnonymousProductAtNominalRecord: an anonymous product is its own type, not a spelling of a nominal record with the same field names; a record literal reaches a nominal record only through that record's expectation, so the expectation did not reach this value]")])
+
+test data a_record_literal_annotated_with_its_record_emits_that_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_anon_at_nominal_ctl_source)), emitted_file: "src/rlr_anon_at_nominal_ctl.rs", includes: ["let v = RlrSpec \{"], excludes: ["compile_error"])
+
+test data an_optional_anonymous_payload_emits_a_tuple_beside_twin_records: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_optional_payload_ctl_source)), emitted_file: "src/rlr_optional_payload_ctl.rs", includes: ["Option<(i64, i64)>", "Some((a.clone(), b.clone()))"], excludes: ["compile_error", "Some(RlrPair"])
+
+test data an_optional_anonymous_payload_refuses_a_mistyped_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_optional_payload_red_source)), rendered_path: "src/rlr_optional_payload_red.rs")
+
+test data a_free_monoid_element_literal_emits_its_element_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_free_monoid_ctl_source)), emitted_file: "src/rlr_free_monoid_ctl.rs", includes: ["vec![RlrSpec \{"], excludes: ["compile_error"])
+
+test data a_free_monoid_element_literal_refuses_a_missing_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_free_monoid_red_source)), rendered_path: "src/rlr_free_monoid_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "b")])
+
+test data a_concat_operand_literal_emits_the_expected_element_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_concat_ctl_source)), emitted_file: "src/rlr_concat_ctl.rs", includes: ["concat(Rc::new(vec![RlrSpec \{", "]), Rc::new(vec![RlrSpec \{"], excludes: ["compile_error"])
+
+test data a_concat_operand_literal_refuses_a_missing_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_concat_red_source)), rendered_path: "src/rlr_concat_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "b")])
+
+test data an_anonymous_product_literal_emits_in_its_type_field_order: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_type_order_ctl_source)), emitted_file: "src/rlr_type_order_ctl.rs", includes: ["(7, true)"], excludes: ["(true, 7)"])
+
+test data a_single_field_anonymous_product_emits_its_bare_value_beside_twin_records: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_single_field_ctl_source)), emitted_file: "src/rlr_single_field_ctl.rs", includes: ["pub fn tok(t: i64) -> (i64) \{\n    t.clone()\n\}"], excludes: ["compile_error", "    RlrTok"])
+
+test data twin_records_each_emit_their_own_declared_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_twin_nominal_ctl_source)), emitted_file: "src/rlr_twin_nominal_ctl.rs", includes: ["pub fn x() -> RlrPairA \{\n    RlrPairA \{", "pub fn y() -> RlrPairB \{\n    RlrPairB \{"], excludes: ["compile_error"])
+
+test data a_record_update_patch_emits_its_partial_fields: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_with_patch_ctl_source)), emitted_file: "src/rlr_with_patch_ctl.rs", includes: ["pub fn bump(s: RlrSpec) -> RlrSpec \{\n    RlrSpec \{ b: 9, ..s.clone() \}\n\}"], excludes: ["compile_error"])
+
+test data a_record_update_patch_refuses_an_unknown_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_with_patch_unknown_red_source)), rendered_path: "src/rlr_with_patch_unknown_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "c")])
+
+test data a_record_update_patch_refuses_a_mistyped_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_with_patch_mistyped_red_source)), rendered_path: "src/rlr_with_patch_mistyped_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Bool)")])
+
+test data a_record_update_refuses_a_patch_that_is_not_a_record_literal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_with_patch_not_literal_red_source)), rendered_path: "src/rlr_with_patch_not_literal_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")])
+
+test data a_literal_named_by_an_alias_emits_the_aliased_generic_record_beside_its_twin: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_generic_alias_ctl_source)), emitted_file: "src/rlr_generic_alias_ctl.rs", includes: ["pub fn hourly(a: i64, c: i64) -> RlrHourRate \{\n    Rc::new(RlrRate \{"], excludes: ["compile_error", "    RlrHourRate \{", "RlrTwinRate \{\n    amount"])
+
+test data a_record_update_refuses_a_surplus_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_with_patch_surplus_red_source)), rendered_path: "src/rlr_with_patch_surplus_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalSurplus", subject: "with")])
+
+test data a_record_update_refuses_a_missing_patch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_with_patch_missing_red_source)), rendered_path: "src/rlr_with_patch_missing_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalDeficit", subject: "patch")])
+
+test data a_three_argument_map_with_keeps_the_map_arity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rlr_map_with_three_ctl_source)), emitted_file: "src/rlr_map_with_three_ctl.rs", includes: ["pub fn put("], excludes: ["compile_error"])

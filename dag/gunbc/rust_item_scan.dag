@@ -752,6 +752,12 @@ fn scan_close_scope(state: RustScanState) -> RustScanState {
   )
 }
 
+fn macro_definition(head: String) -> Bool {
+  let keyword = gunbc.rust_item_identity.rust_item_kind_label(kind: gunbc.rust_item_identity.RustMacroRules)
+  leading_ident(s: head) == keyword
+    && starts_with(s: std.algebra.trim(s: drop_prefix_length(s: head, n: string_length(s: keyword))), prefix: "!")
+}
+
 fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
   let head = peeled_item_head(text: text)
   let keyword = leading_ident(s: head)
@@ -782,7 +788,8 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
       }
     }
   } else {
-    let name = leading_ident(s: rest)
+    let named_macro = macro_definition(head: head)
+    let name = leading_ident(s: if named_macro { std.algebra.trim(s: drop_prefix_length(s: rest, n: 1)) } else { rest })
     if name == "" {
       scan_state_refuse(
         state: state,
@@ -802,7 +809,8 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
     } else {
       let impl_subject = scan_enclosing_impl_subject(scopes: state.scopes)
       let kind =
-        if keyword == "fn" && impl_subject != "" { gunbc.rust_item_identity.RustImplMethod }
+        if named_macro { gunbc.rust_item_identity.RustMacroRules }
+        else if keyword == "fn" && impl_subject != "" { gunbc.rust_item_identity.RustImplMethod }
         else { rust_item_kind_for_keyword(word: keyword) }
       let header_raw = if self_closing { "" } else { raw_string_terminator(text: text) }
       let scope = ItemScope {
@@ -907,11 +915,26 @@ fn line_opens_macro_invocation(text: String) -> Bool {
     && starts_with(s: std.algebra.trim(s: drop_prefix_length(s: t, n: string_length(s: name))), prefix: "!")
 }
 
+fn continued_string_open(text: String, at: Int, inside: Bool) -> Bool {
+  if at >= string_length(s: text) {
+    inside
+  } else {
+    let c = char_at(s: text, pos: at)
+    if inside && c == "\\" {
+      continued_string_open(text: text, at: at + 2, inside: true)
+    } else if !inside && c == "/" && at + 1 < string_length(s: text) && char_at(s: text, pos: at + 1) == "/" {
+      false
+    } else {
+      continued_string_open(text: text, at: at + 1, inside: if c == "\"" { !inside } else { inside })
+    }
+  }
+}
+
 fn scan_state_mark_continuation(state: RustScanState, text: String) -> RustScanState {
   let continues =
     scan_top_raw_terminator(scopes: state.scopes) == ""
-      && !starts_with(s: std.algebra.trim(s: text), prefix: "//")
-      && ends_with(s: text, suffix: "\\")
+      && (state.continues_string || ends_with(s: text, suffix: "\\"))
+      && continued_string_open(text: text, at: 0, inside: state.continues_string)
   RustScanState {
     repo_path: state.repo_path,
     line_number: state.line_number,
@@ -1004,7 +1027,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
         }
       } else if state.continues_string {
         if scan_top_item_is_expression_bodied(scopes: state.scopes)
-          && !ends_with(s: text, suffix: "\\")
+          && !continued_string_open(text: text, at: 0, inside: true)
           && ends_with(s: std.algebra.trim(s: text), suffix: ";") {
           scan_state_advance(state: scan_close_scope(state: state))
         } else {
@@ -1013,7 +1036,8 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
       } else if scan_line_closes_top_item(state: state, text: text) {
         scan_state_advance(state: scan_close_scope(state: state))
       } else if indent == expected - 4
-        && rust_keyword_is_item_form(word: leading_ident(s: peeled_item_head(text: text))) {
+        && (rust_keyword_is_item_form(word: leading_ident(s: peeled_item_head(text: text)))
+          || macro_definition(head: peeled_item_head(text: text))) {
         scan_state_advance(
           state: scan_state_refuse(
             state: state,
@@ -1127,6 +1151,8 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
           )
         )
       }
+    } else if macro_definition(head: peeled_item_head(text: text)) {
+      scan_state_advance(state: scan_open_header(state: state, text: text))
     } else if line_opens_macro_invocation(text: text) {
       if head_closes_on_its_own_line(text: text) {
         scan_state_advance(state: scan_state_of(state: state, items: state.items, scopes: state.scopes, attach_start: 0))

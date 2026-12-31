@@ -16,7 +16,7 @@ test fn test_module_hygiene_file_grain_expand_refuses_empty_test_decls() -> Bool
       marked: []
     })
   ]) {
-    Refused { reason: reason } =>
+    gunbc.test_module_hygiene.Refused { reason: reason } =>
       string_contains(s: reason, pattern: "has no test fn / test data declarations")
         && string_contains(s: reason, pattern: "empty_grain.dag")
     _ => false
@@ -36,12 +36,12 @@ test fn test_module_hygiene_file_grain_expand_yields_supplied_marked_names() -> 
       marked: []
     })
   ]) {
-    Expanded { pairs: pairs } =>
+    gunbc.test_module_hygiene.Expanded { pairs: pairs } =>
       length(xs: pairs) == 3
         && any(xs: pairs, predicate: fn(p) { p.function == "alpha" })
         && any(xs: pairs, predicate: fn(p) { p.function == "beta" })
         && any(xs: pairs, predicate: fn(p) { p.function == "gamma" })
-    Refused { reason: _ } => false
+    gunbc.test_module_hygiene.Refused { reason: _ } => false
   }
 }
 
@@ -53,19 +53,23 @@ test fn test_module_hygiene_file_grain_expand_dedupes_repeated_pairs() -> Bool {
       marked: ["alpha", "alpha"]
     })
   ]) {
-    Expanded { pairs: pairs } => length(xs: pairs) == 1
-    Refused { reason: _ } => false
+    gunbc.test_module_hygiene.Expanded { pairs: pairs } => length(xs: pairs) == 1
+    gunbc.test_module_hygiene.Refused { reason: _ } => false
   }
 }
 
 test fn test_module_hygiene_failure_receipt_companion_derives_suffix() -> Bool {
   gunbc.test_module_hygiene.failure_receipt_companion(function: "witness_holds") == "witness_failure_receipt"
     && gunbc.test_module_hygiene.failure_receipt_companion(function: "witness_passes") == "witness_failure_receipt"
+    && gunbc.test_module_hygiene.witness_verdict_diagnostic_companion(function: "witness_holds") == "witness_verdict_diagnostic"
+    && gunbc.test_module_hygiene.witness_verdict_diagnostic_companion(function: "witness_passes") == "witness_verdict_diagnostic"
 }
 
 test fn test_module_hygiene_failure_receipt_companion_is_total() -> Bool {
   gunbc.test_module_hygiene.failure_receipt_companion(function: "ordinary_fn") == "ordinary_fn_failure_receipt"
     && gunbc.test_module_hygiene.failure_receipt_companion(function: "") == "_failure_receipt"
+    && gunbc.test_module_hygiene.witness_verdict_diagnostic_companion(function: "ordinary_fn") == "ordinary_fn_verdict_diagnostic"
+    && gunbc.test_module_hygiene.witness_verdict_diagnostic_companion(function: "") == "_verdict_diagnostic"
 }
 
 test fn codex_wet_enrolled_witnesses_resolve_failure_receipt_companion() -> Bool {
