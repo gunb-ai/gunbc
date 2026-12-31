@@ -68,6 +68,11 @@ fn asked_for(target: Target, label: String) -> Bool {
   else { count(parts) == 2 && concat(gunbc.roadmap.piece_judge.part(xs: parts, n: 0), ":all") == target.label && gunbc.roadmap.piece_judge.name_text(s: gunbc.roadmap.piece_judge.part(xs: parts, n: 1)) }
 }
 
+fn fallen_beside(claims: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> String {
+  let fallen = filter(claims, c => c.verdict == gunbc.target_invocation.ClaimDidNotHold)
+  if count(fallen) == 0 { "" } else { concat("; did not hold: ", join(map(fallen, c => gunbc.roadmap.piece_judge.part(xs: split(s: c.label, delimiter: ":"), n: 1)), ", ")) }
+}
+
 fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> TestRead {
   let claims = if target.whole { answered } else { filter(answered, c => c.label == target.label) }
   let ran = std.algebra.list_sort_by_key(xs: map(claims, c => c.label), key: fn(x) { x }, order: std.algebra.string_total_order())
@@ -81,9 +86,9 @@ fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.com
   }
   else if count(lost) == count(claims) && all(lost, c => c.outcome == Present { value: "ClosureDiagnostics" }) { gunbc.roadmap.piece_judge.Failed { ran: ran } }
   else if all(lost, c => c.outcome == Present { value: "HostEffectRefused" }) {
-    gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests touch files or commands, which the test hosts refuse"], "") }
+    gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests touch files or commands, which the test hosts refuse", gunbc.roadmap.piece_judge.fallen_beside(claims: claims)], "") }
   }
-  else { gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests gave no result"], "") } }
+  else { gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests gave no result", gunbc.roadmap.piece_judge.fallen_beside(claims: claims)], "") } }
 }
 
 fn uncompiled(refusal: String, cause: String) -> Bool {
