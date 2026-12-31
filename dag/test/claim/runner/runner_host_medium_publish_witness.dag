@@ -300,13 +300,17 @@ fn publish_size_route_is_one_stat(route: std.types.List<v2.std.operation_realiza
        })
 }
 
+fn publish_size_standing_evaluation(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, String> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: publish_size_frame(),
+    subject: fn(_scope) { gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) },
+  )
+}
+
 test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
   let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: publish_size_frame(),
-    subject: fn(_scope) { gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) },
-  ) {
+  match publish_size_standing_evaluation(input: input) {
     v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
       match v {
         gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p, size: s } =>
@@ -322,7 +326,6 @@ test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool 
     _ => false
   }
 }
-
 
 test fn publish_refuses_a_reserved_seed_name_through_the_entry() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "vendor-data", content: "x" }])
