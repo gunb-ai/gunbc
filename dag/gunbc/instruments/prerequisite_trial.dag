@@ -41,7 +41,7 @@ fn launch(state: Trial, jobs: std.types.List<TrialJob>, dir: String) -> Trial {
     std.optional.Present { value: id } => match jobs |> filter(j => j.key == id) |> first {
       std.optional.Absent => state
       std.optional.Present { value: job } => {
-        let running = v2.std.demand_engine.demand_engine_settle(e: state.graph, id: id, state: v2.std.demand_engine.DemandRunning)
+        let running = v2.std.demand_engine.demand_engine_start(e: state.graph, id: id)
         let path = join([dir, "-", job.label], "")
         let start = extdeps.clock.clock_unix_millis_read()
         let args = concat(["--kill-after", extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: std.measure.second(count: 30)), extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: std.measure.second(count: 2400))], job.args)

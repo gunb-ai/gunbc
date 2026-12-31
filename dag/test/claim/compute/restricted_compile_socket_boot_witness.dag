@@ -1,0 +1,117 @@
+module test.claim.compute.restricted_compile_socket_boot_witness
+
+
+fn sbw_socket() -> std.types.NonEmptyStr {
+  gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name
+}
+
+fn sbw_boot_step(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.compute.restricted_compile_setup.rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host)) {
+    gunbc.compute.restricted_compile_setup.SetupUnitEnabled { boot } => concat("enabled|", boot.unit as String)
+    gunbc.compute.restricted_compile_setup.SetupUnitInstalledNotEnabled { boot, ruling: _ } => concat("installed-not-enabled|", boot.unit as String)
+    _ => "another step"
+  }
+}
+
+fn sbw_holds(host: product.host_identity.HostIdentity, read: String) -> Bool {
+  gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_finding(unit: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host), read: std.optional.Present { value: read }).holds
+}
+
+test fn the_lionel_build_socket_is_installed_but_not_enabled_for_boot() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  sbw_boot_step(host: lionel) == concat("installed-not-enabled|", sbw_socket() as String)
+    && sbw_holds(host: lionel, read: "disabled")
+    && sbw_holds(host: lionel, read: "enabled-runtime")
+    && !sbw_holds(host: lionel, read: "enabled")
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_finding(unit: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: lionel), read: std.optional.Absent).holds
+    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_setup.restricted_compile_setup_step_line(step: gunbc.compute.restricted_compile_setup.rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: lionel))), pattern: " installed, not enabled for boot")
+}
+
+test fn an_ordinary_door_socket_is_enabled_for_boot() -> Bool {
+  let ordinary = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  sbw_boot_step(host: ordinary) == concat("enabled|", sbw_socket() as String)
+    && sbw_boot_step(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == concat("enabled|", sbw_socket() as String)
+    && sbw_holds(host: ordinary, read: "enabled")
+    && !sbw_holds(host: ordinary, read: "disabled")
+    && !sbw_holds(host: ordinary, read: "enabled-runtime")
+    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_setup.restricted_compile_setup_step_line(step: gunbc.compute.restricted_compile_setup.rcs_socket_boot_step(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: ordinary))), pattern: " enabled, not started")
+}
+
+fn sbw_plan_kinds(host: product.host_identity.HostIdentity) -> std.types.List<String> {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_setup_plan(host: host, bundle: test.claim.compute.restricted_compile_witness.w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), units: [], times: test.claim.compute.restricted_compile_witness.w_times) {
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupUnplannable { reason } => [concat("unplannable: ", reason)]
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps } => steps |> map(st => match st {
+      gunbc.compute.restricted_compile_setup.SetupUnitEnabled { boot: _ } => "enabled"
+      gunbc.compute.restricted_compile_setup.SetupUnitInstalledNotEnabled { boot: _, ruling: _ } => "installed-not-enabled"
+      gunbc.compute.restricted_compile_setup.SetupFile { path, owner: _, mode: _, content: _ } => if path == gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path { "guard-settings" } else { "file" }
+      _ => "other"
+    }) |> filter(k => k != "other" && k != "file")
+  }
+}
+
+test fn the_real_setup_route_renders_lionel_down_at_boot_and_an_ordinary_door_enabled() -> Bool {
+  sbw_plan_kinds(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == ["guard-settings", "installed-not-enabled"]
+    && sbw_plan_kinds(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == ["enabled"]
+}
+
+fn sbw_setup_text(host: product.host_identity.HostIdentity) -> String {
+  gunbc.compute.restricted_compile_setup.restricted_compile_setup_text(host: host, bundle: test.claim.compute.restricted_compile_witness.w_bundle, units: [], plan: gunbc.compute.restricted_compile_setup.restricted_compile_setup_plan(host: host, bundle: test.claim.compute.restricted_compile_witness.w_bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), units: [], times: test.claim.compute.restricted_compile_witness.w_times))
+}
+
+test fn the_setup_print_says_what_setup_does_with_the_socket_at_boot() -> Bool {
+  let lionel = sbw_setup_text(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
+  let ordinary = sbw_setup_text(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  !std.algebra.string_contains(s: lionel, pattern: "setup enables the socket for boot")
+    && std.algebra.string_contains(s: lionel, pattern: "setup disables the socket for boot")
+    && std.algebra.string_contains(s: ordinary, pattern: "setup enables the socket for boot")
+    && !std.algebra.string_contains(s: ordinary, pattern: "setup disables the socket for boot")
+}
+
+fn sbw_findings(holding: std.types.List<Bool>) -> std.types.List<gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding> {
+  map(holding, h => gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding { subject: "a finding", holds: h, detail: "supplied" })
+}
+
+data sbw_measurement: gunbc.compute.restricted_compile_setup.RestrictedCompileOutstandingMeasurement = gunbc.compute.restricted_compile_setup.RestrictedCompileOutstandingMeasurement {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  architecture: extdeps.toolchain.types.X86_64,
+  read_obligation: "three cold builds" as std.types.NonEmptyStr,
+}
+
+fn sbw_exit(door: gunbc.compute.restricted_compile_setup.RestrictedCompileReadinessDoor, holding: std.types.List<Bool>, measurement: gunbc.compute.restricted_compile_setup.RestrictedCompileOutstandingMeasurement?) -> String {
+  let findings = sbw_findings(holding: holding)
+  match gunbc.compute.restricted_compile_setup.restricted_compile_readiness_response(door: door, readiness: gunbc.compute.restricted_compile_setup.restricted_compile_readiness(findings: findings, measurement: measurement), findings: findings, measurement: measurement) {
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit } => match exit {
+      std.process.ExitSuccess => "0"
+      std.process.ExitFailure { code, reason: _ } => to_string(value: code)
+    }
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => "unprintable"
+  }
+}
+
+test fn the_measuring_check_admits_the_outstanding_measurement_and_nothing_else() -> Bool {
+  let measuring = gunbc.compute.restricted_compile_setup.ReadinessDoorMeasuring
+  let ordinary = gunbc.compute.restricted_compile_setup.ReadinessDoorOrdinary
+  let outstanding = std.optional.Present { value: sbw_measurement }
+  sbw_exit(door: measuring, holding: [true, true, true], measurement: outstanding) == "0"
+    && sbw_exit(door: ordinary, holding: [true, true, true], measurement: outstanding) == "1"
+    && sbw_exit(door: measuring, holding: [true, false, true], measurement: outstanding) == "1"
+    && sbw_exit(door: ordinary, holding: [true, false, true], measurement: outstanding) == "1"
+    && sbw_exit(door: ordinary, holding: [true, true, true], measurement: none) == "0"
+    && sbw_exit(door: measuring, holding: [true, true, true], measurement: none) == "2"
+    && sbw_exit(door: measuring, holding: [false, true, true], measurement: none) == "1"
+}
+
+fn sbw_outstanding_host(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_readiness_subject(times: gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host)) {
+    gunbc.compute.restricted_compile_setup.ReadinessSubjectRefused { reason } => concat("refused: ", reason)
+    gunbc.compute.restricted_compile_setup.ReadinessSubjectTimes { times: _, measurement } => match measurement {
+      std.optional.Absent => "none outstanding"
+      std.optional.Present { value: m } => m.host as String
+    }
+  }
+}
+
+test fn lionel_s_time_rule_is_its_one_outstanding_measurement_and_a_measured_door_has_none() -> Bool {
+  sbw_outstanding_host(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == (gunbc.fleet.fleet_host_identity.operator_host_c33c42 as String)
+    && sbw_outstanding_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == "none outstanding"
+}
