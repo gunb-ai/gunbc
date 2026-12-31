@@ -200,3 +200,24 @@ test fn every_recorded_piece_is_accepted_by_its_delegate_and_by_none_of_its_buil
     count(builders) > 0 && all(builders, b => accepts("deep-ant-617", b) && !accepts(b, b))
   })
 }
+
+fn unknown_builder_words(session: String, piece: String, claimed: std.types.List<String>, branches: std.types.List<String>) -> String {
+  let others = map(["deep-ant-617", "tidy-fox-2"], s => gunbc.roadmap.session_attestation.UnknownBuilderPermission { piece: "one-piece", session: s, known: ["tidy-fox-2"], given: "2026-12-31" })
+  match gunbc.roadmap.session_attestation.note_authority(claim: gunbc.roadmap.session_attestation.NoteClaim { session: session, worker: "unknown", manager: "", piece: piece }, claimed: claimed, branches: branches, rows: rows(), permissions: others) {
+    gunbc.roadmap.session_attestation.NoteAuthorityHeld { words } => words
+    gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason: _ } => "refused"
+  }
+}
+
+test fn an_unknown_builder_needs_the_operators_permission_for_that_session_and_piece() -> Bool {
+  let unnamed = ["test-defaults-remote"]
+  [unknown_builder_words("deep-ant-617", "one-piece", [], unnamed),
+    unknown_builder_words("deep-ant-617", "one-piece", [], [worker_branch, "test-defaults-remote"]),
+    unknown_builder_words("deep-ant-617", "another-piece", [], unnamed),
+    unknown_builder_words("calm-elk-1", "one-piece", [], unnamed),
+    unknown_builder_words("tidy-fox-2", "one-piece", [], unnamed),
+    unknown_builder_words("deep-ant-617", "one-piece", [], ["session/deep-ant-617-help", "test-defaults-remote"]),
+    unknown_builder_words("deep-ant-617", "one-piece", ["eager-ant-688"], unnamed),
+    unknown_builder_words("deep-ant-617", "one-piece", [], [worker_branch])]
+    == concat(map([1, 2], _ => "with the operator's permission of 2026-12-31, builder not known"), map([1, 2, 3, 4, 5, 6], _ => "refused"))
+}

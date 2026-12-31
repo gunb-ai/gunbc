@@ -100,6 +100,17 @@ fn builders_on_record(rows: std.types.List<RecordedBuilders>, piece: String) -> 
   if count(row) == 1 && stated { flat_map(row, r => r.sessions) } else { [] }
 }
 
+type UnknownBuilderPermission {
+  piece: String
+  session: String
+  known: std.types.List<String>
+  given: String
+}
+
+data unknown_builder_permissions: std.types.List<UnknownBuilderPermission> = []
+
+data unknown_builder: String = "unknown"
+
 type NoteAuthority
   = NoteAuthorityRefused { reason: String }
   | NoteAuthorityHeld { words: String }
@@ -154,8 +165,18 @@ fn worker_refusal(claim: NoteClaim, claimed: std.types.List<String>, branches: s
   else { none }
 }
 
-fn note_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, rows: std.types.List<Delegation>, recorded: std.types.List<RecordedBuilders> = recorded_builders) -> NoteAuthority {
+fn unknown_builder_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, rows: std.types.List<UnknownBuilderPermission>) -> NoteAuthority {
+  let row = filter(rows, p => p.piece == claim.piece && p.session == claim.session && std.algebra.trim(s: p.given) != "")
+  let named = map(branches, b => branch_session(branch: b))
+  if count(row) != 1 { NoteAuthorityRefused { reason: "the operator has not permitted this session to accept this piece without a known builder; the operator decides it" } }
+  else if any(concat(claimed, concat(named, flat_map(row, p => p.known))), s => s == claim.session) { NoteAuthorityRefused { reason: join(["session ", claim.session, " did this work, so it can't accept it"], "") } }
+  else if count(claimed) > 0 || count(named) > 0 && all(named, n => n != "") { NoteAuthorityRefused { reason: "the piece's record or its branches say who did this work; name that session" } }
+  else { NoteAuthorityHeld { words: join(map(row, p => concat("with the operator's permission of ", concat(p.given, ", builder not known"))), "") } }
+}
+
+fn note_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, rows: std.types.List<Delegation>, recorded: std.types.List<RecordedBuilders> = recorded_builders, permissions: std.types.List<UnknownBuilderPermission> = unknown_builder_permissions) -> NoteAuthority {
   if !session_name_holds(session: claim.session) { NoteAuthorityRefused { reason: "the request names no session" } }
+  else if claim.worker == unknown_builder { unknown_builder_authority(claim: claim, claimed: claimed, branches: branches, rows: permissions) }
   else { match worker_refusal(claim: claim, claimed: claimed, branches: branches, recorded: builders_on_record(rows: recorded, piece: claim.piece)) {
     Present { value: why } => NoteAuthorityRefused { reason: why }
     Absent =>
