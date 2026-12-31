@@ -8083,14 +8083,17 @@ fn service_spine_projection(spine: v1.std.core.FieldAccessSpine, scope: v1.compi
 fn qualified_method_candidate(recv: v1.std.core.Node, method_name: String, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
   match unshadowed_field_spine(texpr: recv, scope: scope) {
     Absent => none
-    Present { value: spine } =>
-      match service_spine_projection(spine: spine, scope: scope) {
-        Present { value: _ } => none
-        Absent => Present { value: v1.std.core.FieldAccessSpine {
-          root: spine.root,
-          dotted: concat(spine.dotted, ".", method_name)
-        } }
-      }
+    Present { value: spine } => qualified_spine_method(spine: spine, method_name: method_name, scope: scope)
+  }
+}
+
+fn qualified_spine_method(spine: v1.std.core.FieldAccessSpine, method_name: String, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
+  match service_spine_projection(spine: spine, scope: scope) {
+    Present { value: _ } => none
+    Absent => Present { value: v1.std.core.FieldAccessSpine {
+      root: spine.root,
+      dotted: concat(spine.dotted, ".", method_name)
+    } }
   }
 }
 
@@ -15184,7 +15187,7 @@ fn merge_kernel_variant_locals_low_priority(
 ) -> Map<String, v1.compiler.infer_env.TypeBinding> {
   let kernel_locals = kernel_coproduct_variant_locals(env: env)
   fold(kernel_locals |> map_keys, init: locals, f: (acc, variant_name) =>
-    match map_get(acc, variant_name) {
+    match value_name_binding(locals: acc, env: env, name: variant_name) {
       Present { value: _ } => acc
       Absent =>
         if ((v1.compiler.infer_env.global_bare_strict_ambiguity_candidates(env: env, name: variant_name) |> count) > 0) { acc } else {
@@ -18213,12 +18216,16 @@ fn nullary_callee_spelling(n: v1.std.core.Node, scope: v1.compiler.infer_queries
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
       let method_name = v1.std.core.expr_method_name_at(texpr: n, source_indices: si)
       let recv = v1.std.core.method_receiver(texpr: n)
-      match qualified_method_candidate(recv: recv, method_name: method_name, scope: scope) {
+      match v1.std.core.field_access_spine(texpr: recv, source_indices: si) {
         Absent => none
-        Present { value: candidate } =>
-          match v1.compiler.infer_env.declared_module_owner(index: scope.type_env.symbol_index, name: candidate.dotted) {
+        Present { value: spine } =>
+          match qualified_spine_method(spine: spine, method_name: method_name, scope: scope) {
             Absent => none
-            Present { value: _ } => Present { value: candidate.dotted }
+            Present { value: candidate } =>
+              match v1.compiler.infer_env.declared_module_owner(index: scope.type_env.symbol_index, name: candidate.dotted) {
+                Absent => none
+                Present { value: _ } => Present { value: candidate.dotted }
+              }
           }
       }
     _ => none

@@ -17498,13 +17498,21 @@ pub fn qualified_method_candidate(
 ) -> Option<Rc<FieldAccessSpine>> {
     match unshadowed_field_spine(recv, scope.clone()) {
         std::option::Option::None => std::option::Option::None,
-        Some(spine) => match service_spine_projection(spine.clone(), scope.clone()) {
-            Some(_) => std::option::Option::None,
-            std::option::Option::None => Some(Rc::new(crate::v1_std_core::FieldAccessSpine {
-                root: spine.root.clone(),
-                dotted: [(spine.dotted.clone()).as_str(), ".", (method_name).as_str()].concat(),
-            })),
-        },
+        Some(spine) => qualified_spine_method(spine.clone(), method_name, scope.clone()),
+    }
+}
+
+pub fn qualified_spine_method(
+    spine: Rc<FieldAccessSpine>,
+    method_name: String,
+    scope: Rc<InferScope>,
+) -> Option<Rc<FieldAccessSpine>> {
+    match service_spine_projection(spine.clone(), scope) {
+        Some(_) => std::option::Option::None,
+        std::option::Option::None => Some(Rc::new(crate::v1_std_core::FieldAccessSpine {
+            root: spine.root.clone(),
+            dotted: [(spine.dotted.clone()).as_str(), ".", (method_name).as_str()].concat(),
+        })),
     }
 }
 
@@ -33125,7 +33133,7 @@ pub fn merge_kernel_variant_locals_low_priority(
 ) -> Rc<HashMap<String, Rc<TypeBinding>>> {
     {
         let kernel_locals = kernel_coproduct_variant_locals(env.clone());
-        Rc::new(v1_rt::map_keys(&kernel_locals)).iter().cloned().fold(locals.clone(), |acc: Rc<HashMap<String, Rc<TypeBinding>>>, variant_name: String| match v1_rt::map_get(&acc, variant_name.clone()) {
+        Rc::new(v1_rt::map_keys(&kernel_locals)).iter().cloned().fold(locals.clone(), |acc: Rc<HashMap<String, Rc<TypeBinding>>>, variant_name: String| match value_name_binding(acc.clone(), env.clone(), variant_name.clone()) {
     Some(_) => acc.clone(),
     std::option::Option::None => if ((crate::v1_compiler_infer_env::global_bare_strict_ambiguity_candidates(env.clone(), variant_name.clone()).len() as i64) > 0) {
             acc.clone()
@@ -41372,15 +41380,22 @@ pub fn nullary_callee_spelling(n: Rc<Node>, scope: Rc<InferScope>) -> Option<Str
             } => {
                 let method_name = crate::v1_std_core::expr_method_name_at(n.clone(), si.clone());
                 let recv = crate::v1_std_core::method_receiver(n.clone());
-                match qualified_method_candidate(recv, method_name, scope.clone()) {
+                match crate::v1_std_core::field_access_spine(recv, si.clone()) {
                     std::option::Option::None => std::option::Option::None,
-                    Some(candidate) => match crate::v1_compiler_infer_env::declared_module_owner(
-                        scope.type_env.symbol_index.clone(),
-                        candidate.dotted.clone(),
-                    ) {
-                        std::option::Option::None => std::option::Option::None,
-                        Some(_) => Some(candidate.dotted.clone()),
-                    },
+                    Some(spine) => {
+                        match qualified_spine_method(spine.clone(), method_name, scope.clone()) {
+                            std::option::Option::None => std::option::Option::None,
+                            Some(candidate) => {
+                                match crate::v1_compiler_infer_env::declared_module_owner(
+                                    scope.type_env.symbol_index.clone(),
+                                    candidate.dotted.clone(),
+                                ) {
+                                    std::option::Option::None => std::option::Option::None,
+                                    Some(_) => Some(candidate.dotted.clone()),
+                                }
+                            }
+                        }
+                    }
                 }
             }
             _ => std::option::Option::None,

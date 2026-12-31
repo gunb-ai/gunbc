@@ -69,6 +69,22 @@ test fn an_ancestors_arm_outranks_the_kernel_word_of_the_same_name() -> gunbc.in
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(arm_named_like_a_kernel_word(consumer: "module fx.provider.m"), "src/fx_provider_m.rs", ["Token::Absent"], [])
 }
 
+test fn an_ancestors_type_named_like_a_kernel_arm_keeps_its_own_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module test.fixture.type_named_like_its_arm.probe\nfn read() -> Int {\n let value = Absent\n 1\n}\n")),
+      "src/test_fixture_type_named_like_its_arm_probe.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "reason")]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module test.fixture.type_named_like_its_arm.probe\nfn read() -> Int {\n let value = Here\n 1\n}\n")),
+      "src/test_fixture_type_named_like_its_arm_probe.rs",
+      ["Absent::Here"],
+      []
+    )
+  ])
+}
+
 fn arm_named_like_a_written_function(use_of_value: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: join(["module test.fixture.arm_named_like_equality.probe\nimport v2.std.node { Node }\ntype Wrap { n: Node }\nfn takes_function(f: fn(Wrap, Wrap) -> Bool) -> Bool { true }\nfn read() -> Bool {\n let value = equality_derivedWrap\n ", use_of_value, "\n}\n"], "")))
 }
