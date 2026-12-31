@@ -21,8 +21,12 @@ fn module_files(word: String) -> std.types.List<String> {
   flat_map(std.nat.nat_range_inclusive(lo: 1, hi: count(parts)), n => match gunbc.source_layout.layout_module_storage_path(module: join(take(parts, n), ".")) { Present { value: file } => [file]  Absent => [] })
 }
 
+fn without_space_at_dots(text: String) -> String { join(map(split(s: text, delimiter: "."), part => std.algebra.trim(s: part)), ".") }
+
 fn test_files_named(text: String) -> std.types.List<String> {
-  let words = filter(gunbc.compute.test_selection.code_words(code: text, marks: gunbc.roadmap.piece_test_files.name_breaks), w => starts_with(s: w, prefix: "test.") || starts_with(s: w, prefix: "v2.test."))
+  let written = gunbc.compute.test_selection.code_words(code: text, marks: gunbc.roadmap.piece_test_files.name_breaks)
+  let joined = gunbc.compute.test_selection.code_words(code: gunbc.roadmap.piece_test_files.without_space_at_dots(text: text), marks: gunbc.roadmap.piece_test_files.name_breaks)
+  let words = filter(concat(written, joined), w => starts_with(s: w, prefix: "test.") || starts_with(s: w, prefix: "v2.test."))
   gunbc.roadmap.piece_test_files.distinct(names: flat_map(gunbc.roadmap.piece_test_files.distinct(names: words), w => gunbc.roadmap.piece_test_files.module_files(word: w)))
 }
 
