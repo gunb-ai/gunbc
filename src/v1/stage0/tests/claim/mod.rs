@@ -1,8 +1,6 @@
 //! Both integration suites exercise the same claim route and the same governed layout.
 
-use std::cell::Cell;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -12,60 +10,23 @@ use v1_compiler::cli_run::{
 };
 use v1_compiler::v1_interpreter::ExecutionMode;
 
-pub struct GovernedPackage {
-    pub dir: PathBuf,
-    pub module: String,
-    ancestor: Cell<bool>,
-}
-
-impl GovernedPackage {
-    /// Layout lookup requires a module identifier under the actual governed root.
-    pub fn create(namespace: &str, stem: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let parent = workspace_root().join("dag/test").join(namespace);
-        for _ in 0..64 {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let name = format!("{stem}_{}_{id}", std::process::id());
-            let dir = parent.join(&name);
-            match fs::create_dir(&dir) {
-                Ok(()) => {
-                    return Self {
-                        dir,
-                        module: format!("test.{namespace}.{name}"),
-                        ancestor: Cell::new(false),
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => panic!("fixture package {}: {e}", dir.display()),
+/// Layout lookup requires a module identifier under the actual governed root.
+pub fn create_package(namespace: &str, stem: &str) -> (PathBuf, String) {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let parent = workspace_root().join("dag/test").join(namespace);
+    for _ in 0..64 {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("{stem}_{}_{id}", std::process::id());
+        let dir = parent.join(&name);
+        match fs::create_dir(&dir) {
+            Ok(()) => {
+                return (dir, format!("test.{namespace}.{name}"));
             }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("fixture package {}: {e}", dir.display()),
         }
-        panic!("no unclaimed fixture package under {}", parent.display());
     }
-
-    pub fn relative(&self) -> String {
-        format!("dag/{}", self.module.replace('.', "/"))
-    }
-
-    pub fn write(&self, file: &str, body: &str) {
-        fs::write(self.dir.join(file), body).expect("fixture claim source");
-    }
-
-    /// A package's ancestor sits beside its directory. Own it only after exclusive creation.
-    pub fn write_ancestor(&self, body: &str) {
-        let mut file = fs::File::create_new(self.dir.with_extension("dag")).expect("new ancestor");
-        self.ancestor.set(true);
-        file.write_all(body.as_bytes())
-            .expect("fixture ancestor source");
-    }
-}
-
-impl Drop for GovernedPackage {
-    fn drop(&mut self) {
-        if self.ancestor.get() {
-            let _ = fs::remove_file(self.dir.with_extension("dag"));
-        }
-        let _ = fs::remove_dir_all(&self.dir);
-    }
+    panic!("no unclaimed fixture package under {}", parent.display());
 }
 
 /// Even an acquisition without its own receipt can write into another test's read set.

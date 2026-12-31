@@ -25,12 +25,55 @@
 // retires. Each package is created for the test and removed when it drops.
 
 mod claim;
-use claim::{held_count, run_members, GovernedPackage};
+use claim::{create_package, held_count, run_members};
+use std::{cell::Cell, fs, io::Write, path::PathBuf};
 use v1_compiler::cli_run::ClaimMemberOutcome;
 
+struct GovernedPackage {
+    dir: PathBuf,
+    module: String,
+    ancestor: Cell<bool>,
+}
+
+impl GovernedPackage {
+    fn create(stem: &str) -> Self {
+        let (dir, module) = create_package("claim", stem);
+        Self {
+            dir,
+            module,
+            ancestor: Cell::new(false),
+        }
+    }
+
+    fn rel_suffix(&self) -> String {
+        format!("dag/{}", self.module.replace('.', "/"))
+    }
+
+    fn write(&self, file: &str, body: &str) {
+        fs::write(self.dir.join(file), body).expect("fixture claim source");
+    }
+
+    /// A package's ancestor sits beside its directory. Own it only after exclusive creation.
+    fn write_ancestor(&self, body: &str) {
+        let mut file = fs::File::create_new(self.dir.with_extension("dag")).expect("new ancestor");
+        self.ancestor.set(true);
+        file.write_all(body.as_bytes())
+            .expect("fixture ancestor source");
+    }
+}
+
+impl Drop for GovernedPackage {
+    fn drop(&mut self) {
+        if self.ancestor.get() {
+            let _ = fs::remove_file(self.dir.with_extension("dag"));
+        }
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
 fn pair(import: bool) -> (GovernedPackage, GovernedPackage) {
-    let entry = GovernedPackage::create("claim", "zz_entry");
-    let provider = GovernedPackage::create("claim", "zz_provider");
+    let entry = GovernedPackage::create("zz_entry");
+    let provider = GovernedPackage::create("zz_provider");
     let import = if import {
         format!("import {}.provider {{ zz_provider_fn }}\n", provider.module)
     } else {
@@ -111,7 +154,7 @@ fn the_same_pair_with_a_declared_import_holds_on_the_demand_route() {
 #[test]
 fn a_claim_run_reads_no_source_file_outside_its_closure() {
     let (entry, provider) = pair(true);
-    let decoy = GovernedPackage::create("claim", "zz_readset_decoy");
+    let decoy = GovernedPackage::create("zz_readset_decoy");
     decoy.write(
         "decoy.dag",
         &format!(
@@ -133,13 +176,13 @@ fn a_claim_run_reads_no_source_file_outside_its_closure() {
     assert!(
         files
             .iter()
-            .any(|p| p.ends_with(&format!("{}/entry.dag", entry.relative()))),
+            .any(|p| p.ends_with(&format!("{}/entry.dag", entry.rel_suffix()))),
         "the entry is a demand: {receipt}"
     );
     assert!(
         files
             .iter()
-            .any(|p| p.ends_with(&format!("{}/provider.dag", provider.relative()))),
+            .any(|p| p.ends_with(&format!("{}/provider.dag", provider.rel_suffix()))),
         "the declared import is a demand: {receipt}"
     );
     assert!(
@@ -157,7 +200,7 @@ fn a_claim_run_reads_no_source_file_outside_its_closure() {
 // pins at the acquisition seam.
 #[test]
 fn a_module_stored_off_its_layout_path_refuses_naming_both_paths() {
-    let package = GovernedPackage::create("claim", "zz_offlayout");
+    let package = GovernedPackage::create("zz_offlayout");
     package.write(
         "member.dag",
         &format!(
@@ -203,7 +246,7 @@ fn a_module_stored_off_its_layout_path_refuses_naming_both_paths() {
 // above stays green: the two together are the discrimination, not either alone.
 #[test]
 fn a_bare_type_binds_to_the_ancestor_declarer_the_layout_rule_locates() {
-    let package = GovernedPackage::create("claim", "zz_ancestor_type");
+    let package = GovernedPackage::create("zz_ancestor_type");
     package.write_ancestor(&format!(
         "module {}\n\ntype ZzAncestorRecord {{ value: Int }}\n",
         package.module

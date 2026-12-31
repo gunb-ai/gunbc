@@ -11,8 +11,8 @@
 // own authority module from them.
 
 mod claim;
-use claim::{held_count, in_workspace, run_members, GovernedPackage};
-use std::path::Path;
+use claim::{create_package, held_count, in_workspace, run_members};
+use std::path::{Path, PathBuf};
 use v1_compiler::cli_run::target_invocation_host::{
     test_verb, InvocationOutcome, TestInvocationOptions,
 };
@@ -205,27 +205,35 @@ fn two_claim_sources_declaring_one_module_refuse_naming_both_paths() {
 fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     use std::{collections::BTreeSet, fs};
 
-    let fixture = GovernedPackage::create("manual", "zz_claim_reads");
-    let relative = fixture.relative();
-    let module = &fixture.module;
-    let label = format!(
-        "//{}/chosen:selected_claim",
-        relative.strip_prefix("dag/").unwrap()
-    );
-    fixture.write(
-        "support.dag",
-        &format!("module {module}.support\n\nfn holds() -> Bool {{ true }}\n"),
-    );
+    use std::io::Write;
+    struct Fixture(PathBuf, bool);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            if self.1 {
+                let _ = fs::remove_file(self.0.with_extension("dag"));
+            }
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let (dir, module) = create_package("manual", "zz_claim_reads");
+    let mut fixture = Fixture(dir, false);
+    let relative = format!("dag/{}", module.replace('.', "/"));
+    let label = format!("//{}/chosen:selected_claim", module.replace('.', "/"));
+    fs::write(
+        fixture.0.join("support.dag"),
+        format!("module {module}.support\n\nfn holds() -> Bool {{ true }}\n"),
+    )
+    .expect("claim dependency");
     let write_chosen = |data: &str| {
-        fixture.write(
-            "chosen.dag",
-            &format!("module {module}.chosen\n\n{data}test fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"),
-        );
+        fs::write(
+            fixture.0.join("chosen.dag"),
+            format!("module {module}.chosen\n\n{data}test fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"),
+        ).expect("selected claim");
     };
     write_chosen("");
 
     let observe = |receipt_name: &str| -> BTreeSet<String> {
-        let receipt = fixture.dir.join(receipt_name);
+        let receipt = fixture.0.join(receipt_name);
         let outcome = observe_exact(&label, &receipt);
         // THE ROUTE'S OWN TWO OBSERVABLES. The per-claim lines a child printed are folded from the
         // judged members inside the host (`claim_route_fold`) and written to stdout; they are not part
@@ -255,10 +263,11 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     };
     let before = observe("before.reads");
     let unrelated = format!("{relative}/unrelated.dag");
-    fixture.write(
-        "unrelated.dag",
-        &format!("module {module}.unrelated\n\nfn broken(\n"),
-    );
+    fs::write(
+        fixture.0.join("unrelated.dag"),
+        format!("module {module}.unrelated\n\nfn broken(\n"),
+    )
+    .expect("unrelated source");
     let after = observe("after.reads");
     assert_eq!(before, after);
     assert!(after.contains(&format!("file {relative}/chosen.dag")));
@@ -278,9 +287,14 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     }
 
     // A newly populated, eligible ancestor must invalidate the previously recorded absence.
-    fixture.write_ancestor(&format!(
-        "module {module}\n\nfn ancestor_value() -> Int {{ 7 }}\n"
-    ));
+    let mut file = fs::File::create_new(fixture.0.with_extension("dag")).expect("new ancestor");
+    fixture.1 = true;
+    writeln!(
+        file,
+        "module {module}\n\nfn ancestor_value() -> Int {{ 7 }}"
+    )
+    .expect("eligible ancestor");
+    drop(file);
     let with_ancestor = observe("with_ancestor.reads");
     assert!(with_ancestor.contains(&format!("file {relative}.dag")));
     assert!(!with_ancestor.contains(&format!("probe {relative}.dag")));
@@ -295,12 +309,19 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
 #[test]
 fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
     use std::{fs, os::unix::fs::symlink};
-    let fixture = GovernedPackage::create("manual", "zz_claim_link");
-    let dir = fixture.relative();
-    symlink("alias", fixture.dir.join("chosen.dag")).expect("module link");
-    symlink("bytes", fixture.dir.join("alias")).expect("dangling link");
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let (path, module) = create_package("manual", "zz_claim_link");
+    let fixture = Fixture(path);
+    let dir = format!("dag/{}", module.replace('.', "/"));
+    symlink("alias", fixture.0.join("chosen.dag")).expect("module link");
+    symlink("bytes", fixture.0.join("alias")).expect("dangling link");
     let label = format!("//{}/chosen:chosen", dir.strip_prefix("dag/").unwrap());
-    let invoke = |receipt: &str| observe_exact(&label, &fixture.dir.join(receipt));
+    let invoke = |receipt: &str| observe_exact(&label, &fixture.0.join(receipt));
 
     let missing = invoke("missing.reads");
     let rendered = missing.message.clone();
@@ -319,10 +340,10 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
     );
 
     fs::write(
-        fixture.dir.join("bytes"),
+        fixture.0.join("bytes"),
         format!(
             "module {}.chosen\n\ntest fn chosen() -> Bool {{ true }}\n",
-            fixture.module
+            module
         ),
     )
     .expect("source bytes");
@@ -333,7 +354,7 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
         "{}",
         held.message
     );
-    let reads = fs::read_to_string(fixture.dir.join("held.reads")).expect("recorded reads");
+    let reads = fs::read_to_string(fixture.0.join("held.reads")).expect("recorded reads");
     for member in ["chosen.dag", "alias", "bytes"] {
         assert!(
             reads
@@ -348,23 +369,30 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
 #[test]
 fn recursive_selection_records_the_target_of_a_linked_directory() {
     use std::{fs, os::unix::fs::symlink};
-    let fixture = GovernedPackage::create("claim", "zz_claim_members");
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let (dir, module) = create_package("claim", "zz_claim_members");
+    let fixture = Fixture(dir);
     let workspace = workspace_root();
     let linked = create_private_probe_root(&workspace.join("target")).unwrap();
     let target = linked.strip_prefix(&workspace).unwrap().to_string_lossy();
-    symlink(linked.path(), fixture.dir.join("members")).unwrap();
-    let module = &fixture.module;
-    fixture.write(
-        "first.dag",
-        &format!("module {module}.first\n\ntest fn first() -> Bool {{ true }}\n"),
-    );
+    symlink(linked.path(), fixture.0.join("members")).unwrap();
+    fs::write(
+        fixture.0.join("first.dag"),
+        format!("module {module}.first\n\ntest fn first() -> Bool {{ true }}\n"),
+    )
+    .unwrap();
     // Test the members that the route would render, including their function names and outcomes.
     let run = |receipt_name: &str| -> (Vec<(String, String, bool)>, String) {
         let receipt = linked.join(receipt_name);
         let members = run_members(
-            module,
+            &module,
             true,
-            &|m| m.starts_with(module),
+            &|m| m.starts_with(&module),
             None,
             Some(&receipt),
         )
