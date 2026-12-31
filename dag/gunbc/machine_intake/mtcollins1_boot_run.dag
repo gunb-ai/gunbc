@@ -129,9 +129,9 @@ fn mtcollins1_sol_release(
 
 fn mtcollins1_sol_bind_capture_to_attempt(capture_path: String) -> Bool {
   extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path), content: "").success
 }
 
 
@@ -146,14 +146,14 @@ data mtcollins1_sol_teardown_act: String = "SOL deactivate requested by this run
 data mtcollins1_sol_pre_teardown_suffix: String = ".pre-teardown"
 
 fn mtcollins1_sol_teardown_record(capture_path: String, act: String) -> Bool {
-  let client_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path)
+  let client_path = gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path)
   let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
   let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: client_path)
-  let events_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: capture_path)
+  let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
   let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
   extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, mtcollins1_sol_pre_teardown_suffix), content: if capture.success { capture.content } else { "" }).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, mtcollins1_sol_pre_teardown_suffix), content: if client.success { client.content } else { "" }).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
 }
 
 
@@ -224,7 +224,7 @@ fn mtcollins1_sol_activate_held(
   if !mtcollins1_sol_bind_capture_to_attempt(capture_path: capture_path) {
     return std.process.exit_failure(reason: concat("mtcollins1 boot: could not establish an attempt-owned SOL capture at ", capture_path, "; refusing acquire"))
   }
-  let client_diagnostic_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path)
+  let client_diagnostic_path = gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path)
   if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(pid_path, mtcollins1_sol_activation_suffix), content: "").success {
     return std.process.exit_failure(reason: concat("mtcollins1 boot: could not clear the activation receipt at ", concat(pid_path, concat(mtcollins1_sol_activation_suffix, "; refusing acquire"))))
   }
@@ -268,7 +268,7 @@ fn sol_await_establishment_until(pid_path: String, capture_path: String, allowan
     }
     gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: _ } => false
     gunbc.machine_intake.sol_capture.SolCollectorUnrecorded => {
-      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
+      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path))
       let words = if client.success { client.content } else { "" }
       if string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_line) || string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_unstopped_line) || string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix) {
         return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.sol_establishment_failure(subject: mtcollins1_sol_capture_subject, collector: collector, client_diagnostics: words, client_read: client.success, at: at) }
@@ -276,7 +276,7 @@ fn sol_await_establishment_until(pid_path: String, capture_path: String, allowan
       false
     }
     _ => {
-      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
+      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path))
       return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.sol_establishment_failure(subject: mtcollins1_sol_capture_subject, collector: collector, client_diagnostics: if client.success { client.content } else { "" }, client_read: client.success, at: at) }
     }
   }
@@ -920,7 +920,7 @@ fn mtcollins1_sol_watch_observe(pid_path: String, capture_path: String, subject:
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
   let collector = mtcollins1_sol_collector_observe(pid_path: pid_path)
   let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
-  let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
+  let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path))
   SolWatchObservation {
     at: at,
     channel: gunbc.machine_intake.mtcollins1_boot_run.sol_channel_reading_of(collector: collector, client_read_succeeded: client.success, client_text: client.content),
@@ -973,7 +973,7 @@ type SolLossFreezeStage
   | SolLossFreezeRenameRefused
 
 fn mtcollins1_sol_loss_freeze(loss: SolObservationLoss, capture_path: String) -> SolLossFreeze {
-  let path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: capture_path)
+  let path = gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture_path)
   let staged = concat(path, ".staged")
   let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: concat(sol_observation_loss_text(loss: loss), "\n"))
   if !w.success {
@@ -1061,7 +1061,7 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
   match collector {
     gunbc.machine_intake.sol_capture.SolCollectorHeld => SolHeldAt { at: at }
     other => {
-      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
+      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path))
       let lost = mtcollins1_boot_channel_lost(
         loss: SolObservationLoss {
           stage: stage,
