@@ -2,7 +2,7 @@ module gunbc.instruments.docs_projection_gate
 
 
 fn committed_docs_projections() -> List<gunbc.generated_artifact.DocsProjection> {
-  filter(gunbc.generated_artifact.docs_projections, p => gunbc.generated_artifact_commitment.artifact_is_committed(a: gunbc.generated_artifact.DocsArtifact { projection: p }))
+  filter(gunbc.generated_artifact.docs_projections, p => gunbc.generated_artifact_commitment.artifact_is_committed(a: gunbc.generated_artifact.docs_artifact(projection: p)))
 }
 
 fn docs_projection_resolutions(projections: List<gunbc.generated_artifact.DocsProjection>) -> List<DocsProjectionResolution> {
@@ -30,7 +30,7 @@ type DocsProjectionResolution
   | DocsProjectionGenerationRefused { path: String, reason: String }
 
 fn docs_projection_resolution_of(projection: gunbc.generated_artifact.DocsProjection, production: gunbc.generated_artifact_production.GeneratedArtifactProduction) -> DocsProjectionResolution {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: projection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: projection)
   if !gunbc.generated_artifact.artifact_eq(a: production.artifact, b: a) {
     DocsProjectionGenerationRefused {
       path: gunbc.generated_artifact.artifact_path(a: a),
