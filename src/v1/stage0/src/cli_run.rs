@@ -1818,134 +1818,89 @@ mod process_workspace_root_tests {
 /// fixture spellings. Witness: `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag`.
 #[cfg(test)]
 mod cli_run_arg_channel_tests {
-    use super::{
-        bind_run_arg_specs_against_admissions, bind_run_args_for_entry, parse_run_arg_specs,
-        CliArgAdmission,
-    };
+    use super::{bind_run_args_for_entry, parse_run_arg_specs};
     use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
 
-    fn spec(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    fn admission(label: &str) -> CliArgAdmission {
-        match label {
-            "String" => CliArgAdmission::String,
-            "Int" => CliArgAdmission::Int,
-            "Bool" => CliArgAdmission::Bool,
-            "NonEmptyStr" => CliArgAdmission::RefinedString {
-                display: "NonEmptyStr".to_string(),
-                predicates: vec!["string_non_empty".to_string()],
-            },
-            other => CliArgAdmission::Unsupported {
-                display: other.to_string(),
-            },
-        }
-    }
-
-    fn declared(pairs: &[(&str, &str)]) -> Vec<(String, CliArgAdmission)> {
-        pairs
-            .iter()
-            .map(|(n, t)| (n.to_string(), admission(t)))
-            .collect()
-    }
-
-    fn bind(
-        function: &str,
-        declared: &[(String, CliArgAdmission)],
-        specs: &[(String, String)],
-    ) -> Result<Vec<(Option<String>, Value)>, String> {
-        bind_run_arg_specs_against_admissions(function, declared, specs)
+    fn bind(ctx: &InterpContext, function: &str, name: &str, text: &str) -> Result<Value, String> {
+        let specs = parse_run_arg_specs(&[format!("{name}={text}")])?;
+        let mut args = bind_run_args_for_entry(ctx, function, &specs)?;
+        assert_eq!(args.len(), 1);
+        let (actual, value) = args.pop().unwrap();
+        assert_eq!(actual.as_deref(), Some(name));
+        Ok(value)
     }
 
     #[test]
     fn named_arg_parses_to_a_named_string_value() {
-        let specs = parse_run_arg_specs(&spec(&["node_id=roadmap-7"])).expect("well-formed --arg");
-        let got = bind("entry", &declared(&[("node_id", "String")]), &specs).expect("String bind");
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].0.as_deref(), Some("node_id"));
-        assert!(matches!(&got[0].1, Value::Str(s) if s.as_ref() == "roadmap-7"));
+        let got = bind(&kernel_entry_ctx(), "by_node", "node_id", "roadmap-7").unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.as_ref() == "roadmap-7"));
     }
 
     #[test]
     fn value_may_contain_further_equals_signs() {
-        let specs =
-            parse_run_arg_specs(&spec(&["diff=a=b=c"])).expect("split on the first `=` only");
-        let got = bind("entry", &declared(&[("diff", "String")]), &specs).expect("String bind");
-        assert!(matches!(&got[0].1, Value::Str(s) if s.as_ref() == "a=b=c"));
+        let got = bind(&kernel_entry_ctx(), "by_diff", "diff", "a=b=c").unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.as_ref() == "a=b=c"));
     }
 
     #[test]
     fn empty_value_is_admitted_and_distinct_from_absent() {
-        let specs = parse_run_arg_specs(&spec(&["flag="])).expect("empty value is a value");
-        let got = bind("entry", &declared(&[("flag", "String")]), &specs).expect("String bind");
-        assert!(matches!(&got[0].1, Value::Str(s) if s.is_empty()));
+        let got = bind(&kernel_entry_ctx(), "by_flag", "flag", "").unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.is_empty()));
     }
 
-    // RED controls: the refusals are the point of the channel (gunbc.design_argument::fail_closed). A bare
-    // token has no defensible position to occupy, so it must not be guessed
-    // into one.
     #[test]
     fn bare_token_without_equals_refuses() {
-        let err = parse_run_arg_specs(&spec(&["node_id"])).expect_err("no `=` must refuse");
-        assert!(
-            err.contains("name=value"),
-            "diagnostic names the form: {err}"
-        );
+        let err = parse_run_arg_specs(&["node_id".into()]).unwrap_err();
+        assert!(err.contains("name=value"), "{err}");
     }
 
     #[test]
     fn empty_parameter_name_refuses() {
-        let err = parse_run_arg_specs(&spec(&["=orphan"])).expect_err("empty name must refuse");
-        assert!(
-            err.contains("empty parameter name"),
-            "diagnostic locates the fault: {err}"
-        );
+        let err = parse_run_arg_specs(&["=orphan".into()]).unwrap_err();
+        assert!(err.contains("empty parameter name"), "{err}");
     }
 
     #[test]
     fn one_malformed_spec_refuses_the_whole_list() {
         assert!(
-            parse_run_arg_specs(&spec(&["ok=1", "broken", "also_ok=2"])).is_err(),
-            "a partial parse would silently drop a caller's argument"
+            parse_run_arg_specs(&["ok=1".into(), "broken".into(), "also_ok=2".into()]).is_err()
         );
     }
 
     #[test]
     fn int_parameter_given_non_numeric_refuses() {
         let err = bind(
+            &kernel_entry_ctx(),
             "belt_scm_corrective_integrate_cli",
-            &declared(&[("supersedes", "Int")]),
-            &[("supersedes".into(), "stale".into())],
+            "supersedes",
+            "stale",
         )
-        .expect_err("non-numeric Int must refuse");
+        .unwrap_err();
         assert!(
             err.contains("supersedes") && err.contains("Int") && err.contains("stale"),
-            "diagnostic names parameter, type, and value: {err}"
+            "{err}"
         );
     }
 
     #[test]
     fn int_parameter_given_decimal_two_is_int_two() {
         let got = bind(
+            &kernel_entry_ctx(),
             "belt_scm_corrective_integrate_cli",
-            &declared(&[("supersedes", "Int")]),
-            &[("supersedes".into(), "2".into())],
+            "supersedes",
+            "2",
         )
-        .expect("decimal Int");
-        assert!(
-            matches!(got[0].1, Value::Int(2)),
-            "specimen: `--arg supersedes=2` must inhabit Int 2, not Str(\"2\")"
-        );
+        .unwrap();
+        assert!(matches!(got, Value::Int(2)));
     }
 
     #[test]
     fn int_parameter_requires_signed_decimal_in_range() {
-        let params = declared(&[("n", "Int")]);
-        let parse = |text: &str| bind("entry", &params, &[("n".into(), text.into())]);
+        let ctx = kernel_entry_ctx();
+        let parse = |text: &str| bind(&ctx, "bind_probe", "n", text);
         for text in [
             "",
             "+",
@@ -1966,36 +1921,37 @@ mod cli_run_arg_channel_tests {
             ("-9223372036854775808", i64::MIN),
             ("9223372036854775807", i64::MAX),
         ] {
-            assert!(matches!(parse(text).unwrap()[0].1, Value::Int(n) if n == expected));
+            assert!(matches!(parse(text).unwrap(), Value::Int(n) if n == expected));
         }
     }
 
     #[test]
     fn unsupported_declared_type_refuses() {
-        let err = bind(
-            "entry",
-            &declared(&[("source", "List<String>")]),
-            &[("source".into(), "a".into())],
-        )
-        .expect_err("unsupported type must refuse");
+        let err = bind(&kernel_entry_ctx(), "by_list", "source", "a").unwrap_err();
+        assert!(
+            err.contains("source: List") && err.contains("cannot inhabit"),
+            "{err}"
+        );
+
+        // The resolved label omits element types. A supplied display name must survive intact.
+        let admission = super::CliArgAdmission::Unsupported {
+            display: "List<String>".into(),
+        };
+        let err = super::bind_cli_arg_text("entry", "source", &admission, "a").unwrap_err();
         assert!(
             err.contains("List<String>") && err.contains("cannot inhabit"),
-            "diagnostic names the unsupported type: {err}"
+            "{err}"
         );
     }
 
     #[test]
     fn qualified_or_branded_int_label_refuses_rather_than_matching_the_leaf() {
         for label in ["foo.Int", "std.integer.Int"] {
-            let err = bind(
-                "entry",
-                &declared(&[("source", label)]),
-                &[("source".into(), "2".into())],
-            )
-            .expect_err("leaf-name agreement must not inhabit a different type");
+            let admission = super::cli_arg_admission_for_kernel(label, label.into());
+            let err = super::bind_cli_arg_text("entry", "source", &admission, "2").unwrap_err();
             assert!(
                 err.contains(label) && err.contains("cannot inhabit"),
-                "diagnostic names the authored type {label}: {err}"
+                "{err}"
             );
         }
     }
@@ -2003,45 +1959,42 @@ mod cli_run_arg_channel_tests {
     #[test]
     fn nonemptystr_non_empty_binds_as_string() {
         let got = bind(
+            &std_types_nonempty_entry_ctx(),
             "fci1_assert_checkpoint_token",
-            &declared(&[("token", "NonEmptyStr")]),
-            &[("token".into(), "none".into())],
+            "token",
+            "none",
         )
-        .expect("non-empty NonEmptyStr inhabits");
-        assert!(matches!(&got[0].1, Value::Str(s) if s.as_ref() == "none"));
+        .unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.as_ref() == "none"));
     }
 
     #[test]
     fn nonemptystr_empty_refuses_naming_the_parameter() {
         let err = bind(
+            &std_types_nonempty_entry_ctx(),
             "fci1_assert_checkpoint_token",
-            &declared(&[("token", "NonEmptyStr")]),
-            &[("token".into(), "".into())],
+            "token",
+            "",
         )
-        .expect_err("empty NonEmptyStr must refuse");
+        .unwrap_err();
         assert!(
             err.contains("token")
                 && err.contains("NonEmptyStr")
                 && err.contains("string_non_empty"),
-            "diagnostic names parameter, type, and admission: {err}"
+            "{err}"
         );
     }
 
     #[test]
     fn bool_parameter_accepts_true_false_only() {
-        let got = bind(
-            "entry",
-            &declared(&[("flag", "Bool")]),
-            &[("flag".into(), "true".into())],
-        )
-        .expect("Bool true");
-        assert!(matches!(got[0].1, Value::Bool(true)));
-        let err = bind(
-            "entry",
-            &declared(&[("flag", "Bool")]),
-            &[("flag".into(), "yes".into())],
-        )
-        .expect_err("non-canonical Bool must refuse");
+        let ctx = kernel_entry_ctx();
+        let parse = |text: &str| bind(&ctx, "by_bool", "flag", text);
+        for expected in [false, true] {
+            assert!(
+                matches!(parse(&expected.to_string()).unwrap(), Value::Bool(v) if v == expected)
+            );
+        }
+        let err = parse("yes").unwrap_err();
         assert!(err.contains("true") && err.contains("false"), "{err}");
     }
 
@@ -2065,10 +2018,18 @@ mod cli_run_arg_channel_tests {
         })
     }
 
-    fn kernel_int_entry_ctx() -> InterpContext {
+    fn kernel_entry_ctx() -> InterpContext {
         compile_ctx(vec![source(
             "probe_cli_arg_int.dag",
-            "module probe.cli_arg_int\nfn bind_probe(n: Int) -> Int { n }\n",
+            "module probe.cli_arg_int
+            fn bind_probe(n: Int) -> Int { n }
+            fn belt_scm_corrective_integrate_cli(supersedes: Int) -> Int { supersedes }
+            fn by_node(node_id: String) -> String { node_id }
+            fn by_diff(diff: String) -> String { diff }
+            fn by_flag(flag: String) -> String { flag }
+            fn by_bool(flag: Bool) -> Bool { flag }
+            fn by_list(source: List<String>) -> List<String> { source }
+            ",
         )])
     }
 
@@ -2084,14 +2045,15 @@ mod cli_run_arg_channel_tests {
                 "probe_cli_arg_nes.dag",
                 "module probe.cli_arg_nes\n\
                  import std.types { NonEmptyStr }\n\
-                 fn bind_token(token: NonEmptyStr) -> String { token }\n",
+                 fn bind_token(token: NonEmptyStr) -> String { token }\n\
+                 fn fci1_assert_checkpoint_token(token: NonEmptyStr) -> String { token }\n",
             ),
         ])
     }
 
     #[test]
     fn bind_run_args_for_entry_int_executes_as_int_two() {
-        let ctx = kernel_int_entry_ctx();
+        let ctx = kernel_entry_ctx();
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
@@ -2133,60 +2095,32 @@ mod cli_run_arg_channel_tests {
              type NonEmptyStr = String where string_non_empty\n\
              fn bind_probe(n: NonEmptyStr) -> Int { n }\n",
         )]);
-        let err = bind_run_args_for_entry(
-            &ctx,
-            "bind_probe",
-            &[("n".to_string(), "2".to_string())],
-        )
-        .expect_err(
-            "std.types NonEmptyStr whose ground is not kernel String must refuse, not Str(\"2\")",
-        );
-        assert!(
-            err.contains("cannot inhabit"),
-            "isolated std.types with type String = Int must refuse inhabitance: {err}"
-        );
+        let err = bind(&ctx, "bind_probe", "n", "2").unwrap_err();
+        assert!(err.contains("cannot inhabit"), "{err}");
     }
 
     #[test]
     fn same_spelling_user_int_or_nonemptystr_refuses() {
         let int_ctx = compile_ctx(vec![source(
             "probe_shadow_int.dag",
-            "module probe.shadow_int\n\
-             type Int = String\n\
-             fn shadow_int(n: Int) -> String { n }\n",
+            "module probe.shadow_int\ntype Int = String\nfn shadow_int(n: Int) -> String { n }\n",
         )]);
-        let int_err = bind_run_args_for_entry(
-            &int_ctx,
-            "shadow_int",
-            &[("n".to_string(), "2".to_string())],
-        )
-        .expect_err("a user type spelled Int must not bind as kernel Int");
-        assert!(
-            int_err.contains("cannot inhabit"),
-            "user Int must refuse inhabitance: {int_err}"
-        );
+        let err = bind(&int_ctx, "shadow_int", "n", "2").unwrap_err();
+        assert!(err.contains("cannot inhabit"), "{err}");
 
-        let nes_ctx = compile_ctx(vec![source(
+        let token_ctx = compile_ctx(vec![source(
             "probe_shadow_nes.dag",
             "module probe.shadow_nes\n\
              type NonEmptyStr = String where string_non_empty\n\
              fn shadow_nes(token: NonEmptyStr) -> String { token }\n",
         )]);
-        let nes_err = bind_run_args_for_entry(
-            &nes_ctx,
-            "shadow_nes",
-            &[("token".to_string(), "none".to_string())],
-        )
-        .expect_err("a user type spelled NonEmptyStr must not bind as std.types");
-        assert!(
-            nes_err.contains("cannot inhabit"),
-            "user NonEmptyStr must refuse inhabitance: {nes_err}"
-        );
+        let err = bind(&token_ctx, "shadow_nes", "token", "none").unwrap_err();
+        assert!(err.contains("cannot inhabit"), "{err}");
     }
 
     #[test]
     fn bind_run_args_for_entry_duplicate_or_unknown_name_refuses() {
-        let ctx = kernel_int_entry_ctx();
+        let ctx = kernel_entry_ctx();
         let dup = bind_run_args_for_entry(
             &ctx,
             "bind_probe",
