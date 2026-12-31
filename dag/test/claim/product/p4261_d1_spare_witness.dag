@@ -1,0 +1,29 @@
+module test.claim.product.p4261_d1_spare_witness
+
+test fn the_spare_d1s_label_and_pcb_print_agree_with_the_d1_revision_row() -> Bool {
+  product.p4261.d1_spare.received_carrier_agrees_with_its_revision(c: product.p4261.d1_spare.d1_spare)
+}
+
+test fn the_spare_d1s_label_contradicts_the_e1_and_k1_revision_rows() -> Bool {
+  let as_e1 = product.p4261.d1_spare.ReceivedCarrier { asset: product.p4261.d1_spare.d1_spare.asset, revision: extdeps.nvidia.p4261.p4261_e1, markings: product.p4261.d1_spare.d1_spare.markings }
+  let as_k1 = product.p4261.d1_spare.ReceivedCarrier { asset: product.p4261.d1_spare.d1_spare.asset, revision: extdeps.nvidia.p4261.p4261_k1, markings: product.p4261.d1_spare.d1_spare.markings }
+  !product.p4261.d1_spare.received_carrier_agrees_with_its_revision(c: as_e1)
+    && !product.p4261.d1_spare.received_carrier_agrees_with_its_revision(c: as_k1)
+}
+
+test fn the_spare_d1_carries_one_label_serial() -> Bool {
+  let serials = product.p4261.d1_spare.received_carrier_serials(c: product.p4261.d1_spare.d1_spare)
+  count(serials) == 1 && all(serials, s => (s as String) == "1582823810021")
+}
+
+test fn the_d1_shares_the_e1s_bare_board_and_not_the_k1s() -> Bool {
+  extdeps.nvidia.p4261.p4261_d1.pcb_code == extdeps.nvidia.p4261.p4261_e1.pcb_code
+    && !(extdeps.nvidia.p4261.p4261_d1.pcb_code == extdeps.nvidia.p4261.p4261_k1.pcb_code)
+    && !(extdeps.nvidia.p4261.p4261_d1.assembly_part_number == extdeps.nvidia.p4261.p4261_e1.assembly_part_number)
+}
+
+test fn the_spare_d1_is_none_of_the_other_carriers() -> Bool {
+  !product.placement_supply.physical_asset_identity_eq(a: product.p4261.d1_spare.d1_spare.asset, b: gunbc.fleet.fleet_asset_identity.p4261_k1_a)
+    && !product.placement_supply.physical_asset_identity_eq(a: product.p4261.d1_spare.d1_spare.asset, b: gunbc.fleet.fleet_asset_identity.p4261_e1_b)
+    && !product.placement_supply.physical_asset_identity_eq(a: product.p4261.d1_spare.d1_spare.asset, b: gunbc.fleet.fleet_asset_identity.p4261_e1_s1583323120218)
+}

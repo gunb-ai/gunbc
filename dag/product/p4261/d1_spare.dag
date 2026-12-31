@@ -1,0 +1,39 @@
+module product.p4261.d1_spare
+
+fn d1_spare_photo(file: std.types.NonEmptyStr, sha256: std.types.NonEmptyStr) -> product.electrical.continuity.EvidenceRef {
+  product.electrical.continuity.OperatorPhotograph {
+    citation: product.electrical.photograph.BytesNotInStore {
+      taken_on: "2026-12-31",
+      locator: "Drive folder 1sbcE8jEYfbL6UyUcPpE0SwSlMao6gG6s, file " + file + ", sha256 " + sha256,
+      obligation: "the frame is kept on Drive and is not a row of the photograph store; enrolling it there makes this citation checkable",
+    }
+  }
+}
+
+data d1_spare_label_photo: product.electrical.continuity.EvidenceRef = d1_spare_photo(file: "p4261_d1_s1582823810021_top_label_2026-12-31.jpg", sha256: "7e921ff775b8b6fed0ba6ba75d555f2fee329546c58e515f14d3cc042fa78152")
+
+type ReceivedCarrier {
+  asset: product.placement_supply.PhysicalAssetIdentity
+  revision: extdeps.nvidia.p4261.P4261AssemblyRevision
+  markings: std.types.List<product.p4261.carrier.BoardMarking>
+}
+
+data d1_spare: ReceivedCarrier = ReceivedCarrier {
+  asset: gunbc.fleet.fleet_asset_identity.p4261_d1_s1582823810021,
+  revision: extdeps.nvidia.p4261.p4261_d1,
+  markings: [
+    product.p4261.carrier.AssemblyLabel { model: "P4261", part_number: "694-24261-0000-200", revision: "D1", serial: "1582823810021", evidence: d1_spare_label_photo },
+    product.p4261.carrier.PcbCode { code: "180-14261-DAAF-B00", printed_beside: std.optional.Absent, evidence: d1_spare_label_photo },
+  ],
+}
+
+fn received_carrier_serials(c: ReceivedCarrier) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(c.markings, m => match m {
+    product.p4261.carrier.AssemblyLabel { model: _, part_number: _, revision: _, serial, evidence: _ } => [serial]
+    _ => []
+  })
+}
+
+fn received_carrier_agrees_with_its_revision(c: ReceivedCarrier) -> Bool {
+  !any(c.markings, m => product.p4261.evidence.marking_contradicts_revision(m: m, r: c.revision))
+}

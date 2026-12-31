@@ -178,3 +178,27 @@ test fn every_position_is_listed_once() -> Bool {
 test fn every_held_card_reading_names_a_listed_position() -> Bool {
   all(product.e4833.unit_a.unit_a_record.positions, r => any(extdeps.nvidia.e4833.e4833_interfaces, i => extdeps.electronic_component.types.designator_eq(a: i.designator, b: r.designator)))
 }
+
+test fn the_second_card_reaches_j20_and_j19_by_a_micro_usb_data_cable() -> Bool {
+  reached_owing(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_ft4222_usb, record: product.e4833.unit_b.unit_b_record), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
+    && reached_owing(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_pm342_usb, record: product.e4833.unit_b.unit_b_record), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
+}
+
+test fn the_first_cards_j20_reading_blocks_the_second_card() -> Bool {
+  let borrowed = product.e4833.unit_a.CardInterfaceRecord { card: product.e4833.unit_b.unit_b_record.card, positions: product.e4833.unit_a.unit_a_positions, markings: [], fittings: [] }
+  match product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_ft4222_usb, record: borrowed) {
+    product.e4833.unit_a.BlockedOnThisCard { reason, refit_like } => true,
+    _ => false,
+  }
+}
+
+test fn the_second_cards_j6_is_unread_and_says_nothing() -> Bool {
+  match product.e4833.unit_a.auto_power_on_setting(record: product.e4833.unit_b.unit_b_record) {
+    std.optional.Absent => true,
+    std.optional.Present { value } => false,
+  }
+}
+
+test fn the_two_cards_are_distinct_assets() -> Bool {
+  !product.placement_supply.physical_asset_identity_eq(a: product.e4833.unit_a.unit_a_record.card, b: product.e4833.unit_b.unit_b_record.card)
+}
