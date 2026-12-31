@@ -61,3 +61,14 @@ test fn off_the_prod_role_holder_the_real_route_reads_files_and_runs_nothing() -
       && removed.success
   }
 }
+
+test fn a_repeated_move_keeps_its_record_and_a_new_request_replaces_it() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let dir = tmp.path as String as std.types.NonEmptyStr
+    let ports = gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: dir)
+    let kept = map(["one", "one", "two"], text => if ports.keep(text) { match ports.record() { std.optional.Present { value } => value  std.optional.Absent => "" } } else { "refused" })
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String as std.types.FilePath)
+    kept == ["one", "one", "two"] && removed.success
+  }
+}

@@ -252,7 +252,7 @@ fn instance_move_approval_ports(record_dir: std.types.NonEmptyStr) -> MoveApprov
       let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: record_path)
       if read.success { std.optional.Present { value: read.content } } else { std.optional.Absent }
     },
-    keep: fn(text) { extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: record_path, content: text).success },
+    keep: fn(text) { instance_move_approval_record_keep(record_dir: record_dir, text: text) },
     file: fn(stored) { gunbc.auth.approval_gate.approval_file_stored_request_on_host(stored: stored, body_path: body_path, submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout) },
     poll: fn(escalation, expires) { gunbc.auth.approval_gate.approval_poll_ticks(
       remaining: gunbc.auth.approval_gate.approval_poll_tick_budget(window: instance_move_approval_wait, cadence: instance_move_approval_poll_cadence, overrun_ticks: instance_move_approval_overrun_ticks),
@@ -261,6 +261,14 @@ fn instance_move_approval_ports(record_dir: std.types.NonEmptyStr) -> MoveApprov
       expires_at: expires,
     ) },
   }
+}
+
+fn instance_move_approval_record_keep(record_dir: std.types.NonEmptyStr, text: String) -> Bool {
+  let path = instance_move_approval_record_path(record_dir: record_dir)
+  let kept = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if kept.success && kept.content == text { true }
+  else if !instance_move_approval_retire(record_dir: record_dir) { false }
+  else { extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: text).success }
 }
 
 fn instance_move_approval_retire(record_dir: std.types.NonEmptyStr) -> Bool {
