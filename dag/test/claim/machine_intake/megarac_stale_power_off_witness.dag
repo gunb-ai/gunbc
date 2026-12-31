@@ -58,6 +58,10 @@ fn step(configurations: String, detach: gunbc.machine_intake.megarac_media_attac
   )
 }
 
+fn not_needed(n: gunbc.machine_intake.megarac_boot_media_attach.StalePowerOffNeed) -> Bool {
+  match n { gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true  _ => false }
+}
+
 test fn run_36683309058_on_with_stale_refuses_without_the_power_off() -> Bool {
   match step(configurations: presenting(name: run_stale as String), detach: gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission(power: host_on)) {
     gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacStaleDetachNotAdmitted { stale_image: n, reason: _ } } => n == (run_stale as String)
@@ -123,7 +127,7 @@ test fn an_unbound_share_is_never_powered_off_for() -> Bool {
   let l = look(configurations: presenting(name: run_stale as String))
   let unbound = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
     outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
-      share: gunbc.machine_intake.megarac_media_attach.ShareUnreadable { detail: "curl: (28)" },
+      share: gunbc.machine_intake.megarac_media_attach.ShareUnreadable { gap: gunbc.machine_intake.megarac_media_attach.AnswerUnanswered },
       readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: presenting(name: run_stale as String), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware),
       cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
       general: raw(body: "{}"),
@@ -227,7 +231,6 @@ test fn on_with_nothing_presented_and_a_lacking_listing_powers_off_to_cycle_then
 
 test fn nothing_presented_is_powered_off_for_only_when_the_attach_would_cycle() -> Bool {
   let need = fn(listing) { gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look_listing(configurations: "[]", listing: listing), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) }
-  let not_needed = fn(n) { match n { gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true  _ => false } }
   let twice = offering(offers: [offer(name: run_stale as String, index: "3"), offer(name: run_stale as String, index: "5")])
   not_needed(need(raw(body: offering(offers: [offer(name: run_stale as String, index: "3"), offer(name: run_desired as String, index: "4")]))))
     && not_needed(need(raw(body: "[]")))

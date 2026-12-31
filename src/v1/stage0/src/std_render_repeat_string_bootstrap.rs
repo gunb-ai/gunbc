@@ -25,7 +25,7 @@ pub fn repeat_string_loop(
                 break acc.clone();
             } else {
                 {
-                    let __tco_0 = v1_rt::concat(acc, s.clone());
+                    let __tco_0 = [(acc).as_str(), (s).as_str()].concat();
                     let __tco_1 = s.clone();
                     let __tco_2 = v1_rt::int_sub(remaining, 1);
                     __tco_loop_acc = __tco_0;

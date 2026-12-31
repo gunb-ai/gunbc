@@ -1,0 +1,181 @@
+module extdeps.corgitech.crm82p116
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
+    locator: "docs/extdeps/corgitech_crm82p116/product_brief.md"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.corgitech.crm82p116",
+      decl_name: "crm82p116",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type PinDefinition {
+  contact: extdeps.snia.sff_ta_1016.Contact
+  signal: extdeps.snia.sff_9402.Signal
+  connected: Bool
+}
+
+type RiserCard {
+  maker: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  sockets: std.types.List<extdeps.electronic_component.types.Designator>
+  socket_lanes: std.nat.Nat
+  socket_pins: std.types.List<PinDefinition>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn ground(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat) -> PinDefinition {
+  PinDefinition { contact: extdeps.snia.sff_ta_1016.contact(row: row, index: index), signal: extdeps.snia.sff_9402.Ground, connected: true }
+}
+
+fn transmitter(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat, lane: std.nat.Nat, polarity: extdeps.snia.sff_9402.Polarity) -> PinDefinition {
+  PinDefinition { contact: extdeps.snia.sff_ta_1016.contact(row: row, index: index), signal: extdeps.snia.sff_9402.TransmitterData { lane: lane, polarity: polarity }, connected: true }
+}
+
+fn receiver(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat, lane: std.nat.Nat, polarity: extdeps.snia.sff_9402.Polarity) -> PinDefinition {
+  PinDefinition { contact: extdeps.snia.sff_ta_1016.contact(row: row, index: index), signal: extdeps.snia.sff_9402.ReceiverData { lane: lane, polarity: polarity }, connected: true }
+}
+
+fn sideband(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat, set: extdeps.snia.sff_9402.SidebandSet, line: extdeps.snia.sff_9402.SidebandLine, connected: Bool) -> PinDefinition {
+  PinDefinition { contact: extdeps.snia.sff_ta_1016.contact(row: row, index: index), signal: extdeps.snia.sff_9402.Sideband { set: set, line: line }, connected: connected }
+}
+
+data socket_row_a: std.types.List<PinDefinition> = [
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 1),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 2, lane: 0, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 3, lane: 0, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 4),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 5, lane: 1, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 6, lane: 1, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 7),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 8, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.BackplaneType, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 9, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.Wake, connected: false),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 10),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 11, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.ReferenceClock { polarity: extdeps.snia.sff_9402.Positive }, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 12, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.ReferenceClock { polarity: extdeps.snia.sff_9402.Negative }, connected: true),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 13),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 14, lane: 2, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 15, lane: 2, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 16),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 17, lane: 3, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 18, lane: 3, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 19),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 20, lane: 4, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 21, lane: 4, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 22),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 23, lane: 5, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 24, lane: 5, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 25),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 26, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.BackplaneType, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 27, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.Wake, connected: false),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 28),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 29, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.ReferenceClock { polarity: extdeps.snia.sff_9402.Positive }, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowA, index: 30, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.ReferenceClock { polarity: extdeps.snia.sff_9402.Negative }, connected: true),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 31),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 32, lane: 6, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 33, lane: 6, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 34),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 35, lane: 7, polarity: extdeps.snia.sff_9402.Positive),
+  transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 36, lane: 7, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowA, index: 37),
+]
+
+data socket_row_b: std.types.List<PinDefinition> = [
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 1),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 2, lane: 0, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 3, lane: 0, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 4),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 5, lane: 1, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 6, lane: 1, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 7),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 8, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.TwoWireClock, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 9, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.TwoWireData, connected: true),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 10),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 11, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.Reset, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 12, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.Presence, connected: true),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 13),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 14, lane: 2, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 15, lane: 2, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 16),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 17, lane: 3, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 18, lane: 3, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 19),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 20, lane: 4, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 21, lane: 4, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 22),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 23, lane: 5, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 24, lane: 5, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 25),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 26, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.TwoWireClock, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 27, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.TwoWireData, connected: true),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 28),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 29, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.Reset, connected: true),
+  sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 30, set: extdeps.snia.sff_9402.SetB, line: extdeps.snia.sff_9402.Presence, connected: false),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 31),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 32, lane: 6, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 33, lane: 6, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 34),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 35, lane: 7, polarity: extdeps.snia.sff_9402.Positive),
+  receiver(row: extdeps.snia.sff_ta_1016.RowB, index: 36, lane: 7, polarity: extdeps.snia.sff_9402.Negative),
+  ground(row: extdeps.snia.sff_ta_1016.RowB, index: 37),
+]
+
+data crm82p116: RiserCard = RiserCard {
+  maker: extdeps.vendor.corgitech.corgitech,
+  model: "CRM82P116",
+  sockets: [extdeps.electronic_component.types.designator_of(verbatim: "J4"), extdeps.electronic_component.types.designator_of(verbatim: "J5")],
+  socket_lanes: 8,
+  socket_pins: concat(socket_row_a, socket_row_b),
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+fn ground_pins(card: RiserCard) -> std.types.List<PinDefinition> {
+  filter(card.socket_pins, p => extdeps.snia.sff_9402.is_ground(signal: p.signal))
+}
+
+fn lane_pins(card: RiserCard) -> std.types.List<PinDefinition> {
+  filter(card.socket_pins, p => extdeps.snia.sff_9402.is_lane(signal: p.signal))
+}
+
+fn sideband_pins(card: RiserCard) -> std.types.List<PinDefinition> {
+  filter(card.socket_pins, p => extdeps.snia.sff_9402.is_sideband(signal: p.signal))
+}
+
+fn unconnected_pins(card: RiserCard) -> std.types.List<PinDefinition> {
+  filter(card.socket_pins, p => !p.connected)
+}
+
+fn assignment(card: RiserCard) -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  map(card.socket_pins, p => extdeps.snia.sff_9402.Assigned { contact: p.contact, signal: p.signal })
+}
+
+fn grounds_at_sideband_type_locations(card: RiserCard, types: extdeps.snia.sff_ta_1016.ReferenceContactTypes) -> std.types.List<extdeps.snia.sff_ta_1016.Contact> {
+  map(filter(ground_pins(card: card), p => extdeps.snia.sff_ta_1016.is_sideband_type(types: types, index: p.contact.index)), p => p.contact)
+}
+
+fn unconnected_contacts(card: RiserCard) -> std.types.List<extdeps.snia.sff_ta_1016.Contact> {
+  map(unconnected_pins(card: card), p => p.contact)
+}
+
+fn row_mapping_aligning_names_with_the_guides_root(card: RiserCard, guide: extdeps.snia.sff_9402.Guide) -> extdeps.snia.sff_9402.RowMapping? {
+  extdeps.snia.sff_9402.row_mapping_joining(interface: guide.eight_lane_74, root: extdeps.snia.sff_9402.reference_assignment(interface: guide.eight_lane_74, end: extdeps.snia.sff_9402.RootEnd), endpoint: assignment(card: card))
+}
+
+fn socket_names(card: RiserCard) -> String {
+  join(map(card.sockets, d => extdeps.electronic_component.types.designator_text(designator: d) as String), " and ")
+}
+
+fn card_name(card: RiserCard) -> String {
+  join([card.maker.legal_name as String, " ", card.model as String], "")
+}
