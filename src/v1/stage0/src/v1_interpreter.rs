@@ -22184,35 +22184,25 @@ fn resolve_host_tool_program(name: &str) -> InterpResult<String> {
             probed: vec![name.to_string()],
         });
     }
+    let path = std::env::var("PATH").unwrap_or_default();
+    let on_path = path
+        .split(':')
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| std::path::Path::new(dir).join(name));
+    let fallback = [("CARGO_HOME", "bin"), ("HOME", ".cargo/bin")]
+        .into_iter()
+        .filter_map(|(key, bin)| {
+            std::env::var(key)
+                .ok()
+                .map(|dir| std::path::Path::new(&dir).join(bin).join(name))
+        });
     let mut probed = Vec::new();
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in path_var.split(':') {
-            if dir.is_empty() {
-                continue;
-            }
-            let candidate = std::path::Path::new(dir).join(name);
-            let candidate_str = candidate.to_string_lossy().into_owned();
-            probed.push(candidate_str.clone());
-            if candidate.is_file() {
-                return Ok(candidate_str);
-            }
-        }
-    }
-    if let Ok(cargo_home) = std::env::var("CARGO_HOME") {
-        let candidate = std::path::Path::new(&cargo_home).join("bin").join(name);
-        let candidate_str = candidate.to_string_lossy().into_owned();
-        probed.push(candidate_str.clone());
+    for candidate in on_path.chain(fallback) {
+        let path = candidate.to_string_lossy().into_owned();
         if candidate.is_file() {
-            return Ok(candidate_str);
+            return Ok(path);
         }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let candidate = std::path::Path::new(&home).join(".cargo/bin").join(name);
-        let candidate_str = candidate.to_string_lossy().into_owned();
-        probed.push(candidate_str.clone());
-        if candidate.is_file() {
-            return Ok(candidate_str);
-        }
+        probed.push(path);
     }
     Err(InterpError::HostToolUnresolved {
         name: name.to_string(),
@@ -22220,7 +22210,6 @@ fn resolve_host_tool_program(name: &str) -> InterpResult<String> {
     })
 }
 
-#[derive(Clone)]
 struct EmitHostBuildEnvironment {
     entries: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     digest: String,
@@ -22263,18 +22252,25 @@ fn emit_host_apply_build_environment(
     environment: &EmitHostBuildEnvironment,
 ) {
     command.env_clear();
-    command.envs(environment.entries.iter().cloned());
+    command.envs(
+        environment
+            .entries
+            .iter()
+            .map(|(name, value)| (name, value)),
+    );
 }
 
 /// Seed mirror of std.artifact_store.artifact_realization_digest. The `.dag`
 /// function is the authority for the ordered/tagged shape; this helper disappears
 /// with the enclosing witness-realization HAND-RUST boundary.
-fn emit_host_artifact_realization_digest(inputs: &[(&str, String)]) -> String {
+fn emit_host_artifact_realization_digest(
+    inputs: impl IntoIterator<Item = (&'static str, String)>,
+) -> String {
     let mut digest = v1_rt::atom_identity_hash("artifact_store.realization".to_string());
     for (identity, content_digest) in inputs {
         let tagged = v1_rt::hash_combine(
-            v1_rt::atom_identity_hash((*identity).to_string()),
-            content_digest.clone(),
+            v1_rt::atom_identity_hash(identity.to_string()),
+            content_digest,
         );
         digest = v1_rt::hash_combine(digest, tagged);
     }
@@ -22285,29 +22281,20 @@ fn emit_host_cargo_configuration_digest(
     environment: &EmitHostBuildEnvironment,
     probe_workspace: &std::path::Path,
 ) -> InterpResult<String> {
-    fn environment_path(
-        environment: &EmitHostBuildEnvironment,
-        name: &str,
-    ) -> Option<std::path::PathBuf> {
+    let environment_path = |name: &str| {
         environment
             .entries
             .iter()
             .find(|(key, _)| key.to_str() == Some(name))
             .map(|(_, value)| std::path::PathBuf::from(value))
-    }
-
-    let mut candidates = Vec::new();
-    if let Some(cargo_home) = environment_path(environment, "CARGO_HOME") {
-        candidates.push(cargo_home.join("config"));
-        candidates.push(cargo_home.join("config.toml"));
-    } else if let Some(home) = environment_path(environment, "HOME") {
-        candidates.push(home.join(".cargo/config"));
-        candidates.push(home.join(".cargo/config.toml"));
-    }
-    for ancestor in probe_workspace.ancestors() {
-        candidates.push(ancestor.join(".cargo/config"));
-        candidates.push(ancestor.join(".cargo/config.toml"));
-    }
+    };
+    let home = environment_path("CARGO_HOME")
+        .or_else(|| environment_path("HOME").map(|dir| dir.join(".cargo")));
+    let ancestors = probe_workspace.ancestors().map(|dir| dir.join(".cargo"));
+    let candidates = home
+        .into_iter()
+        .chain(ancestors)
+        .flat_map(|dir| [dir.join("config"), dir.join("config.toml")]);
 
     let mut digest = v1_rt::atom_identity_hash("emit-host-cargo-configuration-v1".to_string());
     for path in candidates {
@@ -22341,18 +22328,12 @@ fn emit_host_cargo_configuration_digest(
 /// selected by the same process environment. The transport runs under the target's declared
 /// build environment, where no shipped row names RUSTC_WRAPPER or RUSTC_WORKSPACE_WRAPPER,
 /// so wrappers are not part of this identity.
-#[derive(Debug, Clone)]
-struct ObservedToolIdentity {
-    tool_name: String,
-    observed_identity: String,
-}
-
 fn observe_tool_identity(
     requested: &str,
     version_args: &[&str],
     probe_workspace: &std::path::Path,
     environment: &EmitHostBuildEnvironment,
-) -> InterpResult<ObservedToolIdentity> {
+) -> InterpResult<String> {
     let resolved = resolve_host_tool_program(requested)?;
     let canonical = std::fs::canonicalize(&resolved).map_err(|e| {
         InterpError::host_io(
@@ -22386,6 +22367,7 @@ fn observe_tool_identity(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(requested);
+    debug_assert!(!logical_name.is_empty());
     let mut digest = v1_rt::atom_identity_hash("emit-host-resolved-build-tool-v1".to_string());
     for field in [
         v1_rt::atom_identity_hash(logical_name.to_string()),
@@ -22395,20 +22377,7 @@ fn observe_tool_identity(
     ] {
         digest = v1_rt::hash_combine(digest, field);
     }
-    Ok(ObservedToolIdentity {
-        tool_name: logical_name.to_string(),
-        observed_identity: digest,
-    })
-}
-
-fn fold_observed_toolchain_identity(rows: &[ObservedToolIdentity]) -> String {
-    debug_assert!(rows.iter().all(|row| !row.tool_name.is_empty()));
-    rows.iter().fold(
-        v1_rt::atom_identity_hash("emit-host-resolved-build-toolchain-v1".to_string()),
-        |acc, observed_tool_identity| {
-            v1_rt::hash_combine(acc, observed_tool_identity.observed_identity.clone())
-        },
-    )
+    Ok(digest)
 }
 
 fn emit_host_resolved_build_context_identity(
@@ -22418,39 +22387,29 @@ fn emit_host_resolved_build_context_identity(
 ) -> InterpResult<String> {
     let cargo_configuration_identity =
         emit_host_cargo_configuration_digest(environment, probe_workspace)?;
-    let mut observed_tool_identities = Vec::new();
+    let observe = |name: &str, flags: &[&str]| {
+        observe_tool_identity(name, flags, probe_workspace, environment)
+    };
+    // Each build command contributes in order, including repeated tools.
+    // Cargo contributes its compiler immediately after its own identity.
+    let mut toolchain_identity =
+        v1_rt::atom_identity_hash("emit-host-resolved-build-toolchain-v1".to_string());
     for argv in build_argvs {
         let requested = argv
             .first()
             .ok_or_else(|| type_error("emit_host_run_transport_cached: empty build argv"))?;
-        let requested_name = std::path::Path::new(requested)
+        let cargo = std::path::Path::new(requested)
             .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(requested);
-        let version_args: &[&str] = if requested_name == "cargo" {
-            &["-Vv"]
-        } else {
-            &["--version"]
-        };
-        observed_tool_identities.push(observe_tool_identity(
-            requested,
-            version_args,
-            probe_workspace,
-            environment,
-        )?);
-
-        if requested_name == "cargo" {
+            .is_some_and(|file| file == "cargo");
+        let flags = if cargo { ["-Vv"] } else { ["--version"] };
+        toolchain_identity = v1_rt::hash_combine(toolchain_identity, observe(requested, &flags)?);
+        if cargo {
             let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-            observed_tool_identities.push(observe_tool_identity(
-                &rustc,
-                &["-vV"],
-                probe_workspace,
-                environment,
-            )?);
+            toolchain_identity =
+                v1_rt::hash_combine(toolchain_identity, observe(&rustc, &["-vV"])?);
         }
     }
-    let toolchain_identity = fold_observed_toolchain_identity(&observed_tool_identities);
-    Ok(emit_host_artifact_realization_digest(&[
+    Ok(emit_host_artifact_realization_digest([
         ("resolved-build-toolchain", toolchain_identity),
         ("constructed-build-environment", environment.digest.clone()),
         ("cargo-configuration", cargo_configuration_identity),
