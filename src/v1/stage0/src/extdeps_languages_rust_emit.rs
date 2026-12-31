@@ -1694,7 +1694,7 @@ pub fn rust_transform_spec(
                 ".filter(|__item| ({arg})((*__item).clone()))".to_string()
             }
             crate::extdeps_languages_rust_emit::RustSequenceYield::RustInnerValues => {
-                ".flat_map({arg})".to_string()
+                ".map({arg}).flat_map(v1_rt::take_owned)".to_string()
             }
         };
         let iter = ["{iter}", (adapter).as_str()].concat();

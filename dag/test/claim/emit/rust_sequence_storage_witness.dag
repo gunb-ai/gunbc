@@ -128,3 +128,15 @@ test data counting_mapped_values_still_evaluates_the_body: gunbc.instruments.mul
     includes: ["int_div(", "__result += 1"],
     excludes: ["__result.push(", ".len()"]
   )
+
+test data named_expansion_consumes_shared_lists: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.rows\nimport std.types { List, Int }\nfn expand(x: Int) -> List<Int> { [x, x + 1] }\nfn head(xs: List<Int>) -> Int? { xs |> flat_map(expand) |> first }\nfn size(xs: List<Int>) -> Int { xs |> flat_map(expand) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_rows.rs",
+    includes: [".map(expand).flat_map(v1_rt::take_owned)", ".count() as i64", ".fold(std::option::Option::None"],
+    excludes: [".flat_map(expand)", ".collect::<"]
+  )
