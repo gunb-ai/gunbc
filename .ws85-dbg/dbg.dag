@@ -1,0 +1,55 @@
+module ws85.dbg
+
+
+fn debug_slotlist_stages() -> std.process.ProcessExit {
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_witness_dbg54.XXXXXX").path
+  let code = debug_cell(root: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  std.process.exit_failure(reason: join(["DEBUGSTATE ", code, " removed=", if removed.success { "y" } else { "n" }], ""))
+}
+
+fn debug_cell(root: String) -> String {
+  match test.claim.roadmap.roadmap_worker_end_read_witness.wet_stores_at(root: root) {
+    std.optional.Absent => "STORES-ABSENT"
+    std.optional.Present { value: stores } =>
+      match test.claim.roadmap.roadmap_worker_end_read_witness.wet_open_slot(store: stores.slots.slots, ordinal: 0) {
+        std.optional.Absent => "OPEN0-FAIL"
+        std.optional.Present { value: _ } =>
+          match test.claim.roadmap.roadmap_worker_end_read_witness.wet_open_slot(store: stores.slots.slots, ordinal: 1) {
+            std.optional.Absent => "OPEN1-FAIL"
+            std.optional.Present { value: _ } =>
+              match test.claim.roadmap.roadmap_worker_end_read_witness.wet_open_slot(store: stores.slots.slots, ordinal: 2) {
+                std.optional.Absent => "OPEN2-FAIL"
+                std.optional.Present { value: g2 } =>
+                  match gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: test.claim.roadmap.roadmap_worker_end_read_witness.wet_slot_unit(ordinal: 2), expected: g2, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "fixture: closed before it started") {
+                    gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } =>
+                      match gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_in_store(stores: stores) {
+                        gunbc.roadmap.roadmap_session_placement.SessionSlotsCaptured { stores: _, observed } => {
+                          let run = gunbc.roadmap.roadmap_belt_actuate.belt_worker_run_observe(
+                            instance: test.claim.roadmap.roadmap_worker_end_read_witness.wet_instance(root: root),
+                            panes: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesRefused { reason: "fixture: the pane list is not part of this row" },
+                            node_id: test.claim.roadmap.roadmap_worker_end_read_witness.wet_slot_node(),
+                            attempt_key: "feedfacefeedface",
+                            workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow {
+                              plan: gunbc.roadmap.roadmap_belt_actuate.WorkflowPlanObserved { nodes: empty_map() },
+                              slots: gunbc.roadmap.roadmap_session_placement.SessionSlotsCaptured { stores: stores, observed: observed },
+                            },
+                          )
+                          let n = count(observed)
+                          match run {
+                            gunbc.roadmap.roadmap_workflow_progress.RunNumbered { slot: s, process: _ } => join(["OK obs=", to_string(n), " slot=", to_string(s)], "")
+                            gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: _ } => join(["RUN-UNNUMBERED obs=", to_string(n)], "")
+                            gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail: d } => join(["RUN-UNREAD obs=", to_string(n), " d=", d], "")
+                          }
+                        }
+                        gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent => "SNAP-ABSENT"
+                        gunbc.roadmap.roadmap_session_placement.SessionSlotsRefused { detail: d } => join(["SNAP-REFUSED d=", d], "")
+                      }
+                    gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => "TERM-RACE"
+                    gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => "TERM-REFUSED"
+                  }
+              }
+          }
+          }
+  }
+}
