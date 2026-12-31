@@ -2027,7 +2027,7 @@ test fn a_folder_that_survives_its_removal_while_another_was_refused_is_named_be
           )
           && std.algebra.string_contains(
             s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: witness.standing) as String,
-            pattern: "still finds the emptied install folder at",
+            pattern: "still finds the install folder at",
           )
           && !serving_of(standing: witness.standing).completion
       _ => false
@@ -2078,7 +2078,7 @@ test fn two_folders_that_survive_their_removal_are_both_named_in_the_receipt() -
           && dir_found == gunbc.fleet.site_pxe_edge_converge.StillThereAfterRemoval
           && std.algebra.string_contains(s: detail, pattern: stale_stood_again_dir)
           && std.algebra.string_contains(s: detail, pattern: stale_refused_parent_dir)
-          && std.algebra.string_contains(s: detail, pattern: "still finds the emptied install folder at")
+          && std.algebra.string_contains(s: detail, pattern: "still finds the install folder at")
           && !serving_of(standing: witness.standing).completion
       }
       _ => false
@@ -2369,7 +2369,7 @@ test fn a_folder_the_second_reading_still_finds_is_refused_and_not_reported_as_r
           && length(stale_cause_texts(standing: witness.standing)) == 1
           && std.algebra.string_contains(
             s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: witness.standing) as String,
-            pattern: "the removal answered success but the second reading of the served install tree still finds the emptied install folder at /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
+            pattern: "the removal answered success but the second reading of the served install tree still finds the install folder at /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
           )
           && !any(
             gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: witness.standing),
@@ -2756,7 +2756,7 @@ test fn a_refused_folder_removal_names_the_failed_folder_and_those_left_alone() 
           && any(plan, d => d == failed)
           && dirs.not_tried == std.algebra.skip(xs: plan, n: 1)
           && std.algebra.length(xs: plan) == 3
-          && subject == "emptied install folder"
+          && subject == "install folder"
           && std.algebra.string_contains(s: reason, pattern: "exit=1")
           && found == gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge
           && !serving_of(standing: standing).completion
@@ -2764,7 +2764,7 @@ test fn a_refused_folder_removal_names_the_failed_folder_and_those_left_alone() 
           && serving_of(standing: standing).staging
           && serving_of(standing: standing).withdrawal_verified
           && !std.algebra.string_contains(s: wire, pattern: "removed install folders:")
-          && std.algebra.string_contains(s: wire, pattern: "the edge refused to remove the emptied install folder")
+          && std.algebra.string_contains(s: wire, pattern: "the edge refused to remove the install folder")
           && std.algebra.string_contains(s: wire, pattern: "the edge tried no removal for the install folders:")
       _ => false
     }
@@ -2796,11 +2796,11 @@ test fn an_unanswered_folder_removal_keeps_serving_and_withholds_the_completion(
           && any(plan, d => d == failed)
           && dirs.not_tried == std.algebra.skip(xs: plan, n: 1)
           && std.algebra.length(xs: plan) == 3
-          && subject == "emptied install folder"
+          && subject == "install folder"
           && std.algebra.string_contains(s: reason, pattern: "the rmdir leg never answered")
           && !serving_of(standing: standing).completion
           && serving_of(standing: standing).activation
-          && std.algebra.string_contains(s: wire, pattern: "the edge could not tell whether it removed the emptied install folder")
+          && std.algebra.string_contains(s: wire, pattern: "the edge could not tell whether it removed the install folder")
           && std.algebra.string_contains(s: wire, pattern: "the edge tried no removal for the install folders:")
       _ => false
     }
@@ -2858,7 +2858,7 @@ fn folder_refused_standing() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSt
   folder_removal_standing(
     dirs_outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
       path: stale_apply_parent_dir,
-      subject: "emptied install folder" as std.types.NonEmptyStr,
+      subject: "install folder" as std.types.NonEmptyStr,
       reason: "exit=1: Directory not empty", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge },
     dirs_removed: [],
     dirs_not_tried: [stale_apply_parent_dir],
@@ -2869,7 +2869,7 @@ fn folder_unanswered_standing() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdg
   folder_removal_standing(
     dirs_outcome: gunbc.fleet.site_pxe_edge_converge.RemovalUnobservable {
       path: stale_apply_parent_dir,
-      subject: "emptied install folder" as std.types.NonEmptyStr,
+      subject: "install folder" as std.types.NonEmptyStr,
       reason: "witness: the rmdir leg never answered",
     },
     dirs_removed: [],
@@ -3089,7 +3089,7 @@ test fn a_link_that_appears_between_the_readings_refuses_the_completion() -> Boo
         && dirs.removed == []
         && std.algebra.string_contains(
           s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: standing),
-          pattern: join(["the removal answered success but the second reading of the served install tree still finds the emptied install folder at ", stale_second_reading_seed_dir], ""),
+          pattern: join(["the removal answered success but the second reading of the served install tree still finds the install folder at ", stale_second_reading_seed_dir], ""),
         )
         && !serving_of(standing: standing).completion
         && !serving_of(standing: standing).withdrawal_verified
@@ -3125,7 +3125,7 @@ test fn a_socket_that_appears_between_the_readings_names_the_folder_still_there(
         && dirs.removed == []
         && std.algebra.string_contains(
           s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: standing),
-          pattern: join(["the removal answered success but the second reading of the served install tree still finds the emptied install folder at ", stale_second_reading_seed_dir], ""),
+          pattern: join(["the removal answered success but the second reading of the served install tree still finds the install folder at ", stale_second_reading_seed_dir], ""),
         )
         && !serving_of(standing: standing).completion
     _ => false
@@ -3159,9 +3159,9 @@ fn stale_three_causes_witness(
 
 data stale_new_grub_file_cause: String = "the second reading of the served install tree finds the stale install file outside the desired set: /srv/gunbc-site-pxe-edge/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-9c"
 
-data stale_refused_folder_cause_start: String = "the edge refused to remove the emptied install folder /srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c: "
+data stale_refused_folder_cause_start: String = "the edge refused to remove the install folder /srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c: "
 
-data stale_folder_back_cause: String = "the removal answered success but the second reading of the served install tree still finds the emptied install folder at /srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c/images"
+data stale_folder_back_cause: String = "the removal answered success but the second reading of the served install tree still finds the install folder at /srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c/images"
 
 fn stale_refused_folder_reason(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> String {
   match standing {
@@ -3285,7 +3285,7 @@ fn stale_replaced_folder_is_named_by_its_kind(standing: gunbc.fleet.site_pxe_edg
     pattern: join(["a ", word, " stands in the served install tree after the removal: ", stale_second_reading_seed_dir], ""),
   )
     && !std.algebra.string_contains(s: wire, pattern: "stands again")
-    && !std.algebra.string_contains(s: wire, pattern: "still finds the emptied install folder")
+    && !std.algebra.string_contains(s: wire, pattern: "still finds the install folder")
     && !std.algebra.string_contains(s: wire, pattern: "removed install folders")
     && !serving_of(standing: standing).completion
 }
@@ -3478,13 +3478,14 @@ fn stale_covered_after_removal(
   files: std.types.List<String>,
   dirs: std.types.List<String>,
   failing_file: std.optional.Optional<StaleFailingFile>,
+  links: std.types.List<String>,
   name: String,
 ) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
   stale_second_reading_standing(
     reading: stale_tree_run_with(
       files_records: [stale_record(kind: "d", path: stale_edge_root)] + map(files, p => stale_record(kind: "f", path: p)),
       dirs_records: map(dirs, p => stale_record(kind: "d", path: p)),
-      appearing_records: [stale_record(kind: "l", path: stale_covered_dir)],
+      appearing_records: map(links, p => stale_record(kind: "l", path: p)),
       raw_records: [],
       refused_dirs: [],
       appearing_from_call: 1,
@@ -3499,8 +3500,8 @@ fn stale_covered_after_removal(
   )
 }
 
-fn stale_covered_cause(subject: String, path: String) -> String {
-  join(["the edge could not tell whether it removed the ", subject, " ", path, ": a symbolic link stands above it in the served install tree: ", stale_covered_dir], "")
+fn stale_covered_cause(subject: String, path: String, link: String) -> String {
+  join(["the edge could not tell whether it removed the ", subject, " ", path, ": a symbolic link stands above it in the served install tree: ", link], "")
 }
 
 test fn a_file_below_a_link_in_the_second_reading_is_not_reported_as_removed() -> Bool {
@@ -3508,22 +3509,59 @@ test fn a_file_below_a_link_in_the_second_reading_is_not_reported_as_removed() -
     files: [stale_covered_file, stale_second_reading_seed_file],
     dirs: [],
     failing_file: std.optional.Absent,
+    links: [stale_covered_dir],
     name: "stale-tree-69",
   )
   let stopped = stale_covered_after_removal(
     files: [stale_covered_file, stale_second_reading_seed_file, stale_second_reading_second_file],
     dirs: [],
     failing_file: std.optional.Present { value: StaleFailingFile { path: stale_second_reading_second_file, answer: stale_file_refusal_answer() } },
+    links: [stale_covered_dir],
     name: "stale-tree-70",
   )
   all(
     [finished, stopped],
     standing => stale_reported_as_removed(standing: standing) == [stale_second_reading_seed_file]
-      && length(filter(stale_cause_texts(standing: standing), c => c == stale_covered_cause(subject: "stale install file", path: stale_covered_file))) == 1
-      && stale_refusal_says(standing: standing, texts: [stale_covered_cause(subject: "stale install file", path: stale_covered_file)])
+      && length(filter(stale_cause_texts(standing: standing), c => c == stale_covered_cause(subject: "stale install file", path: stale_covered_file, link: stale_covered_dir))) == 1
+      && stale_refusal_says(standing: standing, texts: [stale_covered_cause(subject: "stale install file", path: stale_covered_file, link: stale_covered_dir)])
       && !serving_of(standing: standing).withdrawal_verified,
   )
     && stale_refusal_says(standing: stopped, texts: ["Permission denied"])
+}
+
+test fn two_links_in_the_second_reading_each_hide_what_stands_below_them() -> Bool {
+  let standing = stale_covered_after_removal(
+    files: [stale_covered_file, stale_second_reading_seed_file, stale_second_reading_grub_file],
+    dirs: [],
+    failing_file: std.optional.Absent,
+    links: [stale_second_reading_seed_dir, stale_covered_dir],
+    name: "stale-tree-72",
+  )
+  stale_reported_as_removed(standing: standing) == [stale_second_reading_grub_file]
+    && stale_refusal_says(
+      standing: standing,
+      texts: [
+        stale_covered_cause(subject: "stale install file", path: stale_covered_file, link: stale_covered_dir),
+        stale_covered_cause(subject: "stale install file", path: stale_second_reading_seed_file, link: stale_second_reading_seed_dir),
+      ],
+    )
+}
+
+test fn a_served_root_that_became_a_link_hides_every_removed_path() -> Bool {
+  let second = gunbc.fleet.site_pxe_edge_converge.TreeReadingRefused { path: stale_edge_root, kind: "symbolic link", entries: [] }
+  let standing = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_standing_files(
+    second: second,
+    desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] },
+    remover: stale_own_remover,
+    removed: [stale_covered_file],
+  )
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seen_gone(reading: second, paths: [stale_covered_file]) == []
+    && any(
+      standing,
+      f => f.path == stale_covered_file
+        && f.found == gunbc.fleet.site_pxe_edge_converge.HiddenAfterRemoval
+        && std.algebra.string_contains(s: f.reason, pattern: stale_edge_root),
+    )
 }
 
 test fn a_folder_below_a_link_in_the_second_reading_is_not_reported_as_removed() -> Bool {
@@ -3532,12 +3570,13 @@ test fn a_folder_below_a_link_in_the_second_reading_is_not_reported_as_removed()
     files: [],
     dirs: [folder, stale_second_reading_seed_dir],
     failing_file: std.optional.Absent,
+    links: [stale_covered_dir],
     name: "stale-tree-71",
   )
   match standing {
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: dirs } =>
       dirs.removed == [stale_second_reading_seed_dir]
-        && length(filter(stale_cause_texts(standing: standing), c => c == stale_covered_cause(subject: "emptied install folder", path: folder))) == 1
+        && length(filter(stale_cause_texts(standing: standing), c => c == stale_covered_cause(subject: "install folder", path: folder, link: stale_covered_dir))) == 1
         && !serving_of(standing: standing).completion
     _ => false
   }

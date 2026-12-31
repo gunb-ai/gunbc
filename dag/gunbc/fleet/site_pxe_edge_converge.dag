@@ -2985,8 +2985,8 @@ fn site_pxe_edge_remove_empty_install_dirs(
 ) -> SitePxeEdgeRemovalRun {
   site_pxe_edge_removal_run(
     leg: legs.emptied_dir,
-    step: "rmdir emptied install dir",
-    subject: "emptied install folder" as std.types.NonEmptyStr,
+    step: "rmdir install dir",
+    subject: "install folder" as std.types.NonEmptyStr,
     paths: dirs,
   )
 }
@@ -3565,12 +3565,12 @@ fn site_pxe_edge_dirs_seen(
             std.optional.Present { value: stood } => match stood.found {
               HiddenAfterRemoval => RemovalUnobservable {
                 path: stood.path,
-                subject: "emptied install folder" as std.types.NonEmptyStr,
+                subject: "install folder" as std.types.NonEmptyStr,
                 reason: stood.reason,
               }
               _ => RemovalRefused {
                 path: stood.path,
-                subject: "emptied install folder" as std.types.NonEmptyStr,
+                subject: "install folder" as std.types.NonEmptyStr,
                 reason: stood.reason,
                 found: stood.found,
               }
@@ -3578,7 +3578,7 @@ fn site_pxe_edge_dirs_seen(
             std.optional.Absent => match site_pxe_edge_first_path(paths: appeared) {
               std.optional.Present { value: found } => RemovalRefused {
                 path: found,
-                subject: "emptied install folder" as std.types.NonEmptyStr,
+                subject: "install folder" as std.types.NonEmptyStr,
                 reason: "",
                 found: NewlyFound,
               }
@@ -3618,7 +3618,7 @@ fn site_pxe_edge_dirs_after_second_reading(
             } else {
               RemovalUnobservable {
                 path: "",
-                subject: "emptied install folder" as std.types.NonEmptyStr,
+                subject: "install folder" as std.types.NonEmptyStr,
                 reason: join(["the second reading of the served install tree: ", why], ""),
               }
             }
@@ -4147,7 +4147,7 @@ fn site_pxe_edge_stale_folder_causes(standing: SitePxeEdgeStaleStanding) -> std.
           ) as std.types.NonEmptyStr
         ]
       }
-      let stood_causes = site_pxe_edge_stale_removal_sentences(subject: "emptied install folder", files: dirs.still_standing)
+      let stood_causes = site_pxe_edge_stale_removal_sentences(subject: "install folder", files: dirs.still_standing)
       let told = files_causes + dirs_causes
       filter(dirs_causes, d => !any(files_causes, f => (f as String) == (d as String)))
         + filter(stood_causes, c => !any(told, t => (t as String) == (c as String)))
