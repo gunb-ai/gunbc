@@ -190,7 +190,7 @@ type SitePxeEdgeLiveStagingLeftovers
   | LeftoversUnreadable { reason: String }
 
 fn site_pxe_edge_live_staging_stage_name_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingStage {
-  let ask = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.tools.gnu_coreutils.mktemp_file_command(template: site_pxe_edge_live_staging_stage_template(dir: dir)))
+  let ask = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.mktemp_file_command(template: site_pxe_edge_live_staging_stage_template(dir: dir))))
   match gunbc.host_command_binding.host_command(host: host, command: ask) {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
       let path: String = std.algebra.trim(s: o)
@@ -343,7 +343,7 @@ fn site_pxe_edge_live_staging_source_visible_on(host: gunbc.host_command_binding
 }
 
 fn site_pxe_edge_live_staging_copied(host: gunbc.host_command_binding.CommandHost, source: std.types.NonEmptyStr, stage: String, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
-  let copy = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source as String, destination: stage, octal_mode: site_pxe_edge_live_staging_file_mode)))
+  let copy = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source as String, destination: stage, mode: site_pxe_edge_live_staging_file_mode)))
   match gunbc.host_command_binding.host_command(host: host, command: copy) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
     gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
@@ -391,7 +391,7 @@ fn site_pxe_edge_live_staging_written_as_root(host: gunbc.host_command_binding.C
     UploadPlaced { path: upload } =>
       match gunbc.host_command_binding.host_write_file(host: host, path: upload, content: content, scope_root: site_pxe_edge_live_staging_record_staging_dir) {
         gunbc.host_command_binding.HostFileWritten =>
-          match gunbc.host_command_binding.host_command(host: host, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: upload as String, destination: target as String, octal_mode: site_pxe_edge_live_staging_file_mode)))) {
+          match gunbc.host_command_binding.host_command(host: host, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: upload as String, destination: target as String, mode: site_pxe_edge_live_staging_file_mode)))) {
             gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
               match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.rm_force_command(path: upload as String)) {
                 gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
