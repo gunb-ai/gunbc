@@ -1,0 +1,73 @@
+module test.claim.compute.restricted_compile_bundle_approval_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data w_revision: String = "0123456789abcdef0123456789abcdef01234567"
+data w_a: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data w_b: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data w_c: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+data w_d: String = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+data w_triple: extdeps.toolchain.types.TargetTriple = extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } }
+
+fn w_build(version: String) -> gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild {
+  gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild { triple: w_triple, version: version as std.types.NonEmptyStr, digests: gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: std.content_hash.Sha256Digest { hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, archive_sha256: std.content_hash.Sha256Digest { hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }
+}
+
+fn w_proposed(version: String, lock: String, revision: String) -> gunbc.compute.restricted_compile_bundle_approval.ProposedBundles {
+  match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: "old lock")) {
+    std.optional.Present { value: d } => gunbc.compute.restricted_compile_bundle_approval.proposed_bundles(approved: std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: [w_build(version: version)] } }, lock_text: lock, revision: revision)
+    std.optional.Absent => gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesRefused { reason: "fixture" }
+  }
+}
+
+fn w_refuses(p: gunbc.compute.restricted_compile_bundle_approval.ProposedBundles, saying: String) -> Bool {
+  match p {
+    gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesRefused { reason } => std.algebra.string_contains(s: reason, pattern: saying)
+    gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesReady { approved: _ } => false
+  }
+}
+
+test fn a_new_lock_names_the_next_bundle() -> Bool {
+  match w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: "new lock", revision: w_revision) {
+    gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesReady { approved } =>
+      map(approved.builds, b => b.version as String) == ["v10-0123456789ab-x86_64-unknown-linux-gnu"]
+        && (approved.lockfile_sha256.hex as String) == std.content_hash.sha256_hex_of_text(text: "new lock")
+    gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesRefused { reason: _ } => false
+  }
+}
+
+test fn an_unchanged_lock_a_short_revision_and_an_unnumbered_version_refuse() -> Bool {
+  w_refuses(p: w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: "old lock", revision: w_revision), saying: "already match")
+    && w_refuses(p: w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: "new lock", revision: "0123456789ab"), saying: "full commit id")
+    && w_refuses(p: w_proposed(version: "fixture", lock: "new lock", revision: w_revision), saying: "cannot be named")
+}
+
+fn w_rewrite(text: String) -> gunbc.compute.restricted_compile_bundle_approval.BundleRowText {
+  gunbc.compute.restricted_compile_bundle_approval.rewrite_bundle_row(text: text, replacements: gunbc.compute.restricted_compile_bundle_approval.bundle_replacements(old_lock: "old-lock", new_lock: "new-lock", bundles: [
+    gunbc.compute.restricted_compile_bundle_approval.MeasuredBundle { current: w_build(version: "v9-old"), version: "v10-new", manifest_hex: w_c, archive_hex: w_d },
+  ]))
+}
+
+fn w_row(lock: String, version: String, manifest: String, archive: String) -> String {
+  join(["keep \"", lock, "\" \"", version, "\" \"", manifest, "\" \"", archive, "\" v9-old"], "")
+}
+
+test fn every_old_value_is_replaced_and_nothing_else() -> Bool {
+  match w_rewrite(text: w_row(lock: "old-lock", version: "v9-old", manifest: w_a, archive: w_b)) {
+    gunbc.compute.restricted_compile_bundle_approval.BundleRowRewritten { text } => text == w_row(lock: "new-lock", version: "v10-new", manifest: w_c, archive: w_d)
+    gunbc.compute.restricted_compile_bundle_approval.BundleRowNotRewritten { reason: _ } => false
+  }
+}
+
+test fn a_missing_or_repeated_old_value_refuses() -> Bool {
+  let row = w_row(lock: "old-lock", version: "v9-old", manifest: w_a, archive: w_b)
+  match w_rewrite(text: concat(row, row)) {
+    gunbc.compute.restricted_compile_bundle_approval.BundleRowRewritten { text: _ } => false
+    gunbc.compute.restricted_compile_bundle_approval.BundleRowNotRewritten { reason: _ } =>
+      match w_rewrite(text: w_row(lock: "other", version: "v9-old", manifest: w_a, archive: w_b)) {
+        gunbc.compute.restricted_compile_bundle_approval.BundleRowRewritten { text: _ } => false
+        gunbc.compute.restricted_compile_bundle_approval.BundleRowNotRewritten { reason } => std.algebra.string_contains(s: reason, pattern: "old-lock")
+      }
+  }
+}

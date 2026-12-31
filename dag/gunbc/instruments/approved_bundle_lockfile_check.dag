@@ -1,0 +1,56 @@
+module gunbc.instruments.approved_bundle_lockfile_check
+
+
+data lockfile_path: String = "Cargo.lock"
+
+fn lockfile_remedy(versions: String) -> String {
+  join([
+    "A dependency change needs new approved bundles first: run gunbc.compute.restricted_compile_bundle_approval restricted_compile_bundles_propose_wet, ",
+    "which builds one per approved triple and updates the approved entry in the same change, so the remote-build hosts can be reinstalled with them. The approved bundles are ",
+    versions,
+    "; until they are replaced, every remote-build host refuses every tree carrying this Cargo.lock.",
+  ], "")
+}
+
+fn lockfile_verdict(approved: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles?, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
+  match approved {
+    std.optional.Absent => std.process.exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
+    std.optional.Present { value: bundle } =>
+      match read {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
+          let observed = std.content_hash.sha256_hex_of_text(text: content)
+          if observed == (bundle.lockfile_sha256.hex as String) {
+            std.process.ExitSuccess
+          } else {
+            std.process.exit_failure(reason: join([
+              "Cargo.lock has sha256 ", observed,
+              ", but the approved restricted-compile bundle was built from a Cargo.lock with sha256 ",
+              bundle.lockfile_sha256.hex as String, ". ",
+              lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", ")),
+            ], ""))
+          }
+        }
+      }
+  }
+}
+
+fn approved_bundle_lockfile_verdict() -> std.process.ProcessExit {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: lockfile_path)
+  lockfile_verdict(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+}
+
+fn lockfile_warning(verdict: std.process.ProcessExit) -> gunbc.cli_wire.CliWireResponse {
+  match verdict {
+    std.process.ExitSuccess => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.ExitSuccess }
+    std.process.ExitFailure { code: _, reason } =>
+      match extdeps.github.log_annotations.log_annotation_message_line(annotation: extdeps.github.log_annotations.AnnotationWarning { message: concat("Remote tests will be refused. ", reason), file: std.optional.Present { value: lockfile_path }, line: none, col: none }) {
+        std.optional.Present { value: line } => gunbc.cli_wire.CliWirePrintable { bytes: concat(line, "\n"), exit: std.process.ExitSuccess }
+        std.optional.Absent => gunbc.cli_wire.CliWireUnprintable { cause: "the warning has no message encoding" }
+      }
+  }
+}
+
+fn warn_when_no_approved_bundle_matches() -> gunbc.cli_wire.CliWireResponse {
+  lockfile_warning(verdict: approved_bundle_lockfile_verdict())
+}
