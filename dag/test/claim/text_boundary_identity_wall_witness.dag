@@ -51,6 +51,17 @@ fn user_char_list_probe(
   )
 }
 
+fn generic_free_monoid_formal_probe(
+  name: String,
+  imports: String,
+  declared_parameter: String
+) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      content: concat("module ", name, "\n", imports, "fn n(t: ", declared_parameter, ") -> Int { length(xs: t) }\n"))
+  )
+}
+
 fn own_generic_free_monoid_formal_probe(
   name: String,
   imports: String,
@@ -248,12 +259,27 @@ test fn p_the_named_route_call_raises_no_crossing() -> gunbc.instruments.multi_m
 
 test fn r_host_string_into_generic_free_monoid_formal_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.text_boundary_identity_wall_witness.generic_free_monoid_formal_probe(name: "probe_generic_free_monoid_host", imports: "import std.types { String, Int }\nimport std.algebra { length }\n", declared_parameter: "String"),
+    rendered_path: "src/probe_generic_free_monoid_host.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TextCrossingHasNoImplicitRoute", subject: "unicode_scalar_unfold")])
+}
+
+test fn c_code_point_sequence_into_generic_free_monoid_formal_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: test.claim.text_boundary_identity_wall_witness.generic_free_monoid_formal_probe(name: "probe_generic_free_monoid_structural", imports: "import std.algebra { length }\nimport v2.std.text { string_is_empty }\n", declared_parameter: "v2.std.text.String"),
+    emitted_file: "src/probe_generic_free_monoid_structural.rs",
+    includes: ["pub fn n(t: Rc<Vec<i64>>) -> i64 {\n    crate::std_algebra::length(t)\n}"],
+    excludes: [])
+}
+
+test fn a_host_string_at_a_generic_list_parameter_of_its_own_function_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: test.claim.text_boundary_identity_wall_witness.own_generic_free_monoid_formal_probe(name: "probe_generic_free_monoid_host", imports: "import std.types { String, Int }\n", declared_parameter: "String"),
     rendered_path: "src/probe_generic_free_monoid_host.rs",
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'xs'")])
 }
 
-test fn c_code_point_sequence_into_generic_free_monoid_formal_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_code_point_sequence_at_a_generic_list_parameter_of_its_own_function_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: test.claim.text_boundary_identity_wall_witness.own_generic_free_monoid_read_probe(name: "probe_generic_free_monoid_structural", imports: "import std.types { Int }\nimport std.algebra { length }\nimport v2.std.text { string_is_empty }\n", declared_parameter: "v2.std.text.String"),
     emitted_file: "src/probe_generic_free_monoid_structural.rs",
