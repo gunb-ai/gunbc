@@ -290,9 +290,9 @@ fn hold_steps_run(steps: std.types.List<HoldStep>) -> HoldOutcome {
 
 fn leg_refusal(leg: gunbc.host_command_binding.HostLeg) -> String? {
   match leg {
-    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: _ } => if e == 0 { std.optional.Absent } else { std.optional.Present { value: gunbc.host.export_host_reader_converge.answer_text(a: leg) } }
-    gunbc.host_command_binding.LegNotDispatched { reason: _ } => std.optional.Present { value: gunbc.host.export_host_reader_converge.answer_text(a: leg) }
-    gunbc.host_command_binding.LegUnanswered { cause: _ } => std.optional.Present { value: gunbc.host.export_host_reader_converge.answer_text(a: leg) }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: _ } => if e == 0 { std.optional.Absent } else { std.optional.Present { value: gunbc.host.sshd_drop_in_converge.answer_text(a: leg) } }
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => std.optional.Present { value: gunbc.host.sshd_drop_in_converge.answer_text(a: leg) }
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => std.optional.Present { value: gunbc.host.sshd_drop_in_converge.answer_text(a: leg) }
   }
 }
 
@@ -424,8 +424,8 @@ fn on_the_machine(host: product.host_identity.HostIdentity, act: fn(HoldPorts) -
         gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
           let subject = gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: host, target: t }
           act(HoldPorts {
-            place: fn(file) { gunbc.host.export_host_reader_converge.file_converged(subject: subject, context: context, file: hold_file_desired(file: file)) },
-            run: fn(argv) { gunbc.host.export_host_reader_converge.elevated(subject: subject, context: context, argv: argv) },
+            place: fn(file) { gunbc.host.sshd_drop_in_converge.file_converged(subject: subject, context: context, file: hold_file_desired(file: file)) },
+            run: fn(argv) { gunbc.host.sshd_drop_in_converge.elevated(subject: subject, context: context, argv: argv) },
           })
         }
       }
