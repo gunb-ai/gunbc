@@ -3369,6 +3369,7 @@ test fn an_unreadable_tree_or_a_refused_link_closes_placement_too() -> Bool {
       s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_placement_block_reason(reading: gunbc.fleet.site_pxe_edge_converge.TreeReadingRefused {
         path: stale_grub_install_link,
         kind: "symbolic link",
+        entries: [],
       }) as String,
       pattern: "a symbolic link stands in the served install tree",
     )
@@ -4755,5 +4756,57 @@ test fn the_placement_field_alone_decides_the_media_placement() -> Bool {
             }
         _ => false
       }
+  }
+}
+
+fn three_causes_standing(name: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_standing(
+    reading: test.claim.fleet.site_pxe_edge_converge_witness.stale_three_causes_witness(
+      appearing_records: [test.claim.fleet.site_pxe_edge_converge_witness.stale_record(
+        kind: "f",
+        path: test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_grub_file,
+      )],
+      unreadable_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+      name: name,
+    )
+  )
+}
+
+fn names_the_three_causes(text: String, standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> Bool {
+  let why = test.claim.fleet.site_pxe_edge_converge_witness.stale_refused_folder_reason(standing: standing)
+  std.algebra.string_contains(s: why, pattern: "Directory not empty")
+    && std.algebra.string_contains(s: text, pattern: test.claim.fleet.site_pxe_edge_converge_witness.stale_new_grub_file_cause)
+    && std.algebra.string_contains(
+      s: text,
+      pattern: concat(test.claim.fleet.site_pxe_edge_converge_witness.stale_refused_folder_cause_start, why),
+    )
+    && std.algebra.string_contains(s: text, pattern: test.claim.fleet.site_pxe_edge_converge_witness.stale_folder_back_cause)
+}
+
+test fn a_new_file_a_refused_folder_and_a_folder_back_all_reach_the_install_receipt_and_nothing_is_journaled() -> Bool {
+  let standing = three_causes_standing(name: "irr-three-causes-receipt")
+  match stale_withdrawal_receipt_after_boot(
+    standing: standing,
+    answer: gunbc.host.network_install.JournalCommitRefused { detail: forbidden_completion_write },
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      names_the_three_causes(text: body, standing: standing)
+        && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
+        && !std.algebra.string_contains(s: body, pattern: "completion_recorded=true")
+        && !std.algebra.string_contains(s: body, pattern: forbidden_completion_write)
+  }
+}
+
+test fn a_new_file_a_refused_folder_and_a_folder_back_all_reach_the_staging_refusal() -> Bool {
+  let standing = three_causes_standing(name: "irr-three-causes-staging")
+  match gunbc.host.network_install_store.network_install_store_binding_staging_of(
+    run: staging_run(standing: standing, mac: client),
+    client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+    request: staging_request(mac: client),
+  ) {
+    gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
+      names_the_three_causes(text: reason as String, standing: standing)
+    _ => false
   }
 }
