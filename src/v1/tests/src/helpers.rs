@@ -1,6 +1,9 @@
 use std::rc::Rc;
 use v1_compiler::v1_compiler_artifact::RenderTarget;
-use v1_compiler::v1_compiler_compile::{PipelineResult, SourceFile};
+use v1_compiler::v1_compiler_compile::{
+    compile_to_resolved, PipelineResult, ResolvedPipelineResult, SourceFile,
+};
+use v1_compiler::v1_std_core::{diagnostic_to_message, is_error_diagnostic};
 
 pub fn workspace_root() -> std::path::PathBuf {
     let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -11,10 +14,29 @@ pub fn workspace_root() -> std::path::PathBuf {
         .to_path_buf()
 }
 
+pub fn source_file(path: &str, content: &str) -> Rc<SourceFile> {
+    Rc::new(SourceFile {
+        path: path.to_string(),
+        content: content.to_string(),
+    })
+}
+
+pub fn resolve_one(path: &str, content: &str) -> Rc<ResolvedPipelineResult> {
+    compile_to_resolved(Rc::new(im::vector![source_file(path, content)]))
+}
+
+pub fn error_diag_messages(sources: Vec<Rc<SourceFile>>) -> Vec<String> {
+    let resolved = compile_to_resolved(Rc::new(sources.into()));
+    resolved
+        .diagnostics
+        .iter()
+        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
+        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
+        .collect()
+}
+
 pub fn interpreter_fixture(source: &str) -> v1_compiler::v1_interpreter::InterpContext {
-    use v1_compiler::{
-        cli_run, v1_compiler_compile::compile_to_resolved, v1_interpreter::ExecutionMode,
-    };
+    use v1_compiler::{cli_run, v1_interpreter::ExecutionMode};
     let ws = workspace_root();
     let roots = [ws.join("src/v2"), ws.join("dag")];
     let sources = resolve_imports_transitively_with_source_roots("test.dag", source, &roots);
@@ -23,7 +45,7 @@ pub fn interpreter_fixture(source: &str) -> v1_compiler::v1_interpreter::InterpC
         .diagnostics
         .iter()
         .filter(|d| cli_run::compile_clean_diagnostic_is_hard(d))
-        .map(|d| v1_compiler::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
         .collect();
     assert!(hard.is_empty(), "fixture must resolve, got {hard:?}");
     cli_run::make_eval_context(
@@ -109,7 +131,7 @@ pub fn diagnostic_messages(result: &PipelineResult) -> Vec<String> {
     result
         .diagnostics
         .iter()
-        .map(|d| v1_compiler::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
         .collect()
 }
 
