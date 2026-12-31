@@ -87,6 +87,16 @@ test fn a_failure_beside_a_missing_result_proves_nothing() -> Bool {
   map(["HostEffectRefused", "TimedOut", "ClosureDiagnostics"], o => of(target: whole(), cs: [broke(name: "b"), ended(name: "c", outcome: o)])) == ["unread", "unread", "unread"]
 }
 
+fn why(cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> String {
+  match gunbc.roadmap.piece_judge.read(target: whole(), asked: whole(), modules: [answer(at: entry, reading: claims(cs: cs))]) { gunbc.roadmap.piece_judge.Unread { why } => why  _ => "read" }
+}
+
+test fn a_failure_beside_a_missing_result_is_named() -> Bool {
+  why(cs: [broke(name: "b"), held(name: "d"), ended(name: "c", outcome: "HostEffectRefused")]) == "1 of 3 tests touch files or commands, which the test hosts refuse; did not hold: b"
+    && why(cs: [broke(name: "b"), broke(name: "d"), ended(name: "c", outcome: "TimedOut")]) == "1 of 3 tests gave no result; did not hold: b, d"
+    && why(cs: [held(name: "b"), ended(name: "c", outcome: "HostEffectRefused")]) == "1 of 2 tests touch files or commands, which the test hosts refuse"
+}
+
 test fn an_answer_for_another_test_proves_nothing() -> Bool {
   of(target: one(), cs: [broke(name: "c")]) == "unread" && of(target: one(), cs: [broke(name: "b"), broke(name: "c")]) == "unread"
     && of(target: whole(), cs: [held(name: "b"), held(name: "b")]) == "unread"
