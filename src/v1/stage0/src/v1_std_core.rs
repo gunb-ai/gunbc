@@ -5339,6 +5339,10 @@ pub struct LineCol {
     pub col: i64,
 }
 
+pub fn integer_text(value: i64) -> String {
+    (value).to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NewlineIndex {
     pub file: String,

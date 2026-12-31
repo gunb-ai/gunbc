@@ -1,69 +1,135 @@
 module test.claim.design_ruling_roster_witness
 
 
-fn home_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
-  match file {
-    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
+type RosterReading
+  = RosterEmpty
+  | RosterMisnamed { names: std.types.List<String> }
+  | RosterNamesItsModules
+
+fn self_reference_of(name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: concat("gunbc.design_ruling.", name), decl_name: name)
+}
+
+fn names_its_own_module(r: gunbc.design_ruling.DesignRuling) -> Bool {
+  std.decl_ref.declaration_ref_eq(a: r.reference, b: test.claim.design_ruling_roster_witness.self_reference_of(name: r.reference.decl_name as String))
+}
+
+fn add_once(names: std.types.List<String>, name: String) -> std.types.List<String> {
+  if any(names, n => n == name) { names } else { concat(names, [name]) }
+}
+
+fn misnamed(rulings: std.types.List<gunbc.design_ruling.DesignRuling>) -> std.types.List<String> {
+  fold(
+    filter(rulings, r => !test.claim.design_ruling_roster_witness.names_its_own_module(r: r)),
+    init: [],
+    f: (acc, r) => test.claim.design_ruling_roster_witness.add_once(names: acc, name: r.reference.decl_name as String),
+  )
+}
+
+fn reading_of(population: Int, wrong: std.types.List<String>) -> test.claim.design_ruling_roster_witness.RosterReading {
+  if population == 0 {
+    test.claim.design_ruling_roster_witness.RosterEmpty
+  } else if count(wrong) == 0 {
+    test.claim.design_ruling_roster_witness.RosterNamesItsModules
+  } else {
+    test.claim.design_ruling_roster_witness.RosterMisnamed { names: wrong }
   }
 }
 
-type RosterRead
-  = RosterReadNames { declared: std.types.List<String> }
-  | RosterReadFailed { cause: String }
+fn roster_reading(rulings: std.types.List<gunbc.design_ruling.DesignRuling>) -> test.claim.design_ruling_roster_witness.RosterReading {
+  test.claim.design_ruling_roster_witness.reading_of(population: count(rulings), wrong: test.claim.design_ruling_roster_witness.misnamed(rulings: rulings))
+}
 
-fn is_constant_member(arrow: v2.std.node.Node) -> Bool {
-  match v2.std.node_query.arrow_constant_member_codomain(arrow: arrow) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
+fn same_names(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  count(a) == count(b) && std.algebra.for_all(xs: std.algebra.zip_map(a: a, b: b, f: fn(x, y) { x == y }), predicate: fn(ok) { ok })
+}
+
+fn reads_as_named(reading: test.claim.design_ruling_roster_witness.RosterReading) -> Bool {
+  match reading {
+    test.claim.design_ruling_roster_witness.RosterNamesItsModules => true
+    test.claim.design_ruling_roster_witness.RosterEmpty => false
+    test.claim.design_ruling_roster_witness.RosterMisnamed { names: _ } => false
   }
 }
 
-fn roster_read() -> RosterRead {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_file_read.home_module_read(home: "gunbc.design_ruling", prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
-        v2.compiler.module_file_read.HomeModuleParsed { bindings: bs } =>
-          RosterReadNames { declared: map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => v2.std.node.symbol_lexeme(sym: b.name)) }
-        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } =>
-          RosterReadFailed { cause: home_unread_cause(home: h, file: f, cause: c) }
-      }
-    v2.std.diagnostic.Rejected { diagnostics: d } => RosterReadFailed { cause: concat("grammar-unprepared ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }
+fn reads_as_misnamed(reading: test.claim.design_ruling_roster_witness.RosterReading, expected: std.types.List<String>) -> Bool {
+  match reading {
+    test.claim.design_ruling_roster_witness.RosterMisnamed { names: names } => test.claim.design_ruling_roster_witness.same_names(a: names, b: expected)
+    test.claim.design_ruling_roster_witness.RosterEmpty => false
+    test.claim.design_ruling_roster_witness.RosterNamesItsModules => false
   }
 }
 
-fn rostered_ruling_names(rulings: std.types.List<gunbc.design_ruling.DesignRuling>) -> std.types.List<String> {
-  map(rulings, r => r.reference.decl_name as String)
-}
-
-fn unrostered(declared: std.types.List<String>, rostered: std.types.List<String>) -> std.types.List<String> {
-  filter(xs: declared, predicate: fn(n) { !any(rostered, m => m == n) })
-}
-
-fn roster_verdict(read: RosterRead, rostered: std.types.List<String>) -> Bool {
-  match read {
-    RosterReadFailed { cause: _ } => false
-    RosterReadNames { declared: declared } =>
-      count(declared) > 0 && length(xs: unrostered(declared: declared, rostered: rostered)) == 0
+fn reads_as_empty(reading: test.claim.design_ruling_roster_witness.RosterReading) -> Bool {
+  match reading {
+    test.claim.design_ruling_roster_witness.RosterEmpty => true
+    test.claim.design_ruling_roster_witness.RosterMisnamed { names: _ } => false
+    test.claim.design_ruling_roster_witness.RosterNamesItsModules => false
   }
 }
 
-test fn design_ruling_every_declared_ruling_is_rostered() -> Bool {
-  roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings()))
+fn naming_the_old_home(r: gunbc.design_ruling.DesignRuling) -> gunbc.design_ruling.DesignRuling {
+  gunbc.design_ruling.DesignRuling {
+    reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: r.reference.decl_name as String),
+    decided: r.decided,
+    governs: r.governs,
+    provenance: r.provenance,
+  }
 }
 
-test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
-  let full = rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())
-  let short = filter(xs: full, predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
-  count(full) > 100
-    && roster_verdict(read: RosterReadNames { declared: full }, rostered: full)
-    && roster_verdict(read: RosterReadNames { declared: full }, rostered: short) == false
+fn with_provenance(r: gunbc.design_ruling.DesignRuling, provenance: String) -> gunbc.design_ruling.DesignRuling {
+  gunbc.design_ruling.DesignRuling { reference: r.reference, decided: r.decided, governs: r.governs, provenance: provenance }
 }
 
-test fn design_ruling_roster_refuses_an_injected_failed_read() -> Bool {
-  roster_verdict(read: RosterReadFailed { cause: "injected: the home did not read" }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())) == false
+fn supplied_names() -> std.types.List<String> {
+  map(test.claim.design_ruling_roster_witness.supplied_rulings, r => r.reference.decl_name as String)
+}
+
+data supplied_rulings: std.types.List<gunbc.design_ruling.DesignRuling> = [
+  gunbc.design_ruling.install_target_is_designated_or_unformatted_2026_11_24.install_target_is_designated_or_unformatted_2026_11_24,
+  gunbc.design_ruling.ken_strata_memory_trim_buys_two_build_seats_2026_11_19.ken_strata_memory_trim_buys_two_build_seats_2026_11_19,
+  gunbc.design_ruling.kernel_types_are_ordinary_declarations_and_every_reference_is_a_full_path_2026_12_26.kernel_types_are_ordinary_declarations_and_every_reference_is_a_full_path_2026_12_26,
+  gunbc.design_ruling.text_crossings_go_through_the_unfold.text_crossings_go_through_the_unfold,
+]
+
+data corrupted_ruling: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.text_crossings_go_through_the_unfold.text_crossings_go_through_the_unfold
+
+test fn design_ruling_every_rostered_ruling_names_its_own_module() -> Bool {
+  test.claim.design_ruling_roster_witness.reads_as_named(reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: gunbc.design_ruling.roster.design_ruling_roster))
+}
+
+test fn design_ruling_roster_reports_exactly_the_row_that_names_the_old_home() -> Bool {
+  let rows = concat(
+    filter(test.claim.design_ruling_roster_witness.supplied_rulings, r => (r.reference.decl_name as String) != (test.claim.design_ruling_roster_witness.corrupted_ruling.reference.decl_name as String)),
+    [test.claim.design_ruling_roster_witness.naming_the_old_home(r: test.claim.design_ruling_roster_witness.corrupted_ruling)],
+  )
+  test.claim.design_ruling_roster_witness.reads_as_named(reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: test.claim.design_ruling_roster_witness.supplied_rulings))
+    && test.claim.design_ruling_roster_witness.reads_as_misnamed(reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: rows), expected: ["text_crossings_go_through_the_unfold"])
+}
+
+test fn design_ruling_roster_reports_a_duplicated_misnamed_row_once() -> Bool {
+  let wrong = test.claim.design_ruling_roster_witness.naming_the_old_home(r: test.claim.design_ruling_roster_witness.corrupted_ruling)
+  test.claim.design_ruling_roster_witness.reads_as_misnamed(
+    reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: concat(test.claim.design_ruling_roster_witness.supplied_rulings, [wrong, wrong])),
+    expected: ["text_crossings_go_through_the_unfold"],
+  )
+}
+
+test fn design_ruling_roster_reports_every_name_when_every_row_names_the_old_home() -> Bool {
+  test.claim.design_ruling_roster_witness.reads_as_misnamed(
+    reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: map(test.claim.design_ruling_roster_witness.supplied_rulings, r => test.claim.design_ruling_roster_witness.naming_the_old_home(r: r))),
+    expected: test.claim.design_ruling_roster_witness.supplied_names(),
+  )
 }
 
 test fn design_ruling_roster_refuses_an_empty_population() -> Bool {
-  roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())) == false
+  test.claim.design_ruling_roster_witness.reads_as_empty(reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: []))
+}
+
+test fn design_ruling_verdict_over_short_provenance_rows() -> Bool {
+  test.claim.design_ruling_roster_witness.reads_as_named(reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: map(test.claim.design_ruling_roster_witness.supplied_rulings, r => test.claim.design_ruling_roster_witness.with_provenance(r: r, provenance: "p"))))
+}
+
+test fn design_ruling_verdict_over_long_provenance_rows() -> Bool {
+  test.claim.design_ruling_roster_witness.reads_as_named(reading: test.claim.design_ruling_roster_witness.roster_reading(rulings: map(test.claim.design_ruling_roster_witness.supplied_rulings, r => test.claim.design_ruling_roster_witness.with_provenance(r: r, provenance: r.provenance))))
 }

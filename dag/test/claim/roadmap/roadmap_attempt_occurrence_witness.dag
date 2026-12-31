@@ -198,3 +198,135 @@ test fn a_name_keyed_attempt_unit_refuses_and_an_identity_keyed_one_parses() -> 
     gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => false
   })
 }
+
+fn gate_for(node_id: gunbc.planning.piece.MintedIdentity, units: std.types.List<gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow>, records: std.types.List<gunbc.roadmap.roadmap_attempt_occurrence.DurableAttemptRecord>) -> gunbc.roadmap.roadmap_launch_admission.LaunchGateVerdict {
+  gunbc.roadmap.roadmap_launch_admission.launch_gate_live(
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: test.claim.roadmap.roadmap_attempt_occurrence_witness.census_rows(population: gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
+      containers: units,
+      records: records,
+    )) },
+    node_id: node_id,
+  )
+}
+
+test fn the_worker_unit_name_round_trips_through_the_identity_parse() -> Bool {
+  let name = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 0) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: name) == gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718" }
+}
+
+test fn the_resumed_worker_unit_name_round_trips_through_the_identity_parse() -> Bool {
+  let name = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 2) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: name) == gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718" }
+}
+
+test fn a_resumed_worker_of_the_same_node_conflicts_with_the_running_worker() -> Bool {
+  let worker0 = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 0) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  let resumed = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 2) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  test.claim.roadmap.roadmap_attempt_occurrence_witness.gate_for(node_id: "rn_resumed-728-a", units: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.running_unit(unit: worker0), test.claim.roadmap.roadmap_attempt_occurrence_witness.running_unit(unit: resumed) ], records: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.record(node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718") ]) == gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchSessionMultiplicityConflict { session_names: [ worker0, resumed ], session_count: 2 } }
+}
+
+test fn a_resumed_worker_alone_holds_its_node_as_already_live() -> Bool {
+  let resumed = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 2) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  test.claim.roadmap.roadmap_attempt_occurrence_witness.gate_for(node_id: "rn_resumed-728-a", units: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.running_unit(unit: resumed) ], records: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.record(node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718") ]) == gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: resumed } }
+}
+
+test fn a_resumed_worker_without_a_record_still_holds_its_node() -> Bool {
+  let resumed = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 2) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  let rows = test.claim.roadmap.roadmap_attempt_occurrence_witness.census_rows(population: gunbc.roadmap.roadmap_attempt_occurrence.occurrence_population(
+    containers: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.running_unit(unit: resumed) ],
+    records: [],
+  ))
+  count(rows) == 1 && (match rows.get(0) {
+    std.optional.Present { value: r } => r.node_id == "rn_resumed-728-a"
+    std.optional.Absent => false
+  }) && gunbc.roadmap.roadmap_launch_admission.launch_gate_live(
+    sessions: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: rows },
+    node_id: "rn_resumed-728-a",
+  ) == gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: resumed } }
+}
+
+test fn a_resumed_worker_of_another_node_leaves_its_node_open() -> Bool {
+  let resumed = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 2) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  test.claim.roadmap.roadmap_attempt_occurrence_witness.gate_for(node_id: "rn_resumed-728-a", units: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.running_unit(unit: resumed) ], records: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.record(node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718") ]) == gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: resumed } }
+    && test.claim.roadmap.roadmap_attempt_occurrence_witness.gate_for(node_id: "rn_resumed-728-b", units: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.running_unit(unit: resumed) ], records: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.record(node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718") ]) == gunbc.roadmap.roadmap_launch_admission.GatePassed
+}
+
+test fn a_worker_zero_unit_of_a_node_that_spells_worker_resumed_2_is_read_as_today() -> Bool {
+  let dashed = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-worker-resumed-2-a1b2c3d4e5f60718.service")
+  let hexed = gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a1b2c3d4e5f60718-a1b2c3d4e5f60718.service")
+  dashed == gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: "rn_resumed-728-worker-resumed-2", attempt: "a1b2c3d4e5f60718" }
+    && hexed == gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: "rn_resumed-728-a1b2c3d4e5f60718", attempt: "a1b2c3d4e5f60718" }
+}
+
+test fn an_unknown_ending_after_the_key_stays_malformed() -> Bool {
+  match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a-a1b2c3d4e5f60718-shrink.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }
+}
+
+test fn a_non_canonical_resumed_ending_stays_malformed() -> Bool {
+  let zero_padded = match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a-a1b2c3d4e5f60718-worker-resumed-02.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }
+  let signed = match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a-a1b2c3d4e5f60718-worker-resumed-+2.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }
+  zero_padded && signed
+}
+
+test fn a_worker_token_after_the_key_stays_malformed() -> Bool {
+  match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a-a1b2c3d4e5f60718-worker.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }
+}
+
+test fn a_review_token_after_the_key_stays_malformed() -> Bool {
+  match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a-a1b2c3d4e5f60718-review.c1.0f1e2d3c4b5a6978.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }
+}
+
+test fn an_obligation_token_after_the_key_stays_malformed() -> Bool {
+  match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_identity(unit: "gunbc-attempt-rn_resumed-728-a-a1b2c3d4e5f60718-obligation.service") {
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityUnparseable { cause: _ } => true
+    gunbc.roadmap.roadmap_attempt_occurrence.OccurrenceIdentityParsed { node: _, attempt: _ } => false
+  }
+}
+
+test fn a_finished_resumed_unit_still_loaded_is_stale() -> Bool {
+  let resumed = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_resumed-728-a", attempt_key: "a1b2c3d4e5f60718", ordinal: 2) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => ""
+  }
+  let finished = gunbc.roadmap.roadmap_attempt_occurrence.ObservedContainerRow {
+    container: gunbc.roadmap.roadmap_attempt_occurrence.AttemptContainerSystemdUnit { unit: resumed },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "gunbc-harness" },
+  }
+  test.claim.roadmap.roadmap_attempt_occurrence_witness.gate_for(node_id: "rn_resumed-728-a", units: [ finished ], records: [ test.claim.roadmap.roadmap_attempt_occurrence_witness.record(node: "rn_resumed-728-a", attempt: "a1b2c3d4e5f60718") ]) == gunbc.roadmap.roadmap_launch_admission.GateRefused { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchStaleSession { session_name: resumed, detail: "retained pane: process exited with status 0; last command gunbc-harness" } }
+}
