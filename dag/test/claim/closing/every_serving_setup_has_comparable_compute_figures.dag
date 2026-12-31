@@ -11,7 +11,9 @@ test fn john_v100_16_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc
 
 test fn john_v100_32_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32) == ["100400x1o512 resume probe missing"] }
 
-test fn john_p100_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_p100) == ["47000x1o512 nothing saved", "47000x4o512 nothing saved", "100400x1o512 resume probe missing"] }
+test fn john_v100_32_balanced_is_complete() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced) == [] }
+
+test fn john_p100_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_p100) == ["47000x1o512 nothing saved", "47000x4o512 nothing saved", "100400x1o512 resume probe missing", "100400x2o512 nothing saved"] }
 
 test fn john_three_cards_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards) == ["6300x4o2048 replies too short", "100400x1o512 resume probe missing"] }
 
@@ -33,6 +35,6 @@ test fn dan_t10_is_deferred_whole() -> Bool {
 }
 
 test fn no_other_setup_joins_the_fleet_unnoticed() -> Bool {
-  let checked = [gunbc.serving.compute_benchmark_coverage.john_v100_16.name, gunbc.serving.compute_benchmark_coverage.john_v100_32.name, gunbc.serving.compute_benchmark_coverage.john_p100.name, gunbc.serving.compute_benchmark_coverage.john_three_cards.name, gunbc.serving.compute_benchmark_coverage.srv1_blackwell.name, gunbc.serving.compute_benchmark_coverage.dan_r9700.name, gunbc.serving.compute_benchmark_coverage.ken_three_t10.name, gunbc.serving.compute_benchmark_coverage.srv3_ada.name, gunbc.serving.compute_benchmark_coverage.srv4_ada.name]
+  let checked = [gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced.name, gunbc.serving.compute_benchmark_coverage.john_v100_16.name, gunbc.serving.compute_benchmark_coverage.john_v100_32.name, gunbc.serving.compute_benchmark_coverage.john_p100.name, gunbc.serving.compute_benchmark_coverage.john_three_cards.name, gunbc.serving.compute_benchmark_coverage.srv1_blackwell.name, gunbc.serving.compute_benchmark_coverage.dan_r9700.name, gunbc.serving.compute_benchmark_coverage.ken_three_t10.name, gunbc.serving.compute_benchmark_coverage.srv3_ada.name, gunbc.serving.compute_benchmark_coverage.srv4_ada.name]
   map(filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => !any(checked, c => c == s.name)), s => s.name as String) == ["dan T10", "lionel T10"]
 }
