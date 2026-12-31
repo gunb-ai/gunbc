@@ -3,11 +3,11 @@
 Source for `extdeps.nvidia.ranger_tray`, `extdeps.nvidia.gracebmc_ranger`,
 `extdeps.zt_systems.ranger_front_io_board` and the pin rows that cite it.
 
-An owner of a running NVIDIA Ranger compute tray wrote to this repository's operator on
-2026-11-16 and 2026-11-17 (three messages) and allowed the content to be recorded here. At the
-owner's request the owner and the lab are not named: "an owner of a running Ranger tray" is the
-whole attribution. The text below is a transcription of the technical content with identities and
-correspondence removed. Nothing here was read by this repository on a tray.
+An owner of a running NVIDIA Ranger compute tray wrote to this repository's operator between
+2026-11-16 and 2026-12-31 (each message is dated below) and allowed the content to be recorded
+here. At the owner's request the owner and the lab are not named: "an owner of a running Ranger
+tray" is the whole attribution. The text below is a transcription of the technical content with
+identities and correspondence removed. Nothing here was read by this repository on a tray.
 
 ## Message 1, 2026-11-16: the tray, its cables and its power
 
@@ -253,7 +253,12 @@ transcribed here.
 ## What was not supplied
 
 - A part number for the management module.
-- Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line.
+- Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line, the module's console
+  included. The follow-up of 2026-12-31 identifies none by measurement; its placing of lines by
+  socket is the owner's inference.
+- For the generic cable used on BB-J13: its part number, whether it crosses its rows, and from
+  which end its contacts were counted.
+- Which of the E4833's USB ports the owner tried.
 - The signalling voltage of any line.
 - The whole tray's input current.
 - The pads' own pull settings in the SCU for the 26 lines (not read; message 5).
@@ -289,8 +294,13 @@ mechanical fit. The follow-up identifies some grounds. No J14 mating result, E1 
 
 ## Follow-up to the December 27 and 30 questions, recorded December 31
 
-These are anonymous reports from the same source. The November cable observation,
-December standby trial, working E1 and standalone management-card trial used distinct setups.
+These are anonymous reports from the same source, sent on 2026-12-31 in answer to three
+questions of 2026-12-27 (the cable on BB-J13, contacts identified, what counted as standby) and
+four of 2026-12-30 (watching the first boot stage, the first sign of firmware, tray parts, the
+E4833 with a P2312). The November cable observation, December standby trial, working E1 and
+standalone management-card trial used distinct setups. The owner: "Where something is a reading
+of the layout and not a measurement, I say so." Sentences in quotation marks are the owner's;
+a sentence that begins "This repository" is a caution added here and is not the owner's.
 
 ### November 5 — bare K1, free plug of a cable connected to BB-J13
 
@@ -303,8 +313,10 @@ at every third position tied 10 and 28 on each row to ground on this cable.
 The board was at 12 V standby with its FPGA domain off. On the latch face, one pair
 of sideband pads read 3.3 V through approximately 400 kΩ, a neighbour read 0.13 V
 and the remaining sideband pads read 0 V. All eight on the other face read 0 V.
-The owner reported no change when the high and low levels were reversed. No lane
-pads were read. BB-J14 was never read. No numbered baseboard contact was identified.
+The owner: "Driving the low pads high and the high pair low changed nothing." No lane
+pads were read. BB-J14 was never read. No numbered baseboard contact was identified:
+"Because of the two cautions above we named no contact from this." The two cautions are the
+unchecked row crossing and the unrecorded counting end.
 
 The following placement is the owner's layout and firmware interpretation, at
 roughly 70% confidence. The owner tentatively places run request and good, FPGA
@@ -325,8 +337,10 @@ The board supply showed 0.265 A. The board's hot-swap telemetry showed 2.57 W.
 An earlier controller-disconnected reading was 40 mA. These are different
 measurement boundaries or setups. The controller automatically requested run
 power. RUN_POWER_PG stayed low for about two minutes before the controller gave
-up and marked the host quiesced. The cause is unresolved. Both supply choice
-and absence of a module matter when comparing trials.
+up and marked the host quiesced. The owner's reading: "So the main stage did not
+close at 12 V". This repository keeps the cause unresolved: the trial had no module
+fitted as well as a 12 V input, and RUN_POWER_PG staying low does not say which of
+the stage, its power-good threshold or the absent module held it there.
 
 The earlier script account describes individual waits of 20 seconds for each
 power-good signal. The new observations leave the scope of the longer intervals
@@ -337,8 +351,11 @@ unresolved. No new script constants or retry counts were supplied.
 The owner saw both the stalled 0204-DV2 and working E1/DV5 through the module
 console via the baseboard and a management cable to the tray controller's UART3
 at 115200 baud. OpenBMC's obmc-console logged the stream and served it over SSH.
-No separate debug adapter or direct console receptacle was used. Neither a
-numbered contact nor its electrical levels were established.
+No separate debug adapter or direct console receptacle was used. The owner's
+words: "Only through the tray's controller." and "No debug adapter, and no connector
+on the board or the module." Neither a numbered contact nor its electrical levels
+were established: "We do not know which contact carries it; by the inference above
+it would be on BB-J13."
 
 The first output on the working DV5 was MB1. The timestamps below are on MB1's
 own clock. The observed power-on to Linux login interval was 2.5 to 3 minutes.
@@ -353,9 +370,13 @@ own clock. The observed power-on to Linux login interval was 2.5 to 3 minutes.
 [0000.346] I> UPHY0: Config - 1
 ```
 
-The owner suspects a missing start sequence in the local 16 W case. The local
-observation path remains unverified, so the absence of observed output cannot
-distinguish that hypothesis from a console that was never being monitored.
+The owner suspects a missing start sequence in the local 16 W case: "even the
+0204, which stops, prints these lines first, so a module that prints nothing has
+probably not been started by the board's sequence. And without the tray's controller
+the console has to be picked up on the management socket, which we have not mapped."
+"Nothing is printed before MB1." This repository's caution: the local observation path
+remains unverified, so the absence of observed output cannot distinguish that
+hypothesis from a console that was never being monitored.
 
 ### Original management hardware and separate E4833 experiment
 
