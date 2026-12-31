@@ -37,13 +37,75 @@ fn form_only(name: std.types.NonEmptyStr, form: std.types.NonEmptyStr) -> BoardI
   BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: name), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: form }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent }
 }
 
+fn is_reported_mcio_socket(cable: extdeps.nvidia.ranger_tray.RangerCable) -> Bool {
+  any(extdeps.nvidia.p4261_k1_chassis.k1_mcio_report.reported_sockets, s => extdeps.electronic_component.types.designator_eq(a: s.designator, b: cable.baseboard.designator))
+}
+
+fn held_cable_at_a_reported_socket() -> String {
+  product.p4261.mcio_cable.held_cable_words(
+    cable: product.p4261.mcio_cable.riser_kit_cable,
+    published: extdeps.connector.genesis_mcio_320_10813_03.genesis_320_10813_03,
+    report: extdeps.nvidia.p4261_k1_chassis.k1_mcio_report,
+    spec: extdeps.snia.sff_ta_1016.sff_ta_1016,
+    guide: extdeps.snia.sff_9402.sff_9402,
+  )
+}
+
+fn management_candidate_words(d: extdeps.electronic_component.types.Designator, guess: extdeps.nvidia.p4261_k1_chassis.ManagementLayoutGuess) -> String {
+  let signals = if extdeps.electronic_component.types.designator_eq(a: d, b: guess.control_candidate) {
+    join([
+      join(map(guess.control_lines, s => extdeps.nvidia.gracebmc_ranger.signal_name(s: s)), ", "),
+      if guess.resets_shutdown_and_thermal { ", resets, shutdown and thermal lines" } else { "" },
+      if guess.console_uart { ", console UART" } else { "" },
+      if guess.spi_to_root_of_trust { ", SPI to the root of trust" } else { "" },
+    ], "")
+  } else {
+    if extdeps.electronic_component.types.designator_eq(a: d, b: guess.bus_candidate) {
+      join([if guess.i2c_links { "I2C links and " } else { "" }, "PCIe x", to_string(guess.pcie_lanes_to_fpga), " to the FPGA"], "")
+    } else { "" }
+  }
+  if signals == "" { "" } else {
+    join(["Layout and controller files suggest ", signals, " (owner estimate about ", to_string(guess.reported_confidence_percent),
+      "%). Still unplaced on either socket are ", join(map(guess.unplaced, s => extdeps.nvidia.gracebmc_ranger.signal_name(s: s)), ", "), ". "], "")
+  }
+}
+
+fn next_contact_words(cable: extdeps.nvidia.ranger_tray.RangerCable) -> String {
+  let reading = extdeps.nvidia.p4261_k1_chassis.k1_free_plug_reading
+  if is_reported_mcio_socket(cable: cable) {
+    let candidate = product.p4261.interface_registry.management_candidate_words(d: cable.baseboard.designator, guess: extdeps.nvidia.p4261_k1_chassis.management_layout_guess)
+    if extdeps.electronic_component.types.designator_eq(a: reading.socket.designator, b: cable.baseboard.designator) {
+      join(["J13 has November atlas views and a candidate parts list. ", candidate,
+        product.p4261.mcio_cable.free_plug_words(reading: reading, spec: extdeps.snia.sff_ta_1016.sff_ta_1016), " ",
+        held_cable_at_a_reported_socket(), " Establish which contacts remain isolated before using any breakout."], "")
+    } else {
+      join(["J14 has atlas views and a candidate parts list. ", candidate,
+        "The other K1 mating report covers J13 alone. Verify J14 fit and breakout numbering separately before assigning first landings. ", held_cable_at_a_reported_socket()], "")
+    }
+  } else {
+    "where each non-ground contact first lands on an unpowered bare board, the standby lines first"
+  }
+}
+
+fn next_contact_evidence(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+  next_contact_words(cable: cable) as std.types.NonEmptyStr
+}
+
+fn ranger_socket_not_to_infer(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+  if is_reported_mcio_socket(cable: cable) {
+    "which contact carries which of the controller's lines, their signalling voltage, or that the contacts a cable ties to one ground are ground at this socket"
+  } else {
+    "which contact carries which of the controller's lines, or their signalling voltage"
+  }
+}
+
 fn ranger_socket(cable: extdeps.nvidia.ranger_tray.RangerCable, form: std.types.NonEmptyStr) -> BoardInterface {
   BoardInterface {
     designator: cable.baseboard.designator, part: std.optional.Absent, kind: if extdeps.nvidia.ranger_tray.is_high_speed_link(c: cable) { HighSpeedData } else { ManagementControl }, form: std.optional.Present { value: form },
     function: FunctionInExternalIntegration { cable: cable },
     observed: std.optional.Absent,
-    next_discriminator: std.optional.Present { value: "where each non-ground contact first lands on an unpowered bare board, the standby lines first" },
-    not_to_infer: std.optional.Present { value: "which contact carries which of the controller's lines, or their signalling voltage" },
+    next_discriminator: std.optional.Present { value: product.p4261.interface_registry.next_contact_evidence(cable: cable) },
+    not_to_infer: std.optional.Present { value: product.p4261.interface_registry.ranger_socket_not_to_infer(cable: cable) },
   }
 }
 
