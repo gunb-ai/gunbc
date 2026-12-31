@@ -23,7 +23,6 @@ fn created(tags: std.types.List<String>, reusable: Bool) -> gunbc.tailscale_join
 fn api(rows: std.types.List<extdeps.tailscale.key_api.TailscaleKey>, creation: gunbc.tailscale_join_key.JoinKeyCreation, deletion: std.optional.Optional<String>) -> gunbc.tailscale_join_key.JoinKeyApi {
   gunbc.tailscale_join_key.JoinKeyApi {
     list: fn(_t) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: rows } },
-    list_again: fn(_t, _look) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: rows } },
     create: fn(_t, d) { if d == test.claim.fleet.site_router_join_key_witness.description { creation } else { gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "another description" } } },
     delete: fn(_t, _id) { deletion },
   }
@@ -60,28 +59,6 @@ test fn a_key_counts_as_deleted_only_when_the_answer_and_the_list_agree() -> Boo
     && revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: true)], std.optional.Absent)
     && !revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: false)], std.optional.Absent)
     && !revoked([], std.optional.Present { value: "status 500" })
-}
-
-fn listed_from_look(look: Int) -> String {
-  let key = test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: false)
-  let shown = fn(looks_left) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: if looks_left <= look { [key] } else { [] } } }
-  let late = gunbc.tailscale_join_key.JoinKeyApi {
-    list: fn(_t) { shown(gunbc.tailscale_join_key.created_key_looks_again + 1) },
-    list_again: fn(_t, looks_left) { shown(looks_left) },
-    create: fn(_t, _d) { test.claim.fleet.site_router_join_key_witness.created(tags: ["tag:site-router"], reusable: false) },
-    delete: fn(_t, _id) { std.optional.Absent },
-  }
-  match gunbc.tailscale_join_key.make_described_key(api: late, token: "T" as Secret, description: test.claim.fleet.site_router_join_key_witness.description, policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy) {
-    gunbc.tailscale_join_key.JoinKeyMade { key_id: id, material: _ } => id
-    gunbc.tailscale_join_key.JoinKeyNotMade { cause: _ } => "refused"
-    gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: _ } => "unknown"
-  }
-}
-
-test fn a_new_key_that_is_listed_a_little_later_is_found() -> Bool {
-  test.claim.fleet.site_router_join_key_witness.listed_from_look(look: gunbc.tailscale_join_key.created_key_looks_again) == "kNEW"
-    && test.claim.fleet.site_router_join_key_witness.listed_from_look(look: 1) == "kNEW"
-    && test.claim.fleet.site_router_join_key_witness.listed_from_look(look: 0) == "refused"
 }
 
 type FakeTailnet {
@@ -240,4 +217,84 @@ test fn each_routers_key_has_its_own_description_within_the_limit() -> Bool {
   count(descriptions) == 3
     && all(descriptions, d => string_length(s: d) <= extdeps.tailscale.key_api.tailscale_key_description_max_characters)
     && count(std.list.duplicated_by_key(xs: descriptions, key: d => d)) == 0
+}
+
+data answer_store: String = "tailscale-key-answers"
+
+fn answered_from(operation: String, body: String, read: fn(Bool) -> String) -> String {
+  let frame = v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "tailscale-key-answers", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "test.TailscaleKeyAnswers" }, path: [] }
+        binding: std.effect_grant.Replay { fixture_store: test.claim.fleet.site_router_join_key_witness.answer_store }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: [extdeps.transports.rest.RestExchangeFixture {
+      store: test.claim.fleet.site_router_join_key_witness.answer_store
+      invocation: extdeps.transports.rest.RestBoundOperationInvocation {
+        at: std.operation_argv.OperationRef { path: "dag/test/fixture/tailscale_key_answer_probe.dag", service: "test.TailscaleKeyAnswers", operation: operation }
+        method: extdeps.ietf.http_semantics.GET
+        target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "key-answers.invalid/answer" }
+        input_digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000000" }
+        auth_identity: extdeps.transports.rest.RestUnauthenticated
+      }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }
+    }]
+    realization: std.optional.Absent
+  }
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: frame, subject: read) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => concat("refused: ", v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "interrupted"
+  }
+}
+
+fn usable_in_answer(member: String) -> String {
+  test.claim.fleet.site_router_join_key_witness.answered_from(
+    operation: "ListedKeys",
+    body: join(["\{\"keys\":[\{\"id\":\"kNEW\",\"keyType\":\"auth\",\"description\":\"", test.claim.fleet.site_router_join_key_witness.description, "\"", member, "\}]\}"], ""),
+    read: fn(_scope) {
+      match test.fixture.tailscale_key_answer_probe.test.TailscaleKeyAnswers.ListedKeys() {
+        extdeps.transports.rest.RestAnswered { answer: got } => join(map(got.keys, k => join([
+          if gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: test.claim.fleet.site_router_join_key_witness.description) { "usable" } else { "not usable" },
+          if gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: "another machine") { "for another" } else { "" },
+        ], "")), ",")
+        extdeps.transports.rest.RestRefused { refusal: x } => extdeps.transports.rest.rest_refusal_text(o: x)
+      }
+    },
+  )
+}
+
+test fn a_key_decoded_from_an_answer_is_recognised_and_a_revoked_one_is_not() -> Bool {
+  test.claim.fleet.site_router_join_key_witness.usable_in_answer(member: "") == "usable"
+    && test.claim.fleet.site_router_join_key_witness.usable_in_answer(member: ",\"invalid\":false") == "usable"
+    && test.claim.fleet.site_router_join_key_witness.usable_in_answer(member: ",\"invalid\":true") == "not usable"
+}
+
+fn created_answer_refusal(reusable: String, ephemeral: String) -> String {
+  test.claim.fleet.site_router_join_key_witness.answered_from(
+    operation: "CreatedKey",
+    body: join(["\{\"id\":\"kNEW\",\"key\":\"M\",\"capabilities\":\{\"devices\":\{\"create\":\{\"reusable\":", reusable, ",\"ephemeral\":", ephemeral, ",\"tags\":[\"tag:site-router\"]\}\}\}\}"], ""),
+    read: fn(_scope) {
+      match test.fixture.tailscale_key_answer_probe.test.TailscaleKeyAnswers.CreatedKey() {
+        extdeps.transports.rest.RestAnswered { answer: got } => match gunbc.tailscale_join_key.created_join_key_refusal(
+          key: extdeps.tailscale.key_api.TailscaleCreatedKey { id: got.id, key: got.key, capabilities: got.capabilities },
+          policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy,
+        ) {
+          std.optional.Present { value: why } => why
+          std.optional.Absent => "accepted"
+        }
+        extdeps.transports.rest.RestRefused { refusal: x } => extdeps.transports.rest.rest_refusal_text(o: x)
+      }
+    },
+  )
+}
+
+test fn a_reusable_key_decoded_from_an_answer_is_refused() -> Bool {
+  test.claim.fleet.site_router_join_key_witness.created_answer_refusal(reusable: "false", ephemeral: "false") == "accepted"
+    && test.claim.fleet.site_router_join_key_witness.created_answer_refusal(reusable: "true", ephemeral: "false") == "the new key is not a one-time key"
+    && test.claim.fleet.site_router_join_key_witness.created_answer_refusal(reusable: "false", ephemeral: "true") == "the new key is not a one-time key"
 }

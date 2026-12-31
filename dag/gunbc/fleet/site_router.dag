@@ -467,7 +467,7 @@ fn apply_site_router_change(base: String, username: String, password: Secret, au
         extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
       }
     gunbc.fleet.site_router.EnableRouterContainerMode =>
-      match extdeps.mikrotik.routeros.routeros.Rest.UpdateDeviceModeContainer(base: base, username: username, password: password, container: "yes") {
+      match extdeps.mikrotik.routeros.routeros.Rest.ExecuteInBackground(base: base, username: username, password: password, script: extdeps.mikrotik.routeros.routeros_container_mode_on_command) {
         extdeps.transports.rest.RestAnswered { answer: _ } => gunbc.fleet.site_router.SiteRouterApplied
         extdeps.transports.rest.RestRefused { refusal: r } => gunbc.fleet.site_router.SiteRouterApplyRefused { change: change, refusal: r }
       }
@@ -573,19 +573,31 @@ fn site_router_reading(site: gunbc.fleet.site_router_site.SiteRouterSite, userna
 data site_router_readback_pace: std.measure.Second = std.measure.second(count: 20)
 data site_router_readback_reads: Int = 30
 
-fn read_back_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, remaining: Int) -> SiteRouterReading uses net: std.resources.Network {
+fn read_back_site_router_until(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, remaining: Int, done: fn(gunbc.fleet.site_router.SiteRouterInspection) -> Bool) -> gunbc.fleet.site_router.SiteRouterReading uses net: std.resources.Network {
   let reading = site_router_reading(site: site, username: username, password: password)
+  if done(reading.inspection) { return reading }
   match reading.inspection {
     std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } => reading
     std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
       if all(std.algebra.non_empty_to_list(xs: ds), d => awaits_a_start(d: d)) { reading }
       else if remaining <= 1 { reading }
       else if !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
-      else { read_back_site_router(site: site, username: username, password: password, remaining: remaining - 1) }
+      else { gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: password, remaining: remaining - 1, done: done) }
     _ =>
       if remaining <= 1 { reading }
       else if !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: site_router_readback_pace) { reading }
-      else { read_back_site_router(site: site, username: username, password: password, remaining: remaining - 1) }
+      else { gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: password, remaining: remaining - 1, done: done) }
+  }
+}
+
+fn read_back_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, remaining: Int) -> gunbc.fleet.site_router.SiteRouterReading uses net: std.resources.Network {
+  gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: password, remaining: remaining, done: fn(_i) { false })
+}
+
+fn inspection_waits_for_a_person(i: gunbc.fleet.site_router.SiteRouterInspection) -> Bool {
+  match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Apply { plan: changes } => gunbc.fleet.site_router.plan_waits_for_a_person(changes: changes)
+    _ => false
   }
 }
 
@@ -868,7 +880,7 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
     std.upsert_decision.Refuse { reason: r } =>
       if site_router_only_awaiting(i: before.inspection) && rounds > 1 {
         converge_site_router_round(site: site, username: username, password: password,
-          before: read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads),
+          before: gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: password, remaining: gunbc.fleet.site_router.site_router_readback_reads, done: gunbc.fleet.site_router.inspection_waits_for_a_person),
           rounds: rounds - 1, applied: applied)
       } else {
         gunbc.fleet.site_router.site_router_exit(router: site.router, line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; at ", base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
@@ -901,7 +913,7 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
           ), ok: false)
         std.optional.Absent => {
         let outcome = apply_site_router_plan(base: base, username: username, password: password, auth_key: auth_key, changes: changes)
-        let after = read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads)
+        let after = gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: password, remaining: gunbc.fleet.site_router.site_router_readback_reads, done: gunbc.fleet.site_router.inspection_waits_for_a_person)
         let so_far = applied + changes
         match after.inspection {
           std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>

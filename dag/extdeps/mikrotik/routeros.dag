@@ -52,6 +52,12 @@ data routeros_boot_firmware_restart: extdeps.mikrotik.routeros.RouterOsRestartFa
   citation: extdeps.mikrotik.routeros.routeros_routerboot_authority,
 }
 
+type RouterOsBackgroundJobWire {
+  ret: String
+}
+
+data routeros_container_mode_on_command: String = "/system/device-mode/update container=yes"
+
 data routeros_device_mode_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
   restart: extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: std.measure.second(count: 300) },
   citation: extdeps.mikrotik.routeros.routeros_device_mode_authority,
@@ -465,18 +471,18 @@ service routeros.Rest {
     }
   }
 
-  operation UpdateDeviceModeContainer {
+  operation ExecuteInBackground {
     requires std.resources.Network
-    input { base: String, username: String, password: Secret, container: String }
-    output { echoed: std.types.List<String> }
+    input { base: String, username: String, password: Secret, script: String }
+    output { job: String from "ret" }
     transport rest {
       method: POST,
-      path: "/rest/system/device-mode/update",
-      body: { container: container },
+      path: "/rest/execute",
+      body: { script: script },
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => std.types.List<String>
+      200 => extdeps.mikrotik.routeros.RouterOsBackgroundJobWire
       400 => String
       401 => String
       403 => String

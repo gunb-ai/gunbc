@@ -397,7 +397,9 @@ test fn witness_container_mode_off_waits_for_a_person() -> Bool {
     std.upsert_decision.Apply { plan: changes } => gunbc.fleet.site_router.plan_waits_for_a_person(changes: changes)
     _ => false
   }
-  deviation && waits
+  let done = gunbc.fleet.site_router.inspection_waits_for_a_person(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r))
+  let unnamed = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  deviation && waits && done && !gunbc.fleet.site_router.inspection_waits_for_a_person(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: unnamed))
 }
 
 test fn witness_container_mode_waits_for_the_pinned_release() -> Bool {
@@ -1363,4 +1365,15 @@ test fn witness_an_unread_wire_entry_shows_its_id_in_the_plan_text() -> Bool {
   }
   let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan)))
   contains(line, "a pool value at entry *1A cannot be read") && !contains(line, "not-a-range")
+}
+
+test fn container_mode_is_asked_for_in_a_job_that_outlives_the_request() -> Bool {
+  let text = test.fixture.site_router_entry_frame.unanswered_call_text(call: fn(_scope) {
+    match gunbc.fleet.site_router.apply_site_router_change(base: "http://10.206.133.1", username: "admin", password: "P" as Secret, auth_key: std.optional.Absent, change: gunbc.fleet.site_router.EnableRouterContainerMode) {
+      gunbc.fleet.site_router.SiteRouterApplied => "applied"
+      _ => "refused by the router"
+    }
+  })
+  test.fixture.site_router_entry_frame.text_has(text: text, words: ["refused: ", "http://10.206.133.1/rest/execute"])
+    && extdeps.mikrotik.routeros.routeros_container_mode_on_command == "/system/device-mode/update container=yes"
 }

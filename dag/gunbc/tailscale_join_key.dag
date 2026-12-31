@@ -14,7 +14,6 @@ type JoinKeyCreation
 
 type JoinKeyApi {
   list: fn(Secret) -> JoinKeyRows
-  list_again: fn(Secret, Int) -> gunbc.tailscale_join_key.JoinKeyRows
   create: fn(Secret, String) -> JoinKeyCreation
   delete: fn(Secret, String) -> String?
 }
@@ -62,10 +61,6 @@ fn join_key_delete_over_rest(token: Secret, key_id: String) -> String? uses net:
 fn join_key_api_over_rest(policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> gunbc.tailscale_join_key.JoinKeyApi uses net: std.resources.Network {
   JoinKeyApi {
     list: fn(token) { join_key_list_over_rest(token: token) },
-    list_again: fn(token, _look) {
-      if extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gunbc.tailscale_join_key.created_key_look_pace) { gunbc.tailscale_join_key.join_key_list_over_rest(token: token) }
-      else { gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: "the wait before the next look failed" } }
-    },
     create: fn(token, description) { gunbc.tailscale_join_key.join_key_create_over_rest(token: token, description: description, policy: policy) },
     delete: fn(token, key_id) { join_key_delete_over_rest(token: token, key_id: key_id) },
   }
@@ -103,10 +98,24 @@ fn join_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, host:
   gunbc.tailscale_join_key.described_key_can_still_be_used(key: key, description: gunbc.tailscale_join_key.join_key_description(host: host))
 }
 
+fn answer_says(said: String?, wanted: String) -> Bool {
+  match said {
+    std.optional.Present { value: text } => text == wanted
+    std.optional.Absent => false
+  }
+}
+
+fn answer_sets(flag: Bool?) -> Bool {
+  match flag {
+    std.optional.Present { value: set } => set
+    std.optional.Absent => false
+  }
+}
+
 fn described_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, description: String) -> Bool {
-  key.key_type == Present { value: extdeps.tailscale.key_api.tailscale_key_type_auth as String }
-    && key.description == std.optional.Present { value: description }
-    && key.invalid != Present { value: true }
+  gunbc.tailscale_join_key.answer_says(said: key.key_type, wanted: extdeps.tailscale.key_api.tailscale_key_type_auth as String)
+    && gunbc.tailscale_join_key.answer_says(said: key.description, wanted: description)
+    && !gunbc.tailscale_join_key.answer_sets(flag: key.invalid)
 }
 
 type UnusedJoinKeys
@@ -178,7 +187,7 @@ fn created_join_key_refusal(key: extdeps.tailscale.key_api.TailscaleCreatedKey, 
     std.optional.Absent => std.optional.Present { value: "the answer does not say what the new key can do" }
     std.optional.Present { value: made } => {
       let tags = match made.tags { std.optional.Present { value: t } => t std.optional.Absent => [] }
-      if made.reusable == Present { value: true } || made.ephemeral == Present { value: true } {
+      if gunbc.tailscale_join_key.answer_sets(flag: made.reusable) || gunbc.tailscale_join_key.answer_sets(flag: made.ephemeral) {
         std.optional.Present { value: "the new key is not a one-time key" }
       } else if !gunbc.tailscale_oauth_client.tailscale_same_members(a: tags, b: wanted) {
         std.optional.Present { value: concat("the new key's tags are not exactly ", join(wanted, ", ")) }
@@ -195,28 +204,6 @@ fn make_join_key(api: JoinKeyApi, token: Secret, host: product.host_identity.Hos
   gunbc.tailscale_join_key.make_described_key(api: api, token: token, description: gunbc.tailscale_join_key.join_key_description(host: host), policy: gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy)
 }
 
-data created_key_looks_again: Int = 5
-
-data created_key_look_pace: std.measure.Second = std.measure.second(count: 2)
-
-fn created_key_lookup_refusal(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, key_id: String, description: String, rows: gunbc.tailscale_join_key.JoinKeyRows, looks_left: Int) -> std.optional.Optional<String> {
-  let refusal = match rows {
-    gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: cause } => std.optional.Present { value: concat("the new key could not be looked up in the tailnet's list: ", cause) }
-    gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys } =>
-      if any(keys, k => k.id == key_id && gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: description)) { std.optional.Absent }
-      else { std.optional.Present { value: "the new key is not in the tailnet's list under this machine's name, so a later run could not find it" } }
-  }
-  match refusal {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: cause } =>
-      if looks_left <= 0 { std.optional.Present { value: cause } }
-      else {
-        let look_again = api.list_again
-        gunbc.tailscale_join_key.created_key_lookup_refusal(api: api, token: token, key_id: key_id, description: description, rows: look_again(token, looks_left), looks_left: looks_left - 1)
-      }
-  }
-}
-
 fn make_described_key(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, description: String, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy) -> gunbc.tailscale_join_key.JoinKeyMaking {
   let create = api.create
   let list = api.list
@@ -227,7 +214,15 @@ fn make_described_key(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, d
       let refusal = match gunbc.tailscale_join_key.created_join_key_refusal(key: key, policy: policy) {
         std.optional.Present { value: cause } => std.optional.Present { value: cause }
         std.optional.Absent =>
-          gunbc.tailscale_join_key.created_key_lookup_refusal(api: api, token: token, key_id: key.id, description: description, rows: list(token), looks_left: gunbc.tailscale_join_key.created_key_looks_again)
+          match list(token) {
+            JoinKeyRowsUnread { cause: cause } => std.optional.Present { value: concat("the new key could not be looked up in the tailnet's list: ", cause) }
+            JoinKeyRowsRead { keys: keys } =>
+              if any(keys, k => k.id == key.id && gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: description)) {
+                std.optional.Absent
+              } else {
+                std.optional.Present { value: "the new key is not in the tailnet's list under this machine's name, so a later run could not find it" }
+              }
+          }
       }
       match refusal {
         std.optional.Absent => gunbc.tailscale_join_key.JoinKeyMade { key_id: key.id, material: key.key }
@@ -249,7 +244,7 @@ fn revoke_join_key(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, key_
     std.optional.Absent => match list(token) {
       gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: cause } => gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: concat("whether it is gone could not be read: ", cause) }
       gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys } =>
-        if any(keys, k => k.id == key_id && k.invalid != std.optional.Present { value: true }) { gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: "it is still listed as usable" } }
+        if any(keys, k => k.id == key_id && !gunbc.tailscale_join_key.answer_sets(flag: k.invalid)) { gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: "it is still listed as usable" } }
         else { gunbc.tailscale_join_key.JoinKeyRevoked }
     }
   }
