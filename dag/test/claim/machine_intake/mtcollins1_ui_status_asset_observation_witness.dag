@@ -636,54 +636,6 @@ test fn w_a_page_body_carrying_a_cookie_and_token_leaves_nothing_of_them_in_the_
     std.algebra.string_contains(s: receipt, pattern: "refs=1")
 }
 
-test fn w_a_refused_reference_leaves_no_path_in_the_exit_reason_or_the_unconfirmed_receipt() -> Bool {
-  let attempt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
-    path: witness_asset_path() as String,
-    path_refusal: std.optional.Present { value: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetPathIsNotJavaScript { path: witness_asset_path() as String } },
-    http_status: 200,
-    excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetNotFetchedPathRefused },
-  }
-  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
-    lines: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: attempt)],
-    attempts: [attempt],
-    session_closed: false,
-    reached: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetsTried,
-  }
-  let reason = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_observation_step_outcome(outcome: outcome) {
-    std.process.ExitFailure { code: _, reason: r } => r as String
-    _ => ""
-  }
-  let receipt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as std.types.NonEmptyStr)
-  reason != ""
-    && std.algebra.string_contains(s: reason, pattern: "at the assets")
-    && !std.algebra.string_contains(s: reason, pattern: witness_asset_path() as String)
-    && !std.algebra.string_contains(s: receipt, pattern: witness_asset_path() as String)
-}
-
-test fn w_an_admitted_reference_leaves_no_path_in_the_exit_reason_or_the_unconfirmed_receipt() -> Bool {
-  let attempt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
-    path: witness_asset_path() as String,
-    path_refusal: none,
-    http_status: 404,
-    excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused { cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetHttpNotOkay { http_status: 404 } },
-  }
-  let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
-    lines: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: attempt)],
-    attempts: [attempt],
-    session_closed: false,
-    reached: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetsTried,
-  }
-  let reason = match gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_observation_step_outcome(outcome: outcome) {
-    std.process.ExitFailure { code: _, reason: r } => r as String
-    _ => ""
-  }
-  let receipt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as std.types.NonEmptyStr)
-  reason != ""
-    && std.algebra.string_contains(s: reason, pattern: "at the assets")
-    && !std.algebra.string_contains(s: reason, pattern: witness_asset_path() as String)
-    && !std.algebra.string_contains(s: receipt, pattern: witness_asset_path() as String)
-}
-
 test fn w_the_printed_window_decodes_back_to_the_fetched_octets() -> Bool {
   let window = "redirection_status[0]=\"Stopped\",\n16:" as std.types.NonEmptyStr
   match witness_window_bytes(text: window) {

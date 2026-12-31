@@ -1181,7 +1181,7 @@ fn ui_no_reference_conclusion(pages: std.types.List<MegaRacUiPageReading>) -> Me
 fn ui_no_reference_conclusion_text(conclusion: MegaRacUiNoReferenceConclusion) -> std.types.NonEmptyStr {
   match conclusion {
     ScriptTagsWithoutDerivedReference => "a page answered 200 and carries script tags but no reference was derived from it (see page_shape above: this is an extractor or loader deficit, not an empty page); no asset was fetched" as std.types.NonEmptyStr
-    NoPageNamingAScript => "no page answered 200 while naming a script; the controller's own statuses are above, and no asset was fetched" as std.types.NonEmptyStr
+    NoPageNamingAScript => "no page whose transfer completed with 200 supplied a usable reference; the controller's own statuses are above, and no asset was fetched" as std.types.NonEmptyStr
   }
 }
 
@@ -1234,7 +1234,7 @@ fn ui_page_line(reading: MegaRacUiPageReading) -> std.types.NonEmptyStr {
   join([
     "page ", reading.path as String,
     " status=", megarac_ui_status_text(reading.http_status),
-    " transport=", (if reading.transport_ok { "ok" } else { "incomplete" }) as String,
+    " curl_ok=", (if reading.transport_ok { "1" } else { "0" }) as String,
     " refs=", megarac_ui_count_text(count(reading.asset_refs)),
     " why=", reading.why as String,
   ], "") as std.types.NonEmptyStr
@@ -1309,7 +1309,7 @@ fn megarac_ui_refusal_text(cause: MegaRacUiStatusExcerptRefusal) -> std.types.No
       AssetReleaseNotTheReadRelease { served: served, read: read } => join(["the asset was served by ", served, " but the row was read on ", read, "; a label from another release is not this row's label"], "")
       AssetHttpNotOkay { http_status: s } => join(["the controller answered the asset with status ", megarac_ui_count_text(s), ", not 200"], "")
       AssetTransportIncomplete { http_status: s } => if s == 0 {
-        join(["the controller gave no answer, so no mapping was read"], "")
+        join(["no readable HTTP status, so no mapping was read"], "")
       } else {
         join(["the transport broke after the controller answered ", megarac_ui_count_text(s), "; the body is partial, so no mapping in it is quoted"], "")
       }
@@ -1582,7 +1582,7 @@ fn megarac_ui_asset_observation_run(
             {
               let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.megarac_ui_token_unreadable_outcome(close_answered: closed_ok)
               gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
-                lines: std.algebra.list_push(outcome.lines, "RECEIPT: the CSRF header file could not be removed after the sentinel close; residue remains on disk" as std.types.NonEmptyStr),
+                lines: std.algebra.list_push(outcome.lines, "RECEIPT: the CSRF header file could not be removed after the sentinel close; the header file or its directory may remain" as std.types.NonEmptyStr),
                 attempts: outcome.attempts,
                 session_closed: outcome.session_closed,
                 reached: SessionTokenUnreadable,
@@ -1603,7 +1603,7 @@ fn megarac_ui_asset_observation_run(
               lines: [
                 gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text,
                 concat("the CSRF header file could not be staged; the sentinel close was never attempted rather than sent with the token on argv: ", c as String) as std.types.NonEmptyStr,
-                "RECEIPT: a partial CSRF header file could not be removed; residue remains on disk" as std.types.NonEmptyStr,
+                "RECEIPT: a partial CSRF header file could not be removed; the header file or its directory may remain" as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: false,
@@ -1650,7 +1650,7 @@ fn megarac_ui_asset_observation_run(
               lines: ui_pages_lines(pages: pages, at: 0, acc: []) |> list_push(
                 ui_no_reference_conclusion_text(conclusion: ui_no_reference_conclusion(pages: pages))
               ) |> list_push(
-                join(["closing request answered=", to_string(value: if closed.success { 1 } else { 0 })], "") as std.types.NonEmptyStr
+                join(["closing command_ok=", to_string(value: if closed.success { 1 } else { 0 })], "") as std.types.NonEmptyStr
               ),
               attempts: [],
               session_closed: closed.success,
@@ -1689,7 +1689,7 @@ fn megarac_ui_asset_observation_run(
             let body = ui_try_lines(tries: tries)
             let tail = [
               join(["partial_receipt_written=", to_string(value: if partial.success { 1 } else { 0 })], "") as std.types.NonEmptyStr,
-              join(["closing request answered=", to_string(value: if closed.success { 1 } else { 0 })], "") as std.types.NonEmptyStr,
+              join(["closing command_ok=", to_string(value: if closed.success { 1 } else { 0 })], "") as std.types.NonEmptyStr,
               join(["jar: ", cookie_jar as String], "") as std.types.NonEmptyStr,
             ]
             MegaRacUiRunOutcome {
@@ -1705,7 +1705,7 @@ fn megarac_ui_asset_observation_run(
           gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: o } => o
           gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: o } =>
             MegaRacUiRunOutcome {
-              lines: std.algebra.list_push(o.lines, "RECEIPT: the CSRF header file could not be removed after the run; residue remains on disk" as std.types.NonEmptyStr),
+              lines: std.algebra.list_push(o.lines, "RECEIPT: the CSRF header file could not be removed after the run; the header file or its directory may remain" as std.types.NonEmptyStr),
               attempts: o.attempts,
               session_closed: o.session_closed,
               reached: o.reached,
@@ -1723,7 +1723,7 @@ fn megarac_ui_asset_observation_run(
             MegaRacUiRunOutcome {
               lines: [
                 concat("the CSRF header file could not be staged; no page was read and the session was not closed rather than the token going on argv: ", c as String) as std.types.NonEmptyStr,
-                "RECEIPT: a partial CSRF header file could not be removed; residue remains on disk" as std.types.NonEmptyStr,
+                "RECEIPT: a partial CSRF header file could not be removed; the header file or its directory may remain" as std.types.NonEmptyStr,
               ],
               attempts: [],
               session_closed: false,
@@ -1787,7 +1787,7 @@ fn ui_receipt_text(outcome: MegaRacUiRunOutcome, credential_env: std.types.NonEm
         [
           join(["credential: read from the file named by ", credential_env as String, "; its contents never reach this file"], "") as std.types.NonEmptyStr,
           join(["excerpt windows=", to_string(value: ui_excerpt_window_count(attempts: outcome.attempts, at: 0)),
-                " closing_request_answered=", to_string(value: if outcome.session_closed { 1 } else { 0 })], "") as std.types.NonEmptyStr,
+                " closing command_ok=", to_string(value: if outcome.session_closed { 1 } else { 0 })], "") as std.types.NonEmptyStr,
         ],
       ),
     ),
@@ -1838,15 +1838,15 @@ data ui_unit_hold_release_refusal_line: String = "FanUiAssetUnitHoldReleaseRefus
 fn ui_observation_step_outcome(outcome: MegaRacUiRunOutcome) -> std.process.ProcessExit {
   match outcome.reached {
     LoginNotConfirmed =>
-      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: ended at the login; ", join(outcome.lines, "; ") as String))
+      std.process.exit_failure(reason: "mtcollins1 UI asset observation: ended at the login")
     SessionTokenUnreadable =>
-      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: at the session token; ", join(outcome.lines, "; ") as String))
+      std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the session token")
     SentinelHeaderNotStaged =>
-      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: at the header file for the closing request; ", join(outcome.lines, "; ") as String))
+      std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the header file for the closing request")
     SessionHeaderNotStaged =>
-      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: at the header file for the reads; ", join(outcome.lines, "; ") as String))
+      std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the header file for the reads")
     NoPageReferredToAnAsset =>
-      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: at the pages; ", join(outcome.lines, "; ") as String))
+      std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the pages")
     AssetsTried =>
       if any(outcome.attempts, a => match a.excerpt {
         ExcerptFound { asset_path: _ } => true
@@ -1855,10 +1855,10 @@ fn ui_observation_step_outcome(outcome: MegaRacUiRunOutcome) -> std.process.Proc
         if outcome.session_closed {
           std.process.ExitSuccess
         } else {
-          std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the assets; an excerpt was found but the closing request was not answered, so the excerpt must not be cited until that is resolved")
+          std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the assets; an excerpt was found but the closing command was not answered, so the excerpt must not be cited until that is resolved")
         }
       } else {
-        std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: at the assets; ", join(outcome.lines, "; ") as String))
+        std.process.exit_failure(reason: "mtcollins1 UI asset observation: at the assets")
       }
   }
 }
@@ -1905,7 +1905,11 @@ fn ui_finish_held_observation(outcome: MegaRacUiRunOutcome, released: gunbc.host
         content: ui_receipt_text(outcome: outcome, credential_env: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env),
         cause: ui_step_cause_from_outcome(step: step),
       ) {
-        std.process.ExitSuccess => step
+        std.process.ExitSuccess =>
+          match step {
+            std.process.ExitSuccess => std.process.ExitSuccess
+            std.process.ExitFailure { code: _, reason: r } => std.process.exit_failure(reason: concat(r as String, "; the lines are in the receipt"))
+          }
         other => other
       }
     }
