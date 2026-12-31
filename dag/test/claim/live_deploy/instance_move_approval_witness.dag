@@ -54,9 +54,10 @@ fn ports(
   gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
     now: fn() { clock },
     window_end: fn(issued) { window_from_now },
-    record: fn() { kept },
+    record: fn() { match kept { std.optional.Present { value } => gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body: value }  std.optional.Absent => gunbc.live_deploy.instance_move_approval.NoApprovalRecord } },
     keep: fn(text) { text != "" },
     file: fn(stored) { filing },
+    standing: fn(escalation, expires) { gunbc.auth.approval_gate.StandingReadAt { standing: gunbc.auth.approval_request_client.PollNotFiled, observed_at: later } },
     poll: fn(escalation, expires) { outcome },
   }
 }
@@ -187,4 +188,47 @@ test fn the_readback_admits_only_approved_steps_while_the_decision_stands() -> B
     )
     && gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(capability: granted_capability(), legs: [reload_leg()], standing: denied_standing(), observed_at: later) != std.optional.Absent
     && gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(capability: granted_capability(), legs: [reload_leg()], standing: approved, observed_at: past_execute_by) != std.optional.Absent
+}
+
+fn filed_before() -> gunbc.auth.approval_gate.ApprovalFiling { gunbc.auth.approval_gate.ApprovalFilingRefused { reason: "409 already filed" } }
+
+fn answer_after(record: gunbc.live_deploy.instance_move_approval.KeptApprovalRecord, standing: gunbc.auth.approval_request_client.ApprovalPollStanding) -> String {
+  let base = ports(clock: std.optional.Present { value: now }, kept: std.optional.Absent, filing: filed_before(), outcome: observed(standing: standing))
+  match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(intent: intent(), ports: gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
+    now: base.now, window_end: base.window_end, record: fn() { record }, keep: fn(text) { true }, file: base.file,
+    standing: fn(escalation, expires) { gunbc.auth.approval_gate.StandingReadAt { standing: standing, observed_at: later } }, poll: base.poll }) {
+    gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability: _ } => "held"
+    gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason: _ } => "pending"
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent } => if spent { "spent" } else if string_contains(s: reason, pattern: "409") { "filed again" } else { "refused" }
+  }
+}
+
+fn same_record() -> gunbc.live_deploy.instance_move_approval.KeptApprovalRecord {
+  gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body: gunbc.live_deploy.instance_move_approval.instance_move_record_text(record: gunbc.live_deploy.instance_move_approval.instance_move_record_for(kept: std.optional.Absent, intent: intent(), now: now, window_end: window_from_now)) }
+}
+
+test fn a_repeated_move_takes_up_the_decision_made_in_between_and_files_nothing() -> Bool {
+  answer_after(record: same_record(), standing: approved_standing(revision: intent_revision())) == "held"
+    && answer_after(record: same_record(), standing: denied_standing()) == "spent"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollUnreadable { detail: "down" as std.types.NonEmptyStr }) == "refused"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollStillPending) == "pending"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollExpired) == "spent"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollNotFiled) == "filed again"
+    && answer_after(record: gunbc.live_deploy.instance_move_approval.NoApprovalRecord, standing: approved_standing(revision: intent_revision())) == "filed again"
+}
+
+fn answer_on(record: gunbc.live_deploy.instance_move_approval.KeptApprovalRecord) -> String {
+  let base = ports(clock: std.optional.Present { value: now }, kept: std.optional.Absent, filing: gunbc.auth.approval_gate.ApprovalFiled, outcome: observed(standing: approved_standing(revision: intent_revision())))
+  match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(intent: intent(), ports: gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
+    now: base.now, window_end: base.window_end, record: fn() { record }, keep: fn(text) { false }, file: base.file, standing: base.standing, poll: base.poll }) {
+    gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability: _ } => "held"
+    gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason: _ } => "pending"
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent: _ } => if string_contains(s: reason, pattern: "could not be read") { "unread" } else { "refused" }
+  }
+}
+
+test fn a_kept_record_is_never_replaced_unread_and_an_identical_one_is_not_rewritten() -> Bool {
+  answer_on(record: gunbc.live_deploy.instance_move_approval.ApprovalRecordUnread { reason: "busy" }) == "unread"
+    && answer_on(record: same_record()) == "held"
+    && answer_on(record: gunbc.live_deploy.instance_move_approval.NoApprovalRecord) == "refused"
 }
