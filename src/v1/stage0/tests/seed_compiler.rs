@@ -584,6 +584,7 @@ fn rest_effects() {
 
 #[test]
 fn auth_guard() {
+    use v1_compiler::cli_run::CliInterpreterContext;
     use v1_compiler::v1_compiler_compile::compile_to_resolved;
     use v1_compiler::v1_interpreter::{
         evaluate_entry, ExecutionMode, InterpContext, InterpError::*,
@@ -734,6 +735,7 @@ fn probe_Mock() -> String {
 #[test]
 fn recorded_fixture() {
     use std::fs;
+    use v1_compiler::cli_run::CliInterpreterContext;
     use v1_compiler::recorded_fixture::{
         FixtureError, RecordedFixture, RecordedFixtureStore, FIXTURE_FRESHNESS_SECS,
     };

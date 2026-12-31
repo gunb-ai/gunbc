@@ -33,7 +33,14 @@ fn w_real_build(host: product.host_identity.HostIdentity) -> gunbc.compute.restr
   }
 }
 
-data w_x86_bundle_root: String = "/opt/gunbc-compile/bundle/v3-23ac51c000fc-x86_64-unknown-linux-gnu"
+fn w_approved_version(architecture: extdeps.toolchain.types.Architecture) -> String {
+  match gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: architecture) {
+    gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelected { bundle } => bundle.version as String
+    _ => "no approved bundle"
+  }
+}
+
+fn w_bundle_root(architecture: extdeps.toolchain.types.Architecture) -> String { concat("/opt/gunbc-compile/bundle/", w_approved_version(architecture: architecture)) }
 
 fn w_ken_command_seconds() -> Int {
   match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
@@ -52,7 +59,7 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
         gunbc.compute.restricted_compile_setup.ServeBinaryNotBuiltHere => false
         gunbc.compute.restricted_compile_setup.ServeBinaryBuildRefused { reason: _ } => false
         gunbc.compute.restricted_compile_setup.ServeBinaryBuildPlanned { scratch, command, built } =>
-          bundle.version as String == "v3-23ac51c000fc-x86_64-unknown-linux-gnu"
+          bundle.version as String == w_approved_version(architecture: extdeps.toolchain.types.X86_64)
             && scratch == gunbc.compute.restricted_compile_setup.restricted_compile_serve_binary_scratch(instance: instance)
             && built == concat(scratch, "/target/release/gunbc")
             && (match command |> first { std.optional.Present { value: w } => w == "systemd-run"  std.optional.Absent => false })
@@ -61,12 +68,12 @@ test fn ken_builds_its_serve_binary_with_the_x86_64_build_row() -> Bool {
             && w_has_containing(words: command, part: "MemorySwapMax=0")
             && w_ken_command_seconds() == gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_window_command_seconds
             && w_has_containing(words: command, part: concat("RuntimeMaxSec=", to_string(value: w_ken_command_seconds())))
-            && w_has_containing(words: command, part: concat(concat("RUSTC=", w_x86_bundle_root), "/rust/bin/rustc"))
+            && w_has_containing(words: command, part: concat(concat("RUSTC=", w_bundle_root(architecture: extdeps.toolchain.types.X86_64)), "/rust/bin/rustc"))
             && w_has_containing(words: command, part: "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
             && w_has_containing(words: command, part: concat("CARGO_TARGET_DIR=", concat(scratch, "/target")))
-            && !w_has_containing(words: command, part: "/opt/gunbc-compile/bundle/v3-23ac51c000fc-aarch64-unknown-linux-gnu/")
+            && !w_has_containing(words: command, part: concat(w_bundle_root(architecture: extdeps.toolchain.types.Aarch64), "/"))
             && w_ends_with(xs: command, tail: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))
-            && w_has(words: command, word: concat(w_x86_bundle_root, "/rust/bin/cargo"))
+            && w_has(words: command, word: concat(w_bundle_root(architecture: extdeps.toolchain.types.X86_64), "/rust/bin/cargo"))
             && w_has(words: command, word: "--locked")
             && w_has(words: command, word: "--offline")
             && any(gunbc.compute.restricted_compile_units.restricted_compile_main_commands(bundle: bundle, limits: limits), line => w_ends_with(xs: line, tail: gunbc.compute.restricted_compile_units.restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits)))
@@ -112,6 +119,7 @@ data w_times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes = gunbc.c
 data w_x86_bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle = gunbc.compute.restricted_compile_units.RestrictedCompileBundle {
   version: "fixture-x86",
   lockfile_sha256: std.content_hash.Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
+  external_packages_sha256: std.content_hash.Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" },
   triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
 }
 
