@@ -1,0 +1,38 @@
+module gunbc.land_use.review_clock
+
+
+type DayKind = CalendarDays | BusinessDays
+
+type DayLimit
+  = WithinDays { days: std.nat.Nat, kind: DayKind }
+  | LimitUnread { obligation: std.types.NonEmptyStr }
+
+type MissedDeadline
+  = CountsAsApproved
+  | CountsAsDenied
+  | ProceedsWithout
+  | MissedUnread
+
+type ReviewStep
+  = ZoningPermitReview
+  | ConstructionPermitReview
+  | InspectionVisit
+  | CompletenessCheck
+  | SitePlanHearing
+  | SitePlanDecision
+  | LargeSitePlanDecision
+  | ConditionalUseDecision
+  | CountyReferral
+  | BoardHearing
+  | ApplicantCase
+  | OpposingCase
+  | BoardDecision
+
+type ReviewLimit {
+  region_code: std.types.NonEmptyStr
+  step: ReviewStep
+  limit: DayLimit
+  starts: std.types.NonEmptyStr
+  missed: MissedDeadline
+  standing: extdeps.external_authority.CitedFigureStanding
+}
