@@ -263,14 +263,14 @@ test fn a_stored_target_still_answers_to_its_current_source_policy() -> Bool {
   held && removed
 }
 
-fn list_is_requested_before_checking(function: String) -> Bool {
+fn list_is_requested_before_checking(fixture: String, function: String) -> Bool {
   let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "inferred")
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
   let held = if bin == "" { false } else {
-    let name = concat("test.fixture.demanded_scope.implicit_count.", function)
+    let name = join(["test.fixture.demanded_scope.", fixture, ".", function], "")
     let observed = observe_request(bin: bin, args: [
-      "run", "--dry-run", "--source-root", "dag", "--source-root", "src/v2",
-      "--entry", "dag/test/fixture/demanded_scope/implicit_count.dag", "--function", name
+      "run", "--source-root", "dag", "--source-root", "src/v2",
+      "--entry", join(["dag/test/fixture/demanded_scope/", fixture, ".dag"], ""), "--function", name
     ], labels: [], path: name)
     let list = filter(xs: observed.steps, predicate: fn(step) {
       ends_with(s: step, suffix: " std.types.List")
@@ -289,11 +289,47 @@ fn list_is_requested_before_checking(function: String) -> Bool {
 }
 
 test fn a_list_literal_requests_its_declaration_before_checking() -> Bool {
-  test.claim.demand_lookup_wet_witness.list_is_requested_before_checking(function: "probe_inferred_list")
+  test.claim.demand_lookup_wet_witness.list_is_requested_before_checking(fixture: "implicit_count", function: "probe_inferred_list")
 }
 
-test fn a_call_that_returns_a_list_requests_its_declaration_before_checking() -> Bool {
-  test.claim.demand_lookup_wet_witness.list_is_requested_before_checking(function: "probe_split_list")
+test fn a_list_literal_in_a_shell_argument_requests_its_declaration_before_checking() -> Bool {
+  test.claim.demand_lookup_wet_witness.list_is_requested_before_checking(fixture: "shell_list_argument", function: "probe_shell_list_argument")
+}
+
+fn beside_unreadable_types(bin: String, dir: String, call: String) -> test.claim.serving.demand_serve_program_image_wet_witness.WChild {
+  let entry = concat(dir, "/probe/own.dag")
+  let text = join([
+    "module probe.own\n\n",
+    "fn split() -> Bool { true }\n\n",
+    "fn chars() -> Bool { true }\n\n",
+    "fn caller() -> Bool { ", call, " }\n"
+  ], "")
+  let staged = extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: text).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/std/types.dag"), content: "module std.types\n\nfn broken( {\n").success
+  if !staged {
+    test.claim.serving.demand_serve_program_image_wet_witness.WChild { code: -1, stdout: "", stderr: "Cannot write the unreadable types fixture" }
+  } else {
+    test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: [
+      "run", "--dry-run", "--source-root", dir, "--entry", entry, "--function", "probe.own.caller"
+    ])
+  }
+}
+
+test fn only_a_list_literal_reads_the_list_declaration_beside_own_functions_named_like_builtins() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "own-split")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "own-split")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: false)
+  let ready = bin != "" && dir != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/probe") as std.types.FilePath).success &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/std") as std.types.FilePath).success
+  let held = if !ready { false } else {
+    let answered = all(["split()", "chars()", "probe.own.split()"], call =>
+      beside_unreadable_types(bin: bin, dir: dir, call: call).stderr.contains("function `probe.own.caller` returned `true`, not `ProcessExit`"))
+    let literal = beside_unreadable_types(bin: bin, dir: dir, call: "count([1]) == 1")
+    answered && literal.code != 0 && literal.stderr.contains("/std/types.dag:3:") && !literal.stderr.contains("returned `true`")
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  held && removed
 }
 
 fn selected_rest_types(bin: String, subject: String, name: String) -> test.claim.demand_lookup_wet_witness.ProbeResult {

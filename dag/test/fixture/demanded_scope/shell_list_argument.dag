@@ -1,0 +1,20 @@
+module test.fixture.demanded_scope.shell_list_argument
+
+
+service shell_list.Probe {
+  operation Run {
+    requires none
+    input {}
+    output { success: Bool from "exit_success" }
+    readonly
+    transport shell { argv: ["true", to_string(count([1, 2]))] }
+    exit {
+      0 => Unit
+      nonzero => String "the probe command failed"
+    }
+  }
+}
+
+fn probe_shell_list_argument() -> Bool {
+  test.fixture.demanded_scope.shell_list_argument.shell_list.Probe.Run().success
+}

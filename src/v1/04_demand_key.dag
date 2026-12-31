@@ -127,36 +127,27 @@ fn builtin_result_reads(result: v1.std.core.Node) -> List<SourceDemand> {
   }
 }
 
-fn container_read(kind_name: String) -> List<SourceDemand> {
-  match v1.compiler.infer_types.kernel_container_declaration(kind_name: kind_name) {
-    Present { value: declaration } => [declared_demand(declaration: declaration)]
-    Absent => []
-  }
+fn checks_a_list_literal(n: v1.std.core.Node) -> Bool {
+  let own = match n.expr_data { v1.std.core.ExprListLit => true  _ => false }
+  own
+    || any(n.children, c => checks_a_list_literal(n: c))
+    || any(n.params, p => checks_a_list_literal(n: p))
+    || match n.body { Present { value: body } => checks_a_list_literal(n: body)  Absent => false }
+    || match n.transport { Present { value: transport } => transport_checks_a_list_literal(transport: transport)  Absent => false }
 }
 
-fn result_container_names(result: std.algebra.AlgebraTypeTemplate) -> List<String> {
-  match result {
-    std.algebra.ContainerOf { source: std.algebra.Named { name: name }, element: element } => concat([name], result_container_names(result: element))
-    std.algebra.ContainerOf { source: _, element: element } => result_container_names(result: element)
-    std.algebra.OptionalOf { inner: inner } => result_container_names(result: inner)
-    _ => []
-  }
+fn transport_checks_a_list_literal(transport: v1.std.core.Node) -> Bool {
+  any(transport.properties, p => checks_a_list_literal(n: p))
+    || (v1.std.core.is_shell_transport(t: transport) && any(transport.children, c => checks_a_list_literal(n: c)))
 }
 
-data containers_of_call: Map<String, List<String>> = fold(std.algebra.all_algebra_field_templates(), init: empty_map(), f: (acc, template) =>
-  let names = result_container_names(result: template.return_type)
-  if count(names) == 0 { acc } else { map_insert(acc, template.name, names) })
-
-fn established_containers(n: v1.std.core.Node, acc: Map<String, Bool>) -> Map<String, Bool> {
-  let names = match n.expr_data {
-    v1.std.core.ExprListLit => ["List"]
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => match map_get(containers_of_call, n.name) { Present { value: found } => found  Absent => [] }
-    v1.std.core.ExprMethodCall { method_semantics: _ } => match map_get(containers_of_call, n.name) { Present { value: found } => found  Absent => [] }
-    _ => []
-  }
-  let own = fold(names, init: acc, f: (a, name) => map_insert(a, name, true))
-  let below = fold(concat(n.children, concat(n.params, n.properties)), init: own, f: (a, c) => established_containers(n: c, acc: a))
-  match n.body { Present { value: body } => established_containers(n: body, acc: below)  Absent => below }
+fn list_literal_reads(items: List<v1.std.core.Node>) -> List<SourceDemand> {
+  if any(items, item => checks_a_list_literal(n: item)) {
+    match v1.compiler.infer_types.kernel_container_declaration(kind_name: "List") {
+      Present { value: declaration } => [declared_demand(declaration: declaration)]
+      Absent => []
+    }
+  } else { [] }
 }
 
 fn kernel_reads(items: List<v1.std.core.Node>, cast_targets: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<SourceDemand> {
@@ -236,8 +227,7 @@ fn declaration_reads(owner: String, items: List<v1.std.core.Node>, callees: List
     Present { value: signature } => builtin_result_reads(result: signature.returns)
     Absent => []
   })
-  let established = fold(items, init: empty_map(), f: (acc, item) => established_containers(n: item, acc: acc))
-  let containers = map_keys(established) |> flat_map(name => container_read(kind_name: name))
+  let literals = list_literal_reads(items: items)
   let kernels = kernel_reads(items: items, cast_targets: cast_targets, source_indices: source_indices)
   let rest = items |> flat_map(item => rest_declaration_reads(service: item, source_indices: source_indices))
   let coproducts = items |> filter(item => item.connective == v1.std.core.Disj)
@@ -246,7 +236,7 @@ fn declaration_reads(owner: String, items: List<v1.std.core.Node>, callees: List
     list_push(acc: coproducts |> map(item => declaration_demand(owner: owner, member: item.name)), item: module_demand(owner: owner))
   }
   DeclarationReads {
-    sources: concat(concat(concat(results, containers), kernels), concat(rest, sidecar)),
+    sources: concat(concat(concat(results, literals), kernels), concat(rest, sidecar)),
     operations: items |> flat_map(item => operation_reads(item: item, source_indices: source_indices)),
     wire: wire
   }
