@@ -1,0 +1,216 @@
+module extdeps.nvidia.pm342
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/python-jetson/blob/7cf586612820b8c81a17168541eb8bfc45b010de/jetson/ftdi.py"
+  }
+}
+
+data jetson_control_script: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/python-jetson/blob/7cf586612820b8c81a17168541eb8bfc45b010de/bin/jetson-control"
+  }
+}
+
+data python_jetson_readme: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/python-jetson/blob/7cf586612820b8c81a17168541eb8bfc45b010de/README.md"
+  }
+}
+
+data tcu_demux_source: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/python-jetson/blob/7cf586612820b8c81a17168541eb8bfc45b010de/jetson/tcu.py"
+  }
+}
+
+data board_automation_guide: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "docs.nvidia.com/jetson/archives/r34.1/DeveloperGuide/text/AT/BoardAutomation.html"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.nvidia.pm342",
+      decl_name: "pm342_automation",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [jetson_control_script, python_jetson_readme, tcu_demux_source, board_automation_guide]
+}
+
+type UsbIdentity {
+  id_vendor: std.types.NonEmptyStr
+  id_product: std.types.NonEmptyStr
+  product_string: std.types.NonEmptyStr
+  id_model_from_database: std.types.NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+type ExpanderButton {
+  name: std.types.NonEmptyStr
+  config_register: std.nat.Nat
+  output_register: std.nat.Nat
+  bit: std.nat.Nat
+}
+
+type ExpanderRail {
+  name: std.types.NonEmptyStr
+  config_register: std.nat.Nat
+  input_register: std.nat.Nat
+  bit: std.nat.Nat
+}
+
+type GpioButton {
+  name: std.types.NonEmptyStr
+  pin: std.nat.Nat
+}
+
+type ControlInterfaceLayout {
+  interface: std.nat.Nat
+  interface_authority: extdeps.external_authority.ExternalAuthority
+  expander_address: std.nat.Nat
+  buttons: std.types.List<ExpanderButton>
+  pressed_bit: std.nat.Nat
+  force_off: GpioButton
+  rails: std.types.List<ExpanderRail>
+  rail_on_bit: std.nat.Nat
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+type SerialPorts {
+  count: std.nat.Nat
+  platform: std.types.NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+type TcuDemux {
+  baud: std.nat.Nat
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+type Pm342Automation {
+  usb: UsbIdentity
+  library: extdeps.python.pyftdi.PyftdiRelease
+  control: ControlInterfaceLayout
+  serial: SerialPorts
+  demux: TcuDemux
+  validated_on: std.types.List<std.types.NonEmptyStr>
+  validation_authority: extdeps.external_authority.ExternalAuthority
+}
+
+data pm342_automation: Pm342Automation = Pm342Automation {
+  usb: UsbIdentity {
+    id_vendor: "0403",
+    id_product: "6011",
+    product_string: "Quad RS232-HS",
+    id_model_from_database: "FT4232H Quad HS USB-UART/FIFO IC",
+    authority: board_automation_guide,
+  },
+  library: extdeps.python.pyftdi.pyftdi_0_52_9,
+  control: ControlInterfaceLayout {
+    interface: 1,
+    interface_authority: jetson_control_script,
+    expander_address: 116,
+    buttons: [
+      ExpanderButton { name: "power", config_register: 7, output_register: 3, bit: 4 },
+      ExpanderButton { name: "reset", config_register: 6, output_register: 2, bit: 3 },
+      ExpanderButton { name: "recovery", config_register: 7, output_register: 3, bit: 3 },
+    ],
+    pressed_bit: 0,
+    force_off: GpioButton { name: "force-off", pin: 6 },
+    rails: [
+      ExpanderRail { name: "core", config_register: 7, input_register: 1, bit: 6 },
+      ExpanderRail { name: "cpu", config_register: 7, input_register: 1, bit: 7 },
+    ],
+    rail_on_bit: 0,
+    authority: extdeps_external_authority_anchor,
+  },
+  serial: SerialPorts {
+    count: 3,
+    platform: "Jetson AGX Xavier series",
+    authority: board_automation_guide,
+  },
+  demux: TcuDemux { baud: 115200, authority: tcu_demux_source },
+  validated_on: ["Jetson AGX Xavier"],
+  validation_authority: python_jetson_readme,
+}
+
+type InterfaceRole
+  = ControlInterface
+  | SerialPort
+  | RoleNotDetermined
+  | NoSuchInterface
+
+fn interface_role(adapter: Pm342Automation, interface: std.nat.Nat) -> InterfaceRole {
+  if !extdeps.python.pyftdi.interface_exists(library: adapter.library, interface: interface) {
+    NoSuchInterface
+  } else if interface == adapter.control.interface {
+    ControlInterface
+  } else if adapter.serial.count + 1 == adapter.library.ft4232h.interfaces {
+    SerialPort
+  } else {
+    RoleNotDetermined
+  }
+}
+
+fn validated_on_platform(adapter: Pm342Automation, platform: std.types.NonEmptyStr) -> Bool {
+  any(adapter.validated_on, p => p == platform)
+}
+
+fn transmit_clocks_the_control_bus(adapter: Pm342Automation) -> Bool {
+  match extdeps.python.pyftdi.uart_transmit_pin(library: adapter.library) {
+    std.optional.Present { value: pin } => pin == adapter.library.i2c.clock,
+    std.optional.Absent => false,
+  }
+}
+
+fn control_bus_pins(adapter: Pm342Automation) -> std.types.List<std.nat.Nat> {
+  [adapter.library.i2c.clock, adapter.library.i2c.data_out, adapter.library.i2c.data_in]
+}
+
+fn bus_pins_a_serial_open_can_drive(adapter: Pm342Automation) -> std.types.List<std.nat.Nat> {
+  filter(extdeps.python.pyftdi.uart_pins_driven_by_host(library: adapter.library), pin => any(control_bus_pins(adapter: adapter), b => b == pin))
+}
+
+fn serial_open_can_press_force_off(adapter: Pm342Automation) -> Bool {
+  any(extdeps.python.pyftdi.uart_pins_driven_by_host(library: adapter.library), pin => pin == adapter.control.force_off.pin)
+}
+
+type RegisterBitWrite {
+  register: std.nat.Nat
+  bit: std.nat.Nat
+  value: std.nat.Nat
+}
+
+fn press_writes(adapter: Pm342Automation, name: std.types.NonEmptyStr) -> std.types.List<RegisterBitWrite> {
+  flat_map(filter(adapter.control.buttons, b => b.name == name), b => [
+    RegisterBitWrite { register: b.config_register, bit: b.bit, value: adapter.control.pressed_bit },
+    RegisterBitWrite { register: b.output_register, bit: b.bit, value: adapter.control.pressed_bit },
+  ])
+}
+
+fn expander_pin_key(config_register: std.nat.Nat, bit: std.nat.Nat) -> std.nat.Nat {
+  config_register * 8 + bit
+}
+
+fn expander_pin_keys(adapter: Pm342Automation) -> std.types.List<std.nat.Nat> {
+  concat(
+    map(adapter.control.buttons, b => expander_pin_key(config_register: b.config_register, bit: b.bit)),
+    map(adapter.control.rails, r => expander_pin_key(config_register: r.config_register, bit: r.bit)),
+  )
+}
+
+fn expander_pins_claimed_twice(adapter: Pm342Automation) -> std.types.List<std.nat.Nat> {
+  let keys = expander_pin_keys(adapter: adapter)
+  filter(keys, k => count(filter(keys, other => other == k)) > 1)
+}

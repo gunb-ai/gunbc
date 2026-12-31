@@ -98,7 +98,7 @@ type InterfaceFunction
   = BmcModule
   | DcPowerInput
   | UsbToSpiI2cBridge { bridge: extdeps.electronic_component.types.Designator, bridge_marking: std.types.NonEmptyStr }
-  | UsbPortNamedForPm342
+  | UsbPortNamedForPm342 { adapter: extdeps.nvidia.pm342.Pm342Automation }
   | Rs232Serial
   | LogicLevelUart
   | NvmeStorage
@@ -195,7 +195,7 @@ data e4833_aardvark: E4833Interface = E4833Interface {
 
 data e4833_rtc: E4833Interface = printed(designator: "J18", print: ["RTC"], form: header(rows: 1, positions_per_row: 2, shroud: Shrouded, key: KeyUnread { read_obligation: "J18's latch side, from a side-on frame" }, pitch_obligation: "J18's pitch by caliper, which names the cell lead that fits"), function: RtcBattery)
 
-data e4833_pm342_usb: E4833Interface = printed(designator: "J19", print: ["PM342 USB"], form: MicroUsbBReceptacle, function: UsbPortNamedForPm342)
+data e4833_pm342_usb: E4833Interface = printed(designator: "J19", print: ["PM342 USB"], form: MicroUsbBReceptacle, function: UsbPortNamedForPm342 { adapter: extdeps.nvidia.pm342.pm342_automation })
 
 data e4833_ft4222_usb: E4833Interface = E4833Interface {
   designator: extdeps.electronic_component.types.designator_of(verbatim: "J20"),
@@ -279,6 +279,19 @@ data e4833_aardvark_owed: std.types.List<std.types.NonEmptyStr> = [
 
 data e4833_assignment_owed: std.types.NonEmptyStr = "which position carries which signal, by continuity to a part whose pins are known or from an NVIDIA drawing"
 
+data e4833_pm342_wiring_owed: std.types.NonEmptyStr = "the card's wiring behind J19 against NVIDIA's PM342 layout, interface by interface: the print names that adapter, and no continuity or bus answer is read"
+
+fn pm342_wiring_owed(adapter: extdeps.nvidia.pm342.Pm342Automation) -> std.types.List<std.types.NonEmptyStr> {
+  if extdeps.nvidia.pm342.validated_on_platform(adapter: adapter, platform: e4833.model) { [] } else { [e4833_pm342_wiring_owed] }
+}
+
+fn pm342_adapter_at(i: E4833Interface) -> extdeps.nvidia.pm342.Pm342Automation? {
+  match i.function {
+    UsbPortNamedForPm342 { adapter } => std.optional.Present { value: adapter },
+    _ => std.optional.Absent,
+  }
+}
+
 fn reached_by(tool: HostTool, form: InterfaceForm, owed: std.types.List<std.types.NonEmptyStr>) -> HostAccess {
   ReachedBy { tool: tool, owed: concat(owed, form_owed(form: form)) }
 }
@@ -288,7 +301,7 @@ fn host_access(i: E4833Interface) -> HostAccess {
     BmcModule => NotAHostInterface,
     DcPowerInput => NotAHostInterface,
     UsbToSpiI2cBridge { bridge, bridge_marking } => reached_by(tool: MicroUsbDataCable, form: i.form, owed: ["what the FT4222H gives a host, from FTDI's datasheet: the print names an SPI/I2C bridge, not a serial port"]),
-    UsbPortNamedForPm342 => reached_by(tool: MicroUsbDataCable, form: i.form, owed: ["what J19 enumerates as on a host: the print names NVIDIA's PM342 debug adapter, and no part behind J19 is identified"]),
+    UsbPortNamedForPm342 { adapter } => reached_by(tool: MicroUsbDataCable, form: i.form, owed: pm342_wiring_owed(adapter: adapter)),
     Rs232Serial => reached_by(tool: Rs232ConsoleCable, form: i.form, owed: ["the RJ45's pin assignment: a rollover console cable fits only the Cisco-style one"]),
     LogicLevelUart => reached_by(tool: LogicUartAdapter, form: i.form, owed: ["the UART's signal level, read in volts at its transmit position with the card powered", e4833_assignment_owed]),
     NvmeStorage => NotAHostInterface,
