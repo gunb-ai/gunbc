@@ -1,0 +1,36 @@
+module gunbc.machine_intake.bringup_recorded_readings
+
+type BringupRecordedMissingPart
+  = MissingAccess
+  | MissingSecure
+  | MissingObserved
+
+type BringupRecordedSecuredControllerEvidence
+  = Recorded { row: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence }
+  | PartMissing { host: product.host_identity.HostIdentity, which: BringupRecordedMissingPart }
+  | OtherUnit { host: product.host_identity.HostIdentity, secure_unit: gunbc.machine_intake.subject.UnitKey, observed_unit: gunbc.machine_intake.subject.UnitKey }
+  | StaleStanding { host: product.host_identity.HostIdentity, axes: gunbc.machine_intake.subject.StaleAxes }
+
+fn bringup_recorded_secured_controller_evidence(
+  host: product.host_identity.HostIdentity,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding?,
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding?,
+  observed: gunbc.machine_intake.subject.MachineIntakeSubject?,
+) -> BringupRecordedSecuredControllerEvidence {
+  match access {
+    std.optional.Absent => PartMissing { host: host, which: MissingAccess }
+    std.optional.Present { value: a } => match secure {
+      std.optional.Absent => PartMissing { host: host, which: MissingSecure }
+      std.optional.Present { value: s } => match observed {
+        std.optional.Absent => PartMissing { host: host, which: MissingObserved }
+        std.optional.Present { value: o } =>
+          if !gunbc.machine_intake.subject.unit_key_equal(a: s.subject.subject.unit_key, b: o.subject.unit_key) {
+            OtherUnit { host: host, secure_unit: s.subject.subject.unit_key, observed_unit: o.subject.unit_key }
+          } else match gunbc.machine_intake.subject.compare_qualification_subject(admitted: s.subject.subject, observed: o.subject) {
+            gunbc.machine_intake.subject.SubjectStale { axes: axes } => StaleStanding { host: host, axes: axes }
+            gunbc.machine_intake.subject.SubjectCurrent => Recorded { row: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence { host: host, access: a, secure: s, observed: o } }
+          }
+      }
+    }
+  }
+}

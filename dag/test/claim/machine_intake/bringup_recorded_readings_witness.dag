@@ -1,0 +1,17 @@
+module test.claim.machine_intake.bringup_recorded_readings_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn w_a_committed_run_record_mints_a_secured_controller_row() -> Bool {
+  match gunbc.machine_intake.bringup_recorded_readings.bringup_recorded_secured_controller_evidence(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    access: std.optional.Present { value: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_standing },
+    secure: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_bmc_secure_standing(),
+    observed: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_intake_subject(),
+  ) {
+    gunbc.machine_intake.bringup_recorded_readings.Recorded { row: row } => product.host_identity.host_identity_eq(a: row.host, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
+    gunbc.machine_intake.bringup_recorded_readings.PartMissing { host: _, which: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.OtherUnit { host: _, secure_unit: _, observed_unit: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.StaleStanding { host: _, axes: _ } => false
+  }
+}
