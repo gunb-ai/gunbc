@@ -95,6 +95,7 @@ test fn a_staging_residue_survives_a_later_record_write_failure() -> Bool {
         path: "/srv/bmc/x.iso",
         work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr },
         staging_residue: std.optional.Present { value: "/srv/bmc/x.iso.gunbc-staging: UNCONFIRMED (reply lost) exit=255" },
+        size: seeded_publication_size(),
         record: gunbc.host_command_binding.HostFileWriteNotConverged { reason: "rename: exit=255" },
       )
   })
@@ -111,7 +112,7 @@ test fn a_refused_record_write_is_reported_as_refused_with_the_residue_kept() ->
   match census_built() {
     Absent => false
     std.optional.Present { value: b } => {
-      let p = gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_after_record(built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: std.optional.Present { value: "staging left" }, record: gunbc.host_command_binding.HostFileWriteRefused { reason: "path outside scope" })
+      let p = gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_after_record(built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: std.optional.Present { value: "staging left" }, size: seeded_publication_size(), record: gunbc.host_command_binding.HostFileWriteRefused { reason: "path outside scope" })
       let text = gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishRan { regression: reproduced(), publication: p })
       string_contains(s: text, pattern: "derivation_record=refused: path outside scope") && string_contains(s: text, pattern: "staging_residue=staging left")
     }

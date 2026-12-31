@@ -437,14 +437,28 @@ fn site_pxe_edge_live_staging_read_back(host: gunbc.host_command_binding.Command
       }
   }
 }
+fn site_pxe_edge_live_staging_synced(host: gunbc.host_command_binding.CommandHost, stage: String, record_path: std.types.NonEmptyStr, receipt_path: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  let paths: std.types.List<String> = [stage, record_path as String, receipt_path as String]
+  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.sync_files_command(paths: paths)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
+    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
+      std.optional.Present { value: LiveStagingRefused { step: "flush before the link", reason: join(["the copy, its record and its receipt were not flushed to the device: exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: r } =>
+      std.optional.Present { value: LiveStagingRefused { step: "flush before the link", reason: join(["the flush of the copy, its record and its receipt was never sent: ", r, "; nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: e } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "flush before the link", reason: join(["the reply to flushing the copy, its record and its receipt was lost (exit=", to_string(c), "): ", std.algebra.trim(s: e), "; whether they reached the device is not known and nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandUnanswered { cause: c } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "flush before the link", reason: join(["flushing the copy, its record and its receipt gave no answer: ", c, "; whether they reached the device is not known and nothing was linked"], ""), leftovers: leftovers } }
+  }
+}
 fn site_pxe_edge_live_staging_linked(host: gunbc.host_command_binding.CommandHost, stage: String, image_path: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
   let link = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: image_path as String)))
   match gunbc.host_command_binding.host_command(host: host, command: link) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
     gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
-      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " could not be linked from ", stage, ": exit=", to_string(c), ": ", std.algebra.trim(s: e), "; the image is not published"], ""), leftovers: leftovers } }
+      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " could not be linked from ", stage, ": exit=", to_string(c), ": ", std.algebra.trim(s: e), "; this run published nothing and whether that name already stands was not asked"], ""), leftovers: leftovers } }
     gunbc.host_command_binding.HostCommandNotDispatched { reason: r } =>
-      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " was never asked to be linked from ", stage, ": ", r, "; the image is not published"], ""), leftovers: leftovers } }
+      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " was never asked to be linked from ", stage, ": ", r, "; this run published nothing and whether that name already stands was not asked"], ""), leftovers: leftovers } }
     gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: e } =>
       std.optional.Present { value: LiveStagingUnobservable { step: "image link", reason: join(["the reply to linking ", image_path as String, " from ", stage, " was lost (exit=", to_string(c), "): ", std.algebra.trim(s: e), "; the image MAY be published and whether it reads completely is not known"], ""), leftovers: leftovers } }
     gunbc.host_command_binding.HostCommandUnanswered { cause: c } =>
@@ -534,33 +548,36 @@ fn site_pxe_edge_live_staging_run_with_leftovers(host: gunbc.host_command_bindin
   let record_text: String = site_pxe_edge_live_staging_record_text(digest_hex: digest_hex, size: size)
   let receipt_text: String = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: rec)
   match site_pxe_edge_live_staging_source_visible_on(host: host, source: source) {
-        std.optional.Present { value: v } => std.optional.Present { value: v }
-        std.optional.Absent =>
-          match site_pxe_edge_live_staging_stage_name_on(host: host, dir: dir_path) {
-            StageRefused { reason: r } => std.optional.Present { value: LiveStagingRefused { step: "private copy name", reason: r, leftovers: found } }
-            StageUnobservable { reason: r } => std.optional.Present { value: LiveStagingUnobservable { step: "private copy name", reason: r, leftovers: found } }
-            StageNamed { path: stage_named } =>
-              let stage: String = stage_named as String
-              match site_pxe_edge_live_staging_copied(host: host, source: source, stage: stage, leftovers: found) {
-                std.optional.Present { value: c } => std.optional.Present { value: c }
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent =>
+      match site_pxe_edge_live_staging_stage_name_on(host: host, dir: dir_path) {
+        StageRefused { reason: r } => std.optional.Present { value: LiveStagingRefused { step: "private copy name", reason: r, leftovers: found } }
+        StageUnobservable { reason: r } => std.optional.Present { value: LiveStagingUnobservable { step: "private copy name", reason: r, leftovers: found } }
+        StageNamed { path: stage_named } =>
+          let stage: String = stage_named as String
+          match site_pxe_edge_live_staging_copied(host: host, source: source, stage: stage, leftovers: found) {
+            std.optional.Present { value: c } => std.optional.Present { value: c }
+            std.optional.Absent =>
+              match site_pxe_edge_live_staging_size_matches(host: host, stage: stage, measured: size, leftovers: found + [stage]) {
+                std.optional.Present { value: s } => std.optional.Present { value: s }
                 std.optional.Absent =>
-                  match site_pxe_edge_live_staging_size_matches(host: host, stage: stage, measured: size, leftovers: found + [stage]) {
-                    std.optional.Present { value: s } => std.optional.Present { value: s }
+                  match site_pxe_edge_live_staging_digest_matches(host: host, stage: stage, digest_hex: digest_hex, leftovers: found + [stage]) {
+                    std.optional.Present { value: m } => std.optional.Present { value: m }
                     std.optional.Absent =>
-                      match site_pxe_edge_live_staging_digest_matches(host: host, stage: stage, digest_hex: digest_hex, leftovers: found + [stage]) {
-                        std.optional.Present { value: m } => std.optional.Present { value: m }
+                      match site_pxe_edge_live_staging_written_as_root(host: host, step: "record", content: record_text, name: site_pxe_edge_live_staging_record_staging_name, target: record_path, leftovers: found + [stage]) {
+                        std.optional.Present { value: r } => std.optional.Present { value: r }
                         std.optional.Absent =>
-                          match site_pxe_edge_live_staging_written_as_root(host: host, step: "record", content: record_text, name: site_pxe_edge_live_staging_record_staging_name, target: record_path, leftovers: found + [stage]) {
-                            std.optional.Present { value: r } => std.optional.Present { value: r }
+                          match site_pxe_edge_live_staging_written_as_root(host: host, step: "receipt", content: receipt_text, name: site_pxe_edge_live_staging_receipt_staging_name, target: receipt_path, leftovers: found + [stage]) {
+                            std.optional.Present { value: p } => std.optional.Present { value: p }
                             std.optional.Absent =>
-                              match site_pxe_edge_live_staging_written_as_root(host: host, step: "receipt", content: receipt_text, name: site_pxe_edge_live_staging_receipt_staging_name, target: receipt_path, leftovers: found + [stage]) {
-                                std.optional.Present { value: p } => std.optional.Present { value: p }
+                              match site_pxe_edge_live_staging_read_back(host: host, step: "record read-back", path: record_path, expected: record_text, leftovers: found + [stage]) {
+                                std.optional.Present { value: rb } => std.optional.Present { value: rb }
                                 std.optional.Absent =>
-                                  match site_pxe_edge_live_staging_read_back(host: host, step: "record read-back", path: record_path, expected: record_text, leftovers: found + [stage]) {
-                                    std.optional.Present { value: rb } => std.optional.Present { value: rb }
+                                  match site_pxe_edge_live_staging_read_back(host: host, step: "receipt read-back", path: receipt_path, expected: receipt_text, leftovers: found + [stage]) {
+                                    std.optional.Present { value: rr } => std.optional.Present { value: rr }
                                     std.optional.Absent =>
-                                      match site_pxe_edge_live_staging_read_back(host: host, step: "receipt read-back", path: receipt_path, expected: receipt_text, leftovers: found + [stage]) {
-                                        std.optional.Present { value: rr } => std.optional.Present { value: rr }
+                                      match site_pxe_edge_live_staging_synced(host: host, stage: stage, record_path: record_path, receipt_path: receipt_path, leftovers: found + [stage]) {
+                                        std.optional.Present { value: f } => std.optional.Present { value: f }
                                         std.optional.Absent =>
                                           match site_pxe_edge_live_staging_linked(host: host, stage: stage, image_path: image_path, leftovers: found + [stage]) {
                                             std.optional.Present { value: l } => std.optional.Present { value: l }
@@ -574,6 +591,7 @@ fn site_pxe_edge_live_staging_run_with_leftovers(host: gunbc.host_command_bindin
                   }
               }
           }
+      }
   }
 }
 fn site_pxe_edge_live_staging_on(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
