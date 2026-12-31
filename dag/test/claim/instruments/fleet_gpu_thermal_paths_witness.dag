@@ -1,46 +1,19 @@
 module test.claim.instruments.fleet_gpu_thermal_paths_witness
 
-fn host_by_id(id: product.host_identity.HostIdentity) -> gunbc.instruments.fleet_gpu_thermal.Host? {
-  let rows = filter(gunbc.instruments.fleet_gpu_thermal.hosts(), h => product.host_identity.host_identity_eq(a: h.id, b: id))
-  match rows.first() {
-    std.optional.Present { value: h } => std.optional.Present { value: h }
-    std.optional.Absent => std.optional.Absent
-  }
-}
 
 test fn the_two_percard_machines_answer_with_their_strata_paths() -> Bool {
-  match test.claim.instruments.fleet_gpu_thermal_paths_witness.host_by_id(id: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
-    std.optional.Present { value: h3 } =>
-      match test.claim.instruments.fleet_gpu_thermal_paths_witness.host_by_id(id: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
-        std.optional.Present { value: h4 } =>
-          gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: h3) == ["/home/ubuntu/qwen4-percard/run/srv3-strata-0.json", "/home/ubuntu/qwen4-percard/run/srv3-strata-1.json"]
-            && gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: h4) == ["/home/ubuntu/qwen4-percard/run/srv4-strata-0.json", "/home/ubuntu/qwen4-percard/run/srv4-strata-1.json"]
-        std.optional.Absent => false
-      }
-    std.optional.Absent => false
-  }
+  gunbc.instruments.fleet_gpu_thermal.config_row_paths(id: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == ["/home/ubuntu/qwen4-percard/run/srv3-strata-0.json", "/home/ubuntu/qwen4-percard/run/srv3-strata-1.json"]
+    && gunbc.instruments.fleet_gpu_thermal.config_row_paths(id: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == ["/home/ubuntu/qwen4-percard/run/srv4-strata-0.json", "/home/ubuntu/qwen4-percard/run/srv4-strata-1.json"]
 }
 
 test fn the_first_machine_answers_with_its_three_run_files() -> Bool {
-  match test.claim.instruments.fleet_gpu_thermal_paths_witness.host_by_id(id: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
-    std.optional.Present { value: h } =>
-      gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: h) == ["/home/briansrls/strata-pool/run-83.json", "/home/briansrls/strata-pool/run-c3.json", "/home/briansrls/qwen4/cfg-p2-c229376.json"]
-    std.optional.Absent => false
-  }
+  gunbc.instruments.fleet_gpu_thermal.config_row_paths(id: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) == ["/home/briansrls/strata-pool/run-83.json", "/home/briansrls/strata-pool/run-c3.json", "/home/briansrls/qwen4/cfg-p2-c229376.json"]
 }
 
-test fn the_first_percard_identity_with_a_strange_endpoint_still_answers_with_strata_paths() -> Bool {
-  gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_74c35a, endpoint: "elsewhere.example" }) == ["/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-0.json", "/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-1.json"]
-}
-
-test fn the_second_percard_identity_with_a_strange_endpoint_still_answers_with_strata_paths() -> Bool {
-  gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_ab7230, endpoint: "elsewhere.example" }) == ["/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-0.json", "/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-1.json"]
-}
-
-test fn an_unrelated_machine_with_a_percard_spelled_endpoint_gets_no_paths() -> Bool {
-  gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_3598aa, endpoint: "srv3" }) == ([] as std.types.List<String>)
+test fn the_ken_machine_answers_with_its_config_file() -> Bool {
+  gunbc.instruments.fleet_gpu_thermal.config_row_paths(id: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == ["/home/ubuntu/strata-pool/cfg-ken.json"]
 }
 
 test fn any_other_machine_gets_no_paths() -> Bool {
-  gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_3598aa, endpoint: "nowhere" }) == ([] as std.types.List<String>)
+  gunbc.instruments.fleet_gpu_thermal.config_row_paths(id: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == ([] as std.types.List<String>)
 }
