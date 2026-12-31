@@ -2237,44 +2237,35 @@ mod cli_run_repo_grant_equivalence_tests {
 #[cfg(test)]
 mod workspace_root_discovery_tests {
     use super::workspace_root_from;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::process::Command;
 
-    fn fixture_root(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("gunbc-ws-root-{tag}-{}", std::process::id()))
-    }
-
-    fn canonical(p: &Path) -> PathBuf {
-        std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    fn git_toplevel() -> PathBuf {
+        let top = Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .output()
+            .unwrap();
+        assert!(top.status.success(), "must run inside a git checkout");
+        PathBuf::from(String::from_utf8(top.stdout).unwrap().trim())
     }
 
     /// Cross-job / worktree: claim bins run from a checkout subdirectory must resolve
     /// the same root as `git rev-parse --show-toplevel`, not the compile-time baked path.
     #[test]
     fn from_subdirectory_matches_git_toplevel() {
-        let top = Command::new("git")
-            .args(["rev-parse", "--show-toplevel"])
-            .output()
-            .expect("git rev-parse");
-        assert!(top.status.success(), "must run inside a git checkout");
-        let top = PathBuf::from(String::from_utf8(top.stdout).unwrap().trim());
+        let top = git_toplevel();
         let sub = top.join("dag");
         assert!(sub.is_dir(), "dag/ must exist under checkout");
         let got = workspace_root_from(&sub);
-        assert_eq!(canonical(&got), canonical(&top));
+        assert_eq!(got.canonicalize().unwrap(), top.canonicalize().unwrap());
     }
 
     /// THE ROOT RECEIVED AT SPAWN IS THE AUTHORITY AND THE WALK IS NOT REACHED: the start path
     /// is a real checkout subdirectory the walk would resolve, and the answer is the locus anyway.
     #[test]
     fn spawn_root_is_authority_and_the_walk_is_not_consulted() {
-        let top = Command::new("git")
-            .args(["rev-parse", "--show-toplevel"])
-            .output()
-            .expect("git rev-parse");
-        assert!(top.status.success(), "must run inside a git checkout");
-        let top = PathBuf::from(String::from_utf8(top.stdout).unwrap().trim());
-        let locus = fixture_root("locus");
+        let top = git_toplevel();
+        let locus = super::test_directory();
         std::fs::create_dir_all(locus.join("dag")).expect("dag dir");
         std::fs::write(
             locus.join(super::RELEASE_LOCUS_TREE_RECEIPT_NAME),
@@ -2282,26 +2273,20 @@ mod workspace_root_discovery_tests {
         )
         .expect("receipt");
         let got = super::workspace_root_resolve(Some(locus.to_str().unwrap()), &top.join("dag"));
-        let _ = std::fs::remove_dir_all(&locus);
-        assert_eq!(canonical(&got), canonical(&locus));
-        assert_ne!(canonical(&got), canonical(&top));
+        assert_eq!(got.canonicalize().unwrap(), locus.canonicalize().unwrap());
+        assert_ne!(got.canonicalize().unwrap(), top.canonicalize().unwrap());
     }
 
     /// A SPAWN ROOT THAT IS NOT A LOCUS REFUSES NAMING THE MISSING MEMBER, and does not fall back
     /// to the walk even though the start path is inside a checkout.
     #[test]
     fn spawn_root_without_receipt_refuses_instead_of_walking() {
-        let top = Command::new("git")
-            .args(["rev-parse", "--show-toplevel"])
-            .output()
-            .expect("git rev-parse");
-        let top = PathBuf::from(String::from_utf8(top.stdout).unwrap().trim());
-        let locus = fixture_root("locus-no-receipt");
+        let top = git_toplevel();
+        let locus = super::test_directory();
         std::fs::create_dir_all(locus.join("dag")).expect("dag dir");
         let result = std::panic::catch_unwind(|| {
             super::workspace_root_resolve(Some(locus.to_str().unwrap()), &top.join("dag"))
         });
-        let _ = std::fs::remove_dir_all(&locus);
         assert!(
             result.is_err(),
             "a spawn root without the tree receipt must refuse, not walk"
@@ -2311,13 +2296,12 @@ mod workspace_root_discovery_tests {
     /// Fail-closed: Cargo.toml+dag/ without a `.git` ancestor is not a checkout root.
     #[test]
     fn refuses_path_outside_git_checkout() {
-        let root = fixture_root("no-git");
+        let root = super::test_directory();
         std::fs::create_dir_all(root.join("dag")).expect("dag dir");
         std::fs::write(root.join("Cargo.toml"), "[workspace]\n").expect("Cargo.toml");
         let nested = root.join("nested/deep");
         std::fs::create_dir_all(&nested).expect("nested");
         let result = std::panic::catch_unwind(|| workspace_root_from(&nested));
-        let _ = std::fs::remove_dir_all(&root);
         assert!(result.is_err(), "must panic outside a git checkout");
     }
 }
@@ -4228,37 +4212,61 @@ fn build_both_closure_edge_index(
     Ok(providers)
 }
 
+/// Pools use workspace-relative paths, so these files must live inside the checkout.
+#[cfg(test)]
+fn test_source_tree(workspace: &Path, files: &[(&str, &str)]) -> PrivateProbeRoot {
+    let root = create_private_probe_root(&workspace.join("target")).expect("fixture root");
+    for (file, contents) in files {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    root
+}
+
 #[cfg(test)]
 mod closure_edge_demand_tests {
     use super::*;
 
-    struct Fixture(std::path::PathBuf);
+    struct Fixture(PrivateProbeRoot);
 
     impl Fixture {
         fn new(files: &[(&str, &str)]) -> Self {
-            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            let root = workspace_root().join("target").join(format!(
-                "closure-edge-demand-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            for (file, contents) in files {
-                let path = root.join(file);
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, contents).unwrap();
-            }
-            Self(root)
+            Self(test_source_tree(&workspace_root(), files))
         }
 
         fn index(&self) -> MultiEntryIndex {
             build_multi_entry_index(&[self.0.to_string_lossy().into_owned()])
         }
+
+        fn resolve(&self, entry: &str) -> Result<Rc<v1_compiler_compile::ResolvedGraph>, String> {
+            resolve_entry_with_index(&self.index(), &self.0.join(entry).to_string_lossy())
+                .map(|(graph, _)| graph)
+        }
+
+        fn refusal(&self, entry: &str) -> String {
+            match self.resolve(entry) {
+                Err(cause) => cause,
+                Ok(graph) => blocking_diagnostics(&graph).join("\n"),
+            }
+        }
     }
 
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.0).unwrap();
-        }
+    fn blocking_diagnostics(graph: &v1_compiler_compile::ResolvedGraph) -> Vec<String> {
+        graph
+            .diagnostics
+            .iter()
+            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+            .map(|d| format!("{:?}", d.diagnostic))
+            .collect()
+    }
+
+    fn module_names(graph: &v1_compiler_compile::ResolvedGraph) -> BTreeSet<String> {
+        graph
+            .modules
+            .iter()
+            .map(|m| m.type_env.module_path.clone())
+            .collect()
     }
 
     /// gunbc.design_argument::fail_closed LANE A (P0.6) DISCRIMINATOR, on the route the
@@ -4489,25 +4497,15 @@ mod closure_edge_demand_tests {
                 "module unrelated\nfn unused() -> Int { 1 }\n",
             ),
         ]);
-        let index = fixture.index();
-        let (graph, _) =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
-                .expect("qualified provider is on the reference-closure fixpoint");
-        let blocking: Vec<String> = graph
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let graph = fixture
+            .resolve("entry.dag")
+            .expect("qualified provider is on the reference-closure fixpoint");
+        let blocking = blocking_diagnostics(&graph);
         assert!(
             blocking.is_empty(),
             "host reconcile must type the qualified call without pool fill: {blocking:?}"
         );
-        let names: BTreeSet<_> = graph
-            .modules
-            .iter()
-            .map(|m| m.type_env.module_path.clone())
-            .collect();
+        let names = module_names(&graph);
         assert!(
             names.contains("dotted_entry") && names.contains("dotted.provider"),
             "{names:?}"
@@ -4536,21 +4534,15 @@ mod closure_edge_demand_tests {
                 "module gunbc.auth.provider\nfn run_attempt() -> Int { 7 }\n",
             ),
         ]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
-        let (graph, _) = outcome.expect("qualified provider must resolve");
+        let graph = fixture
+            .resolve("entry.dag")
+            .expect("qualified provider must resolve");
         let all_diags: Vec<String> = graph
             .diagnostics
             .iter()
             .map(|d| format!("{:?}", d.diagnostic))
             .collect();
-        let blocking: Vec<String> = graph
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let blocking = blocking_diagnostics(&graph);
         assert!(
             blocking.is_empty(),
             "qualified call must bind the imported fn, not the local leaf.\nblocking={blocking:?}\nall={all_diags:?}"
@@ -4573,19 +4565,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module dotted_entry\nimport ghost.provider { one }\nfn main() -> Int { ghost.provider.one() }\n",
         )]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
-        let err = match outcome {
-            Err(e) => e,
-            Ok((graph, _)) => graph
-                .diagnostics
-                .iter()
-                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let err = fixture.refusal("entry.dag");
         assert!(
             err.contains("ghost.provider"),
             "missing qualified provider must refuse naming ghost.provider, not a generic failure: {err}"
@@ -4601,19 +4581,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module dotted_entry\nfn main() -> Int { ghost.provider.one() }\n",
         )]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
-        let err = match outcome {
-            Err(e) => e,
-            Ok((graph, _)) => graph
-                .diagnostics
-                .iter()
-                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let err = fixture.refusal("entry.dag");
         assert!(
             !err.is_empty(),
             "unimported ghost.provider.one() must refuse"
@@ -4644,19 +4612,7 @@ mod closure_edge_demand_tests {
                 "module fx.ambient\nimport fx.helper { unused_import }\nfn main() -> Int { secret() }\n",
             ),
         ]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("ambient.dag").to_string_lossy());
-        let err = match outcome {
-            Err(e) => e,
-            Ok((graph, _)) => graph
-                .diagnostics
-                .iter()
-                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let err = fixture.refusal("ambient.dag");
         // #15247 cut the global bare-name fallback: an unimported bare `secret` no longer
         // resolves to fx.hidden.secret, so it refuses at resolution, located at the call
         // site, before any admit_callers check. Admission on a RESOLVABLE sealed name is
@@ -4692,27 +4648,17 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport fx.helper { unused_import }\nfn main() -> Optional<Int> { get([1, 2], 0) }\n",
             ),
         ]);
-        let index = fixture.index();
-        let (graph, _) =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
-                .expect("builtin get must not fail host resolve because a census get exists");
-        let blocking: Vec<String> = graph
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let graph = fixture
+            .resolve("entry.dag")
+            .expect("builtin get must not fail host resolve because a census get exists");
+        let blocking = blocking_diagnostics(&graph);
         assert!(
             blocking
                 .iter()
                 .all(|d| !d.contains("fx.get_decl") && !d.contains("admit")),
             "builtin get must not run declaration admission against the census owner: {blocking:?}"
         );
-        let names: BTreeSet<_> = graph
-            .modules
-            .iter()
-            .map(|m| m.type_env.module_path.clone())
-            .collect();
+        let names = module_names(&graph);
         assert!(
             !names.contains("fx.get_decl"),
             "off-product census get must stay out of the typed graph: {names:?}"
@@ -4734,19 +4680,7 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport fx.sealed { empty_map }\nfn main() -> Int { empty_map() }\n",
             ),
         ]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
-        let err = match outcome {
-            Err(e) => e,
-            Ok((graph, _)) => graph
-                .diagnostics
-                .iter()
-                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let err = fixture.refusal("entry.dag");
         assert!(
             err.contains("fx.sealed") && err.contains("empty_map"),
             "imported sealed empty_map must still refuse unpermitted callers: {err}"
@@ -4767,19 +4701,7 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport v2.std.collection { secret }\nfn main() -> Int { secret() }\n",
             ),
         ]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
-        let err = match outcome {
-            Err(e) => e,
-            Ok((graph, _)) => graph
-                .diagnostics
-                .iter()
-                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let err = fixture.refusal("entry.dag");
         assert!(
             err.contains("v2.std.collection") && err.contains("secret"),
             "declared collection-owner sealed constructor must still refuse: {err}"
@@ -4806,29 +4728,17 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport fx.helper { unused_import }\nfn main() -> Int { if map_contains_key(empty_map(), \"k\") { 1 } else { 0 } }\n",
             ),
         ]);
-        let index = fixture.index();
-        let (graph, _) =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
-                .expect(
-                    "kernel empty_map must not fail host resolve because a census empty_map exists",
-                );
-        let blocking: Vec<String> = graph
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let graph = fixture.resolve("entry.dag").expect(
+            "kernel empty_map must not fail host resolve because a census empty_map exists",
+        );
+        let blocking = blocking_diagnostics(&graph);
         assert!(
             blocking
                 .iter()
                 .all(|d| !d.contains("v2.std.collection") && !d.contains("AdmissionBearing")),
             "kernel empty_map must not run declaration admission against the census owner: {blocking:?}"
         );
-        let names: BTreeSet<_> = graph
-            .modules
-            .iter()
-            .map(|m| m.type_env.module_path.clone())
-            .collect();
+        let names = module_names(&graph);
         assert!(
             !names.contains("v2.std.collection"),
             "off-product census empty_map must stay out of the typed graph: {names:?}"
@@ -4844,16 +4754,10 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module fx.entry\ntype NamedMap = Map<String, Int>\nfn main() -> NamedMap { empty_map() }\n",
         )]);
-        let index = fixture.index();
-        let (graph, _) =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
-                .expect("kernel empty_map must inhabit a Map type alias");
-        let blocking: Vec<String> = graph
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let graph = fixture
+            .resolve("entry.dag")
+            .expect("kernel empty_map must inhabit a Map type alias");
+        let blocking = blocking_diagnostics(&graph);
         assert!(
             blocking
                 .iter()
@@ -4870,19 +4774,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module fx.entry\nfn main() -> Int { empty_map() }\n",
         )]);
-        let index = fixture.index();
-        let outcome =
-            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
-        let err = match outcome {
-            Err(e) => e,
-            Ok((graph, _)) => graph
-                .diagnostics
-                .iter()
-                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-                .map(|d| format!("{:?}", d.diagnostic))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        };
+        let err = fixture.refusal("entry.dag");
         assert!(
             err.contains("expected type is not a keyed collection"),
             "empty_map against Int must refuse as a keyed-collection mismatch: {err}"
@@ -6245,16 +6137,13 @@ mod runtime_error_location_tests {
     // platform and as every user (a permission-denied control would pass vacuously as root).
     #[test]
     fn a_host_write_failure_renders_as_the_io_cause_with_its_path() {
-        let dir =
-            std::env::temp_dir().join(format!("gunbc-host-io-control-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = super::test_directory();
         std::fs::create_dir_all(dir.join("Cargo.toml")).unwrap();
         let err = crate::v1_interpreter::emit_host_materialize_workspace_files_for_test(
             &dir,
             &[("Cargo.toml".to_string(), "[package]".to_string())],
         )
         .expect_err("the write must fail");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(
             matches!(&err, crate::v1_interpreter::InterpError::HostIoFailed { operation, .. }
                 if operation.ends_with(": write")),
@@ -6266,7 +6155,7 @@ mod runtime_error_location_tests {
         assert_eq!(cause.token(), "host-io-failed");
         let message = format!("{err}");
         assert!(
-            message.contains("gunbc-host-io-control-") && message.contains("/Cargo.toml"),
+            message.contains(dir.join("Cargo.toml").to_str().unwrap()),
             "{message}"
         );
     }
@@ -6276,13 +6165,10 @@ mod runtime_error_location_tests {
     // is the ordinary absent-config case and is not an error).
     #[test]
     fn a_host_read_failure_renders_as_the_io_cause_with_its_path() {
-        let dir =
-            std::env::temp_dir().join(format!("gunbc-host-read-control-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = super::test_directory();
         std::fs::create_dir_all(dir.join(".cargo/config")).unwrap();
         let err = crate::v1_interpreter::emit_host_cargo_configuration_digest_for_test(&dir)
             .expect_err("the read must fail");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(
             matches!(&err, crate::v1_interpreter::InterpError::HostIoFailed { operation, .. }
                 if operation.ends_with(": read Cargo configuration")),
@@ -6294,7 +6180,7 @@ mod runtime_error_location_tests {
         );
         let message = format!("{err}");
         assert!(
-            message.contains("gunbc-host-read-control-") && message.contains("/.cargo/config"),
+            message.contains(dir.join(".cargo/config").to_str().unwrap()),
             "{message}"
         );
     }
@@ -10457,20 +10343,6 @@ pub fn dependency_resolution_facts_accounted(
 mod dependency_acquisition_tests {
     use super::*;
 
-    fn fixture_root(tag: &str) -> std::path::PathBuf {
-        // Under the workspace `target/` (gitignored), like the reference-producer fixtures: the
-        // census normalizes pool paths repo-relative and refuses one outside the workspace.
-        super::process_workspace_root()
-            .join("target")
-            .join(format!("gunbc-acct-{tag}-{}", std::process::id()))
-    }
-
-    fn write(root: &std::path::Path, rel: &str, content: &str) {
-        let p = root.join(rel);
-        std::fs::create_dir_all(p.parent().unwrap()).expect("mkdir");
-        std::fs::write(&p, content).expect("write dag");
-    }
-
     // RED CONTROL (side chat, review 6321508255 item 3): a candidate carrying a PHYSICAL
     // `dag/gunbc/rung_drop/roster.dag` — the legacy artifact `acquire_dir_files` refuses — used to
     // reach `reference_pool_names`' `unwrap_or_else(panic)` BEFORE the accounted outcome existed,
@@ -10480,13 +10352,15 @@ mod dependency_acquisition_tests {
     // panics, which is exactly the behavior this control was demanded for.
     #[test]
     fn a_poisoned_pool_directory_refuses_the_accounted_builder_rather_than_killing_it() {
-        let root = fixture_root("poisoned_roster");
-        let _ = std::fs::remove_dir_all(&root);
-        write(&root, "dag/std/types.dag", "module std.types\n");
-        write(
-            &root,
-            "dag/gunbc/rung_drop/roster.dag",
-            "module gunbc.rung_drop.roster\n",
+        let root = test_source_tree(
+            &process_workspace_root(),
+            &[
+                ("dag/std/types.dag", "module std.types\n"),
+                (
+                    "dag/gunbc/rung_drop/roster.dag",
+                    "module gunbc.rung_drop.roster\n",
+                ),
+            ],
         );
         let pool = vec![root.to_string_lossy().into_owned()];
         let acquisition = dependency_resolution_facts_accounted(&pool, &pool, &[]);
@@ -10507,7 +10381,6 @@ mod dependency_acquisition_tests {
                 rows.len()
             ),
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
@@ -11310,18 +11183,13 @@ pub fn reference_accounting_refusals(
 mod reference_edge_producer_tests {
     use super::*;
 
-    fn fixture_root(tag: &str) -> std::path::PathBuf {
-        // Under the workspace `target/` (gitignored): `rel_path_for_layer_import` fail-closes on
-        // paths outside the workspace root, and `target/` keeps the fixture out of version control.
-        super::process_workspace_root()
-            .join("target")
-            .join(format!("gunbc-refedge-{tag}-{}", std::process::id()))
-    }
-
-    fn write(root: &std::path::Path, rel: &str, content: &str) {
-        let p = root.join(rel);
-        std::fs::create_dir_all(p.parent().unwrap()).expect("mkdir");
-        std::fs::write(&p, content).expect("write dag");
+    fn consumer_targets(root: &Path) -> Vec<String> {
+        let roots = [root.to_string_lossy().into_owned()];
+        dependency_resolution_facts(&roots, &roots, &[])
+            .into_iter()
+            .filter(|fact| fact.path.contains("consumer.dag"))
+            .map(|fact| fact.import_module)
+            .collect()
     }
 
     // Green-by-execution + discriminating RED: the producer must derive a cross-module edge from a
@@ -11330,33 +11198,12 @@ mod reference_edge_producer_tests {
     // file (import-covered). A reader that ignored the parsed references would fail the first assert.
     #[test]
     fn reference_edges_derived_from_bare_refs_local_and_import_aware() {
-        let root = fixture_root("core");
-        let _ = std::fs::remove_dir_all(&root);
-        // Declares the shared name.
-        write(
-            &root,
-            "decl.dag",
-            "module test.decl\n\nfn shared_fn() -> Bool {\n  true\n}\n",
-        );
-        // Import-LESS file that references it → edge to test.decl.
-        write(
-            &root,
-            "refless.dag",
-            "module test.refless\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n",
-        );
-        // Declares its OWN shared_fn and references it → resolves locally, NO edge.
-        write(
-            &root,
-            "reflocal.dag",
-            "module test.reflocal\n\nfn shared_fn() -> Bool {\n  true\n}\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n",
-        );
-        // Import-bearing file → covered by import facts, producer emits nothing for it.
-        write(
-            &root,
-            "imported.dag",
-            "module test.imported\n\nimport test.decl { shared_fn }\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n",
-        );
-
+        let root = test_source_tree(&process_workspace_root(), &[
+            ("decl.dag", "module test.decl\n\nfn shared_fn() -> Bool {\n  true\n}\n"),
+            ("refless.dag", "module test.refless\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n"),
+            ("reflocal.dag", "module test.reflocal\n\nfn shared_fn() -> Bool {\n  true\n}\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n"),
+            ("imported.dag", "module test.imported\n\nimport test.decl { shared_fn }\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n"),
+        ]);
         let roots = vec![root.to_string_lossy().into_owned()];
         let edges = reference_resolution_facts(&roots, &roots, &[]);
         let has_edge = |from_sub: &str, to_mod: &str| {
@@ -11378,7 +11225,6 @@ mod reference_edge_producer_tests {
             !emits_any("imported.dag"),
             "an import-bearing file is import-covered — the reference producer skips it"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// THE IMPORT-LESS WRONG-EDGE RED on the real `dependency_resolution_facts` union
@@ -11390,71 +11236,59 @@ mod reference_edge_producer_tests {
     /// edge is the ancestor, never the sibling.
     #[test]
     fn proximity_must_not_bind_an_importless_bare_name_to_a_sibling_homonym() {
-        let root = fixture_root("proximity-wrong-edge");
-        let _ = std::fs::remove_dir_all(&root);
-        write(
-            &root,
-            "parent.dag",
-            "module frontier\nfn duplicated() -> Int { 1 }\n",
+        let root = test_source_tree(
+            &process_workspace_root(),
+            &[
+                (
+                    "parent.dag",
+                    "module frontier\nfn duplicated() -> Int { 1 }\n",
+                ),
+                (
+                    "plant.dag",
+                    "module frontier.child.plant\nfn duplicated() -> Int { 99 }\n",
+                ),
+                (
+                    "consumer.dag",
+                    "module frontier.child.consumer\nfn read() -> Int { duplicated() }\n",
+                ),
+            ],
         );
-        write(
-            &root,
-            "plant.dag",
-            "module frontier.child.plant\nfn duplicated() -> Int { 99 }\n",
-        );
-        write(
-            &root,
-            "consumer.dag",
-            "module frontier.child.consumer\nfn read() -> Int { duplicated() }\n",
-        );
-        let roots = vec![root.to_string_lossy().into_owned()];
-        let facts = super::dependency_resolution_facts(&roots, &roots, &[]);
-        let consumer_targets: Vec<&str> = facts
-            .iter()
-            .filter(|f| f.path.contains("consumer.dag"))
-            .map(|f| f.import_module.as_str())
-            .collect();
+        let consumer_targets = consumer_targets(&root);
         assert!(
-            !consumer_targets.contains(&"frontier.child.plant"),
+            !consumer_targets
+                .iter()
+                .any(|target| target == "frontier.child.plant"),
             "proximity UniqueBare bound the sibling plant: {consumer_targets:?}"
         );
         assert!(
-            consumer_targets.contains(&"frontier"),
+            consumer_targets.iter().any(|target| target == "frontier"),
             "the on-chain ancestor must remain the UniqueBare target: {consumer_targets:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Positive control: an import-less bare name whose only declarer is an ancestor still
     /// produces a UniqueBare edge (lexical binding, not pool uniqueness).
     #[test]
     fn an_importless_bare_name_on_the_ancestor_chain_still_resolves() {
-        let root = fixture_root("lexical-on-chain");
-        let _ = std::fs::remove_dir_all(&root);
-        write(
-            &root,
-            "parent.dag",
-            "module frontier\nfn duplicated() -> Int { 1 }\n",
+        let root = test_source_tree(
+            &process_workspace_root(),
+            &[
+                (
+                    "parent.dag",
+                    "module frontier\nfn duplicated() -> Int { 1 }\n",
+                ),
+                (
+                    "consumer.dag",
+                    "module frontier.child.consumer\nfn read() -> Int { duplicated() }\n",
+                ),
+                (
+                    "unrelated.dag",
+                    "module other.real\nfn unused() -> Int { 0 }\n",
+                ),
+            ],
         );
-        write(
-            &root,
-            "consumer.dag",
-            "module frontier.child.consumer\nfn read() -> Int { duplicated() }\n",
-        );
-        write(
-            &root,
-            "unrelated.dag",
-            "module other.real\nfn unused() -> Int { 0 }\n",
-        );
-        let roots = vec![root.to_string_lossy().into_owned()];
-        let facts = super::dependency_resolution_facts(&roots, &roots, &[]);
-        let consumer_targets: Vec<&str> = facts
-            .iter()
-            .filter(|f| f.path.contains("consumer.dag"))
-            .map(|f| f.import_module.as_str())
-            .collect();
+        let consumer_targets = consumer_targets(&root);
         assert_eq!(consumer_targets, vec!["frontier"]);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
@@ -11653,10 +11487,7 @@ mod module_path_index_tests {
 
     #[test]
     fn duplicate_module_path_across_roots_refuses_loudly() {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-module-collision-wall-{}",
-            std::process::id()
-        ));
+        let dir = test_directory();
         let root_a = dir.join("root_a");
         let root_b = dir.join("root_b");
         std::fs::create_dir_all(&root_a).unwrap();
@@ -11672,7 +11503,6 @@ mod module_path_index_tests {
         // GREEN control: distinct modules build fine.
         std::fs::write(root_b.join("m.dag"), "module collision.other\n").unwrap();
         let built = super::try_build_module_index(&roots);
-        std::fs::remove_dir_all(&dir).ok();
         let cause = refusal.expect_err("collision must refuse loudly, not shadow silently");
         assert!(
             cause.contains("collision.example"),
@@ -11683,8 +11513,7 @@ mod module_path_index_tests {
 
     #[test]
     fn cargo_target_dir_output_never_enters_the_module_index() {
-        let dir =
-            std::env::temp_dir().join(format!("gunbc-target-dir-exclusion-{}", std::process::id()));
+        let dir = test_directory();
         let root = dir.join("root");
         let baseline = root.join("target").join("baseline_corpus");
         std::fs::create_dir_all(&baseline).unwrap();
@@ -11700,7 +11529,6 @@ mod module_path_index_tests {
         // declaring one module — the wall must still refuse.
         std::fs::remove_file(root.join("Cargo.toml")).unwrap();
         let refused = super::try_build_module_index(&roots);
-        std::fs::remove_dir_all(&dir).ok();
         let index = indexed.expect("cargo target output must be excluded, not collide");
         assert!(
             index.contains_key("corpus.example"),
