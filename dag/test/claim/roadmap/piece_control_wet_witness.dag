@@ -85,6 +85,39 @@ fn judged(root: String) -> Bool {
     && said(c: none_named) == "selection: invalid checkout selection"
 }
 
+fn code_at(c: gunbc.roadmap.piece_control.Control, path: String) -> String {
+  match c {
+    gunbc.roadmap.piece_control.ControlReady { main: _, control, red_at: _, change: _ } => git(dir: control, args: ["show", concat("HEAD:", path)])
+    _ => said(c: c)
+  }
+}
+
+fn unread_conflicts(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  let setup = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a))
+  let ready_folders = folders(paths: map(["/src", "/test", "/plan"], d => concat(repo, d)))
+  let base = put(repo: repo, files: ["src/a", "src/b", "test/t", "test/gone", "plan/p", " lead"], text: "old")
+  let first = put(repo: repo, files: ["src/a", "test/t", "test/gone", "plan/p", " lead"], text: "new")
+  let second = put(repo: repo, files: ["src/b", "test/t"], text: "newer")
+  let removed = git(dir: repo, args: ["rm", "-q", "test/gone"])
+  let main = put(repo: repo, files: ["test/t", "plan/p", " lead"], text: "later")
+  let both = built(root: root, name: "one", main: main, merges: [first, second])
+  let changed = put(repo: repo, files: ["src/a", "test/t"], text: "changed")
+  let code = built(root: root, name: "two", main: changed, merges: [first, second])
+  setup == ["", ""] && ready_folders && removed == "" && base != first
+    && code_at(c: both, path: "src/a") == "old" && code_at(c: both, path: "src/b") == "old"
+    && code_at(c: both, path: "test/t") == "later" && code_at(c: both, path: "plan/p") == "later" && code_at(c: both, path: " lead") == "later"
+    && starts_with(s: code_at(c: both, path: "test/gone"), prefix: "stopped")
+    && said(c: code) == concat("overlaid ", second)
+}
+
+test fn a_conflict_outside_the_compared_code_leaves_the_work_undone() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { unread_conflicts(root: scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}
+
 test fn the_control_lacks_the_work_and_nothing_else() -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { judged(root: scratch.path as String) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
