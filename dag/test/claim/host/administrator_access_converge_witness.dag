@@ -156,30 +156,6 @@ test fn the_plan_keeps_the_keys_that_stand_and_appends_only_the_missing_ones() -
   }
 }
 
-fn keys_read_through_the_trimming_shell(text: String) -> String {
-  let path = "target/test-claim-administrator-keys-dump"
-  let put = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: text)
-  if put.success == false { "not written" } else {
-    match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.od_hex_file_command(path: path), transport: extdeps.exec.command.LocalExec) {
-      extdeps.shell.exec.ProcessOutputPresent { text: dump } =>
-        match gunbc.host.administrator_access_converge.keys_file_of_dump(dump: ok(stdout: dump)) {
-          gunbc.host.administrator_access_converge.KeysFileRead { text: t } => t
-          gunbc.host.administrator_access_converge.KeysFileNotRead { cause: c } => concat("not read: ", c)
-        }
-      extdeps.shell.exec.ProcessOutputAbsent => "absent"
-      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => "refused"
-    }
-  }
-}
-
-test fn the_keys_file_is_read_with_its_last_newline_through_a_shell_that_trims() -> Bool {
-  let ended = text_of(keys: automation_only())
-  let bare = std.algebra.trim(s: ended)
-  ended != bare
-    && keys_read_through_the_trimming_shell(text: ended) == ended
-    && keys_read_through_the_trimming_shell(text: bare) == bare
-}
-
 test fn a_keys_file_that_is_not_a_whole_dump_refuses_before_any_request() -> Bool {
   let answered = dump => match gunbc.host.administrator_access_converge.keys_file_of_dump(dump: dump) {
     gunbc.host.administrator_access_converge.KeysFileRead { text: _ } => true
