@@ -2446,19 +2446,20 @@ fn site_pxe_edge_placement_wire(placement: SitePxeEdgePlacementOutcome) -> Strin
 type SitePxeEdgeStaleOutcome
   = StaleLeftObserveOnly
   | StaleRemoved
-  | StaleRemovalRefused { path: String, subject: std.types.NonEmptyStr, reason: String, found: String }
+  | StaleRemovalRefused { path: String, subject: std.types.NonEmptyStr, reason: String, found: SitePxeEdgeRemovalFound }
   | StaleRemovalUnobservable { path: String, subject: std.types.NonEmptyStr, reason: String }
 
 type SitePxeEdgeRemovalOutcome
   = RemovalRemoved
-  | RemovalRefused { path: String, subject: std.types.NonEmptyStr, reason: String, found: String }
+  | RemovalRefused { path: String, subject: std.types.NonEmptyStr, reason: String, found: SitePxeEdgeRemovalFound }
   | RemovalUnobservable { path: String, subject: std.types.NonEmptyStr, reason: String }
   | RemovalNotAttempted { paths: std.types.List<String> }
 
-data site_pxe_edge_removal_found_refused: String = "removal-refused"
-data site_pxe_edge_removal_found_still_there: String = "still-there-after-removal"
-data site_pxe_edge_removal_found_newly: String = "newly-found-by-second-reading"
-data site_pxe_edge_removal_found_other: String = "other"
+type SitePxeEdgeRemovalFound
+  = RemovalRefusedByEdge
+  | StillThereAfterRemoval
+  | NewlyFound
+  | PathOccupiedAfterRemoval
 
 type SitePxeEdgeRemovalRun {
   outcome: SitePxeEdgeRemovalOutcome
@@ -2569,9 +2570,8 @@ fn site_pxe_edge_client_file_named(path: String) -> Bool {
   let seed_prefix = join([site_pxe_edge_http_root as String, "/", site_pxe_edge_seed_root], "")
   starts_with(s: path, prefix: grub_prefix)
     || starts_with(s: path, prefix: install_prefix)
-    || ends_with(s: path, suffix: "/user-data")
-    || ends_with(s: path, suffix: "/meta-data")
-    || (starts_with(s: path, prefix: seed_prefix) && ends_with(s: path, suffix: ".iso"))
+    || (starts_with(s: path, prefix: seed_prefix)
+      && (ends_with(s: path, suffix: "/user-data") || ends_with(s: path, suffix: "/meta-data") || ends_with(s: path, suffix: ".iso")))
 }
 
 fn site_pxe_edge_occupied_client_file(entries: std.types.List<SitePxeEdgeListingEntry>) -> std.optional.Optional<SitePxeEdgeListingEntry> {
@@ -2720,12 +2720,12 @@ fn site_pxe_edge_removal_outcome(
           path: path,
           subject: subject,
           reason: join([step, " exit=", to_string(exit_code), " ", std.algebra.trim(s: stderr)], ""),
-          found: site_pxe_edge_removal_found_refused,
+          found: RemovalRefusedByEdge,
         }
       } else {
         RemovalRemoved
       }
-    gunbc.host_command_binding.LegNotDispatched { reason: why } => RemovalRefused { path: path, subject: subject, reason: why, found: site_pxe_edge_removal_found_refused }
+    gunbc.host_command_binding.LegNotDispatched { reason: why } => RemovalRefused { path: path, subject: subject, reason: why, found: RemovalRefusedByEdge }
     gunbc.host_command_binding.LegUnanswered { cause: why } => RemovalUnobservable { path: path, subject: subject, reason: why }
   }
 }
@@ -3096,9 +3096,9 @@ fn site_pxe_edge_cleanup_answer(
                     reason: "",
                     found: (
                       if any(files.removed, r => r == site_pxe_edge_first_path(paths: still_stale)) {
-                        site_pxe_edge_removal_found_still_there
+                        StillThereAfterRemoval
                       } else {
-                        site_pxe_edge_removal_found_newly
+                        NewlyFound
                       }
                     ),
                   }
@@ -3113,9 +3113,9 @@ fn site_pxe_edge_cleanup_answer(
                       reason: "",
                       found: (
                         if any(dirs.removed, r => r == site_pxe_edge_first_path(paths: still_emptied)) {
-                          site_pxe_edge_removal_found_still_there
+                          StillThereAfterRemoval
                         } else {
-                          site_pxe_edge_removal_found_newly
+                          NewlyFound
                         }
                       ),
                     },
@@ -3134,7 +3134,7 @@ fn site_pxe_edge_cleanup_answer(
                 path: stands,
                 subject: "stale install file" as std.types.NonEmptyStr,
                 reason: join(["a ", kind, " stands in the served install tree after the removal"], ""),
-                found: site_pxe_edge_removal_found_other,
+                found: PathOccupiedAfterRemoval,
               },
               dirs: dirs,
               removed: [],
@@ -3607,17 +3607,14 @@ fn site_pxe_edge_activation_block_reason(row: SitePxeEdgeServingRow) -> String {
 fn site_pxe_edge_stale_removal_sentence(
   subject: String,
   path: String,
-  found: String,
+  found: SitePxeEdgeRemovalFound,
   reason: String,
 ) -> String {
-  if found == site_pxe_edge_removal_found_newly {
-    join(["the second reading of the served install tree finds the ", subject, " outside the desired set: ", path], "")
-  } else if found == site_pxe_edge_removal_found_still_there {
-    join(["the removal answered success but the second reading of the served install tree still finds the ", subject, " at ", path], "")
-  } else if found == site_pxe_edge_removal_found_refused {
-    join(["the edge refused to remove the ", subject, " ", path, ": ", reason], "")
-  } else {
-    reason
+  match found {
+    NewlyFound => join(["the second reading of the served install tree finds the ", subject, " outside the desired set: ", path], "")
+    StillThereAfterRemoval => join(["the removal answered success but the second reading of the served install tree still finds the ", subject, " at ", path], "")
+    RemovalRefusedByEdge => join(["the edge refused to remove the ", subject, " ", path, ": ", reason], "")
+    PathOccupiedAfterRemoval => join([reason, ": ", path], "")
   }
 }
 
