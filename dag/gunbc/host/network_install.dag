@@ -167,7 +167,7 @@ fn network_install_withdrawal_text(withdrawal: NetworkInstallWithdrawal) -> Stri
     BindingWithdrawnVerified => "the install file was withdrawn and read back"
     BindingWithdrawnJournalHeld { detail: detail } =>
       join(["the install file was withdrawn; the completion was not recorded: ", detail], "")
-    BindingWithdrawalRefused { detail: detail } => join(["the install file was not withdrawn: ", detail], "")
+    BindingWithdrawalRefused { detail: detail } => join(["the withdrawal did not complete: ", detail], "")
     BindingWithdrawalUnverified { detail: detail } => join(["the withdrawal was not verified: ", detail], "")
   }
 }
@@ -304,7 +304,6 @@ type NetworkInstallHoldRelease
 type NetworkInstallBindingEvidence
   = BindingStagedAndReadBack { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
   | BindingAbsent { client: std.types.NonEmptyStr }
-  | BindingWriteFailed { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingReadBackMismatch { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingWithheld { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingServingUndecided { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
@@ -315,7 +314,6 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.t
     BindingStagedAndReadBack { client: _, path: path } => path
     BindingReadBackMismatch { client: _, path: path, reason: _ } => path
     BindingAbsent { client: _ } => "none"
-    BindingWriteFailed { client: _, reason: _ } => "none"
     BindingWithheld { client: _, reason: _ } => "none"
     BindingLeftAsItWas { client: _, reason: _ } => "none"
     BindingServingUndecided { client: _, reason: _ } => "none"
@@ -342,6 +340,7 @@ type NetworkInstallDispatchRefusalCause
   | ContentsNotAdmitted { contents: TargetDiskContents }
   | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | EdgeBindingServingUndecided { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
+  | EdgeBindingWithheld { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | EdgeBindingLeftAsItWas { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
   | BootNicClientMismatch { host: product.host_identity.HostIdentity, request_mac: std.types.NonEmptyStr, observed_port: std.types.NonEmptyStr }
@@ -454,10 +453,8 @@ fn network_install_admit_subject(
         host: host, client: client, reason: "the edge serves no install file for this client"
       }
     }
-    BindingWriteFailed { client: client, reason: reason } =>
-      NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
     BindingWithheld { client: client, reason: reason } =>
-      NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
+      NetworkInstallDispatchRefused { cause: EdgeBindingWithheld { host: host, client: client, reason: reason } }
     BindingServingUndecided { client: client, reason: reason } =>
       NetworkInstallDispatchRefused { cause: EdgeBindingServingUndecided { host: host, client: client, reason: reason } }
     BindingLeftAsItWas { client: client, reason: reason } =>
@@ -1527,15 +1524,12 @@ fn network_install_after_binding(
   decided_at: std.types.EpochMs
 ) -> NetworkInstallRunOutcome {
   match dispatch {
-    NetworkInstallDispatchRefused { cause: cause } => match cause {
-      EdgeBindingLeftAsItWas { host: _, client: _, reason: _ } => NetworkInstallRunWithheld {
-        receipt: network_install_cause_refused_receipt(host: host, serial: serial, decided_at: decided_at, cause: cause),
-      }
-      _ => NetworkInstallRunWithheld {
-        receipt: network_install_withdrawn_refusal(
-          ports: ports, host: host, serial: serial, decided_at: decided_at, cause: cause
-        ),
-      }
+    NetworkInstallDispatchRefused { cause: cause } => NetworkInstallRunWithheld {
+      receipt: if network_install_cause_wrote_no_binding(cause: cause) {
+        network_install_cause_refused_receipt(host: host, serial: serial, decided_at: decided_at, cause: cause)
+      } else {
+        network_install_withdrawn_refusal(ports: ports, host: host, serial: serial, decided_at: decided_at, cause: cause)
+      },
     }
     NetworkInstallDispatchAdmitted {
       host: host,
@@ -1756,6 +1750,23 @@ fn network_install_withdrawn_boot_receipt(
   }
 }
 
+fn network_install_not_staged_text(
+  host: product.host_identity.HostIdentity,
+  client: std.types.NonEmptyStr,
+  reason: String,
+) -> String {
+  concat("this run could not stage an install binding for client ", client, " of ", host as String, " (", reason, ")")
+}
+
+fn network_install_cause_wrote_no_binding(cause: NetworkInstallDispatchRefusalCause) -> Bool {
+  match cause {
+    EdgeBindingLeftAsItWas { host: _, client: _, reason: _ } => true
+    EdgeBindingServingUndecided { host: _, client: _, reason: _ } => true
+    EdgeBindingWithheld { host: _, client: _, reason: _ } => true
+    _ => false
+  }
+}
+
 fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> String {
   match cause {
     InstallAlreadyCompleted { host: host, serial: serial, completed_at: completed_at } =>
@@ -1790,7 +1801,9 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("the reading that would authorize an erase for ", host as String, " names no artifact")
     ContentsNotAdmitted { contents: contents } => network_install_contents_cause_text(contents: contents)
     EdgeBindingNotStaged { host: host, client: client, reason: reason } =>
-      concat("this run could not stage an install binding for client ", client, " of ", host as String, " (", reason, ")")
+      network_install_not_staged_text(host: host, client: client, reason: reason)
+    EdgeBindingWithheld { host: host, client: client, reason: reason } =>
+      network_install_not_staged_text(host: host, client: client, reason: reason)
     EdgeBindingServingUndecided { host: host, client: client, reason: reason } =>
       concat(
         "the edge could not answer whether it may serve a binding for client ",
