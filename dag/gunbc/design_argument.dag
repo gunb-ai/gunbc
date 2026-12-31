@@ -674,13 +674,23 @@ data atomic_concern: DesignRow = design_row(
   review: NotReviewableOnChange { reason: "a definition the reviewable rows apply: an under-decomposed leaf is judged by closed-grounded-substrate (a stringly leaf hiding named parts) and an over-split one by minimize-redundancy" },
 )
 
-data modeled_cause_questions: std.types.List<String> = [
-  "What determines this answer? Trace it back to independently meaningful facts, rules, constraints and choices. Could anything supplied to the decision, or written down as its result, be derived from them instead?",
-  "Can the model distinguish every case it needs to? Look for two materially different situations that reach the decision with identical inputs and need different answers.",
-  "Does the answer respond correctly to change? Show one change to a cause that must move the answer and one change that must leave it alone, in a test that goes red when the derivation is bypassed."
-]
+type ModeledCauseQuestions {
+  determines: std.types.NonEmptyStr
+  distinguishes: std.types.NonEmptyStr
+  responds: std.types.NonEmptyStr
+}
 
-data modeled_cause_guidance: String = join(concat(["Before specifying an answer, ask whether to model the world in which that answer follows."], modeled_cause_questions), " ")
+data modeled_cause_questions: ModeledCauseQuestions = ModeledCauseQuestions {
+  determines: "What determines this answer? Trace it back to independently meaningful facts, rules, constraints and choices. Could anything supplied to the decision, or written down as its result, be derived from them instead?" as std.types.NonEmptyStr,
+  distinguishes: "Can the model distinguish every case it needs to? Look for two materially different situations that reach the decision with identical inputs and need different answers." as std.types.NonEmptyStr,
+  responds: "Does the answer respond correctly to change? For a derived answer, show a change to a cause that must move it, in a test that goes red when the derivation is bypassed. Where the contract admits a meaningful change that must leave the answer alone, show that too. A genuine independent choice owes no derivation test." as std.types.NonEmptyStr,
+}
+
+fn modeled_cause_question_list(q: ModeledCauseQuestions) -> std.types.List<String> {
+  [q.determines as String, q.distinguishes as String, q.responds as String]
+}
+
+data modeled_cause_guidance: String = join(concat(["Before specifying an answer, ask whether to model the world in which that answer follows."], modeled_cause_question_list(q: modeled_cause_questions)), " ")
 
 data explicit_composition: DesignRow = design_row(
   name: "explicit_composition",
@@ -692,7 +702,7 @@ data explicit_composition: DesignRow = design_row(
       question: join([
         "Does the change specify an answer that its causes determine, or decide from inputs that have already lost a distinction the answer depends on? Ask this of the first implementation: it needs no duplicate and no second case. It covers quantities, classifications, eligibility, permissions, placement, behavior and structure.",
         modeled_cause_guidance,
-        "One definition, a cited source, or a new case needing only a data row does not settle it: a table of answers can have all three. For a yes, name the cause that is missing and a case the change answers wrongly or cannot tell apart. A genuine choice is not a defect when it is declared with its authority and scope, and neither is a model that stops where no answer in use depends on more detail."
+        "One definition, a cited source, or a new case needing only a data row does not settle it: a table of answers can have all three. For a yes, name the cause that is missing or restated, and show one of these: a case the change answers wrongly, two cases it cannot tell apart, or a change to that cause after which someone would have to edit its consequences by hand. The last is enough even when every answer written down today is correct. A genuine choice is not a defect when it is declared with its authority and scope, and neither is a model that stops where no answer in use depends on more detail."
       ], " "),
       tells: [
         "a table or field giving each kind, member or case its result, where the facts that produce the result are not modeled",

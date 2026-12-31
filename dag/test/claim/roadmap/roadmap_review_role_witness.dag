@@ -62,13 +62,31 @@ test fn every_review_criterion_is_grounded_in_the_design_argument() -> Bool {
     && (match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "single-authority") { Present { value: _ } => true  Absent => false })
 }
 
-test fn every_change_is_asked_what_causes_its_answers() -> Bool {
+fn cause_review_brief() -> String {
   let unrelated = gunbc.roadmap.roadmap_review_criteria.review_criteria_for_closure(closure: gunbc.roadmap.roadmap_review_criteria.ReachedModules { modules: ["dag.unrelated"] })
-  let document = gunbc.design_document.expected_design_md()
-  count(gunbc.design_argument.modeled_cause_questions) > 0
-    && any(unrelated, c => c.key == "explicit-composition"
-      && all(gunbc.design_argument.modeled_cause_questions, q => string_contains(s: gunbc.roadmap.roadmap_review_criteria.review_criterion_brief_text(c: c), pattern: q)))
-    && all(gunbc.design_argument.modeled_cause_questions, q => string_contains(s: document, pattern: q))
+  join(map(filter(unrelated, c => c.key == "explicit-composition"), c =>
+    gunbc.roadmap.roadmap_review_role.review_brief(criterion: c, node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")), "")
+}
+
+test fn every_reviewer_brief_asks_what_determines_the_answer() -> Bool {
+  string_contains(s: cause_review_brief(), pattern: "What determines this answer?")
+}
+
+test fn every_reviewer_brief_asks_whether_cases_can_be_told_apart() -> Bool {
+  string_contains(s: cause_review_brief(), pattern: "Can the model distinguish every case it needs to?")
+}
+
+test fn every_reviewer_brief_asks_how_the_answer_responds_to_change() -> Bool {
+  let brief = cause_review_brief()
+  string_contains(s: brief, pattern: "show a change to a cause that must move it")
+    && string_contains(s: brief, pattern: "Where the contract admits a meaningful change that must leave the answer alone")
+    && string_contains(s: brief, pattern: "A genuine independent choice owes no derivation test.")
+}
+
+test fn a_correct_table_of_answers_can_still_be_sent_back() -> Bool {
+  let brief = cause_review_brief()
+  string_contains(s: brief, pattern: "someone would have to edit its consequences by hand")
+    && string_contains(s: brief, pattern: "even when every answer written down today is correct")
 }
 
 test fn the_brief_carries_the_criterion_the_diff_range_and_the_check_and_the_verdict_instruction_is_separate() -> Bool {
