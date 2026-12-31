@@ -1,0 +1,43 @@
+module gunbc.land_use.district_uses
+
+
+type Approval = ByRight | SpecialException | ConditionalUse
+
+type UseStanding
+  = UseAllowed { approval: Approval, wording: std.types.NonEmptyStr?, limit: std.types.NonEmptyStr? }
+  | UseFollowsBase
+  | UseNotListed
+  | UseProhibited
+  | UseUnread
+
+type DistrictUse {
+  district: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  section: std.types.NonEmptyStr
+  office: UseStanding
+  home_office: UseStanding
+  data_center: UseStanding
+}
+
+type TownDistricts {
+  county: gunbc.land_use.types.County
+  town: std.types.NonEmptyStr
+  districts: std.types.List<DistrictUse>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type HearingNeed = NoHearing | HearingFirst | NotAllowedHere
+
+fn hearing_need(use: UseStanding) -> HearingNeed {
+  match use {
+    UseAllowed { approval: a, wording: _, limit: _ } => match a {
+      ByRight => NoHearing
+      SpecialException => HearingFirst
+      ConditionalUse => HearingFirst
+    }
+    UseFollowsBase => NotAllowedHere
+    UseNotListed => NotAllowedHere
+    UseProhibited => NotAllowedHere
+    UseUnread => NotAllowedHere
+  }
+}

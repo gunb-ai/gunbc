@@ -1,10 +1,10 @@
 module test.claim.site_town_search_witness
 
 
-fn northampton() -> extdeps.land_use.types.County { extdeps.land_use.types.County { name: "Northampton", region_code: "PA" } }
+fn northampton() -> gunbc.land_use.types.County { gunbc.land_use.types.County { name: "Northampton", region_code: "PA" } }
 
 fn policy(town: std.types.NonEmptyStr, miles: std.nat.Nat) -> gunbc.site_town_search.SearchPolicy {
-  gunbc.site_town_search.SearchPolicy { county: northampton(), town: town, radius: extdeps.units.statute_mile.statute_miles(count: miles), nearer_first: [] }
+  gunbc.site_town_search.SearchPolicy { county: northampton(), town: town, radius: extdeps.units.statute_mile.statute_miles(count: miles), nearer_first: [], hearing_drops: 1 }
 }
 
 fn spot(latitude_micro: Int, longitude_micro: Int) -> extdeps.census.town_positions_2020.TownPosition {
@@ -34,8 +34,8 @@ test fn a_starting_town_the_census_does_not_have_searches_nothing() -> Bool {
 }
 
 fn lines_of(county: std.types.NonEmptyStr, region_code: std.types.NonEmptyStr, town: std.types.NonEmptyStr) -> String {
-  let place = extdeps.census.town_positions_2020.TownPosition { county: extdeps.land_use.types.County { name: county, region_code: region_code }, town: town, latitude_micro: 40000000, longitude_micro: -75000000 }
-  join(gunbc.site_town_search.finding_lines(f: gunbc.site_town_search.finding(place: place, metres: 0)), "\n")
+  let place = extdeps.census.town_positions_2020.TownPosition { county: gunbc.land_use.types.County { name: county, region_code: region_code }, town: town, latitude_micro: 40000000, longitude_micro: -75000000 }
+  join(gunbc.site_town_search.finding_lines(f: gunbc.site_town_search.finding(place: place, metres: 0), needs: [gunbc.land_use.district_uses.NoHearing, gunbc.land_use.district_uses.HearingFirst]), "\n")
 }
 
 test fn a_town_lists_the_zones_that_allow_each_use() -> Bool {
@@ -54,7 +54,7 @@ test fn same_named_towns_keep_their_own_zones() -> Bool {
 }
 
 fn ring_edges(nearer: std.types.List<extdeps.units.statute_mile.StatuteMile>) -> String {
-  let asked = gunbc.site_town_search.SearchPolicy { county: northampton(), town: "Easton city", radius: extdeps.units.statute_mile.statute_miles(count: 40), nearer_first: nearer }
+  let asked = gunbc.site_town_search.SearchPolicy { county: northampton(), town: "Easton city", radius: extdeps.units.statute_mile.statute_miles(count: 40), nearer_first: nearer, hearing_drops: 1 }
   join(map(gunbc.site_town_search.rings(policy: asked), r => join([to_string(r.inner_tenths), "-", to_string(r.outer_tenths)], "")), " ")
 }
 
@@ -64,4 +64,21 @@ test fn rings_run_nearest_first_whatever_order_they_are_written_in() -> Bool {
 
 test fn a_ring_at_or_past_the_radius_is_ignored() -> Bool {
   ring_edges(nearer: [extdeps.units.statute_mile.statute_miles(count: 40), extdeps.units.statute_mile.statute_miles(count: 60)]) == "0-400"
+}
+
+fn ranked(rank: Int) -> gunbc.site_town_search.RankedRing {
+  gunbc.site_town_search.RankedRing { ring: gunbc.site_town_search.Ring { inner_tenths: 0, outer_tenths: 50 }, rank: rank }
+}
+
+fn needs_text(rank: Int, priority: Int, drops: Int) -> String {
+  join(map(gunbc.site_town_search.needs_at(ranked: ranked(rank: rank), priority: priority, hearing_drops: drops), n => gunbc.site_town_search.need_name(need: n)), ",")
+}
+
+test fn a_hearing_moves_a_zone_down_by_the_policy_and_not_out() -> Bool {
+  needs_text(rank: 1, priority: 1, drops: 1) == " without a hearing" && needs_text(rank: 1, priority: 2, drops: 1) == " after a hearing"
+    && needs_text(rank: 1, priority: 1, drops: 0) == " without a hearing, after a hearing" && needs_text(rank: 1, priority: 3, drops: 1) == ""
+}
+
+test fn a_hearing_past_the_last_ring_still_gets_a_priority() -> Bool {
+  gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 8)).contains("PRIORITY 2: 0.0 mi to 8.0 mi after a hearing")
 }

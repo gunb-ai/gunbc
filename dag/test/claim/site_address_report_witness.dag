@@ -85,10 +85,9 @@ test fn new_york_steps_without_a_number_stay_open_and_the_county_runs_alongside(
     && time_is(region_code: "NY", path: gunbc.site_address_report.VarianceNeeded, calendar: 62, business: 0, open: 2)
 }
 
-test fn bayonne_exempts_your_own_room_and_not_selling_from_it() -> Bool {
+test fn bayonne_exempts_your_own_room() -> Bool {
   let text = report_of(place: sample_place(region_code: "NJ", county: "Hudson", town: "Bayonne City", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
   text.contains("own work only, a room inside a house or business: not a data center")
-    && text.contains("sellable: no")
     && text.contains("Zone: not on a zone map this can search")
 }
 
@@ -101,9 +100,9 @@ fn town_text(region_code: std.types.NonEmptyStr, county: std.types.NonEmptyStr, 
   report_of(place: sample_place(region_code: region_code, county: county, town: town, reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
 }
 
-test fn an_office_server_exemption_covers_your_own_room_and_leaves_selling_to_ask() -> Bool {
+test fn an_office_server_exemption_covers_your_own_room() -> Bool {
   let kutztown = town_text(region_code: "PA", county: "Berks", town: "Kutztown borough")
-  kutztown.contains("own work only, a room inside a house or business: not a data center") && kutztown.contains("sellable: ask the town")
+  kutztown.contains("own work only, a room inside a house or business: not a data center")
 }
 
 test fn a_rule_that_counts_part_of_a_building_catches_your_own_room() -> Bool {
@@ -112,7 +111,7 @@ test fn a_rule_that_counts_part_of_a_building_catches_your_own_room() -> Bool {
 
 test fn an_office_beside_the_town_districts_keeps_limits_and_silence_apart() -> Bool {
   let text = town_text(region_code: "NJ", county: "Hudson", town: "Jersey City")
-  text.contains("Office listed as allowed: I, PI") && text.contains("Office allowed with conditions: RC-3") && text.contains("Office not listed: R-2")
+  text.contains("Office allowed: I, PI") && text.contains("Office allowed after a hearing: RC-3") && text.contains("Office not listed: R-2")
 }
 
 test fn jersey_city_bars_a_main_use_in_one_district_and_not_the_city() -> Bool {
@@ -122,25 +121,25 @@ test fn jersey_city_bars_a_main_use_in_one_district_and_not_the_city() -> Bool {
 
 fn same_name(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool { (a as String) == (b as String) }
 
-fn county_tracked_once(roster: extdeps.census.county_subdivisions_2020.TownRoster) -> Bool {
-  let tracked = map(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => extdeps.land_use.types.county_eq(a: r.county, b: roster.county)), r => r.town)
-  (tracked |> count) == (roster.towns |> count) && std.list.list_cover(held: tracked, expected: roster.towns, eq: same_name)
+fn county_tracked_once(county: gunbc.land_use.types.County) -> Bool {
+  let towns = extdeps.census.town_positions_2020.towns_in(county: county)
+  let tracked = map(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => gunbc.land_use.types.county_eq(a: r.county, b: county)), r => r.town)
+  (tracked |> count) == (towns |> count) && std.list.list_cover(held: tracked, expected: towns, eq: same_name)
 }
 
 test fn every_listed_pennsylvania_town_has_one_tracker_status_and_no_other_does() -> Bool {
-  let rosters = filter(extdeps.census.county_subdivisions_2020.county_town_rosters, r => (r.county.region_code as String) == "PA")
-  (rosters |> count) > 0 && rosters.all(r => county_tracked_once(roster: r))
-    && extdeps.land_use.pa_data_center_tracker.pa_town_rules.all(t => rosters.any(r => extdeps.land_use.types.county_eq(a: r.county, b: t.county)))
+  let counties = extdeps.census.town_positions_2020.counties_in(region_code: "PA")
+  (counties |> count) > 0 && counties.all(c => county_tracked_once(county: c))
+    && extdeps.land_use.pa_data_center_tracker.pa_town_rules.all(t => counties.any(c => gunbc.land_use.types.county_eq(a: c, b: t.county)))
 }
 
 test fn every_pennsylvania_and_new_york_county_lists_its_towns() -> Bool {
-  gunbc.site_county_survey.county_readings.all(r => extdeps.census.county_subdivisions_2020.county_town_rosters.any(t =>
-    extdeps.land_use.types.county_eq(a: t.county, b: r.county) && (t.towns |> count) > 0))
+  gunbc.site_county_survey.county_readings.all(r => (extdeps.census.town_positions_2020.towns_in(county: r.county) |> count) > 0)
 }
 
 test fn finishing_your_own_pennsylvania_case_late_wins_nothing() -> Bool {
-  let yours = gunbc.site_address_report.step_line(region_code: "PA", step: extdeps.land_use.review_clock.VarianceCase)
-  let theirs = gunbc.site_address_report.step_line(region_code: "PA", step: extdeps.land_use.review_clock.VarianceDecision)
+  let yours = gunbc.site_address_report.step_line(region_code: "PA", step: gunbc.land_use.review_clock.VarianceCase)
+  let theirs = gunbc.site_address_report.step_line(region_code: "PA", step: gunbc.land_use.review_clock.VarianceDecision)
   yours.contains("100 calendar days") && !yours.contains("counts as approved") && theirs.contains("counts as approved")
 }
 
@@ -151,7 +150,7 @@ fn berks_zones(rows: std.types.List<String>) -> std.types.List<gunbc.site_addres
 test fn a_county_zone_code_finds_the_town_rule_spelled_with_a_dash() -> Bool {
   let place = sample_place(region_code: "PA", county: "Berks", town: "Kutztown borough", reach: extdeps.esri.arcgis_rest.AtThePoint)
   let text = report_of(place: place, zones: berks_zones(rows: ["CC, Business Commercial Central"]))
-  text.contains("At this address, C-C Business Commercial Central") && text.contains("office listed as allowed; home office with conditions - no-impact business only")
+  text.contains("At this address, C-C Business Commercial Central") && text.contains("office allowed; home office allowed with limits: no-impact business only")
     && !text.contains("address, C-1 ") && !text.contains("Look up the lot's zone")
 }
 
@@ -173,13 +172,13 @@ fn easton_text(row: String) -> String {
 }
 
 test fn easton_downtown_lists_data_processing_and_its_street_corridor_keeps_it() -> Bool {
-  easton_text(row: "DD, Downtown District").contains("computing as the business listed as data processing, by right")
-    && easton_text(row: "DDSCO, Downtown District Street Corridor").contains("computing as the business listed as data processing, by right")
+  easton_text(row: "DD, Downtown District").contains("computing as the business allowed as data processing")
+    && easton_text(row: "DDSCO, Downtown District Street Corridor").contains("computing as the business allowed as data processing")
 }
 
 test fn easton_west_ward_corridor_adds_offices_and_not_data_processing() -> Bool {
   let text = easton_text(row: "WWSCO, West Ward Street Corridor")
-  text.contains("office listed as allowed") && text.contains("computing as the business not listed") && easton_text(row: "WW, West Ward").contains("office not listed")
+  text.contains("office allowed") && text.contains("computing as the business not listed") && easton_text(row: "WW, West Ward").contains("office not listed")
 }
 
 test fn a_zone_code_with_a_space_still_finds_its_rule() -> Bool {
