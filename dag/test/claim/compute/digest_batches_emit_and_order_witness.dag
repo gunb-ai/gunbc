@@ -258,22 +258,11 @@ test fn the_shipped_shape_folds_supplied_readings_like_the_production_rule() -> 
 }
 
 test data the_direct_tail_call_is_realized: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: tail_fold_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: tail_fold_source)), emitted_file: "src/dbg_tail_fold.rs", includes: ["pub fn dbg_fold_from"], excludes: ["unsupported", "panic!"])
 
 
 test data the_non_tail_effectful_recursion_is_refused_at_its_own_occurrence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scrutinee_fold_source)),
-    classes: ["EffectfulSelfRecursionUnrealized"],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scrutinee_fold_source)), rendered_path: "src/dbg_scrutinee_fold.rs")
 
 
 test fn the_fold_shape_emits_the_tco_loop() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
