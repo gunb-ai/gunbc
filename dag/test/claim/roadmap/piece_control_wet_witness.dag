@@ -175,6 +175,38 @@ fn later_executable(root: String) -> Bool {
   ready && base != work && marked == "" && made == "" && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
 }
 
+fn alike(top: String, line: String) -> String { join([top, long_text(line: line)], "\n") }
+
+fn swapped(repo: String, text: String) -> String {
+  let away = git(dir: repo, args: ["mv", "src/old", "arch/old"])
+  let back = git(dir: repo, args: ["mv", "arch/new", "src/new"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", text])
+  join([away, back, made, git(dir: repo, args: ["rev-parse", "HEAD"])], "")
+}
+
+fn two_alike(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  fresh(root: root) && folders(paths: [concat(repo, "/arch")])
+    && !starts_with(s: put(repo: repo, files: ["src/old"], text: alike(top: "old", line: "a")), prefix: "not made")
+    && !starts_with(s: put(repo: repo, files: ["arch/new"], text: alike(top: "old", line: "b")), prefix: "not made")
+}
+
+fn swapped_later(root: String) -> Bool {
+  let ready = two_alike(root: root)
+  let repo = concat(root, "/repo")
+  let work = put(repo: repo, files: ["src/old"], text: alike(top: "new", line: "a"))
+  let main = swapped(repo: repo, text: "swap")
+  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+}
+
+fn swapped_by_the_work(root: String) -> Bool {
+  let ready = two_alike(root: root)
+  let repo = concat(root, "/repo")
+  let work = swapped(repo: repo, text: "swap")
+  let main = put(repo: repo, files: ["src/new"], text: alike(top: "later", line: "b"))
+  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+}
+
 fn in_scratch(body: fn(String) -> Bool) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { body(scratch.path as String) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
@@ -189,6 +221,10 @@ test fn a_test_that_became_code_is_not_taken_out_unseen() -> Bool { in_scratch(b
 test fn code_that_became_a_test_comes_back_as_it_was() -> Bool { in_scratch(body: root => code_turned_test(root: root)) }
 
 test fn work_that_main_already_removed_proves_nothing() -> Bool { in_scratch(body: root => later_removed(root: root)) }
+
+test fn a_file_that_only_looks_like_the_changed_one_stays_as_it_is() -> Bool { in_scratch(body: root => swapped_later(root: root)) }
+
+test fn a_later_change_is_not_carried_into_the_file_that_comes_back() -> Bool { in_scratch(body: root => swapped_by_the_work(root: root)) }
 
 test fn a_file_later_made_executable_is_not_deleted() -> Bool { in_scratch(body: root => later_executable(root: root)) }
 
