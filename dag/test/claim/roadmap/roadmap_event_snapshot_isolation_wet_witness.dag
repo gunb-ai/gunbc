@@ -79,11 +79,16 @@ fn isolation_judgement(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDa
 }
 
 fn published_by_the_machine(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool {
+  let personal = all([["config", "author.email", "person@example.invalid"], ["config", "committer.email", "person@example.invalid"], ["config", "commit.gpgSign", "true"]],
+    a => gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: instance.repo_root as String, args: a)))
   let appended = gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: first_event())
   match appended.result {
     gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: gunbc.roadmap.roadmap_event_carrier.Published { publication } } =>
-      match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: instance.repo_root as String, args: ["--git-dir", instance.local_origin_root as String, "show", "-s", "--format=%an|%ae|%cn|%ce", publication.commit as String]) {
-        gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => std.algebra.trim(s: stdout) == "gunbc roadmap|roadmap@gunbc.invalid|gunbc roadmap|roadmap@gunbc.invalid"
+      match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: instance.repo_root as String, args: ["--git-dir", instance.local_origin_root as String, "log", "--format=%an|%ae|%cn|%ce", publication.commit as String]) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => {
+          let commits = split(s: std.algebra.trim(s: stdout), delimiter: "\n")
+          personal && count(commits) == 2 && all(commits, c => c == "gunbc roadmap|roadmap@gunbc.invalid|gunbc roadmap|roadmap@gunbc.invalid")
+        }
         gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => claim(stderr, false)
       }
     _ => false
