@@ -496,6 +496,7 @@ fn compare_usb_position(local_port: extdeps.electronic_component.types.Designato
 type P2312Comparison {
   other: extdeps.nvidia.e4833.P2312Report
   usb_positions: product.e4833.unit_b.UsbPositionComparison
+  local_usb_identity: std.types.NonEmptyStr
   local_layout: product.e4833.unit_b.LayoutOnCard
   both_network_links_seen: Bool
   local_carrier_attached: Bool
@@ -506,6 +507,7 @@ fn compare_p2312(session: product.e4833.unit_b.HmcSession, report: extdeps.nvidi
   product.e4833.unit_b.P2312Comparison {
     other: report,
     usb_positions: product.e4833.unit_b.compare_usb_position(local_port: session.usb.connected_at, other_port: report.powered_pcie.usb_position),
+    local_usb_identity: session.usb.mac_vid_pid,
     local_layout: product.e4833.unit_b.layout_on_card(session: session),
     both_network_links_seen: session.ethernet.link_mbit_per_second > 0 && report.powered_pcie.network_link_seen,
     local_carrier_attached: session.p4261_attached,
@@ -518,11 +520,11 @@ fn other_p2312_line(comparison: product.e4833.unit_b.P2312Comparison) -> String 
   let slot = other.powered_pcie
   join([
     "Separate E4833 with P2312 labelled ", other.module_label as String, ". Powered PCIe slot, about ", to_string(slot.approximate_milliamps), " mA at ", to_string(slot.slot_volts), " V. ",
-    if slot.usb_enumerated { "USB enumerated. " } else { "No USB enumeration seen. " },
+    if slot.usb_enumerated { "USB enumerated. " } else { join(["No USB enumeration seen with ", to_string(slot.usb_cables_tried), " cables. "], "") },
     match comparison.usb_positions {
       product.e4833.unit_b.OtherPositionUnreported => "The other USB position is unknown. ",
       product.e4833.unit_b.DifferentPositions => "The USB positions differ. ",
-      product.e4833.unit_b.SamePosition => "The same USB position was used. ",
+      product.e4833.unit_b.SamePosition => join(["The same USB position was used and enumerated here as ", comparison.local_usb_identity as String, ". "], ""),
     },
     if other.p4261_start_seen { "A P4261 start was reported. " } else { "No P4261 start was seen with that pair. " },
     if other.ranger_slot_pinout_matches { "" } else { join(["The reported P2312 pinout differs from the tray controller slot at front IO ", extdeps.zt_systems.ranger_front_io_board.front_io_print_at(p: other.working_controller_slot), "."], "") },

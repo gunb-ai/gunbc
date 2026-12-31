@@ -145,7 +145,7 @@ type LogicLevel
 
 type WaitLimit
   = LimitNotStated
-  | LimitSeconds { seconds: std.nat.Nat }
+  | LimitPasses { passes: std.nat.Nat, nominal_seconds: std.nat.Nat }
   | LimitAboutSeconds { seconds: std.nat.Nat }
   | LimitUpToSeconds { seconds: std.nat.Nat }
 
@@ -177,6 +177,13 @@ data ranger_declared_eeproms: std.types.List<DeclaredEeprom> = [
 ]
 
 data ranger_undriven_eeprom: DeclaredEeprom = DeclaredEeprom { kind: At24c02, address: 103 }
+
+fn eeprom_kind_text(k: EepromKind) -> String {
+  match k {
+    At24c02 => "24c02"
+    At24c64 => "24c64"
+  }
+}
 
 type BusWork
   = ControllerPcieResetAsserted { reset: ControllerPcieReset }
@@ -340,7 +347,7 @@ data script_controller_boot: Script = Script { name: ControllerBoot, actions: [
 
 data script_standby: Script = Script { name: Standby, actions: [
   SetLine { signal: StbyPowerEn, level: High },
-  WaitUntil { signal: StbyPowerPg, level: High, limit: LimitSeconds { seconds: 20 }, on_miss: MissSetsBack { signal: StbyPowerEn, level: Low } },
+  WaitUntil { signal: StbyPowerPg, level: High, limit: LimitPasses { passes: 200, nominal_seconds: 20 }, on_miss: MissSetsBack { signal: StbyPowerEn, level: Low } },
   SetThenRelease { signal: BmcErotFpgaSpiMuxSel, level: High },
   SetLine { signal: FpgaErotRecoveryL, level: High },
   SetTogether { signals: [PwrBrakeL, ShdnReqL, ShdnForceL], level: High },
@@ -360,7 +367,7 @@ data script_run_power: Script = Script { name: RunPower, actions: [
   SetLine { signal: BmcEpPerstEn, level: High },
   SetLine { signal: LocalRunPwrEn, level: High },
   SetLine { signal: RunPowerEn, level: High },
-  WaitUntil { signal: RunPowerPg, level: High, limit: LimitSeconds { seconds: 20 }, on_miss: MissForcesShutdown },
+  WaitUntil { signal: RunPowerPg, level: High, limit: LimitPasses { passes: 200, nominal_seconds: 20 }, on_miss: MissForcesShutdown },
   SetIfPresent { condition: "an IO module is present", signal: IomPwrEn, level: High, taken_on_reported_tray: false },
   SetLine { signal: SysRstInL, level: High },
   WaitUntil { signal: SysRstOutL, level: High, limit: LimitNotStated, on_miss: MissNotStated },
@@ -393,6 +400,85 @@ data script_standby_off: Script = Script { name: StandbyOff, actions: [
 ] }
 
 data ranger_scripts: std.types.List<Script> = [script_controller_boot, script_standby, script_run_power, script_graceful_off, script_forced_off, script_host_reset, script_standby_off]
+
+fn stated_limit_seconds(limit: WaitLimit) -> std.nat.Nat? {
+  match limit {
+    LimitNotStated => std.optional.Absent,
+    LimitPasses { passes: _, nominal_seconds } => std.optional.Present { value: nominal_seconds },
+    LimitAboutSeconds { seconds } => std.optional.Present { value: seconds },
+    LimitUpToSeconds { seconds } => std.optional.Present { value: seconds },
+  }
+}
+
+type PassCountedWait {
+  signal: RangerSignal
+  passes: std.nat.Nat
+  nominal_seconds: std.nat.Nat
+  on_miss: OnMiss
+}
+
+fn pass_counted_waits_for(s: Script, awaited: RangerSignal) -> std.types.List<PassCountedWait> {
+  flat_map(s.actions, action => match action {
+    WaitUntil { signal, level, limit, on_miss } =>
+      if same_signal(a: signal, b: awaited) && (match level { High => true, _ => false }) {
+        match limit {
+          LimitPasses { passes, nominal_seconds } => [PassCountedWait { signal: signal, passes: passes, nominal_seconds: nominal_seconds, on_miss: on_miss }],
+          _ => [],
+        }
+      } else { [] },
+    _ => [],
+  })
+}
+
+fn pass_pause_ms(w: PassCountedWait) -> std.nat.Nat? {
+  match std.nat.nat_div_rem(a: w.nominal_seconds * std.measure.milliseconds_per_second(), b: w.passes) {
+    std.nat.NatQuotientRemainder { quotient, remainder: _ } => std.optional.Present { value: quotient },
+    std.nat.NatDivisionByZero => std.optional.Absent,
+  }
+}
+
+fn action_stated_tenths(a: ScriptAction) -> std.nat.Nat {
+  match a {
+    WaitUntil { signal: _, level: _, limit, on_miss: _ } => match stated_limit_seconds(limit: limit) { std.optional.Present { value } => value * 10, std.optional.Absent => 0 },
+    PulseLine { signal: _, level: _, tenths_of_second } => tenths_of_second,
+    DelayTenths { tenths_of_second } => tenths_of_second,
+    ReadAgainAfter { signal: _, seconds } => seconds * 10,
+    _ => 0,
+  }
+}
+
+fn script_stated_tenths(s: Script) -> std.nat.Nat {
+  fold(s.actions, init: 0, f: (acc, a) => acc + action_stated_tenths(a: a))
+}
+
+fn script_unlimited_waits(s: Script) -> std.types.List<RangerSignal> {
+  flat_map(s.actions, a => match a {
+    WaitUntil { signal, level: _, limit, on_miss: _ } => match limit { LimitNotStated => [signal], _ => [] },
+    _ => [],
+  })
+}
+
+fn script_after_miss(m: OnMiss) -> Script? {
+  match m {
+    MissNotStated => std.optional.Absent,
+    MissSetsBack { signal: _, level: _ } => std.optional.Absent,
+    MissForcesShutdown => std.optional.Present { value: script_forced_off },
+  }
+}
+
+fn after_miss_stated_tenths(m: OnMiss) -> std.nat.Nat {
+  match script_after_miss(m: m) {
+    std.optional.Present { value: follow } => script_stated_tenths(s: follow),
+    std.optional.Absent => 0,
+  }
+}
+
+fn after_miss_unlimited_waits(m: OnMiss) -> std.types.List<RangerSignal> {
+  match script_after_miss(m: m) {
+    std.optional.Present { value: follow } => script_unlimited_waits(s: follow),
+    std.optional.Absent => [],
+  }
+}
 
 type FallReaction
   = ReactsWith { actions: std.types.List<ScriptAction> }

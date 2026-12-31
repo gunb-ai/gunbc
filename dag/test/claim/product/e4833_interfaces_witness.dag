@@ -693,15 +693,20 @@ test fn the_external_slot_and_jack_results_stay_with_the_other_pair() -> Bool {
     && any(product.e4833.unit_b.session_lines(session: product.e4833.unit_b.unit_b_session), line => line.contains("pinout differs") && line.contains("J18 DC-SCM"))
 }
 
-test fn the_other_unidentified_usb_position_cannot_overrule_local_j19_or_name_j20() -> Bool {
+test fn the_other_pair_used_j19_too_and_did_not_enumerate_there() -> Bool {
   let s = product.e4833.unit_b.unit_b_session
   let c = product.e4833.unit_b.compare_p2312(session: s, report: extdeps.nvidia.e4833.other_p2312_report)
   let j19 = extdeps.nvidia.e4833.e4833_pm342_usb.designator
   let j20 = extdeps.nvidia.e4833.e4833_ft4222_usb.designator
   c.both_network_links_seen && !c.local_carrier_attached && !c.local_hmc_output_identified
-    && !c.other.powered_pcie.usb_enumerated
+    && !c.other.powered_pcie.usb_enumerated && c.other.powered_pcie.usb_cables_tried == 3
+    && (c.local_usb_identity as String) == "0403:6011"
     && test.claim.product.e4833_interfaces_witness.layout_is_named(layout: c.local_layout, owed: 1)
-    && match c.usb_positions { product.e4833.unit_b.OtherPositionUnreported => true, _ => false }
+    && match c.usb_positions { product.e4833.unit_b.SamePosition => true, _ => false }
+    && product.e4833.unit_b.other_p2312_line(comparison: c).contains("No USB enumeration seen with 3 cables. The same USB position was used and enumerated here as 0403:6011.")
+    && match product.e4833.unit_b.compare_usb_position(local_port: s.usb.connected_at, other_port: std.optional.Absent) {
+      product.e4833.unit_b.OtherPositionUnreported => true, _ => false,
+    }
     && match product.e4833.unit_b.compare_usb_position(local_port: s.usb.connected_at, other_port: std.optional.Present { value: j19 }) {
       product.e4833.unit_b.SamePosition => true, _ => false,
     }
