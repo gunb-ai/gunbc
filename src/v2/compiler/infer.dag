@@ -9565,8 +9565,9 @@ fn infer_branch_arm_callback_frame(frame: InferFrame, callback: v2.std.node.Node
         infer_callback_formal_frame(
           frame: frame,
           expected: expected,
-          callback: callback,
-          type_params: v2.std.type_binder.type_param_names(n: callback)
+          declared: expected,
+          unsolved: v2.std.type_binder.type_param_names(n: callback),
+          callback: callback
         )
       } else {
         frame
@@ -9668,7 +9669,7 @@ fn infer_construct_callback_frame(construct: v2.std.node.Node, frame: InferFrame
         RecordFieldsBound { pairs: pairs } =>
           match infer_callback_expectation_over(pairs: pairs, type_params: record.type_params, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
             std.optional.Absent => frame
-            std.optional.Present { value: e } => infer_callback_formal_frame(frame: frame, expected: e.expected, callback: callback, type_params: e.type_params)
+            std.optional.Present { value: e } => v2.compiler.infer.infer_callback_formal_frame(frame: frame, expected: e.expected, declared: e.declared, unsolved: e.unsolved, callback: callback)
           }
         RecordFieldsRefused { diagnostic: _ } => frame
         RecordPayloadUnread => frame
@@ -9696,7 +9697,8 @@ fn infer_node_is_function_literal(n: v2.std.node.Node) -> Bool {
 
 type InferCallbackExpectation {
   expected: v2.std.node.Node
-  type_params: std.types.List<v2.std.node.Symbol>
+  declared: v2.std.node.Node
+  unsolved: std.types.List<v2.std.node.Symbol>
 }
 
 fn infer_callback_expectation(application: v2.std.node.Node, callback: v2.std.node.Node, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, expected: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<InferCallbackExpectation> {
@@ -9776,22 +9778,49 @@ fn infer_instances_with_binder_generator(binder: v2.std.node.Edge, declarations:
   }
 }
 
+type InferCallbackDeclaredPosition
+  = WholeInstanceAnswers
+  | ParameterWithoutInstance
+  | PositionToAsk
+
+fn infer_callback_declared_position(declared: v2.std.node.Node, type_params: std.types.List<v2.std.node.Symbol>, unsolved: std.types.List<v2.std.node.Symbol>) -> v2.compiler.infer.InferCallbackDeclaredPosition {
+  match v2.std.grammar.node_atom_identity_optional(node: declared) {
+    std.optional.Absent => v2.compiler.infer.PositionToAsk
+    std.optional.Present { value: id } =>
+      if !std.algebra.contains(xs: type_params, item: id, eq: fn(x, y) { x == y }) {
+        v2.compiler.infer.PositionToAsk
+      } else if std.algebra.contains(xs: unsolved, item: id, eq: fn(x, y) { x == y }) {
+        v2.compiler.infer.ParameterWithoutInstance
+      } else {
+        v2.compiler.infer.WholeInstanceAnswers
+      }
+  }
+}
+
 fn infer_callback_expectation_at(pairs: std.types.List<InhabitanceFormalArg>, type_params: std.types.List<v2.std.node.Symbol>, callback: v2.std.node.Node, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, close: fn(std.types.List<v2.std.inhabitance.TypeVariableInstance>) -> std.types.List<v2.std.inhabitance.TypeVariableInstance>, seed: std.types.List<v2.std.inhabitance.TypeVariableInstance>) -> std.optional.Optional<InferCallbackExpectation> {
   match infer_callback_formal_arg(pairs: pairs, callback: callback) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: pair } =>
       let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings, seed: seed))
-      std.optional.optional_present(value: InferCallbackExpectation {
-        expected: infer_type_alias_normalized_at(t: infer_type_instantiated(t: pair.formal.declared, instances: instances), bodies: declarations, bindings: bindings),
-        type_params: type_params
-      })
+      let expected = v2.compiler.infer.infer_type_alias_normalized_at(
+        t: v2.compiler.infer.infer_type_instantiated(t: pair.formal.declared, instances: instances),
+        bodies: declarations,
+        bindings: bindings
+      )
+      let declared = v2.compiler.infer.infer_type_alias_normalized_at(t: pair.formal.declared, bodies: declarations, bindings: bindings)
+      let unsolved = v2.compiler.infer.infer_unsolved_type_variables(type_params: type_params, instances: instances)
+      match v2.compiler.infer.infer_callback_declared_position(declared: declared, type_params: type_params, unsolved: unsolved) {
+        v2.compiler.infer.ParameterWithoutInstance => std.optional.optional_absent()
+        v2.compiler.infer.WholeInstanceAnswers => std.optional.optional_present(value: v2.compiler.infer.InferCallbackExpectation { expected: expected, declared: expected, unsolved: [] })
+        v2.compiler.infer.PositionToAsk => std.optional.optional_present(value: v2.compiler.infer.InferCallbackExpectation { expected: expected, declared: declared, unsolved: unsolved })
+      }
   }
 }
 
 fn infer_callback_argument_frame(application: v2.std.node.Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree, expected: std.optional.Optional<v2.std.node.Node>) -> InferFrame {
   match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, expected: expected) {
     std.optional.Absent => frame
-    std.optional.Present { value: e } => infer_callback_formal_frame(frame: frame, expected: e.expected, callback: callback, type_params: e.type_params)
+    std.optional.Present { value: e } => v2.compiler.infer.infer_callback_formal_frame(frame: frame, expected: e.expected, declared: e.declared, unsolved: e.unsolved, callback: callback)
   }
 }
 
@@ -9833,7 +9862,7 @@ type InferCallbackFrameWalk {
   instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>
 }
 
-fn infer_callback_formal_frame(frame: InferFrame, expected: v2.std.node.Node, callback: v2.std.node.Node, type_params: std.types.List<v2.std.node.Symbol>) -> InferFrame {
+fn infer_callback_formal_frame(frame: v2.compiler.infer.InferFrame, expected: v2.std.node.Node, declared: v2.std.node.Node, unsolved: std.types.List<v2.std.node.Symbol>, callback: v2.std.node.Node) -> v2.compiler.infer.InferFrame {
   match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: callback) {
     v2.std.arrow_signature.ArrowParameterOrderAbsent => frame
     v2.std.arrow_signature.ArrowParameterOrderMalformed => frame
@@ -9842,18 +9871,18 @@ fn infer_callback_formal_frame(frame: InferFrame, expected: v2.std.node.Node, ca
         instances: fold(labels, init: InferCallbackFrameWalk { position: 0, instances: frame.instances }, f: fn(walk, _) {
           InferCallbackFrameWalk {
             position: walk.position + 1,
-            instances: infer_callback_formal_instance(instances: walk.instances, expected: expected, callback: callback, position: walk.position, type_params: type_params)
+            instances: v2.compiler.infer.infer_callback_formal_instance(instances: walk.instances, expected: expected, declared: declared, unsolved: unsolved, callback: callback, position: walk.position)
           }
         }).instances,
         binder_types: frame.binder_types,
         entering: InferFrameEnteredPlain,
-        declared_position_expected: infer_callback_expected_codomain(expected: expected, type_params: type_params),
+        declared_position_expected: v2.compiler.infer.infer_callback_expected_codomain(expected: expected, declared: declared, unsolved: unsolved),
         rigid_binders: frame.rigid_binders
       }
   }
 }
 
-fn infer_callback_formal_instance(instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>, expected: v2.std.node.Node, callback: v2.std.node.Node, position: Int, type_params: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.inhabitance.TypeVariableInstance> {
+fn infer_callback_formal_instance(instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>, expected: v2.std.node.Node, declared: v2.std.node.Node, unsolved: std.types.List<v2.std.node.Symbol>, callback: v2.std.node.Node, position: Int) -> std.types.List<v2.std.inhabitance.TypeVariableInstance> {
   match v2.compiler.fold_lowering.fold_step_formal_at(step: callback, position: position) {
     std.optional.Absent => instances
     std.optional.Present { value: own } =>
@@ -9861,7 +9890,7 @@ fn infer_callback_formal_instance(instances: std.types.List<v2.std.inhabitance.T
         match v2.std.grammar.node_atom_identity_optional(node: own.formal.type_node) {
           std.optional.Absent => instances
           std.optional.Present { value: variable } =>
-            match infer_callback_expected_input(expected: expected, position: position, type_params: type_params) {
+            match v2.compiler.infer.infer_callback_expected_input(expected: expected, declared: declared, position: position, unsolved: unsolved) {
               std.optional.Absent => instances
               std.optional.Present { value: supplied } => std.algebra.list_snoc_item(xs: instances, item: v2.std.inhabitance.TypeVariableInstance { binder: variable, instance: supplied })
             }
@@ -9872,26 +9901,41 @@ fn infer_callback_formal_instance(instances: std.types.List<v2.std.inhabitance.T
   }
 }
 
-fn infer_callback_expected_input(expected: v2.std.node.Node, position: Int, type_params: std.types.List<v2.std.node.Symbol>) -> std.optional.Optional<v2.std.node.Node> {
-  match v2.compiler.fold_lowering.fold_step_formal_at(step: expected, position: position) {
+fn infer_callback_expected_input(
+  expected: v2.std.node.Node,
+  declared: v2.std.node.Node,
+  position: Int,
+  unsolved: std.types.List<v2.std.node.Symbol>
+) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.fold_lowering.fold_step_formal_at(step: declared, position: position) {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: wanted } =>
-      if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: wanted.formal.type_node, type_variables: type_params) {
+    std.optional.Present { value: asked } =>
+      if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: asked.formal.type_node, type_variables: unsolved) {
         std.optional.optional_absent()
       } else {
-        std.optional.optional_present(value: wanted.formal.type_node)
+        match v2.compiler.fold_lowering.fold_step_formal_at(step: expected, position: position) {
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: given } => std.optional.optional_present(value: given.formal.type_node)
+        }
       }
   }
 }
 
-fn infer_callback_expected_codomain(expected: v2.std.node.Node, type_params: std.types.List<v2.std.node.Symbol>) -> std.optional.Optional<v2.std.node.Node> {
-  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: expected), index: 1) {
+fn infer_callback_expected_codomain(
+  expected: v2.std.node.Node,
+  declared: v2.std.node.Node,
+  unsolved: std.types.List<v2.std.node.Symbol>
+) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: declared), index: 1) {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: codomain } =>
-      if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: codomain, type_variables: type_params) {
+    std.optional.Present { value: asked } =>
+      if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: asked, type_variables: unsolved) {
         std.optional.optional_absent()
       } else {
-        std.optional.optional_present(value: codomain)
+        match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: expected), index: 1) {
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: given } => std.optional.optional_present(value: given)
+        }
       }
   }
 }
@@ -10037,7 +10081,7 @@ fn infer_callback_input_type(expectation: InferCallbackExpectation, callback: v2
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: own } =>
       if own.fresh {
-        infer_callback_expected_input(expected: expectation.expected, position: position, type_params: expectation.type_params)
+        v2.compiler.infer.infer_callback_expected_input(expected: expectation.expected, declared: expectation.declared, position: position, unsolved: expectation.unsolved)
       } else {
         std.optional.optional_present(value: own.formal.type_node)
       }
