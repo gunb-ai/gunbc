@@ -38,7 +38,7 @@ fn publish(ctx: gunbc.roadmap.piece_recorder.Context, events: std.types.List<gun
   let snapshot = ctx.snapshot
   if count(events) == 0 || any(events, e => !write_event(layout: layout, envelope: e)) { error(status: 503, reason: "event staging failed") }
   else if !command(layout: layout, args: ["add", "--", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment])
-    || !command(layout: layout, args: extdeps.git.shape_git_commit_message_args(message: "Record automatic piece transition")) {
+    || !gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.roadmap_event_commit(layout: layout, args: extdeps.git.shape_git_commit_message_args(message: "Record automatic piece transition"))) {
     error(status: 503, reason: "cannot commit event batch")
   } else {
     match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today) {

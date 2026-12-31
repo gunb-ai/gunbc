@@ -1370,7 +1370,6 @@ impl DemandAcquisition {
                 .imports
                 .iter()
                 .map(|(path, target)| (path.as_str(), target.as_str())),
-            Vec::new(),
         );
         Ok(Rc::new(new_multi_entry_index_acquired(
             closure.sources,

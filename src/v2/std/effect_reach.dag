@@ -29,57 +29,6 @@ data effect_reach_host_sink_callee_symbols_v0: std.types.List<String> = [
   "Exec.Run"
 ]
 
-type EffectReachCeilingBound
-  = ConjunctionOfIndependentExistentials
-  | ImportAdjacencyOnly
-  | UnreadableClosureFileSkipped
-
-type ClassEnforcement
-  = NoEnforcingConsumer { retired_cadence: String }
-  | EnforcedBy { consumer: String }
-
-type EffectReachClassificationCeiling {
-  classification: String
-  rung: gunbc.guarantee_rung.GuaranteeRung
-  ceiling: gunbc.guarantee_rung.GuaranteeRung
-  bounds: std.types.List<EffectReachCeilingBound>
-  enforcement: ClassEnforcement
-  evidence: String
-}
-
-data effect_reach_detection_ceiling: EffectReachClassificationCeiling = EffectReachClassificationCeiling {
-  classification: "effect_reach_derived_reads_live_tree_for_closure_paths",
-  rung: gunbc.guarantee_rung.Mitigatable,
-  ceiling: gunbc.guarantee_rung.Mitigatable,
-  bounds: [
-    ConjunctionOfIndependentExistentials,
-    ImportAdjacencyOnly,
-    UnreadableClosureFileSkipped
-  ],
-  enforcement: NoEnforcingConsumer {
-    retired_cadence: "the nightly affected-set falsifier, deleted by the 2026-08-15 floor cut and awaiting its own re-add"
-  },
-  evidence: "v1_compiler.cli_run effect_reach_conjunction_loses_a_closure_that_reads_with_no_path_literal"
-}
-
-fn effect_reach_ceiling_bound_label(b: EffectReachCeilingBound) -> String {
-  match b {
-    ConjunctionOfIndependentExistentials => "a path literal and a host sink conjoined without either witnessing the other"
-    ImportAdjacencyOnly => "closure built from import adjacency, blind to bare-name census reach"
-    UnreadableClosureFileSkipped => "an unreadable closure file is skipped, biasing toward admit"
-  }
-}
-
-fn effect_reach_ceiling_next_trigger(b: EffectReachCeilingBound) -> String {
-  match b {
-    ConjunctionOfIndependentExistentials => call_reachability_live_read_classification
-    ImportAdjacencyOnly => call_reachability_live_read_classification
-    UnreadableClosureFileSkipped => call_reachability_live_read_classification
-  }
-}
-
-data call_reachability_live_read_classification: String = "call-reachability-grade live-read classification: an fn-arrow DependencyView over lowered bodies answering, per witness function, whether a host-effect operation is reachable from it (docs/plans/live-read-witness-classification-design.md)"
-
 data effect_reach_gunbc_entry_argv_markers_v0: std.types.List<String> = [
   "--entry"
 ]
