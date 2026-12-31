@@ -124,8 +124,12 @@ test fn an_engine_on_several_cards_uses_every_card_its_machine_reports() -> Bool
   count(several) > 0 && all(several, d => count(gunbc.serving.serving_deployment.found_boards(host: gunbc.serving.serving_deployment.host_of(d: d), boards: d.boards)) == count(filter(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, o => gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o) == gunbc.serving.serving_deployment.host_of(d: d))))
 }
 
+fn caps_of(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<std.nat.Nat> {
+  let intents = filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => i.host == gunbc.serving.serving_deployment.host_of(d: d) && any(d.boards, b => b == i.board))
+  map(intents, i => std.measure.watt_count(w: gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: i.selection)))
+}
+
 test fn every_board_is_capped_at_the_limit_its_setup_was_measured_at() -> Bool {
-  let caps = fn(d) { flat_map(d.boards, b => map(filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => i.host == gunbc.serving.serving_deployment.host_of(d: d) && i.board == b), i => std.measure.watt_count(w: gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: i.selection)))) }
-  let capped = filter(roster, d => count(caps(d)) > 0)
-  count(capped) > 0 && all(capped, d => caps(d) == d.setup.power_limits)
+  let capped = filter(roster, d => count(caps_of(d: d)) > 0)
+  count(capped) > 0 && all(capped, d => caps_of(d: d) == d.setup.power_limits)
 }
