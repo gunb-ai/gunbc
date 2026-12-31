@@ -1,49 +1,3 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 31 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 10
-    clippy::doc_lazy_continuation,  // 2
-    clippy::items_after_test_module,  // 1
-    clippy::redundant_closure,  // 1
-    clippy::type_complexity,  // 8
-    dead_code,  // 9
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::clone_on_copy,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_borrow,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::unnecessary_to_owned,
-    clippy::unneeded_struct_pattern,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use super::*;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_parse;
@@ -149,11 +103,6 @@ fn try_build_module_path_index_uncached(
     }
 }
 
-#[cfg(test)]
-pub fn build_module_path_index_from_witness_roots() -> HashMap<String, String> {
-    build_module_path_index(&default_source_roots())
-}
-
 /// The CLI boundary for the module-index-build refusal: print the located refusal and exit 1.
 /// The library build path (`try_build_module_index`, `try_build_module_index_primary_precedence`)
 /// only returns the refusal; the infallible consumers call this, never a unit-test path.
@@ -166,21 +115,8 @@ fn file_key_in_workspace(workspace: &Path, rel: &str) -> String {
     normalize_repo_path(&module_index_path_key(&workspace.join(rel)))
 }
 
-/// The Class B gate skip-set: seed entries plus every module the one closure
-/// authority (`extend_sources_to_both_closure_fixpoint`) reaches from them —
-/// import edges, qualified references, and bare references, to a joint fixpoint.
-///
-/// WHY NOT THE IMPORT EDGES ALONE (gunbc.design_argument::single_authority, gunbc.design_argument::earliest_unjustified_boundary). This walker used to stop at
-/// `import` lines, a second closure rule beside the one the gate, the witness
-/// loader and regen share. An `import` line, a qualified reference and a bare
-/// reference are the same dependency edge, so the import-only walk was not a
-/// narrower closure but a blind one: a Class B entry whose imports reached a
-/// module that names a provider only by reference would omit that provider from
-/// the skip set, and a change to the provider would skip the gate.
-///
-/// Seeds are the declared entries only. The authority already follows import
-/// lines (via `module_paths_of_references` / `ref_out`); a second BFS here would
-/// be the fork this function exists to delete (review 76991).
+/// The native runner's identity includes providers reached by references as
+/// well as explicit import edges. Use the same closure as an in-memory entry.
 pub(crate) fn import_closure_dag_files(
     workspace: &Path,
     source_roots: &[PathBuf],
@@ -189,8 +125,8 @@ pub(crate) fn import_closure_dag_files(
     let mut seeds: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::new();
     for rel in seed_entries {
         let path = workspace.join(rel);
-        let content = std::fs::read_to_string(&path)
-            .map_err(|e| format!("read declared Class B gate entry {rel}: {e}"))?;
+        let content =
+            std::fs::read_to_string(&path).map_err(|e| format!("read closure entry {rel}: {e}"))?;
         let key = file_key_in_workspace(workspace, rel);
         seeds.push(Rc::new(v1_compiler_compile::SourceFile {
             path: key,
@@ -254,16 +190,16 @@ pub fn resolve_virtual_entry_compile_closure(
 mod import_closure_dag_files_controls {
     use super::*;
 
-    const ENTRY: &str = "entry.dag";
-    const MID: &str = "mid.dag";
-    const PROVIDER: &str = "provider.dag";
-    const BROKEN: &str = "broken.dag";
+    pub(super) const ENTRY: &str = "entry.dag";
+    pub(super) const MID: &str = "mid.dag";
+    pub(super) const PROVIDER: &str = "provider.dag";
+    pub(super) const BROKEN: &str = "broken.dag";
 
-    const ENTRY_SRC: &str = "module class.b.closure.entry\n\
+    pub(super) const ENTRY_SRC: &str = "module class.b.closure.entry\n\
 import class.b.closure.mid { mid_ok }\n\
 fn use_mid() -> Int { mid_ok() }\n";
 
-    const MID_SRC: &str = "module class.b.closure.mid\n\
+    pub(super) const MID_SRC: &str = "module class.b.closure.mid\n\
 fn mid_ok() -> Int { 1 }\n\
 fn uses_provider() -> class.b.closure.provider.ProviderToken {\n\
   class.b.closure.provider.ProviderToken { n: 1 }\n\
@@ -274,20 +210,14 @@ type ProviderToken {\n\
   n: Int\n\
 }\n";
 
-    const BROKEN_SRC: &str = "module class.b.closure.broken\n\
+    pub(super) const BROKEN_SRC: &str = "module class.b.closure.broken\n\
 import class.b.closure.mid { mid_ok }\n\
 fn broken() -> Int { no_such_function_anywhere() }\n";
 
-    fn fixture_tree() -> PathBuf {
-        let dir = process_workspace_root().join("target").join(format!(
-            "import_closure_dag_files_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+    pub(super) fn fixture_tree() -> crate::cli_run::PrivateProbeRoot {
+        let dir =
+            crate::cli_run::create_private_probe_root(&process_workspace_root().join("target"))
+                .unwrap();
         std::fs::write(dir.join(ENTRY), ENTRY_SRC).unwrap();
         std::fs::write(dir.join(MID), MID_SRC).unwrap();
         std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
@@ -312,7 +242,7 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
         for rel in seed_entries {
             let path = workspace.join(rel);
             let content = std::fs::read_to_string(&path)
-                .map_err(|e| format!("read declared Class B gate entry {rel}: {e}"))?;
+                .map_err(|e| format!("read closure entry {rel}: {e}"))?;
             seen.insert(file_key_in_workspace(workspace, rel));
             queue.push(content);
         }
@@ -341,35 +271,33 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
     #[test]
     fn a_provider_reached_only_by_reference_is_closed() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let closed = import_closure_dag_files(&dir, &roots, &[ENTRY]).expect("closure");
         let provider = provider_key(&dir);
         assert!(
             closed.contains(&provider),
             "provider {provider} missing from closed set {closed:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Mutant: the import-only walk fails that RED.
     #[test]
     fn import_only_mutant_omits_the_reference_only_provider() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let mutant = import_only_closure_dag_files(&dir, &roots, &[ENTRY]).expect("mutant");
         let provider = provider_key(&dir);
         assert!(
             !mutant.contains(&provider),
             "the import-only mutant must omit {provider}; got {mutant:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Positive control: a real error in the entry's own closure still refuses.
     #[test]
     fn a_real_error_in_the_entry_closure_still_refuses() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let closed = import_closure_dag_files(&dir, &roots, &[BROKEN]).expect("closure");
         let provider = provider_key(&dir);
         assert!(
@@ -399,7 +327,6 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
                 || refusal.contains("blocking_diagnostics"),
             "refusal must name the real error, got: {refusal}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -407,52 +334,14 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
 mod virtual_entry_compile_closure_controls {
     use super::*;
 
-    const ENTRY: &str = "entry.dag";
-    const MID: &str = "mid.dag";
-    const PROVIDER: &str = "provider.dag";
-    const BROKEN: &str = "broken.dag";
-
-    const ENTRY_SRC: &str = "module virtual.entry.closure.entry\n\
-import virtual.entry.closure.mid { mid_ok }\n\
-fn use_mid() -> Int { mid_ok() }\n";
-
-    const MID_SRC: &str = "module virtual.entry.closure.mid\n\
-fn mid_ok() -> Int { 1 }\n\
-fn uses_provider() -> virtual.entry.closure.provider.ProviderToken {\n\
-  virtual.entry.closure.provider.ProviderToken { n: 1 }\n\
-}\n";
-
-    const PROVIDER_SRC: &str = "module virtual.entry.closure.provider\n\
-type ProviderToken {\n\
-  n: Int\n\
-}\n";
-
-    const BROKEN_SRC: &str = "module virtual.entry.closure.broken\n\
-import virtual.entry.closure.mid { mid_ok }\n\
-fn broken() -> Int { no_such_function_anywhere() }\n";
-
-    fn fixture_tree() -> PathBuf {
-        let dir = process_workspace_root().join("target").join(format!(
-            "virtual_entry_compile_closure_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(ENTRY), ENTRY_SRC).unwrap();
-        std::fs::write(dir.join(MID), MID_SRC).unwrap();
-        std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
-        std::fs::write(dir.join(BROKEN), BROKEN_SRC).unwrap();
-        dir
-    }
+    use super::import_closure_dag_files_controls::{
+        fixture_tree, BROKEN, BROKEN_SRC, ENTRY, ENTRY_SRC, MID, MID_SRC, PROVIDER,
+    };
 
     #[test]
     fn a_supplied_seed_owns_its_module_when_an_import_reaches_it_again() {
         let dir = fixture_tree();
-        let virtual_body =
-            "module virtual.entry.closure.provider\nfn virtual_only() -> Int { 5 }\n";
+        let virtual_body = "module class.b.closure.provider\nfn virtual_only() -> Int { 5 }\n";
         let seeds = vec![
             Rc::new(v1_compiler_compile::SourceFile {
                 path: dir.join(MID).display().to_string(),
@@ -468,18 +357,17 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
         let providers: Vec<_> = sources
             .iter()
             .filter(|s| {
-                extract_module_path(&s.content).as_deref() == Some("virtual.entry.closure.provider")
+                extract_module_path(&s.content).as_deref() == Some("class.b.closure.provider")
             })
             .collect();
         assert_eq!(providers.len(), 1);
         assert_eq!(providers[0].path, "virtual-provider.dag");
         assert_eq!(providers[0].content, virtual_body);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn provider_in(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> bool {
         sources.iter().any(|s| {
-            s.content.contains("module virtual.entry.closure.provider")
+            s.content.contains("module class.b.closure.provider")
                 || Path::new(&s.path)
                     .file_name()
                     .is_some_and(|n| n == PROVIDER)
@@ -543,13 +431,12 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
             "provider missing from closed set {:?}",
             closed.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn import_only_mutant_omits_the_reference_only_provider() {
         let dir = fixture_tree();
-        let roots = [dir.clone()];
+        let roots = [dir.to_path_buf()];
         let mutant =
             import_only_virtual_entry_closure(&dir, &roots, ENTRY, ENTRY_SRC).expect("mutant");
         assert!(
@@ -557,7 +444,6 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
             "the import-only mutant must omit the provider; got {:?}",
             mutant.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -578,7 +464,6 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
                 || refusal.contains("blocking_diagnostics"),
             "refusal must name the real error, got: {refusal}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -729,6 +614,7 @@ pub fn import_closure_live_paths_with_facts(
     import_closure_from_adjacency(entry_path, &facts.adjacency, &mut HashSet::new())
 }
 
+#[cfg(test)]
 pub(crate) fn load_sources_for_entry_with_pool(
     index: &MultiEntryIndex,
     entry_path: &str,
@@ -741,7 +627,9 @@ pub(crate) fn load_sources_for_entry_with_pool(
     Ok(sources)
 }
 
-pub fn resolve_entry_graph(
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub(super) fn resolve_entry_graph(
     source_roots: &[String],
     entry_file: &str,
 ) -> Result<
@@ -800,17 +688,6 @@ pub(crate) fn canonical_shared_index_roots(source_roots: &[String]) -> Vec<Strin
             }
         })
         .collect()
-}
-
-#[track_caller]
-pub fn process_shared_index_or_refuse(source_roots: &[String]) -> Rc<MultiEntryIndex> {
-    match try_process_shared_index(source_roots) {
-        Ok(index) => index,
-        Err(refusal) => {
-            eprintln!("shared index refused: {refusal}");
-            std::process::exit(1)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -992,14 +869,15 @@ pub(crate) fn memoized_process_shared_index(
     PROCESS_RESOLVE_INDEX.with(|s| s.borrow()[0].get(&roots_key).cloned())
 }
 
-/// Fallible twin of `process_shared_index`. The MEMO IS ONLY WRITTEN ON SUCCESS -- a failed
-/// discovery must not install a partial index that every later caller in the process would
-/// then read as complete.
+#[cfg(test)]
 #[track_caller]
-pub fn try_process_shared_index(source_roots: &[String]) -> Result<Rc<MultiEntryIndex>, String> {
+pub(super) fn try_process_shared_index(
+    source_roots: &[String],
+) -> Result<Rc<MultiEntryIndex>, String> {
     try_process_shared_index_for_pool(source_roots, false)
 }
 
+/// Only memoize successful discovery so a refusal cannot leave a partial index.
 #[track_caller]
 pub fn try_process_shared_index_for_pool(
     source_roots: &[String],
@@ -1067,6 +945,7 @@ pub(super) fn new_multi_entry_index_acquired(
     acquired_syntax: super::provider_acquire::ParsedSources,
 ) -> MultiEntryIndex {
     MultiEntryIndex {
+        #[cfg(test)]
         generation: next_index_generation(),
         source_files,
         module_graph_facts,
@@ -1081,7 +960,9 @@ pub(super) fn new_multi_entry_index_acquired(
     }
 }
 
-pub fn resolve_entry_with_index(
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub(super) fn resolve_entry_with_index(
     index: &MultiEntryIndex,
     entry_file: &str,
 ) -> Result<
@@ -1156,7 +1037,9 @@ impl EntryResolveRefusal {
 /// `resolve_entry_with_index` with the refusal's cause kept typed. The entry's own source is
 /// asked for first (`entry_source_from_index_or_disk` fails only when the entry is absent or
 /// unreadable); after that the resolver's own `ResolveFailure` decides finding versus no observation.
-pub fn resolve_entry_with_index_typed(
+#[cfg(test)]
+#[allow(clippy::type_complexity)]
+pub(super) fn resolve_entry_with_index_typed(
     index: &MultiEntryIndex,
     entry_file: &str,
 ) -> Result<
@@ -1197,6 +1080,7 @@ impl From<ResolveFailure> for EntryResolveRefusal {
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn resolved_graph_from_sources(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
 ) -> Result<
@@ -1212,6 +1096,7 @@ pub(crate) fn resolved_graph_from_sources(
 }
 
 /// Apply the strict diagnostic gate.
+#[allow(clippy::type_complexity)]
 pub(super) fn strict_graph_from_resolved_sources(
     result: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> Result<
@@ -1253,9 +1138,8 @@ pub(super) fn strict_graph_from_resolved_sources(
 pub fn whole_tree_strict_sources(
     source_roots: &[String],
     exclude_substrings: &[String],
-) -> Result<WholeTreeStrictSources, String> {
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
     let index = try_build_module_index(source_roots)?;
-    let total = index.len();
     let all_sources: Vec<Rc<v1_compiler_compile::SourceFile>> = index
         .iter()
         .filter(|(module_path, sf)| {
@@ -1271,12 +1155,7 @@ pub fn whole_tree_strict_sources(
     if all_sources.is_empty() {
         return Err("whole-tree corpus is empty (no .dag modules under source roots)".to_string());
     }
-    let modules_excluded = total - all_sources.len();
-    Ok(WholeTreeStrictSources {
-        sources: all_sources,
-        modules_resolved: total - modules_excluded,
-        modules_excluded,
-    })
+    Ok(all_sources)
 }
 
 pub(crate) fn resolve_entry_file_under_roots(
@@ -1412,8 +1291,8 @@ pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationF
 ///     here, it is what destroys the answer. Measured: at `false` an entry's median closure is
 ///     1136 of 2240 modules (homonyms fan every referrer across the pool); at `true` it is 96,
 ///     the same order as the import-only baseline's 54.
-/// Grouping these two under one tier is what made the 2026-07-14 selection repoint look
-/// impossible — see `build_module_graph_facts_live_uncached`.
+///     Grouping these two under one tier is what made the 2026-07-14 selection repoint look
+///     impossible — see `build_module_graph_facts_live_uncached`.
 pub fn reference_edges_as_import_facts(
     edges: &[ReferenceEdgeRaw],
     strict: bool,
@@ -2046,17 +1925,10 @@ pub fn reference_resolution_facts(
 mod live_pool_thread_tests {
     use super::*;
 
-    fn one_module_pool(tag: &str) -> (PathBuf, Vec<String>) {
-        // Under the workspace `target/` (gitignored): the module-graph facts normalize every pool
-        // path repo-relative and refuse one outside the workspace.
-        let root = process_workspace_root().join("target").join(format!(
-            "gunbc-live-pool-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock after epoch")
-                .as_nanos()
-        ));
+    fn one_module_pool() -> (crate::cli_run::PrivateProbeRoot, Vec<String>) {
+        let root =
+            crate::cli_run::create_private_probe_root(&process_workspace_root().join("target"))
+                .unwrap();
         std::fs::create_dir_all(root.join("fx")).unwrap();
         std::fs::write(
             root.join("fx/one.dag"),
@@ -2076,20 +1948,19 @@ mod live_pool_thread_tests {
         // ITS fixture pool, and a second pool on that thread is refused at the build site
         // (SharedIndexSecondResidentPool, #12831).
         yield_live_pool_before_building_another();
-        let (root, roots) = one_module_pool("route");
+        let (_root, roots) = one_module_pool();
         let first = {
             let roots = roots.clone();
-            on_live_pool_thread(move || process_shared_index_or_refuse(&roots).generation)
+            on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
         let second = {
             let roots = roots.clone();
-            on_live_pool_thread(move || process_shared_index_or_refuse(&roots).generation)
+            on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
         let elsewhere =
-            std::thread::spawn(move || process_shared_index_or_refuse(&roots).generation)
+            std::thread::spawn(move || try_process_shared_index(&roots).unwrap().generation)
                 .join()
                 .unwrap();
-        let _ = std::fs::remove_dir_all(root);
         assert_eq!(first, second, "the live-pool thread kept its index");
         assert_ne!(first, elsewhere, "a fresh thread builds its own");
     }
@@ -2103,21 +1974,19 @@ mod live_pool_thread_tests {
         // ITS fixture pool, and a second pool on that thread is refused at the build site
         // (SharedIndexSecondResidentPool, #12831).
         yield_live_pool_before_building_another();
-        let (root, roots) = one_module_pool("release");
-        let (other_root, other_roots) = one_module_pool("release-other");
+        let (_root, roots) = one_module_pool();
+        let (_other_root, other_roots) = one_module_pool();
         let generation = |roots: Vec<String>| {
-            on_live_pool_thread(move || process_shared_index_or_refuse(&roots).generation)
+            on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
         let first = generation(roots.clone());
         let held = generation(roots.clone());
         std::thread::spawn(move || {
-            process_shared_index_or_refuse(&other_roots);
+            try_process_shared_index(&other_roots).unwrap();
         })
         .join()
         .unwrap();
         let after_release = generation(roots);
-        let _ = std::fs::remove_dir_all(root);
-        let _ = std::fs::remove_dir_all(other_root);
         assert_eq!(first, held, "back-to-back claims share the pool");
         assert_ne!(
             first, after_release,
@@ -2356,15 +2225,6 @@ mod entry_resolve_refusal_tests {
     use crate::cli_run::{build_multi_entry_index, try_build_module_index};
     use std::fs;
 
-    fn scratch(tag: &str) -> std::path::PathBuf {
-        let dir = crate::cli_run::workspace_root()
-            .join("target")
-            .join(format!("entry-refusal-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("scratch dir");
-        dir
-    }
-
     /// A refusal that is not a corpus diagnostic (a host budget, assembly attribution, an unreadable
     /// source) reaches the resolver as a plain `String` and must classify as infrastructure: no
     /// observation. Only `ResolveFailure::Diagnostics` is a finding.
@@ -2386,7 +2246,10 @@ mod entry_resolve_refusal_tests {
 
     #[test]
     fn a_non_file_entry_is_missing_and_an_existing_entry_is_not() {
-        let dir = scratch("split");
+        let dir = crate::cli_run::create_private_probe_root(
+            &crate::cli_run::workspace_root().join("target"),
+        )
+        .unwrap();
         fs::write(dir.join("ok.dag"), "module k.ok\nfn base() -> Int { 10 }\n").unwrap();
         fs::write(
             dir.join("bad.dag"),
@@ -2443,7 +2306,6 @@ mod entry_resolve_refusal_tests {
             Err(EntryResolveRefusal::ResolveInfrastructure { message })
                 if message.contains("late.dag") && message.contains("no provenance")
         ));
-        let _ = fs::remove_dir_all(&dir);
     }
 }
 

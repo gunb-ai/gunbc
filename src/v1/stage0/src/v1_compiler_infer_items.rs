@@ -73,7 +73,7 @@ pub fn resource_requirements_of_uses(
 pub fn item_resource_names(info: Rc<ItemInfo>) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for r in info.resource_requirements.clone().iter().cloned() {
+        for r in info.resource_requirements.clone().iter() {
             __result.push(r.binding_name.clone());
         }
         __result

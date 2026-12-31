@@ -238,6 +238,36 @@ fn fixture_line_attributes_to(
   }
 }
 
+test fn an_impl_where_clause_preserves_the_method_and_following_function() -> Bool {
+  let src = "impl<K, V> Codec for Table<K, V>\nwhere\n    K: Key + Clone,\n    V: Value,\n{\n    fn write(&self) {}\n}\nfn next() {}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: src) {
+    gunbc.rust_item_scan.RustFileScanned { items, macro_regions, line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
+      count(keys) == 3
+        && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::next")
+        && fixture_line_attributes_to(items: items, macro_regions: macro_regions, line_count: line_count, line: 3, key: "src/v1/stage0/src/probe.rs::impl_block::Codec for Table<K, V>")
+        && fixture_line_attributes_to(items: items, macro_regions: macro_regions, line_count: line_count, line: 6, key: "src/v1/stage0/src/probe.rs::impl_method::Codec for Table<K, V>::write")
+    }
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+  }
+}
+
+test fn an_unfinished_where_clause_cannot_swallow_a_method() -> Bool {
+  let src = "impl<T> Codec for Table<T>\nwhere\n    T: Clone,\n    fn write(&self) {}\n}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: src) {
+    gunbc.rust_item_scan.RustFileScanRefused { line } => line == 4
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  }
+}
+
+test fn where_after_the_body_has_opened_still_refuses() -> Bool {
+  let src = "impl<T> Table<T> {\nwhere\n    T: Clone,\n}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: src) {
+    gunbc.rust_item_scan.RustFileScanRefused { line } => line == 2
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  }
+}
+
 test fn a_continued_static_initializer_ends_at_its_semicolon_and_the_next_fn_is_an_item() -> Bool {
   match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_continued_initializer) {
     gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false

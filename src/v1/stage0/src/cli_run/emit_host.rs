@@ -1,48 +1,3 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 2 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::unneeded_struct_pattern,  // 1
-    dead_code,  // 1
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::clone_on_copy,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::disallowed_macros,
-    clippy::doc_lazy_continuation,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_borrow,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::redundant_closure,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    clippy::unnecessary_to_owned,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use super::*;
 
 pub fn compile_dag_multi_module_fixture(
@@ -913,7 +868,6 @@ mod fixture_closure_union_tests {
     /// these tests red. That host-budget route is uncovered (review 78366,
     /// review 78373).
     fn rustc_and_run_emitted_capture(
-        stem: &str,
         complete_limit: Option<usize>,
         tail_bytes: usize,
         stderr_payload: &str,
@@ -984,16 +938,7 @@ mod fixture_closure_union_tests {
             tail = tail_bytes,
             drain = drain,
         );
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-emitted-capture-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            stem
-        ));
-        std::fs::create_dir_all(&root).expect("scratch dir");
+        let root = crate::cli_run::test_directory();
         let src = root.join("main.rs");
         let exe = root.join("specimen");
         std::fs::write(&src, program).expect("write emitted capture harness");
@@ -1008,22 +953,15 @@ mod fixture_closure_union_tests {
             "emitted capture body refused to compile: {}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        let run = std::process::Command::new(&exe)
+        std::process::Command::new(&exe)
             .output()
-            .expect("run emitted capture specimen");
-        let _ = std::fs::remove_dir_all(&root);
-        run
+            .expect("run emitted capture specimen")
     }
 
     #[test]
     fn emitted_bounded_tail_truncates_and_keeps_the_tail() {
-        let run = rustc_and_run_emitted_capture(
-            "over-tail",
-            None,
-            16,
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-            None,
-        );
+        let run =
+            rustc_and_run_emitted_capture(None, 16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", None);
         assert!(
             run.status.success(),
             "over-tail specimen failed: {}",
@@ -1037,7 +975,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_bounded_tail_under_cap_is_complete() {
-        let run = rustc_and_run_emitted_capture("under-cap", None, 16, "abcdefghij", None);
+        let run = rustc_and_run_emitted_capture(None, 16, "abcdefghij", None);
         assert!(
             run.status.success(),
             "under-cap specimen failed: {}",
@@ -1051,8 +989,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_complete_over_budget_refuses() {
-        let run =
-            rustc_and_run_emitted_capture("complete-over", Some(8), 0, "abcdefghijklmnop", None);
+        let run = rustc_and_run_emitted_capture(Some(8), 0, "abcdefghijklmnop", None);
         assert!(
             !run.status.success(),
             "Complete overflow must refuse, got stdout {:?}",
@@ -1069,7 +1006,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_complete_under_budget_retains_all() {
-        let run = rustc_and_run_emitted_capture("complete-under", Some(64), 0, "abcdefghij", None);
+        let run = rustc_and_run_emitted_capture(Some(64), 0, "abcdefghij", None);
         assert!(
             run.status.success(),
             "under-budget Complete failed: {}",
@@ -1085,8 +1022,7 @@ mod fixture_closure_union_tests {
     fn emitted_stdin_and_long_stderr_does_not_deadlock() {
         let stderr = "Y".repeat(80_000);
         let stdin = "X".repeat(80_000);
-        let run =
-            rustc_and_run_emitted_capture("stdin-long-stderr", None, 16, &stderr, Some(&stdin));
+        let run = rustc_and_run_emitted_capture(None, 16, &stderr, Some(&stdin));
         assert!(
             run.status.success(),
             "stdin+stderr specimen deadlocked or failed: {}",

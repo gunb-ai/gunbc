@@ -2,7 +2,7 @@ module test.claim.serving.compute_benchmark_run_witness
 
 
 fn bench() -> gunbc.instruments.compute_benchmark_run.Bench {
-  gunbc.instruments.compute_benchmark_run.john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0)
+  gunbc.instruments.compute_benchmark_run.one_card_bench(instead_of: gunbc.serving.serving_deployment.cards_ba61f9, setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_14, server: gunbc.instruments.compute_benchmark_run.compact_server)
 }
 
 fn put_back_steps(b: gunbc.instruments.compute_benchmark_run.Bench, hold: gunbc.instruments.compute_benchmark_run.HostHold) -> std.types.List<gunbc.instruments.compute_benchmark_run.Step> {
@@ -43,7 +43,7 @@ fn owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -
 }
 
 test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spill() -> Bool {
-  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 5
+  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 6
 }
 
 fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
@@ -183,13 +183,15 @@ test fn a_field_the_engine_does_not_report_stays_named_as_declared() -> Bool {
   gunbc.serving.compute_benchmark_records.evidence_line(facts: "m\nv\n229376\nunreported\nq4_0\n\n300.00 W\n") == "evidence read live, declared only: seats"
 }
 
-fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, host: "srv3", card: 0) }
+fn drafting_with(seats: String) -> String { if seats == "1" { "one request only" } else { "never" } }
+
+fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.card_74c35a_0, facts: gunbc.serving.serving_layout.fleet_facts) }
 
 fn live(seats: String, cap: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   step => gunbc.instruments.compute_benchmark_run.Done {
     output: if step.payload == gunbc.instruments.compute_benchmark_run.router_cap { cap }
       else if any(step.argv, w => w == "--query-gpu=power.limit") { "power.limit [W]\n40.00 W\n" }
-      else if has(step: step, words: [card().serving.launch]) { join(["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", seats, "int8", ""], "\n") }
+      else if has(step: step, words: [card().serving.launch]) { join(["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", seats, "int8", drafting_with(seats: seats), ""], "\n") }
       else { "" },
   }
 }
@@ -304,7 +306,7 @@ test fn a_check_wants_the_published_number_and_the_state_the_file_says() -> Bool
   checked("2 2 in", "serving") == "done" && checked("2 2 out", "withdrawn") == "done"
     && checked("2 2 in", "withdrawn") == "the router disagrees" && checked("2 2 out", "serving") == "the router disagrees"
     && checked("1 1 in", "serving") == "the router does not send the published number"
-    && all(gunbc.instruments.compute_benchmark_run.deployments(), b => gunbc.instruments.compute_benchmark_run.owns_launch(b: b) || b.setup.configuration.seats >= gunbc.serving.request_count.deployed(setup: b.setup))
+    && all(map(gunbc.instruments.compute_benchmark_run.running_deployments, r => r.bench), b => gunbc.instruments.compute_benchmark_run.owns_launch(b: b) || b.setup.configuration.seats >= gunbc.serving.request_count.deployed(setup: b.setup))
 }
 
 test fn putting_a_change_back_loads_the_engine_before_traffic_returns() -> Bool {
@@ -323,7 +325,7 @@ fn reports(facts: std.types.List<String>, power: String) -> fn(gunbc.instruments
 
 test fn only_a_different_number_of_requests_takes_a_card_out() -> Bool {
   let asked = fn(facts, power) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: reports(facts: facts, power: power), b: card(), seats: seats(2, 2))) }
-  let facts = fn(model, n) { [model, "strata-q4-lite-serve-0", "229376", n, "int8"] }
+  let facts = fn(model, n) { [model, "strata-q4-lite-serve-0", "229376", n, "int8", drafting_with(seats: n)] }
   let own = "Qwen4-35B-A3B-Compact.strata"
   asked(facts(own, "1"), "40.00 W") == "the card could not be emptied, so its engine was left running"
     && all([asked(facts("other.strata", "1"), "40.00 W"), asked(facts(own, "1"), "70.00 W"), asked(facts(own, "1"), "[N/A]"), asked(facts(own, "unreported"), "40.00 W"), asked([own], "40.00 W")], e => e == "more than the number of requests differs, so nothing was changed")
@@ -363,4 +365,14 @@ test fn a_trial_leaves_the_router_at_the_published_number() -> Bool {
   let watching = fn(limit) { fn(step) { if has(step: step, words: ["keep", limit]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "router told", reason: "" } } else { otherwise(step) } } }
   let tried = fn(limit, published) { ending(o: gunbc.instruments.compute_benchmark_run.trial_requests(act: watching(limit), b: card(), requests: 2, published: published)) }
   tried("1", 1) == "put back after: router told" && tried("2", 1) == "done" && tried("1", 3) == "fewer than the router sends"
+}
+
+fn same(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c { gunbc.instruments.compute_benchmark_run.Same { facts: _ } => true, _ => false } }
+
+fn differs(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c { gunbc.instruments.compute_benchmark_run.Differs { reason: _ } => true, _ => false } }
+
+test fn an_engine_that_drafts_otherwise_than_its_setup_says_is_refused() -> Bool {
+  let running = fn(drafting) { reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", "2", "int8", drafting], power: "40.00 W") }
+  let checked = fn(drafting) { gunbc.instruments.compute_benchmark_run.compare(act: running(drafting), b: card()) }
+  same(checked("never")) && differs(checked("one request only")) && differs(checked("in batches")) && differs(checked("unreported"))
 }

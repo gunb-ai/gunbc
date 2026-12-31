@@ -14,7 +14,7 @@ fn shared(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCirc
 }
 
 fn strip(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-  test.fixture.power_machine.a_circuit(name: "a strip", rated: rated, members: [test.fixture.power_machine.host_a()])
+  test.fixture.power_machine.a_circuit_of(installation: extdeps.standards.nfpa_70.CordConnectedProduct, name: "a strip", rated: rated, members: [test.fixture.power_machine.host_a()])
 }
 
 fn two_unlike_cards(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<std.nat.Nat> {
@@ -116,7 +116,7 @@ fn left_is_derived_at(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircui
 
 test fn an_allocation_to_builds_is_never_returned_as_watts_that_were_derived() -> Bool {
   let made_up = strip(rated: 1000)
-  let with_an_allocation = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
+  let with_an_allocation = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }, identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
   left_is_derived_at(circuit: with_an_allocation) == 0 && left_is_derived_at(circuit: made_up) > 0
 }
 
@@ -134,4 +134,52 @@ test fn a_circuit_with_an_unknown_card_is_not_calculated_from_the_rest_of_its_ma
 test fn a_limit_above_the_approved_one_goes_down_however_small_the_difference() -> Bool {
   let circuit = strip(rated: 2400)
   limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 210, hottest: 85)], circuits: [circuit])) == [200]
+}
+
+fn goal(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.nat.Nat {
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: circuit) {
+    std.optional.Absent => 0
+    std.optional.Present { value: _ } => match gunbc.fleet.circuit_power_plan.rated_volt_amperes(c: circuit) {
+      std.optional.Absent => 0
+      std.optional.Present { value: r } => gunbc.fleet.circuit_power_plan.goal_of(rating: r, installation: circuit.installation)
+    }
+  }
+}
+
+test fn the_code_limits_the_buildings_wiring_and_a_strip_carries_its_marked_rating() -> Bool {
+  map(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), c => goal(circuit: c)) == [1920, 1920, 1440]
+    && goal(circuit: gunbc.fleet.fleet_power_circuit.surge_strip) == 1200
+}
+
+test fn the_same_load_and_rating_admit_a_higher_limit_only_where_the_code_leaves_room() -> Bool {
+  let asked = fn(installation) { limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(
+    parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 100, hottest: 85)],
+    circuits: [test.fixture.power_machine.a_circuit_of(installation: installation, name: "a circuit", rated: 500, members: [test.fixture.power_machine.host_a()])])) }
+  let code = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }
+  let full = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.power.eaton_ups_fundamentals.extdeps_external_authority_anchor } } }
+  let strip = extdeps.standards.nfpa_70.CordConnectedProduct
+  asked(code) == [100] && asked(strip) != [100] && asked(full) == asked(strip)
+}
+
+fn allowed(installation: extdeps.standards.nfpa_70.Installation, per_cent: std.nat.Nat) -> std.nat.Nat {
+  gunbc.fleet.circuit_allowable_load.allowable_load(rating: 2000, installation: installation, code: extdeps.standards.nfpa_70.ContinuousLoadFraction { fraction: std.measure.percent(count: per_cent), standing: extdeps.standards.nfpa_70.nec_continuous_load_fraction.standing }).limit
+}
+
+test fn the_limit_moves_with_the_rule_and_the_listing_and_not_with_the_name() -> Bool {
+  let standard = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }
+  let named = fn(name) { test.fixture.power_machine.a_circuit_of(installation: standard, name: name, rated: 500, members: [test.fixture.power_machine.host_a()]) }
+  allowed(standard, 80) == 1600 && allowed(standard, 50) == 1000
+    && allowed(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.power.eaton_ups_fundamentals.extdeps_external_authority_anchor } } }, 50) == 2000 && allowed(extdeps.standards.nfpa_70.CordConnectedProduct, 50) == 2000
+    && goal(circuit: named("a strip")) == goal(circuit: named("a breaker")) && goal(circuit: named("a strip")) < goal(circuit: strip(rated: 500))
+}
+
+test fn a_rule_that_exempts_one_that_is_unread_and_one_that_is_missing_stay_apart() -> Bool {
+  let said = fn(installation) { gunbc.fleet.circuit_allowable_load.allowable_load(rating: 2000, installation: installation, code: extdeps.standards.nfpa_70.nec_continuous_load_fraction) }
+  let exempt = said(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.power.eaton_ups_fundamentals.extdeps_external_authority_anchor } } })
+  let unread = said(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListingUnread { read_obligation: "read the label" as std.types.NonEmptyStr } })
+  let claimed = said(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read the panel" as std.types.NonEmptyStr } } })
+  let missing = said(extdeps.standards.nfpa_70.CordConnectedProduct)
+  exempt.limit == 2000 && exempt.unsettled.length() == 0
+    && unread.limit == 1600 && any(unread.unsettled, u => (u.read_obligation as String) == "read the label") && claimed.limit == 1600 && any(claimed.unsettled, u => (u.read_obligation as String) == "read the panel")
+    && missing.limit == 2000 && any(missing.unsettled, u => contains(u.assumed as String, "no continuous-load rule is assumed to apply"))
 }

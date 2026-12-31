@@ -364,7 +364,7 @@ Rc::new(InterpPart {
                 });
                 let fmt_str = Rc::new({
                     let mut __result = Vec::new();
-                    for p in fmt_parts.iter().cloned() {
+                    for p in fmt_parts.iter() {
                         __result.push(p.format_segment.clone());
                     }
                     __result
@@ -372,15 +372,7 @@ Rc::new(InterpPart {
                 .join(&"".to_string());
                 let args = Rc::new({
                     let mut __result = Vec::new();
-                    for a in {
-                        let mut __result = std::vec::Vec::new();
-                        for p in fmt_parts.iter().cloned() {
-                            __result.push(p.arg_expr.clone());
-                        }
-                        __result
-                    }
-                    .into_iter()
-                    {
+                    for a in fmt_parts.iter().map(|p| p.arg_expr.clone()) {
                         if (a.clone() != "".to_string()) {
                             __result.push(a);
                         }
@@ -7709,7 +7701,7 @@ Rc::new(InterpPart {
                 });
                 let fmt_str = Rc::new({
                     let mut __result = Vec::new();
-                    for p in fmt_parts.iter().cloned() {
+                    for p in fmt_parts.iter() {
                         __result.push(p.format_segment.clone());
                     }
                     __result
@@ -7717,15 +7709,7 @@ Rc::new(InterpPart {
                 .join(&"".to_string());
                 let args = Rc::new({
                     let mut __result = Vec::new();
-                    for a in {
-                        let mut __result = std::vec::Vec::new();
-                        for p in fmt_parts.iter().cloned() {
-                            __result.push(p.arg_expr.clone());
-                        }
-                        __result
-                    }
-                    .into_iter()
-                    {
+                    for a in fmt_parts.iter().map(|p| p.arg_expr.clone()) {
                         if (a.clone() != "".to_string()) {
                             __result.push(a);
                         }
