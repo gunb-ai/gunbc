@@ -1,0 +1,114 @@
+module test.claim.v1_one_type_checker_judged_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type Compiled = NotRun { reason: String } | Ran { entry: String, code: Int, lines: std.types.List<String> }
+
+fn compiled(dir: String, position: String, index: Int) -> test.claim.v1_one_type_checker_judged_wet_witness.Compiled {
+  let root = concat(dir, "/", to_string(index))
+  let entry = concat(root, "/reader.dag")
+  let staged = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: test.claim.v1_one_type_checker_witness.reader_source(position: position)).success
+  if !staged { NotRun { reason: "the program was not written" } } else {
+    let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+      bin_path: test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary() as std.types.FilePath,
+      args: ["compile", "--local", "--source-root", root, "--source-root", "dag", "--source-root", "src/v2",
+        "--entry", entry, "--target", "rust", "--output-dir", concat(root, "/out")],
+      stderr_capture: std.shell_stream_capture.Complete
+    )
+    if result.stderr_truncated { NotRun { reason: "the output was cut short" } }
+    else { Ran { entry: entry, code: result.exit_code, lines: std.host_text.string_split_on(s: result.stderr, delimiter: "\n") } }
+  }
+}
+
+fn says_one_of(line: String, phrases: std.types.List<String>) -> Bool {
+  phrases |> any(phrase => std.algebra.string_contains(s: line, pattern: phrase))
+}
+
+fn unjudged(c: test.claim.v1_one_type_checker_judged_wet_witness.Compiled) -> std.types.List<String> {
+  match c {
+    NotRun { reason: r } => [r]
+    Ran { entry: entry, code: code, lines: lines } =>
+      if code != 0 { ["the program was refused"] } else {
+        lines |> filter(line => std.algebra.string_contains(s: line, pattern: concat("[", entry, ":"))
+          && test.claim.v1_one_type_checker_judged_wet_witness.says_one_of(line: line, phrases: ["declared-type inhabitance is undecidable", "declared-type inhabitance is UNMODELED"]))
+      }
+  }
+}
+
+fn not_a_type_refusal(c: test.claim.v1_one_type_checker_judged_wet_witness.Compiled) -> std.types.List<String> {
+  match c {
+    NotRun { reason: r } => [r]
+    Ran { entry: entry, code: code, lines: lines } =>
+      let errors = lines |> filter(line => starts_with(s: line, prefix: concat("error[", entry, ":")))
+      if code == 0 { ["the program was accepted"] }
+      else if count(errors) == 0 { ["the refusal names no error in the program"] }
+      else {
+        errors |> filter(line => !test.claim.v1_one_type_checker_judged_wet_witness.says_one_of(line: line, phrases: ["]: type mismatch: ", "]: value does not inhabit its declared type at "]))
+      }
+  }
+}
+
+fn findings_at_each(positions: std.types.List<String>, read: fn(test.claim.v1_one_type_checker_judged_wet_witness.Compiled) -> std.types.List<String>) -> std.types.List<String> {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "judged")
+  if dir == "" { ["no folder to write in"] } else {
+    let findings = positions |> enumerate |> flat_map(pair =>
+      read(test.claim.v1_one_type_checker_judged_wet_witness.compiled(dir: dir, position: pair.second, index: pair.first)) |> map(line => concat("position ", to_string(pair.first), ": ", line)))
+    if test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir]) { findings } else { list_push(acc: findings, item: "the folder was not removed") }
+  }
+}
+
+fn holds_without_findings(findings: std.types.List<String>) -> std.process.ProcessExit {
+  if count(findings) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: fold(findings, init: "", f: (acc, line) => concat(acc, line, "\n"))) }
+}
+
+fn judged_everywhere(cell: test.claim.v1_one_type_checker_witness.DeclaredCell) -> std.process.ProcessExit {
+  test.claim.v1_one_type_checker_judged_wet_witness.holds_without_findings(findings: test.claim.v1_one_type_checker_judged_wet_witness.findings_at_each(
+    positions: test.claim.v1_one_type_checker_witness.at_every_position(declared: cell.declared, right: cell.right, value: cell.right), read: c => test.claim.v1_one_type_checker_judged_wet_witness.unjudged(c: c)))
+}
+
+fn refused_by_type_everywhere(cell: test.claim.v1_one_type_checker_witness.DeclaredCell) -> std.process.ProcessExit {
+  test.claim.v1_one_type_checker_judged_wet_witness.holds_without_findings(findings: test.claim.v1_one_type_checker_judged_wet_witness.findings_at_each(
+    positions: test.claim.v1_one_type_checker_witness.at_every_position(declared: cell.declared, right: cell.right, value: cell.wrong), read: c => test.claim.v1_one_type_checker_judged_wet_witness.not_a_type_refusal(c: c)))
+}
+
+test fn only_a_type_error_counts_as_a_type_refusal() -> Bool {
+  let counts = position => count(test.claim.v1_one_type_checker_judged_wet_witness.findings_at_each(positions: [position], read: c => test.claim.v1_one_type_checker_judged_wet_witness.not_a_type_refusal(c: c))) == 0
+  counts("fn probe() -> Int { test.fixture.type_supplier_one.text() }")
+    && !counts("fn probe( -> Int { 1 }")
+    && !counts("fn probe() -> Int { test.fixture.type_supplier_one.nowhere() }")
+    && !counts("fn probe() -> Int { test.fixture.type_supplier_one.int() }")
+}
+
+test fn a_text_at_an_int_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.a_text_at_an_int) }
+
+test fn another_owners_record_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.another_owners_record) }
+
+test fn another_owners_sum_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.another_owners_sum) }
+
+test fn an_int_at_a_record_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.an_int_at_a_record) }
+
+test fn an_int_at_a_sum_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.an_int_at_a_sum) }
+
+test fn a_record_at_an_int_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.a_record_at_an_int) }
+
+test fn another_type_argument_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.another_type_argument) }
+
+test fn another_owners_record_at_an_alias_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.another_owners_record_at_an_alias) }
+
+test fn a_qualified_present_of_another_type_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.a_qualified_present_of_another_type) }
+
+test fn a_bare_present_of_another_type_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.a_bare_present_of_another_type) }
+
+test fn an_optional_of_another_type_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.an_optional_of_another_type) }
+
+test fn an_optional_at_a_required_type_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.an_optional_at_a_required_type) }
+
+test fn another_owners_sum_is_refused_by_type_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.refused_by_type_everywhere(cell: test.claim.v1_one_type_checker_witness.another_owners_sum) }
+
+test fn a_qualified_present_of_another_type_is_refused_by_type_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.refused_by_type_everywhere(cell: test.claim.v1_one_type_checker_witness.a_qualified_present_of_another_type) }
+
+test fn a_bare_present_of_another_type_is_refused_by_type_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.refused_by_type_everywhere(cell: test.claim.v1_one_type_checker_witness.a_bare_present_of_another_type) }
+
+test fn an_optional_of_another_type_is_refused_by_type_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.refused_by_type_everywhere(cell: test.claim.v1_one_type_checker_witness.an_optional_of_another_type) }
