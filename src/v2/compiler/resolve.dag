@@ -3342,7 +3342,12 @@ fn resolve_construct_tag_from_payload_lookup(
           class: AmbiguousOnLexicalChain { candidates: candidates }
         )
       }
-    v2.std.symbol_index.LexicalUnbound => resolve_atom_unbound(ctx: ctx, n: reference, identity: identity, pending: v2.std.diagnostic.None)
+    v2.std.symbol_index.LexicalUnbound => v2.compiler.resolve.resolve_construct_tag_unbound_answer(
+      ctx: ctx,
+      reference: reference,
+      identity: identity,
+      answer: v2.compiler.resolve.resolve_atom_unbound(ctx: ctx, n: reference, identity: identity, pending: v2.std.diagnostic.None)
+    )
   }
 }
 
@@ -3426,7 +3431,7 @@ fn resolve_construct_tag_declared_payload_path(
     index: ctx.namespace.symbol_index,
     candidates: v2.std.symbol_index.symbol_index_absolute_candidates(index: ctx.namespace.symbol_index, qualified_path: path)
   ) {
-    std.algebra.Empty => resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
+    std.algebra.Empty => v2.compiler.resolve.resolve_construct_tag_dotted_miss(ctx: ctx, reference: reference, path: path, pending: pending)
     std.algebra.Cons { head: candidate, tail: rest } =>
       resolve_declared_path_candidates(ctx: ctx, n: reference, candidate: candidate, rest: rest, pending: pending)
   }
@@ -3457,13 +3462,180 @@ fn resolve_construct_tag_names_constructor(ctx: ResolveContext, reference: v2.st
   }
 }
 
+fn resolve_construct_tag_not_a_constructor_diagnostics(reference: v2.std.node.Node) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
+    reason: ^resolve_reason_construct_tag_not_a_constructor,
+    at: v2.std.diagnostic.node_locus(node: reference),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+  })
+}
+
 fn resolve_construct_tag_not_a_constructor(reference: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.Rejected {
-    diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
-      reason: ^resolve_reason_construct_tag_not_a_constructor,
-      at: v2.std.diagnostic.node_locus(node: reference),
-      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
-    })
+    diagnostics: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+  }
+}
+
+fn resolve_construct_tag_unbound_answer(
+  ctx: v2.compiler.resolve.ResolveContext,
+  reference: v2.std.node.Node,
+  identity: v2.std.node.Symbol,
+  answer: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom>
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  match answer {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => answer
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_declarer_refused {
+        match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: origin } } =>
+            match v2.std.symbol_index.symbol_index_lexical_collect(index: ctx.namespace.symbol_index, position: v2.compiler.resolve.symbol_index_lookup_position(ctx: ctx), name: identity, acc: std.algebra.Empty) {
+              std.algebra.Cons { head: only, tail: rest } =>
+                if std.algebra.is_empty(xs: rest) {
+                  match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: only.path) {
+                    std.optional.Present { value: provider } =>
+                      if provider.module == origin {
+                        answer
+                      } else {
+                        v2.std.diagnostic.Rejected {
+                          diagnostics: v2.compiler.resolve.resolve_construct_tag_append_declaring_cause(
+                            reference: reference,
+                            chain: d,
+                            provider: provider
+                          )
+                        }
+                      }
+                    std.optional.Absent => answer
+                  }
+                } else {
+                  answer
+                }
+              std.algebra.Empty => answer
+            }
+          v2.std.diagnostic.Suggested { node: _ } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.RequestedModuleMissing } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled } => answer
+        }
+      } else if v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^resolve_reason_unbound_symbol {
+        answer
+      } else {
+        match v2.std.symbol_index.symbol_index_lexical_collect(index: ctx.namespace.symbol_index, position: v2.compiler.resolve.symbol_index_lookup_position(ctx: ctx), name: identity, acc: std.algebra.Empty) {
+          std.algebra.Empty => answer
+          std.algebra.Cons { head: only, tail: rest } =>
+            if std.algebra.is_empty(xs: rest) {
+              match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: only.path) {
+                std.optional.Present { value: provider } => v2.std.diagnostic.Rejected {
+                  diagnostics: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: provider)
+                }
+                std.optional.Absent => v2.std.diagnostic.Rejected {
+                  diagnostics: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+                }
+              }
+            } else {
+              v2.std.diagnostic.Rejected {
+                diagnostics: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+              }
+            }
+        }
+      }
+  }
+}
+
+fn resolve_construct_tag_dotted_miss(
+  ctx: v2.compiler.resolve.ResolveContext,
+  reference: v2.std.node.Node,
+  path: v2.std.qualified_name.QualifiedName,
+  pending: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  match v2.std.symbol_index.symbol_index_absolute_candidates(index: ctx.namespace.symbol_index, qualified_path: path) {
+    std.algebra.Empty => v2.compiler.resolve.resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
+    std.algebra.Cons { head: candidate, tail: rest } =>
+      if std.algebra.is_empty(xs: rest) {
+        v2.compiler.resolve.resolve_construct_tag_written_declaring_answer(
+          ctx: ctx,
+          reference: reference,
+          path: path,
+          declaring: v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: candidate.path),
+          pending: pending
+        )
+      } else {
+        v2.compiler.resolve.resolve_construct_tag_written_declaring_answer(
+          ctx: ctx,
+          reference: reference,
+          path: path,
+          declaring: std.optional.optional_absent(),
+          pending: pending
+        )
+      }
+  }
+}
+
+fn resolve_construct_tag_append_declaring_cause(
+  reference: v2.std.node.Node,
+  chain: v2.std.diagnostic.NonEmptyDiagnostics,
+  provider: v2.compiler.resolve.ClosureProviderRefusal
+) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.non_empty_diagnostics_append(
+    a: chain,
+    b: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: provider)
+  )
+}
+
+fn resolve_construct_tag_written_declaring_answer(
+  ctx: v2.compiler.resolve.ResolveContext,
+  reference: v2.std.node.Node,
+  path: v2.std.qualified_name.QualifiedName,
+  declaring: std.optional.Optional<v2.compiler.resolve.ClosureProviderRefusal>,
+  pending: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: path) {
+    std.optional.Present { value: written } =>
+      match declaring {
+        std.optional.Present { value: declarer } =>
+          if written.module == declarer.module {
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
+                pending: pending,
+                rejected: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: declarer)
+              )
+            }
+          } else {
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
+                pending: pending,
+                rejected: v2.compiler.resolve.resolve_construct_tag_append_declaring_cause(
+                  reference: reference,
+                  chain: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: written),
+                  provider: declarer
+                )
+              )
+            }
+          }
+        std.optional.Absent => v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.rejected_with_pending(
+            pending: pending,
+            rejected: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: written)
+          )
+        }
+      }
+    std.optional.Absent =>
+      match declaring {
+        std.optional.Present { value: declarer } => v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.rejected_with_pending(
+            pending: pending,
+            rejected: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: declarer)
+          )
+        }
+        std.optional.Absent => v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.rejected_with_pending(
+            pending: pending,
+            rejected: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+          )
+        }
+      }
   }
 }
 

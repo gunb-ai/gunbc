@@ -2429,44 +2429,12 @@ fn roster_id_byte_range(id: std.occurrence_identity.OccurrenceId, spans: v2.std.
   }
 }
 
-fn roster_import_sweep_occ_controls_exit() -> std.process.ProcessExit {
-  let report = match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      let sides = roster_control_sides_read(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
-      std.algebra.fold_list(xs: roster_occ_controls(sides: sides, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()), empty: "", cons: fn(acc, v) { acc + v.fail })
-  }
-  if (report == "") { std.process.ExitSuccess } else { std.process.exit_failure(reason: report) }
-}
-
-fn roster_import_sweep_controls_exit() -> std.process.ProcessExit {
-  let report = roster_controls_report()
-  if (report == "") { std.process.ExitSuccess } else { std.process.exit_failure(reason: report) }
-}
-
 fn roster_import_sweep_controls_wire() -> gunbc.cli_wire.CliWireResponse {
   let report = roster_controls_report()
   if (report == "") {
     gunbc.cli_wire.CliWirePrintable { bytes: "roster-import-sweep controls held\n", exit: std.process.ExitSuccess }
   } else {
     gunbc.cli_wire.CliWirePrintable { bytes: report, exit: std.process.exit_failure(reason: report) }
-  }
-}
-
-fn roster_qualify_controls_wire() -> gunbc.cli_wire.CliWireResponse {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } =>
-      gunbc.cli_wire.CliWirePrintable { bytes: "CONTROL-FAIL grammar-unprepared\n", exit: std.process.exit_failure(reason: "grammar-unprepared") }
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      let sides = roster_control_sides_read(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
-      let verdicts = roster_qualify_control_verdicts(sides: sides, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
-      let fails = roster_control_fails(verdicts: verdicts) + roster_qualify_control_count_check(verdicts: verdicts)
-      let listing = std.integer.int_to_decimal_string(value: std.algebra.length(xs: verdicts)) + " qualify controls ran: " + roster_join(xs: std.algebra.list_map(xs: verdicts, f: fn(v) { v.name }), sep: ", ") + "\n"
-      if (fails == "") {
-        gunbc.cli_wire.CliWirePrintable { bytes: listing + "roster-import-sweep qualify controls held\n", exit: std.process.ExitSuccess }
-      } else {
-        gunbc.cli_wire.CliWirePrintable { bytes: listing + fails, exit: std.process.exit_failure(reason: fails) }
-      }
   }
 }
 
@@ -4964,12 +4932,6 @@ fn roster_one_companion(c: RosterCompanion, parse_root: v2.std.node.Node, spans:
   }
 }
 
-
-fn roster_rename_controls_ran(verdicts: std.types.List<RosterControlVerdict>) -> String {
-  std.integer.int_to_decimal_string(value: std.algebra.length(xs: verdicts)) + " controls ran: " + roster_join(xs: std.algebra.list_map(xs: verdicts, f: fn(v) { v.name }), sep: ", ") + "\n"
-    + roster_control_fails(verdicts: verdicts) + roster_rename_control_count_check(verdicts: verdicts)
-}
-
 fn roster_discriminant_head_row() -> RosterHeadRow {
   RosterHeadRow {
     call: "discriminant",
@@ -5429,29 +5391,6 @@ fn roster_qualify_control_count_check(verdicts: std.types.List<RosterControlVerd
 fn roster_qualify_controls_counted(sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
   let verdicts = roster_qualify_control_verdicts(sides: sides, prepared: prepared, lex: lex)
   roster_control_fails(verdicts: verdicts) + roster_qualify_control_count_check(verdicts: verdicts)
-}
-
-fn roster_qualify_controls_ran(verdicts: std.types.List<RosterControlVerdict>) -> String {
-  std.integer.int_to_decimal_string(value: std.algebra.length(xs: verdicts)) + " qualify controls ran: " + roster_join(xs: std.algebra.list_map(xs: verdicts, f: fn(v) { v.name }), sep: ", ") + "\n"
-    + roster_control_fails(verdicts: verdicts) + roster_qualify_control_count_check(verdicts: verdicts)
-}
-
-fn roster_qualify_controls_report() -> String {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      let sides = roster_control_sides_read(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
-      roster_qualify_controls_ran(verdicts: roster_qualify_control_verdicts(sides: sides, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()))
-  }
-}
-
-fn roster_rename_controls_report() -> String {
-  match v2.compiler.program_assembly.dag_prepared_grammar() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
-    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      let sides = roster_control_sides_read(prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
-      roster_rename_controls_ran(verdicts: roster_rename_controls_verdicts_all(sides: sides, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()))
-  }
 }
 
 data roster_red_only_entries_consumption_frontier: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
