@@ -10955,7 +10955,7 @@ fn emit_typed_iter_owned_receiver(receiver: v1.std.core.Node, downstream: List<v
 fn rust_sequence_result(demand: extdeps.languages.rust.emit.RustSequenceUse, raw: String) -> String {
   match extdeps.languages.rust.emit.rust_sequence_storage(demand: demand) {
     extdeps.languages.rust.emit.RustTargetVector => rust_shared_wrap_ctor(inner_expr: raw)
-    extdeps.languages.rust.emit.RustOwnedBuffer => raw
+    extdeps.languages.rust.emit.RustOwnedBuffer => concat(raw, ".into_iter()")
   }
 }
 
@@ -10987,20 +10987,59 @@ fn rust_list_producer(receiver: v1.std.core.Node, scope: v1.compiler.infer_queri
   }
 }
 
-fn emit_rust_iteration(borrow: Bool, receiver: v1.std.core.Node, downstream: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  if !borrow {
+fn rust_callback_read(expr: v1.std.core.Node, param: String, env: v1.compiler.infer_env.TypeEnv) -> extdeps.languages.rust.emit.RustCallbackRead {
+  match expr.expr_data {
+    v1.std.core.ExprVar { binding_kind: binding } =>
+      match binding {
+        Present { value: v1.std.core.LocalValueBinding } =>
+          if v1.std.core.expr_var_name_at(texpr: expr, source_indices: env.source_indices) == param {
+            extdeps.languages.rust.emit.RustItemRead
+          } else { extdeps.languages.rust.emit.RustOrderedCallback }
+        _ => extdeps.languages.rust.emit.RustOrderedCallback
+      }
+    v1.std.core.ExprFieldAccess { summary: info } =>
+      match info {
+        Present { value: field } =>
+          let base = v1.std.core.field_access_base(texpr: expr)
+          let direct = field.access_style == v1.std.core.StoredField || field.access_style == v1.std.core.TupleFirst || field.access_style == v1.std.core.TupleSecond
+          if direct && !is_optional_typed_expr(e: base) && rust_callback_read(expr: base, param: param, env: env) != extdeps.languages.rust.emit.RustOrderedCallback {
+            extdeps.languages.rust.emit.RustFieldRead
+          } else { extdeps.languages.rust.emit.RustOrderedCallback }
+        Absent => extdeps.languages.rust.emit.RustOrderedCallback
+      }
+    v1.std.core.ExprLiteral { value: literal } =>
+      match literal {
+        std.syntax.LitInt { value: _ } => extdeps.languages.rust.emit.RustItemRead
+        std.syntax.LitBool { value: _ } => extdeps.languages.rust.emit.RustItemRead
+        _ => extdeps.languages.rust.emit.RustOrderedCallback
+      }
+    v1.std.core.ExprBinOp { op, algebra_field: algebra, operand: _ } =>
+      let comparison = is_equality_comparison(op: op) || op == std.syntax.Lt || op == std.syntax.Le || op == std.syntax.Gt || op == std.syntax.Ge
+      let left = v1.std.core.binop_left(texpr: expr)
+      let right = v1.std.core.binop_right(texpr: expr)
+      if comparison && algebra == none
+        && expr_realizes_as_refusing_int(e: left, env: env) && expr_realizes_as_refusing_int(e: right, env: env)
+        && rust_callback_read(expr: left, param: param, env: env) != extdeps.languages.rust.emit.RustOrderedCallback
+        && rust_callback_read(expr: right, param: param, env: env) != extdeps.languages.rust.emit.RustOrderedCallback {
+        extdeps.languages.rust.emit.RustItemRead
+      } else { extdeps.languages.rust.emit.RustOrderedCallback }
+    _ => extdeps.languages.rust.emit.RustOrderedCallback
+  }
+}
+
+fn emit_rust_iteration(need: extdeps.languages.rust.emit.RustElementDemand, receiver: v1.std.core.Node, downstream: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+  if need != extdeps.languages.rust.emit.RustNeedsReference {
     match rust_list_producer(receiver: receiver, scope: scope) {
       Present { value: name } =>
         let input = v1.std.core.method_receiver(texpr: receiver)
         let args = v1.std.core.method_arg_nodes(texpr: receiver)
         if name == "enumerate" {
-          let iter = emit_rust_iteration(borrow: false, receiver: input, downstream: downstream, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+          let iter = emit_rust_iteration(need: extdeps.languages.rust.emit.RustNeedsValue, receiver: input, downstream: downstream, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           return extdeps.languages.rust.emit.rust_indexed_iteration(iter: iter)
         }
         match extdeps.languages.rust.emit.rust_sequence_transform(method: name, retention: extdeps.languages.rust.emit.RustKeepSequence) {
           Present { value: spec } =>
-            let buffer = emit_rust_higher_order_method(demand: extdeps.languages.rust.emit.RustImmediateTraversal, ho_spec: spec, receiver: input, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-            return concat(buffer, ".into_iter()")
+            return emit_rust_higher_order_method(downstream: downstream, demand: extdeps.languages.rust.emit.RustImmediateTraversal, ho_spec: spec, receiver: input, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           Absent => {}
         }
       Absent => {}
@@ -11008,7 +11047,7 @@ fn emit_rust_iteration(borrow: Bool, receiver: v1.std.core.Node, downstream: Lis
   }
   let value = emit_typed_iter_owned_receiver(receiver: receiver, downstream: downstream, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let sharing = v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).sharing
-  let template = if borrow { replace(sharing.iter_owned, ".cloned()", "") } else { sharing.iter_owned }
+  let template = if need != extdeps.languages.rust.emit.RustNeedsValue { replace(sharing.iter_owned, ".cloned()", "") } else { sharing.iter_owned }
   v1.compiler.emit_core_support.apply_type_template1(template: template, arg0: value)
 }
 
@@ -11019,7 +11058,7 @@ fn emit_typed_for_each(variable: String, collection: v1.std.core.Node, body: v1.
   let ind1 = v1.compiler.emit_core_support.make_indent(level: depth + 1)
   let ind2 = v1.compiler.emit_core_support.make_indent(level: depth + 2)
   let ind0 = v1.compiler.emit_core_support.make_indent(level: depth)
-  let iter_str = emit_rust_iteration(borrow: false, receiver: collection, downstream: [body], registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let iter_str = emit_rust_iteration(need: extdeps.languages.rust.emit.RustNeedsValue, receiver: collection, downstream: [body], registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   concat("{\n",
     ind1, "let mut __collect = Vec::new();\n",
     ind1, "for ", v1.compiler.emit_core_support.emit_ident(name: variable, target: v1.compiler.artifact.Rust), " in ", iter_str, " {\n",
@@ -11275,7 +11314,7 @@ fn emit_rust_fold_method_call(method_call_node: v1.std.core.Node, fold_accumulat
     Present { value: a } => fold_lambda_element_unused(lambda_expr: v1.std.core.arg_value(n: a), source_indices: scope.type_env.source_indices)
     Absent => false
   }
-  let iter_str = emit_rust_iteration(borrow: elem_unused, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let iter_str = emit_rust_iteration(need: if elem_unused { extdeps.languages.rust.emit.RustNeedsReference } else { extdeps.languages.rust.emit.RustNeedsValue }, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let step_awaits = match args |> skip(1) |> first {
     Present { value: a } => rust_expr_reaches_awaited_call(n: v1.std.core.arg_value(n: a), registry: registry, source_indices: scope.type_env.source_indices)
     Absent => false
@@ -11379,7 +11418,7 @@ fn emit_rust_sort_by_method_call(receiver: v1.std.core.Node, args: List<v1.std.c
   }
 
   let sharing = v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).sharing
-  let iter_str = emit_rust_iteration(borrow: false, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let iter_str = emit_rust_iteration(need: extdeps.languages.rust.emit.RustNeedsValue, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let e_clone = v1.compiler.emit_core_support.apply_type_template1(template: sharing.clone_value, arg0: "__e")
   let decorate_param = if elem_type_str == "_" {
     "|__e|"
@@ -11409,11 +11448,9 @@ fn emit_rust_optional_map(receiver: v1.std.core.Node, args: List<v1.std.core.Nod
   }
 }
 
-fn emit_rust_higher_order_method(demand: extdeps.languages.rust.emit.RustSequenceUse, ho_spec: extdeps.languages.rust.emit.HigherOrderMethodSpec, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, demand: extdeps.languages.rust.emit.RustSequenceUse, ho_spec: extdeps.languages.rust.emit.HigherOrderMethodSpec, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let sharing = v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).sharing
   let buffer = extdeps.languages.rust.emit.rust_sequence_buffer(demand: demand)
-  let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-  let iter_str = emit_rust_iteration(borrow: false, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   match args |> first {
     Present { value: a } =>
       match v1.std.core.arg_value(n: a).expr_data {
@@ -11424,20 +11461,30 @@ fn emit_rust_higher_order_method(demand: extdeps.languages.rust.emit.RustSequenc
           let p = v1.compiler.emit_core_support.emit_ident(name: dag_name, target: v1.compiler.artifact.Rust)
           let lambda_scope = lambda_scope_from_children(scope: scope, params: ps, param_nodes: v1.std.core.arg_value(n: a).children |> skip(1))
           let body_str = emit_typed_expr(texpr: bd, registry: registry, scope: lambda_scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+          let reads = if count(ps) == 1 && is_list_typed_expr(e: receiver, source_indices: scope.type_env.source_indices) && !set_contains(emit_info.owned_bindings, dag_name) && !cursor_name_in(names: emit_info.tco_cursor_params, name: dag_name) {
+            rust_callback_read(expr: bd, param: dag_name, env: scope.type_env)
+          } else { extdeps.languages.rust.emit.RustOrderedCallback }
+          let plan = extdeps.languages.rust.emit.rust_traversal_plan(spec: ho_spec, demand: demand, reads: reads)
+          let later_args = match plan.adapter { Present { value: _ } => concat(args, downstream) Absent => args }
+          let iter_str = emit_rust_iteration(need: plan.input, receiver: receiver, downstream: later_args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           let inner_iter = v1.compiler.emit_core_support.apply_type_template1(template: sharing.iter_owned, arg0: concat("(*", body_str, ")"))
           let bindings = v1.compiler.emit.seed_bindings(key: "param", value: p) |> map_insert("body", body_str) |> map_insert("iter", iter_str) |> map_insert("inner_iter", inner_iter)
+          match plan.adapter {
+            Present { value: template } => return v1.compiler.emit_core_support.apply_named_template(template: template, bindings: bindings)
+            Absent => {}
+          }
           let raw = v1.compiler.emit_core_support.apply_named_template(template: ho_spec.inline_template, bindings: bindings |> map_insert("buffer", buffer))
-          if ho_spec.wraps_in_sharing { rust_sequence_result(demand: demand, raw: raw) } else { raw }
-        _ =>
-          let bindings = v1.compiler.emit.seed_bindings(key: "iter", value: iter_str) |> map_insert("arg", first_arg_str)
-          let raw = v1.compiler.emit_core_support.apply_named_template(template: ho_spec.fn_ref_template, bindings: bindings |> map_insert("buffer", buffer))
-          if ho_spec.wraps_in_sharing { rust_sequence_result(demand: demand, raw: raw) } else { raw }
+          if ho_spec.wraps_in_sharing { return rust_sequence_result(demand: demand, raw: raw) }
+          return raw
+        _ => {}
       }
-    Absent =>
-      let bindings = v1.compiler.emit.seed_bindings(key: "iter", value: iter_str) |> map_insert("arg", first_arg_str)
-      let raw = v1.compiler.emit_core_support.apply_named_template(template: ho_spec.fn_ref_template, bindings: bindings |> map_insert("buffer", buffer))
-      if ho_spec.wraps_in_sharing { rust_sequence_result(demand: demand, raw: raw) } else { raw }
+    Absent => {}
   }
+  let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let iter_str = emit_rust_iteration(need: extdeps.languages.rust.emit.RustNeedsValue, receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let bindings = v1.compiler.emit.seed_bindings(key: "iter", value: iter_str) |> map_insert("arg", first_arg_str)
+  let raw = v1.compiler.emit_core_support.apply_named_template(template: ho_spec.fn_ref_template, bindings: bindings |> map_insert("buffer", buffer))
+  if ho_spec.wraps_in_sharing { rust_sequence_result(demand: demand, raw: raw) } else { raw }
 }
 
 fn emit_rust_get_method_call(receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
@@ -11590,7 +11637,7 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
             Present { value: producer } =>
               match extdeps.languages.rust.emit.rust_sequence_transform(method: producer, retention: retention) {
                 Present { value: spec } =>
-                  return emit_rust_higher_order_method(demand: extdeps.languages.rust.emit.RustImmediateTraversal, ho_spec: spec, receiver: v1.std.core.method_receiver(texpr: receiver), args: v1.std.core.method_arg_nodes(texpr: receiver), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+                  return emit_rust_higher_order_method(downstream: [], demand: extdeps.languages.rust.emit.RustImmediateTraversal, ho_spec: spec, receiver: v1.std.core.method_receiver(texpr: receiver), args: v1.std.core.method_arg_nodes(texpr: receiver), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
                 Absent => {}
               }
             Absent => {}
@@ -11606,7 +11653,7 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
       } else {
         match extdeps.languages.rust.emit.rust_higher_order_method(method: method_name) {
           Present { value: ho_spec } =>
-            emit_rust_higher_order_method(demand: extdeps.languages.rust.emit.RustSequenceValue, ho_spec: ho_spec, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+            emit_rust_higher_order_method(downstream: [], demand: extdeps.languages.rust.emit.RustSequenceValue, ho_spec: ho_spec, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           Absent =>
       if method_name == "get" {
         emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)

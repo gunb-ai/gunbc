@@ -24,9 +24,9 @@ test fn srv1_candidates_are_the_three_shapes_it_could_run() -> Bool {
 
 test fn deployed_candidates_reuse_the_roster_and_never_run_ones_say_so() -> Bool {
   gunbc.serving.serving_replica_configuration.srv1_pair_l1_l2_configuration.replicas.length() == 2
-    && gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.replicas.length() == 2
-    && gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.replica_count == 2
-    && gunbc.serving.serving_replica_configuration.srv4_per_card_configuration.replicas.length() == 2
+    && test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3).replicas.length() == 2
+    && test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3).replica_count == 2
+    && test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv4).replicas.length() == 2
     && gunbc.serving.serving_replica_configuration.h11_four_engines_configuration.replicas.length() == 4
     && gunbc.serving.serving_replica_configuration.srv1_tp2_l1_l2_configuration.replicas.length() == 0
     && gunbc.serving.serving_replica_configuration.h11_two_engines_configuration.replicas.length() == 2
@@ -45,10 +45,10 @@ test fn the_ram_only_variant_is_the_pair_without_its_disk_tier() -> Bool {
 }
 
 test fn per_card_configurations_hold_no_host_tier() -> Bool {
-  gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.warm_ladder.length() == 0
-    && gunbc.serving.serving_replica_configuration.srv4_per_card_configuration.warm_ladder.length() == 0
-    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration).length() == 0
-    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: gunbc.serving.serving_replica_configuration.srv4_per_card_configuration).length() == 0
+  test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3).warm_ladder.length() == 0
+    && test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv4).warm_ladder.length() == 0
+    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3)).length() == 0
+    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv4)).length() == 0
 }
 
 test fn h11_candidates_refuse_to_charge_ram_they_have_not_read() -> Bool {
@@ -62,7 +62,7 @@ test fn h11_candidates_refuse_to_charge_ram_they_have_not_read() -> Bool {
 }
 
 test fn unmeasured_candidates_name_the_reading_they_need() -> Bool {
-  let unmeasured = gunbc.serving.serving_replica_configuration.per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "fixture-unmeasured", figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: read one turn at 229376 tokens on this card" as std.types.NonEmptyStr })
+  let unmeasured = gunbc.serving.serving_replica_configuration.per_card_configuration(plan: test.claim.serving.card_fixtures.srv4, figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: read one turn at 229376 tokens on this card" as std.types.NonEmptyStr })
   (match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: unmeasured) {
     std.optional.Absent => match gunbc.serving.serving_replica_configuration.configuration_figures_refusal(c: unmeasured) {
       std.optional.Present { value: reason } => std.algebra.string_contains(s: reason as String, pattern: "229376" as String)
@@ -70,7 +70,7 @@ test fn unmeasured_candidates_name_the_reading_they_need() -> Bool {
     }
     std.optional.Present { value: _ } => false
   })
-    && match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration) {
+    && match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3)) {
       std.optional.Present { value: f } => std.measure.token_count_value(t: f.context) == 100400
       std.optional.Absent => false
     }
@@ -151,11 +151,11 @@ test fn the_field_joins_where_it_can_and_refuses_where_it_cannot() -> Bool {
         }
     _ => false
   }
-    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration) {
+    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3)) {
       gunbc.serving.serving_replica_configuration.CapacityUndetermined { obligations: obligations } => obligations.length() > 0
       _ => false
     }
-    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: gunbc.serving.serving_replica_configuration.srv4_per_card_configuration) {
+    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv4)) {
       gunbc.serving.serving_replica_configuration.CapacityUndetermined { obligations: obligations } => obligations.length() > 0
       _ => false
     }
@@ -210,7 +210,7 @@ test fn the_pass_ratio_is_carried_or_refused_never_absent_as_fine() -> Bool {
       std.optional.Present { value: permille_value } => std.measure.permille_count(p: permille_value) == 56
       std.optional.Absent => false
     }
-    && match gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.prefix_cache_ratio {
+    && match test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3).prefix_cache_ratio {
       gunbc.serving.serving_replica_configuration.RatioUnread { obligation: obligation } => std.algebra.string_contains(s: obligation as String, pattern: "hit" as String)
       gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
       gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
@@ -233,11 +233,11 @@ test fn the_pass_ratio_is_carried_or_refused_never_absent_as_fine() -> Bool {
 }
 
 test fn per_card_hosts_state_no_host_warm_session_capacity() -> Bool {
-  match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration) {
+  match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3)) {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
-    && match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.srv4_per_card_configuration) {
+    && match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv4)) {
       std.optional.Absent => true
       std.optional.Present { value: _ } => false
     }
@@ -267,7 +267,7 @@ test fn an_empty_pass_column_is_not_the_same_verdict_as_no_producer() -> Bool {
       gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
       gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
     }
-    && match gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.concurrent_agents {
+    && match test.claim.serving.card_fixtures.configuration(p: test.claim.serving.card_fixtures.srv3).concurrent_agents {
       gunbc.serving.serving_replica_configuration.PopulationUnread { obligation: obligation } => std.algebra.string_contains(s: obligation as String, pattern: "fleet_host_truth_read" as String)
       gunbc.serving.serving_replica_configuration.PopulationObserved { admitted_sessions: _, standing: _ } => false
     }

@@ -1,0 +1,94 @@
+module gunbc.serving.decode_policy
+
+
+type DecodePolicy {
+  improvement: std.measure.Permille
+  reply: gunbc.serving.reply_limit.ReplyLimit
+}
+
+data fleet_policy: DecodePolicy = DecodePolicy {
+  improvement: std.measure.permille(count: 100),
+  reply: gunbc.serving.reply_limit.fleet_reply_limit,
+}
+
+type OperatingPoint {
+  setup: std.types.NonEmptyStr
+  requests: std.nat.Nat
+  together: std.measure.MilliTokensPerSecond
+  slowest: std.measure.MilliTokensPerSecond
+  reading: std.measure.Microsecond
+  turns_per_hour: std.nat.Nat
+  watts: std.nat.Nat?
+  tested: Bool
+}
+
+fn rate(r: std.measure.MilliTokensPerSecond) -> std.nat.Nat { std.measure.milli_tokens_per_second_count(r: r) }
+
+fn each(p: OperatingPoint) -> std.measure.MilliTokensPerSecond { std.measure.milli_tokens_per_second(count: rate(r: p.together) / (std.nat.nat_saturating_sub(a: p.requests, b: 1) + 1)) }
+
+fn sum(ps: std.types.List<std.measure.Permille>) -> std.nat.Nat { fold(ps, init: 0, f: (acc, p) => acc + std.measure.permille_count(p: p)) }
+
+fn step_rate(requests: std.nat.Nat, accepted: std.types.List<std.measure.Permille>, step: std.measure.Microsecond) -> std.measure.MilliTokensPerSecond {
+  let time = std.nat.nat_max(a: std.measure.microsecond_count(m: step), b: 1)
+  std.measure.milli_tokens_per_second(count: requests * (1000 + sum(ps: accepted)) * 1000000 / time)
+}
+
+fn added_by_last_guess(accepted: std.types.List<std.measure.Permille>) -> std.measure.Permille {
+  let before = accepted.take(n: std.nat.nat_saturating_sub(a: count(accepted), b: 1))
+  std.measure.permille(count: std.nat.nat_saturating_sub(a: sum(ps: accepted), b: sum(ps: before)) * 1000 / (1000 + sum(ps: before)))
+}
+
+fn beats(a: std.nat.Nat, b: std.nat.Nat, policy: DecodePolicy) -> Bool { a * 1000 > b * (1000 + std.measure.permille_count(p: policy.improvement)) }
+
+fn near_most(points: std.types.List<OperatingPoint>, policy: DecodePolicy, of: fn(OperatingPoint) -> std.nat.Nat) -> std.types.List<OperatingPoint> {
+  let most = fold(points, init: 0, f: (acc, p) => std.nat.nat_max(a: acc, b: of(p)))
+  filter(points, p => !beats(a: most, b: of(p), policy: policy))
+}
+
+fn tokens_per_kilojoule(p: OperatingPoint) -> std.nat.Nat {
+  match p.watts { std.optional.Present { value: w } => rate(r: p.together) / std.nat.nat_max(a: w, b: 1), std.optional.Absent => 0 }
+}
+
+fn in_time(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> std.types.List<OperatingPoint> {
+  filter(points, p => gunbc.serving.reply_limit.finishes(requests: p.requests, reading: p.reading, slowest: p.slowest, limit: policy.reply))
+}
+
+fn most_written(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? {
+  let quickest = near_most(points: near_most(points: points, policy: policy, of: p => rate(r: p.together)), policy: policy, of: p => p.turns_per_hour)
+  let leanest = if any(quickest, p => p.watts == std.optional.Absent) { quickest } else { near_most(points: quickest, policy: policy, of: p => tokens_per_kilojoule(p: p)) }
+  first(sort_by(leanest, p => p.requests))
+}
+
+fn chosen(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? { most_written(points: in_time(points: points, policy: policy), policy: policy) }
+
+fn confirmed(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? { chosen(points: filter(points, p => p.tested), policy: policy) }
+
+fn deployed_or_better(deployed: OperatingPoint?, other: OperatingPoint?, policy: DecodePolicy) -> OperatingPoint? {
+  match deployed {
+    std.optional.Absent => other
+    std.optional.Present { value: now } => match other {
+      std.optional.Absent => deployed
+      std.optional.Present { value: o } => if beats(a: rate(r: o.together), b: rate(r: now.together), policy: policy) { other } else { deployed }
+    }
+  }
+}
+
+fn worth_testing(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? {
+  match chosen(points: points, policy: policy) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: best } => if best.tested { std.optional.Absent } else {
+      match confirmed(points: points, policy: policy) {
+        std.optional.Absent => std.optional.Present { value: best }
+        std.optional.Present { value: known } => if beats(a: rate(r: best.together), b: rate(r: known.together), policy: policy) { std.optional.Present { value: best } } else { std.optional.Absent }
+      }
+    }
+  }
+}
+
+fn held_back(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? {
+  let tested = filter(points, p => p.tested)
+  match most_written(points: tested, policy: policy) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: free } => if any(in_time(points: tested, policy: policy), p => p == free) { std.optional.Absent } else { std.optional.Present { value: free } }
+  }
+}

@@ -1,6 +1,7 @@
+use crate::helpers::{resolve_one, source_file};
 use std::rc::Rc;
 
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
+use v1_compiler::v1_compiler_compile::compile_to_resolved;
 use v1_compiler::v1_std_core::{
     diagnostic_disposition, diagnostic_to_message, diagnostic_to_span, source_text_at,
     CompilerDiagnostic, DiagnosticGateDisposition,
@@ -23,18 +24,6 @@ use v1_compiler::v1_std_core::{
 // declaration, at the literal's name span, BEFORE the field walk, and it is prepended into the
 // diagnostic concat rather than returned early (an early return absorbs the later TypeMismatch the
 // stop-observation witness claims --- the fail-open gunbc.design_argument::fail_closed refuses).
-
-/// The typecheck pass, which is the boundary this refusal belongs to: it resolves, reconciles and
-/// typechecks, and keeps the source indices so a diagnostic's span can be read back as text.
-fn compile(
-    path: &str,
-    content: &str,
-) -> Rc<v1_compiler::v1_compiler_compile::ResolvedPipelineResult> {
-    compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
-        path: path.to_string(),
-        content: content.to_string(),
-    })]))
-}
 
 /// What "accepted" means here: nothing gate-blocking. Advisory diagnostics are reported and do not
 /// refuse the program, so an acceptance control that demanded an empty list would test something
@@ -115,7 +104,7 @@ fn record_literal_naming_a_union_type_refuses_at_every_position() {
         ),
     ];
     for (label, path, body) in cases {
-        let r = compile(path, &format!("{UNION_DECL}{body}"));
+        let r = resolve_one(path, &format!("{UNION_DECL}{body}"));
         let got = refusals(&r, path);
         assert_eq!(
             got.len(),
@@ -156,7 +145,7 @@ fn refusal_does_not_depend_on_the_fields_written() {
     // show the refusal is about the NAME, so it fires when no variant could satisfy the shape
     // either. Before the fix both were accepted --- the field walk read the union of the variants'
     // fields and found nothing to object to.
-    let missing_field = compile(
+    let missing_field = resolve_one(
         "zz_union_missing.dag",
         &format!("{UNION_DECL}fn zz_ret() -> ZzU {{ ZzU {{ property: ZzA {{ x: 1 }} }} }}\n"),
     );
@@ -172,7 +161,7 @@ fn refusal_does_not_depend_on_the_fields_written() {
         "located at the name, not the missing field"
     );
 
-    let bogus_field = compile(
+    let bogus_field = resolve_one(
         "zz_union_bogus.dag",
         &format!("{UNION_DECL}fn zz_ret() -> ZzU {{ ZzU {{ not_a_field: 1 }} }}\n"),
     );
@@ -193,7 +182,7 @@ fn refusal_does_not_depend_on_the_fields_written() {
 fn a_name_declaring_nothing_keeps_its_own_refusal() {
     // The new refusal must not swallow the unresolved-name diagnostic: an unknown name is a
     // different fact (no declaration to consult at all), located by a different rule.
-    let unknown = compile(
+    let unknown = resolve_one(
         "zz_union_unknown.dag",
         &format!("{UNION_DECL}fn zz_ret() -> Int {{ ZzNowhere {{ anything: 1 }} }}\n"),
     );
@@ -218,7 +207,7 @@ fn variant_constructions_of_a_union_type_are_accepted() {
     // POSITIVE CONTROL: the two spellings an author of this union actually has. If the refusal
     // were keyed on the union name in general --- or on a field walk that misreads the arms ---
     // this case would refuse too.
-    let control = compile(
+    let control = resolve_one(
         "zz_union_ok.dag",
         &format!(
             "{UNION_DECL}fn zz_named() -> ZzU {{ ZzNamed {{ property: ZzA {{ x: 1 }}, value: 2 }} }}\nfn zz_empty() -> ZzU {{ ZzEmpty }}\n"
@@ -236,7 +225,7 @@ fn a_record_type_name_and_an_aliased_record_name_are_still_accepted() {
     // MORE POSITIVE CONTROL, for the two ways the refusal could be too wide: a plain record name
     // (the shape every existing literal in the corpus uses) and a name that ALIASES a record,
     // which resolves through the same lookup and must still be a constructor.
-    let ok = compile(
+    let ok = resolve_one(
         "zz_record_ok.dag",
         "module zz_record_ok\n\
          type ZzA { x: Int }\n\
@@ -256,7 +245,7 @@ fn an_aliased_union_name_refuses_and_names_its_variants() {
     // The specimen's own shape was reached through `type SystemdRunProperty` written directly, but
     // an author can name the union through an alias; the refusal reads the EXPANSION, so the
     // message lists the variants rather than the alias's opaque name.
-    let r = compile(
+    let r = resolve_one(
         "zz_union_alias.dag",
         "module zz_union_alias\n\
          type ZzA { x: Int }\n\
@@ -296,34 +285,31 @@ fn an_imported_variant_name_is_accepted_under_a_pool_collision() {
     // answers "is this name a union" from the bare global overlay turns every arm whose name
     // collides with an unrelated union elsewhere into a refusal.
     //
-    // Two SourceFiles, because the collision only exists ACROSS modules: one file declares the union
-    // whose arm is constructed, the other declares an unrelated union UNDER THE ARM'S NAME, and a
-    // third compiles the construction that imports the first by name but not the second.
+    // Only the first and third modules participate in the import. The
+    // unrelated declaration in the second must have no effect on that lookup.
     let files = im::vector![
-        Rc::new(SourceFile {
+        source_file(
             // The arm's owner. The arm's authored name is UnitPropertyRead. Mirrors the real site's
             // shape: the union has one arm carrying a NESTED record field, so the field walk -- the
             // very code the refusal sits in front of -- is exercised on a legal construction.
-            path: "zz_owner.dag".to_string(),
-            content: "module zz_owner\n\
+            "zz_owner.dag",
+            "module zz_owner\n\
                       type ZzTag { name: String }\n\
                       type UnitPropertyReading\n\
                       \x20 = UnitPropertyRead { value: String, tag: ZzTag }\n\
-                      \x20 | UnitPropertyUnread { property: String, detail: String }\n"
-                .to_string(),
-        }),
-        Rc::new(SourceFile {
+                      \x20 | UnitPropertyUnread { property: String, detail: String }\n",
+        ),
+        source_file(
             // The collision: a DIFFERENT union, authored under the arm's name, in a module the
             // consumer below never imports. Its variants are deliberately distinct so the refusal's
             // message would name THEM if the resolution ever reached this declaration.
-            path: "zz_collision.dag".to_string(),
-            content: "module zz_collision\n\
+            "zz_collision.dag",
+            "module zz_collision\n\
                       type UnitPropertyRead\n\
                       \x20 = UnitPropertyValue { value: String }\n\
-                      \x20 | UnitPropertyInvisible\n"
-                .to_string(),
-        }),
-        Rc::new(SourceFile {
+                      \x20 | UnitPropertyInvisible\n",
+        ),
+        source_file(
             // The arm, constructed in FIELD POSITION inside a record literal whose declared field type
             // is the union, and consumed by a match on that field -- the shape the real site uses
             // (SlotStartCompleted { exec_main_status: UnitPropertyRead { value: status }, .. } in
@@ -343,10 +329,9 @@ fn an_imported_variant_name_is_accepted_under_a_pool_collision() {
             // the whole-corpus census: pre-narrowing it produced the 2 false refusals at
             // test.claim.workspace_commissioning_apply_readback_witness (PR body, Run 1), and at this
             // head it produces 0 (Run 3/4) -- same loader, same tree, opposite counts.
-            path: "zz_consumer.dag".to_string(),
-            content: "module zz_consumer\nimport zz_owner { UnitPropertyReading, UnitPropertyRead, UnitPropertyUnread, ZzTag }\ntype ZzHolder { exec_main_status: UnitPropertyReading }\nfn read_exec(holder: ZzHolder) -> Bool {\n  match holder.exec_main_status {\n    UnitPropertyRead { value, tag } => value == \"running\"\n    UnitPropertyUnread { property, detail } => property == \"ExecMainStatus\"\n  }\n}\ndata zz_owner_status: Bool = read_exec(holder: ZzHolder { exec_main_status: UnitPropertyRead { value: \"running\", tag: ZzTag { name: \"s\" } } })\ndata zz_owner_unread: Bool = read_exec(holder: ZzHolder { exec_main_status: UnitPropertyUnread { property: \"ExecMainStatus\", detail: \"unreadable\" } })\n"
-                .to_string(),
-        }),
+            "zz_consumer.dag",
+            "module zz_consumer\nimport zz_owner { UnitPropertyReading, UnitPropertyRead, UnitPropertyUnread, ZzTag }\ntype ZzHolder { exec_main_status: UnitPropertyReading }\nfn read_exec(holder: ZzHolder) -> Bool {\n  match holder.exec_main_status {\n    UnitPropertyRead { value, tag } => value == \"running\"\n    UnitPropertyUnread { property, detail } => property == \"ExecMainStatus\"\n  }\n}\ndata zz_owner_status: Bool = read_exec(holder: ZzHolder { exec_main_status: UnitPropertyRead { value: \"running\", tag: ZzTag { name: \"s\" } } })\ndata zz_owner_unread: Bool = read_exec(holder: ZzHolder { exec_main_status: UnitPropertyUnread { property: \"ExecMainStatus\", detail: \"unreadable\" } })\n",
+        ),
     ];
     let r = compile_to_resolved(Rc::new(files));
     let messages: Vec<String> = r
@@ -383,7 +368,7 @@ fn the_refusal_message_says_what_it_says() {
     // The message is the repair instruction, so it is tested rather than eyeballed: it names the
     // type written, says the declaration carries no record constructor, and lists the variants
     // available. (A refusal that only said "type mismatch" sent the author to the EVAL error.)
-    let r = compile(
+    let r = resolve_one(
         "zz_union_msg.dag",
         &format!(
             "{UNION_DECL}fn zz_ret() -> ZzU {{ ZzU {{ property: ZzA {{ x: 1 }}, value: 2 }} }}\n"
