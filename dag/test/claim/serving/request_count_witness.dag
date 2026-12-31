@@ -68,9 +68,14 @@ test fn a_number_past_the_tested_ones_is_calculated_and_says_so() -> Bool {
     && answer(context: 150000, cells: [at(width: 1, together: 50)]) == "1"
 }
 
+fn kept(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.nat.Nat? {
+  gunbc.serving.request_count.settled(c: gunbc.serving.request_count.count_of(setup: setup(context: 900000), cells: gunbc.serving.request_count.measured_of(cells: cells)))
+}
+
 test fn only_a_tested_number_is_put_on_a_machine() -> Bool {
-  let c = gunbc.serving.request_count.count_of(setup: setup(context: 900000), cells: gunbc.serving.request_count.measured_of(cells: [at(width: 1, together: 50), at(width: 2, together: 80)]))
-  gunbc.serving.request_count.settled(c: c) == std.optional.Present { value: 2 }
+  kept(cells: [at(width: 1, together: 50), at(width: 2, together: 80)]) == std.optional.Present { value: 2 }
+    && kept(cells: [at(width: 1, together: 50)]) == std.optional.Present { value: 1 }
+    && kept(cells: []) == std.optional.Absent
 }
 
 test fn an_unmeasured_setup_names_the_one_test_it_needs() -> Bool {
