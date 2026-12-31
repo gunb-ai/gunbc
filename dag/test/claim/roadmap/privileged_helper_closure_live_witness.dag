@@ -20,7 +20,8 @@ test fn the_real_launch_helper_closure_excludes_the_dispatch_brain() -> Bool {
 }
 
 test fn each_forbidden_path_is_the_file_of_a_module_that_exists() -> Bool {
-  map(xs: [test.claim.roadmap.privileged_helper_closure_live_witness.dispatch_actuator_module, test.claim.roadmap.privileged_helper_closure_live_witness.belt_module, test.claim.roadmap.privileged_helper_closure_live_witness.belt_actuator_module, test.claim.roadmap.privileged_helper_closure_live_witness.harness_backend_module], f: module => test.claim.roadmap.privileged_helper_closure_live_witness.derived_module_file(module: module)) == gunbc.roadmap.privileged_helper_closure.privileged_helper_forbidden_paths
+  let reader = v2.test.claim.source_layout_lookup.header_reader()
+  map(xs: [test.claim.roadmap.privileged_helper_closure_live_witness.dispatch_actuator_module, test.claim.roadmap.privileged_helper_closure_live_witness.belt_module, test.claim.roadmap.privileged_helper_closure_live_witness.belt_actuator_module, test.claim.roadmap.privileged_helper_closure_live_witness.harness_backend_module], f: module => test.claim.roadmap.privileged_helper_closure_live_witness.derived_module_file(module: module, reader: reader)) == gunbc.roadmap.privileged_helper_closure.privileged_helper_forbidden_paths
 }
 
 fn launch_helper_holds(_: fn(String) -> std.process.ProcessExit) -> Bool {
@@ -32,9 +33,13 @@ fn closure_has(closure: std.algebra.FreeMonoid<String>, path: String) -> Bool {
   std.algebra.contains(xs: closure, item: path, eq: v2.std.text.string_eq)
 }
 
-fn derived_module_file(module: String) -> String {
+fn derived_module_file(module: String, reader: v2.compiler.module_header.ModuleHeaderReader) -> String {
   match v2.compiler.module_file_read.module_file_presence_acquired(module_name: module, acquisition: []) {
-    v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: _, imports: _ } => if test.claim.roadmap.privileged_helper_closure_live_witness.declares_module(text: test.claim.roadmap.privileged_helper_closure_live_witness.read_file(path: p), name: module) { p } else { "" }
+    v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: _, imports: _ } =>
+      match v2.compiler.module_header.module_header_admits_cited(read: v2.compiler.module_header.module_header_read(reader: reader, file: p, content: test.claim.roadmap.privileged_helper_closure_live_witness.read_file(path: p)), cited: module) {
+        v2.compiler.module_header.HeaderAdmitsCitedModule { declared: _ } => p
+        _ => ""
+      }
     _ => ""
   }
 }
@@ -45,9 +50,4 @@ fn read_file(path: String) -> String {
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => text
     extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => ""
   }
-}
-
-fn declares_module(text: String, name: String) -> Bool {
-  let declared = join(["module ", name, "\n"], "")
-  v2.std.text.string_eq(a: std.algebra.take_prefix(xs: text, n: std.algebra.length(xs: declared)), b: declared)
 }
