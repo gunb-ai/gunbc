@@ -13,7 +13,7 @@ type ModelPrecision {
   drafter: Precision
 }
 
-type DraftUse = DraftsOneRequestOnly | DraftsInBatches | DraftUseUnread
+type DraftUse = DraftsOneRequestOnly | DraftsInBatches | NeverDrafts | DraftUseUnread
 
 type CardReadings {
   cold_watts: std.nat.Nat?
@@ -63,6 +63,7 @@ type ExcludedRun {
 }
 
 type SpeedRun {
+  drafts: gunbc.serving.compute_benchmark.DraftReading
   setup: std.types.NonEmptyStr
   card: CardReadings?
   after_another: Bool
@@ -190,10 +191,6 @@ data srv1_blackwell: ServingSetup = ServingSetup {
 }
 
 data ken_three_t10: ServingSetup = flash_next_iq3_s_setup(name: "ken 3x T10", version: "0.1.49.1", seats: 4, power_limits: [100, 100, 100])
-data ken_batch_drafts: ServingSetup = ServingSetup {
-  name: "ken 3x T10 drafting in batches" as std.types.NonEmptyStr, model: ken_three_t10.model, precision: ken_three_t10.precision, drafting: DraftsInBatches, engine: ken_three_t10.engine,
-  configuration: strata_configuration(version: "0.1.49.1", seats: 2), power_limits: ken_three_t10.power_limits, memory: memory_unread(name: "ken 3x T10 drafting in batches"), access: AccessGranted,
-}
 data dan_r9700: ServingSetup = flash_next_iq3_s_setup(name: "dan R9700", version: "0.1.38", seats: 1, power_limits: [210])
 data srv3_ada: ServingSetup = qwen4_setup(name: "srv3 RTX 2000 Ada", memory: memory_unread(name: "srv3 RTX 2000 Ada"), seats: 2, power_limit: 40, access: AccessGranted)
 data srv4_ada: ServingSetup = qwen4_setup(name: "srv4 RTX 2000 Ada", memory: memory_unread(name: "srv4 RTX 2000 Ada"), seats: 2, power_limit: 30, access: AccessGranted)
@@ -201,8 +198,28 @@ data srv4_ada: ServingSetup = qwen4_setup(name: "srv4 RTX 2000 Ada", memory: mem
 data dan_t10: ServingSetup = qwen4_setup(name: "dan T10", memory: memory_unread(name: "dan T10"), seats: 2, power_limit: 100, access: AccessGranted)
 data lionel_t10: ServingSetup = qwen4_setup(name: "lionel T10", memory: memory_unread(name: "lionel T10"), seats: 2, power_limit: 100, access: AccessGranted)
 
+fn ken_trial(name: String, drafting: DraftUse, seats: std.nat.Nat) -> ServingSetup {
+  ServingSetup {
+    name: name as std.types.NonEmptyStr, model: ken_three_t10.model, precision: ken_three_t10.precision, drafting: drafting, engine: ken_three_t10.engine,
+    configuration: strata_configuration(version: "0.1.49.1", seats: seats), power_limits: ken_three_t10.power_limits, memory: memory_unread(name: name), access: AccessGranted,
+  }
+}
+
+data ken_batch_drafts: ServingSetup = ken_trial(name: "ken 3x T10 drafting in batches", drafting: DraftsInBatches, seats: 2)
+
+data ken_no_drafts: ServingSetup = ken_trial(name: "ken 3x T10 without drafting", drafting: NeverDrafts, seats: 1)
+
+type Trials {
+  deployed: ServingSetup
+  tried: std.types.List<ServingSetup>
+}
+
+data engine_trials: std.types.List<Trials> = [Trials { deployed: ken_three_t10, tried: [ken_batch_drafts, ken_no_drafts] }]
+
+fn ways_to_run(setup: ServingSetup) -> std.types.List<ServingSetup> { concat([setup], flat_map(filter(engine_trials, t => t.deployed.name == setup.name), t => t.tried)) }
+
 data fleet_setups: std.types.List<ServingSetup> = concat(john_setups, [
-  srv1_blackwell, dan_r9700, ken_three_t10, ken_batch_drafts,
+  srv1_blackwell, dan_r9700, ken_three_t10,
   dan_t10,
   srv3_ada, srv4_ada,
   lionel_t10,
@@ -250,7 +267,7 @@ fn cell_standing(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.L
               cold: gunbc.serving.compute_benchmark.cold_read_at(requests: phase_of(run: repeat, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), active: width),
               cached: gunbc.serving.compute_benchmark.resumed_read(requests: own(repeat)),
               resumed: gunbc.serving.compute_benchmark.resumed_read(requests: own(extended)),
-              decode: gunbc.serving.compute_benchmark.decode_figure(requests: own(repeat), floor: workload.together_floor),
+              decode: gunbc.serving.compute_benchmark.decode_figure(requests: own(repeat), floor: workload.together_floor, drafts: repeat.drafts),
               returned: match first(filter(runs, r => r.setup == setup.name && r.after_another && at_prompt(run: r, prompt: prompt, band: workload.prompt_band) && any(own(r), q => q.active == width))) {
                 std.optional.Absent => std.optional.Absent
                 std.optional.Present { value: back } => std.optional.Present { value: gunbc.serving.compute_benchmark.resumed_read(requests: own(back)) }
@@ -280,7 +297,9 @@ fn longest(setup: ServingSetup, workload: SpeedWorkload, width: std.nat.Nat) -> 
 fn first_points(setup: ServingSetup, workload: SpeedWorkload) -> std.types.List<PlanPoint> {
   let short = std.measure.token_count(count: gunbc.serving.compute_benchmark.at_percent(values: map(workload.prompts, p => tokens(t: p)), percent: 0))
   let most = widest(setup: setup, workload: workload)
-  [PlanPoint { prompt: short, width: 1 }, PlanPoint { prompt: longest(setup: setup, workload: workload, width: 1), width: 1 }, PlanPoint { prompt: short, width: most }, PlanPoint { prompt: longest(setup: setup, workload: workload, width: most), width: most }]
+  let long = longest(setup: setup, workload: workload, width: 1)
+  let shared = gunbc.serving.compute_benchmark.at_percent(values: filter(workload.widths, w => w <= most && context_needed(workload: workload, prompt: long, width: w) <= tokens(t: setup.configuration.context)), percent: 100)
+  [PlanPoint { prompt: short, width: 1 }, PlanPoint { prompt: long, width: 1 }, PlanPoint { prompt: long, width: shared }, PlanPoint { prompt: short, width: most }, PlanPoint { prompt: longest(setup: setup, workload: workload, width: most), width: most }]
 }
 
 fn cell_at(cells: std.types.List<CoverageCell>, point: PlanPoint) -> CoverageCell? {
@@ -398,7 +417,32 @@ fn draft_text(d: DraftUse, width: std.nat.Nat) -> String {
   match d {
     DraftsOneRequestOnly => if width == 1 { "on" } else { "off" }
     DraftsInBatches => "on"
+    NeverDrafts => "off"
     DraftUseUnread => "unknown"
+  }
+}
+
+fn hundredths(n: std.nat.Nat, of: std.nat.Nat) -> String {
+  let h = if of == 0 { 0 } else { (n * 100 + of / 2) / of }
+  join([to_string(h / 100), ".", if h % 100 < 10 { "0" } else { "" }, to_string(h % 100)], "")
+}
+
+fn drafted_text(d: gunbc.serving.compute_benchmark.DraftReading) -> String? {
+  match d {
+    gunbc.serving.compute_benchmark.DraftsNotCounted => std.optional.Absent
+    gunbc.serving.compute_benchmark.DraftsCounted { written: w, offered: o, accepted: a } => std.optional.Present { value: join([
+      hundredths(n: tokens(t: w), of: std.nat.nat_saturating_sub(a: tokens(t: w), b: tokens(t: a))), " tokens a pass, ", to_string(tokens(t: a)), " of ", to_string(tokens(t: o)), " guesses right"], "") }
+  }
+}
+
+fn drafting_text(c: CoverageCell) -> String {
+  let declared = draft_text(d: c.setup.drafting, width: c.width)
+  match c.standing {
+    CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: _ } => match drafted_text(d: d.drafts) {
+      std.optional.Present { value: t } => t
+      std.optional.Absent => concat(declared, ", not counted by the engine")
+    }
+    _ => declared
   }
 }
 
@@ -530,5 +574,5 @@ fn coverage_table(cells: std.types.List<CoverageCell>, workload: SpeedWorkload) 
     c.setup.name as String, c.setup.model as String, precision_text(p: c.setup.precision.weights), precision_text(p: c.setup.precision.kv_cache), precision_text(p: c.setup.precision.embeddings),
     precision_text(p: c.setup.precision.drafter), gunbc.serving.benchmark_engine.engine_label(kind: c.setup.engine), to_string(tokens(t: c.prompt)), to_string(c.width),
   ], concat(memory_columns(s: c.setup, held: std.measure.token_count(count: context_needed(workload: workload, prompt: c.prompt, width: c.width)), fit: c.memory),
-    concat(standing_columns(s: c.standing), concat([kept_text(cells: cells, c: c), draft_text(d: c.setup.drafting, width: c.width)], concat(card_columns(s: c.standing), [excluded_text(c: c), source_text(s: c.source)])))))))), "\n")
+    concat(standing_columns(s: c.standing), concat([kept_text(cells: cells, c: c), drafting_text(c: c)], concat(card_columns(s: c.standing), [excluded_text(c: c), source_text(s: c.source)])))))))), "\n")
 }

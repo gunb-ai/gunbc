@@ -69,7 +69,7 @@ fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup,
   }
 }
 
-data trial_start: String = "import json,os,subprocess as p,sys\nsource,launch,unit,parallel=sys.argv[1:5]; changes=sys.argv[5:]\nc=json.load(open(source)); a=c['args']\nfor change in changes:\n flag,_,value=change.partition('=')\n if flag in a:\n  i=a.index(flag); a[i:i+(2 if value else 1)]=[]\n a+=[flag]+([value] if value else [])\nc['parallel']=int(parallel); c['log']=launch+'.log'\nwith os.fdopen(os.open(launch,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w') as f: f.write(json.dumps(c,indent=1))\nsudo=['sudo','-n']\np.run(sudo+['systemctl','stop',unit],stderr=p.DEVNULL); p.run(sudo+['systemctl','reset-failed',unit],stderr=p.DEVNULL)\np.run(sudo+['systemd-run','--unit',unit,'--uid=ubuntu','--gid=ubuntu','-p','MemoryMax=56G','-p','MemorySwapMax=2G','--working-directory='+c['cwd'],'-E','PYTHONUNBUFFERED=1','/home/ubuntu/strata-test/strata/.venv/bin/python','serve/server.py','--engine','strata','--config',launch,'--host','127.0.0.1','--port',str(c['port'])],check=True)\n"
+data trial_start: String = "import json,os,subprocess as p,sys\nsource,launch,unit,parallel=sys.argv[1:5]; changes=sys.argv[5:]\nc=json.load(open(source)); a=c['args']\nfor change in changes:\n flag,_,value=change.partition('=')\n if flag in a:\n  i=a.index(flag); a[i:i+(1 if a[i+1:i+2]==[] or a[i+1].startswith('--') else 2)]=[]\n if value!='absent': a+=[flag]+([value] if value else [])\nc['parallel']=int(parallel); c['log']=launch+'.log'\nwith os.fdopen(os.open(launch,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w') as f: f.write(json.dumps(c,indent=1))\nsudo=['sudo','-n']\np.run(sudo+['systemctl','stop',unit],stderr=p.DEVNULL); p.run(sudo+['systemctl','reset-failed',unit],stderr=p.DEVNULL)\np.run(sudo+['systemd-run','--unit',unit,'--uid=ubuntu','--gid=ubuntu','-p','MemoryMax=56G','-p','MemorySwapMax=2G','--working-directory='+c['cwd'],'-E','PYTHONUNBUFFERED=1','/home/ubuntu/strata-test/strata/.venv/bin/python','serve/server.py','--engine','strata','--config',launch,'--host','127.0.0.1','--port',str(c['port'])],check=True)\n"
 
 fn ken_trial_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, changes: std.types.List<String>) -> Bench {
   let login = "ubuntu@ken.tailecbe08.ts.net"
@@ -140,6 +140,7 @@ data benches: std.types.List<Bench> = [
   strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, login: "ubuntu@john.tailecbe08.ts.net", row: "john-0", unit: "john-strata.service", launch: john_pool_launch),
   strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, login: "ubuntu@ken.tailecbe08.ts.net", row: "ken-0", unit: "ken-strata.service", launch: ken_launch),
   ken_trial_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_batch_drafts, changes: ["--batch-groups=1", "--batch-mtp"]),
+  ken_trial_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_no_drafts, changes: ["--mtp=absent", "--spec=absent", "--spec-min-p=absent", "--suffix-draft=0"]),
   dan_r9700_bench(row: "dan-0", bus: "83", port: 18082),
   ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, host: "srv3", card: 0),
   ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, host: "srv4", card: 0),
@@ -772,11 +773,13 @@ fn check_setup(setup: String) -> std.process.ProcessExit {
 
 fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: act => restore(act: act, b: b))) }
 
+fn measured_setups() -> std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> { flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.compute_benchmark_coverage.ways_to_run(setup: s)) }
+
 fn published_cells() -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
-  flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.compute_benchmark_results.covered(results: latest, setup: s, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: []))
+  flat_map(measured_setups(), s => gunbc.serving.compute_benchmark_results.covered(results: latest, setup: s, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: []))
 }
 
-fn working_cells() -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> { flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => cells_of(setup: s)) }
+fn working_cells() -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> { flat_map(measured_setups(), s => cells_of(setup: s)) }
 
 fn save_table(path: String, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.process.ProcessExit {
   exit_of(o: save(path: path, content: concat(gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1), gunbc.serving.compute_benchmark_coverage.archives_text(results: latest))))
@@ -787,7 +790,7 @@ fn table() -> std.process.ProcessExit { save_table(path: "target/compute-benchma
 fn working_table() -> std.process.ProcessExit { save_table(path: "target/compute-benchmark-working.md", cells: working_cells()) }
 
 fn publish_results(date: String, raw_runs: String, sha256: String) -> std.process.ProcessExit {
-  match gunbc.serving.compute_benchmark_results.next_results(previous: latest, date: date, setups: gunbc.serving.compute_benchmark_coverage.fleet_setups, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, cells: working_cells(), added: gunbc.serving.compute_benchmark_coverage.RawArchive { name: raw_runs, sha256: sha256 }) {
+  match gunbc.serving.compute_benchmark_results.next_results(previous: latest, date: date, setups: measured_setups(), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, cells: working_cells(), added: gunbc.serving.compute_benchmark_coverage.RawArchive { name: raw_runs, sha256: sha256 }) {
     std.optional.Absent => std.process.exit_failure(reason: "new runs need their own archive; this one is already published")
     std.optional.Present { value: text } => exit_of(o: save(path: join(["dag/gunbc/serving/compute_benchmark_", date, ".dag"], ""), content: text))
   }
@@ -831,10 +834,23 @@ fn check_deployment(deployment: String) -> std.process.ProcessExit {
   for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => deployed_as_published(act: act, b: b, published: n)))
 }
 
+fn point_text(p: gunbc.serving.decode_policy.OperatingPoint?, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String {
+  match p {
+    std.optional.Absent => "-"
+    std.optional.Present { value: b } => join([if b.setup == setup.name { "" } else { concat(b.setup as String, ", ") }, to_string(b.requests), " at once, ", to_string(gunbc.serving.decode_policy.rate(r: b.together) / 1000), " tokens/s"], "")
+  }
+}
+
 fn request_counts() -> std.process.ProcessExit {
+  let policy = gunbc.serving.decode_policy.fleet_policy
   let rows = map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => {
-    let c = working_count(setup: s)
-    join(["|", s.name as String, "|", gunbc.serving.request_count.answer_text(c: c), "|", gunbc.serving.request_count.sizings_text(c: c), "|"], " ")
+    let points = flat_map(gunbc.serving.compute_benchmark_coverage.ways_to_run(setup: s), w => gunbc.serving.request_count.sizings(c: working_count(setup: w)))
+    let own = working_count(setup: s)
+    join(["|", s.name as String, "|", point_text(p: gunbc.serving.decode_policy.deployed_or_better(deployed: gunbc.serving.request_count.proven(c: own), other: gunbc.serving.decode_policy.confirmed(points: points, policy: policy), policy: policy), setup: s), "|", match own { gunbc.serving.request_count.NeedsOneTest { requests: n, sizings: _ } => join([to_string(n), " at once"], ""), _ => point_text(p: gunbc.serving.decode_policy.worth_testing(points: points, policy: policy), setup: s) },
+      "|", point_text(p: gunbc.serving.decode_policy.held_back(points: points, policy: policy), setup: s), "|", gunbc.serving.request_count.sizings_text(c: own), "|"], " ")
   })
-  exit_of(o: save(path: "target/request-counts.md", content: join(concat(["| Setup | Requests at once | At each number |", "|---|---|---|"], concat(rows, [""])), "\n")))
+  let guesses = gunbc.serving.request_count.real_guesses
+  let worth = map([1, 2, 3, 4, 5, 6, 7, 8].take(n: count(guesses.accepted)), n => join(["Guess ", to_string(n), " is right ", to_string(std.measure.permille_count(p: match get(xs: guesses.accepted, index: std.nat.nat_saturating_sub(a: n, b: 1)) { std.optional.Present { value: p } => p, std.optional.Absent => std.measure.permille(count: 0) }) / 10),
+    "% of the time and pays while it adds less than ", to_string(std.measure.permille_count(p: gunbc.serving.decode_policy.added_by_last_guess(accepted: guesses.accepted.take(n: n))) / 10), "% to a pass."], ""))
+  exit_of(o: save(path: "target/request-counts.md", content: join(concat(["| Setup | Best tested | Worth testing | Faster, but each reply is under the limit | At each number |", "|---|---|---|---|---|"], concat(rows, concat(["", concat("Read from ", guesses.read_from as String), ""], concat(worth, [""])))), "\n")))
 }

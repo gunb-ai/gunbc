@@ -144,12 +144,39 @@ fn read_card(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workl
     decoding_windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => counted_rounds(requests: qs, floor: workload.together_floor), from: q => q.first_token, to: q => q.completed)) } else { std.optional.Absent }
 }
 
+fn engine_number(record: String, name: String) -> std.nat.Nat? {
+  match get(xs: split(s: record, delimiter: join(["\"", name, "\": "], "")), index: 1) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: rest } => match first(split(s: replace(s: replace(s: rest, from: "}", to: ","), from: ".", to: ","), delimiter: ",")) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: text } => match parse_int(s: std.algebra.trim(s: text)) { std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n), std.optional.Absent => std.optional.Absent }
+    }
+  }
+}
+
+fn drafts_during(engine: String, windows: std.types.List<Window>) -> gunbc.serving.compute_benchmark.DraftReading {
+  let number = fn(record, name) { match engine_number(record: record, name: name) { std.optional.Present { value: n } => n, std.optional.Absent => 0 } }
+  let own = filter(split(s: engine, delimiter: "\"id\": "), r => {
+    let at = number(r, "time") * 1000000
+    engine_number(record: r, name: "drafts_offered") != std.optional.Absent && any(windows, w => at + 1000000 >= w.from && at < w.to)
+  })
+  let all_of = fn(name) { std.measure.token_count(count: gunbc.serving.compute_benchmark.total(xs: map(own, r => number(r, name)))) }
+  if std.measure.token_count_value(t: all_of("drafts_offered")) == 0 { gunbc.serving.compute_benchmark.DraftsNotCounted } else {
+    gunbc.serving.compute_benchmark.DraftsCounted { written: all_of("output_tokens"), offered: all_of("drafts_offered"), accepted: all_of("drafts_accepted") }
+  }
+}
+
+fn read_drafts(path: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".engine.json"))
+  if file.success { drafts_during(engine: file.content, windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => qs, from: q => q.started, to: q => q.completed)) } else { gunbc.serving.compute_benchmark.DraftsNotCounted }
+}
+
 fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
   let is_prime = fn(r) { r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhasePrime }
   let second = map(filter(requests, r => is_prime(r) && r.round > 0), r => r.round)
   let last = gunbc.serving.compute_benchmark.total(xs: map(requests, r => r.round)) + 1
   let cut = gunbc.serving.compute_benchmark.at_percent(values: concat(second, [last]), percent: 0)
-  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
+  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { drafts: read_drafts(path: path, requests: rows), setup: setup.name, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
   let before = filter(requests, r => r.round < cut)
   let deltas = gunbc.serving.compute_benchmark.distinct(xs: map(filter(before, r => !is_prime(r)), r => std.measure.token_count_value(t: r.delta_tokens)))
   let main = map(deltas, d => own(filter(before, r => is_prime(r) || std.measure.token_count_value(t: r.delta_tokens) == d), false))
