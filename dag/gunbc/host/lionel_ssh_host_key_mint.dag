@@ -1,0 +1,38 @@
+module gunbc.host.lionel_ssh_host_key_mint
+
+
+fn lionel_host_key_pinned_line() -> String? {
+  match std.list.first_where(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => (k.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c33c42 as String)) {
+    std.optional.Absent => none
+    std.optional.Present { value: row } =>
+      if row.public_key_base64 == "" { none } else {
+        std.optional.Present { value: concat(row.key_type, concat(" ", row.public_key_base64)) }
+      }
+  }
+}
+
+data lionel_host_key_mint_receipt_path: String = gunbc.host.fleet_keypair_mint.lionel_host_keypair_mint_subject.receipt_path
+
+fn lionel_host_key_mint_wet() -> std.process.ProcessExit {
+  let verdict = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
+    pinned: lionel_host_key_pinned_line(),
+    generate: fn() { gunbc.host.fleet_keypair_mint.fleet_keypair_generate_pair(subject: gunbc.host.fleet_keypair_mint.lionel_host_keypair_mint_subject) },
+    add: fn(pair) {
+      gunbc.host.fleet_keypair_mint.fleet_keypair_store_verdict(
+        project: gunbc.host.fleet_keypair_mint.lionel_host_keypair_mint_subject.privkey_secret.project,
+        secret_id: gunbc.host.fleet_keypair_mint.lionel_host_keypair_mint_subject.privkey_secret.secret,
+        resource: gunbc.host.fleet_keypair_mint.fleet_keypair_privkey_resource(subject: gunbc.host.fleet_keypair_mint.lionel_host_keypair_mint_subject),
+        pair: pair,
+      )
+    },
+  )
+  let rendered = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.lionel_host_keypair_mint_subject, v: verdict)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: lionel_host_key_mint_receipt_path, content: rendered)
+  if written.success == false {
+    std.process.exit_failure(reason: concat("lionel ssh host key: the receipt could not be written: ", rendered))
+  } else if gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: verdict) {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: concat("lionel ssh host key mint did not hold:\n", rendered))
+  }
+}

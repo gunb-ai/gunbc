@@ -442,6 +442,34 @@ fn remote_build_pin_refusal(pin: String, roster: std.types.List<product.host_ide
         ") and is not an intended host in its measuring standing; a pinned host must be on the roster itself or measuring -- pinning never falls through to the whole roster"], "")
 }
 
+type RemoteBuildWaitBoundBy
+  = WaitBoundBySeatTerm
+  | WaitBoundByCaller
+  | WaitBoundByLegDeadline
+
+type RemoteBuildAttemptRefusal
+  = AttemptOutlastsBound { leaves: Int, needs: Int, bound_by: RemoteBuildWaitBoundBy }
+  | AttemptUnclocked { needs: Int, bound_by: RemoteBuildWaitBoundBy }
+
+fn remote_build_wait_bound_text(b: RemoteBuildWaitBoundBy) -> String {
+  match b {
+    WaitBoundBySeatTerm => "the request's own window"
+    WaitBoundByCaller => "the caller's bound"
+    WaitBoundByLegDeadline => "the leg's answer deadline"
+  }
+}
+
+fn remote_build_attempt_refusal_text(refusal: RemoteBuildAttemptRefusal, at: String) -> String {
+  match refusal {
+    AttemptOutlastsBound { leaves, needs, bound_by } => join([remote_build_wait_bound_text(b: bound_by), " leaves ", std.integer.int_to_decimal_string(value: leaves), " s and one attempt at ", at, " needs ", std.integer.int_to_decimal_string(value: needs), " s"], "")
+    AttemptUnclocked { needs, bound_by } => join(["the client clock could not be read, so no attempt could be placed inside ", remote_build_wait_bound_text(b: bound_by), ", and one attempt at ", at, " needs ", std.integer.int_to_decimal_string(value: needs), " s"], "")
+  }
+}
+
+fn remote_build_not_asked_text(refusal: RemoteBuildAttemptRefusal) -> String {
+  concat("the host was not asked: ", remote_build_attempt_refusal_text(refusal: refusal, at: "it"))
+}
+
 type RemoteBuildHostAnswer
   = HostServed { receipt: String }
   | HostWorkFailed { receipt: String }
@@ -458,6 +486,7 @@ type RemoteBuildHostAnswer
   | HostRouteDoesNotServe { detail: String }
   | HostNameUnresolved { name: String, detail: String }
   | HostLegDeadlineReached { detail: String }
+  | HostNotAsked { refusal: RemoteBuildAttemptRefusal }
 
 type RemoteBuildAttempt {
   host: product.host_identity.HostIdentity
@@ -488,6 +517,7 @@ fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
     HostRouteDoesNotServe { detail: detail } => std.delivery.proven_not_sent(cause: detail)
     HostNameUnresolved { name: _, detail: detail } => std.delivery.proven_not_sent(cause: detail)
     HostLegDeadlineReached { detail: _ } => std.delivery.settled_by_answer(answer: a)
+    HostNotAsked { refusal } => std.delivery.proven_not_sent(cause: remote_build_not_asked_text(refusal: refusal))
   }
 }
 
@@ -537,6 +567,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> std.delivery.Readback<R
     HostRouteDoesNotServe { detail } => std.delivery.ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
     HostNameUnresolved { name: _, detail } => std.delivery.ReadbackUnavailable { cause: concat(["the client could not resolve the host's name, so no leg reached it: ", detail]) }
     HostLegDeadlineReached { detail: _ } => std.delivery.ObservedFinished { answer: a }
+    HostNotAsked { refusal } => std.delivery.ReadbackUnavailable { cause: remote_build_not_asked_text(refusal: refusal) }
   }
 }
 
