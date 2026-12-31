@@ -1,0 +1,54 @@
+module test.claim.serving.card_heat_witness
+
+
+fn second(busy: String, watts: String, clock: String) -> String { join([" 20261231    11:22:22       0     ", watts, "     82      -    ", busy, "     66      0      0      0      0    ", clock, "    645      0      0  12803      5      0"], "") }
+
+fn needs(rows: std.types.List<String>) -> std.nat.Nat {
+  let read = flat_map(gunbc.serving.compute_benchmark_records.working_draws(dmon: join(rows, "\n")), d => match d { std.optional.Present { value: v } => [std.measure.milliwatt_count(w: product.part_power_rule.needed(draw: v)) / 1000], std.optional.Absent => [] })
+  fold(read, init: 0, f: (sum, w) => sum + w)
+}
+
+test fn a_slowed_card_is_counted_at_the_draw_of_its_working_clocks() -> Bool {
+  needs(rows: [second("100", "90", "6300"), second("100", "46", "405"), second("100", "44", "405"), second("100", "44", "405")]) == 90
+    && needs(rows: [second("100", "90", "6300"), second("0", "10", "405")]) == 50
+    && needs(rows: [second("100", "140", "877"), second("100", "142", "877")]) == 141 && needs(rows: [second("0", "10", "405")]) == 0
+}
+
+fn t10_of_lionel(hottest: Int) -> product.part_power_rule.Part {
+  product.part_power_rule.Part {
+    name: "gpu-board-21", cooled_as: "Tesla T10 in lionel", curve: product.part_power_rule.PartCurve { rated: std.measure.milliwatt(count: 150000), flat_share: gunbc.fleet.power_rule_figures.card_flat_share.figure },
+    clock: std.optional.Absent, hottest: std.measure.celsius(count: hottest), cooler: product.part_power_rule.NoCoolerFigure, at_rest: std.optional.Present { value: std.measure.milliwatt(count: 18000) },
+    reading: std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: std.measure.milliwatt(count: 47787), mean_tenths_celsius: 782, fan: product.part_power_rule.FanNotRead, standing: product.part_power_rule.WindowCounts } },
+    lowest_limit: std.measure.milliwatt(count: 100000), highest_limit: std.measure.milliwatt(count: 100000), today: std.measure.milliwatt(count: 100000),
+  }
+}
+
+fn lionel_overheats(milliwatts: std.nat.Nat, hottest: Int) -> Bool {
+  match product.part_power_rule.heat_standing(part: t10_of_lionel(hottest: hottest), needs: std.measure.milliwatt(count: milliwatts), recorded: [], figures: gunbc.fleet.power_rule_figures.part_rule) {
+    product.part_power_rule.Overheats { needs: _, sheds: _ } => true
+    _ => false
+  }
+}
+
+test fn the_recording_of_december_27_already_said_that_lionel_overheats() -> Bool {
+  lionel_overheats(milliwatts: 89500, hottest: 87) && lionel_overheats(milliwatts: 89500, hottest: 83)
+    && lionel_overheats(milliwatts: 62000, hottest: 87) && !lionel_overheats(milliwatts: 47000, hottest: 87)
+}
+
+fn deployed(name: String) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.deployment_name(d: d) == name) }
+
+fn standings(name: String) -> std.types.List<product.part_power_rule.HeatStanding> {
+  let draws = gunbc.serving.card_heat.recorded_draws()
+  let parts = gunbc.serving.card_heat.card_parts()
+  flat_map(deployed(name: name), d => map(gunbc.serving.card_heat.heat_of(d: d, draws: draws, parts: parts), h => h.standing))
+}
+
+test fn a_cool_card_holds_and_kens_busiest_uses_its_margin() -> Bool {
+  standings(name: "dan-0") == [product.part_power_rule.HoldsItsMargin]
+    && standings(name: "ken-0") == [product.part_power_rule.HoldsItsMargin, product.part_power_rule.UsesItsMargin, product.part_power_rule.HoldsItsMargin]
+}
+
+test fn a_board_without_a_recorded_draw_is_not_read() -> Bool {
+  let parts = gunbc.serving.card_heat.card_parts()
+  count(deployed(name: "dan-0")) == 1 && all(deployed(name: "dan-0"), d => all(gunbc.serving.card_heat.heat_of(d: d, draws: [], parts: parts), h => h.standing == product.part_power_rule.CoolingNotRead))
+}

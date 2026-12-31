@@ -125,8 +125,38 @@ fn mean_watts(rows: std.types.List<TimedRow>, cards: std.types.List<std.nat.Nat>
   }
 }
 
+fn dmon_rows(text: String) -> std.types.List<std.types.List<String>> { map(filter(split(s: text, delimiter: "\n"), l => l != "" && !starts_with(s: l, prefix: "#")), l => filter(split(s: l, delimiter: " "), w => w != "")) }
+
+fn fallen_clock_percent(rows: std.types.List<std.types.List<String>>) -> std.nat.Nat {
+  let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
+  let usual = gunbc.serving.compute_benchmark.at_percent(values: map(rows, r => reading(cells: r, i: 12)), percent: 100)
+  if count(busy) == 0 { 0 } else { count(filter(busy, r => reading(cells: r, i: 12) * 2 < usual)) * 100 / count(busy) }
+}
+
+fn mean_milliwatts(rows: std.types.List<std.types.List<String>>) -> std.measure.Milliwatt {
+  std.measure.milliwatt(count: gunbc.serving.compute_benchmark.total(xs: map(rows, r => reading(cells: r, i: 3))) * 1000 / std.nat.nat_max(a: 1, b: count(rows)))
+}
+
+fn working_draw(rows: std.types.List<std.types.List<String>>) -> product.part_power_rule.WorkingDraw? {
+  let usual = gunbc.serving.compute_benchmark.at_percent(values: map(rows, r => reading(cells: r, i: 12)), percent: 100)
+  let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
+  let working = filter(busy, r => reading(cells: r, i: 12) * 2 >= usual)
+  if count(working) == 0 { std.optional.Absent } else { std.optional.Present { value: product.part_power_rule.WorkingDraw {
+    work: mean_milliwatts(rows: working), busy: std.measure.permille(count: count(busy) * 1000 / count(rows)), rest: mean_milliwatts(rows: filter(rows, r => reading(cells: r, i: 6) < 50)),
+  } } }
+}
+
+fn working_draws(dmon: String) -> std.types.List<product.part_power_rule.WorkingDraw?> {
+  let rows = dmon_rows(text: dmon)
+  map(sort_by(gunbc.serving.compute_benchmark.distinct(xs: map(rows, r => reading(cells: r, i: 2))), c => c), c => working_draw(rows: filter(rows, r => reading(cells: r, i: 2) == c)))
+}
+
+fn slowed_percent(flagged: std.nat.Nat?, fallen: std.nat.Nat) -> std.nat.Nat? {
+  match flagged { std.optional.Present { value: f } => std.optional.Present { value: if f > fallen { f } else { fallen } }, std.optional.Absent => if fallen > 0 { std.optional.Present { value: fallen } } else { std.optional.Absent } }
+}
+
 fn card_readings(dmon: String, heat: String, cards_expected: std.nat.Nat, reading_windows: std.types.List<Window>, decoding_windows: std.types.List<Window>) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
-  let rows = map(filter(split(s: dmon, delimiter: "\n"), l => l != "" && !starts_with(s: l, prefix: "#")), l => filter(split(s: l, delimiter: " "), w => w != ""))
+  let rows = dmon_rows(text: dmon)
   let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
   if count(busy) == 0 { std.optional.Absent } else {
     let cards = gunbc.serving.compute_benchmark.distinct(xs: map(rows, r => reading(cells: r, i: 2)))
@@ -142,7 +172,7 @@ fn card_readings(dmon: String, heat: String, cards_expected: std.nat.Nat, readin
       hottest: gunbc.serving.compute_benchmark.at_percent(values: map(busy, r => reading(cells: r, i: 4)), percent: 100),
       megahertz: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => median(c, 13)), percent: 1),
       power_limited_percent: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => mean_reading(rows: filter(busy, r => reading(cells: r, i: 2) == c), i: 14)), percent: 100),
-      heat_limited_percent: heat_limited_percent(flags: heat, cards: cards),
+      heat_limited_percent: slowed_percent(flagged: heat_limited_percent(flags: heat, cards: cards), fallen: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => fallen_clock_percent(rows: filter(rows, r => reading(cells: r, i: 2) == c))), percent: 100)),
     } }
   }
 }
@@ -231,20 +261,31 @@ fn drafting_contradicted(declared: gunbc.serving.compute_benchmark_coverage.Draf
 fn run_contradiction(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, width: std.nat.Nat, engine: String, records: String) -> String? {
   match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: records) {
     extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => std.optional.Absent
-    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => drafting_contradicted(declared: declared, width: width, drafts: drafts_of(engine: engine, requests: rs))
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => first(flat_map(run_groups(requests: rs), g => match drafting_contradicted(declared: declared, width: width, drafts: drafts_of(engine: engine, requests: g.requests)) { std.optional.Present { value: why } => [why], std.optional.Absent => [] }))
   }
 }
 
-fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+type RunGroup {
+  requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>
+  after_another: Bool
+}
+
+fn run_groups(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<RunGroup> {
   let is_prime = fn(r) { r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhasePrime }
   let second = map(filter(requests, r => is_prime(r) && r.round > 0), r => r.round)
   let last = gunbc.serving.compute_benchmark.total(xs: map(requests, r => r.round)) + 1
   let cut = gunbc.serving.compute_benchmark.at_percent(values: concat(second, [last]), percent: 0)
-  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { drafts: read_drafts(path: path, requests: rows), setup: setup.key, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
   let before = filter(requests, r => r.round < cut)
   let deltas = gunbc.serving.compute_benchmark.distinct(xs: map(filter(before, r => !is_prime(r)), r => std.measure.token_count_value(t: r.delta_tokens)))
-  let main = map(deltas, d => own(filter(before, r => is_prime(r) || std.measure.token_count_value(t: r.delta_tokens) == d), false))
-  if count(second) == 0 { main } else { concat(main, [own(filter(requests, r => is_prime(r) || r.round > cut), true)]) }
+  let main = map(deltas, d => RunGroup { requests: filter(before, r => is_prime(r) || std.measure.token_count_value(t: r.delta_tokens) == d), after_another: false })
+  if count(second) == 0 { main } else { concat(main, [RunGroup { requests: filter(requests, r => is_prime(r) || r.round > cut), after_another: true }]) }
+}
+
+fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+  map(run_groups(requests: requests), g => gunbc.serving.compute_benchmark_coverage.SpeedRun {
+    drafts: read_drafts(path: path, requests: g.requests), setup: setup.key, card: read_card(setup: setup, workload: workload, path: path, requests: g.requests), after_another: g.after_another,
+    output: output, evidence: evidence, requests: g.requests,
+  })
 }
 
 type SavedRun {

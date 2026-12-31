@@ -1,0 +1,69 @@
+module gunbc.serving.card_heat
+
+
+data recorded_draws_path: std.types.NonEmptyStr = "artifacts/host-observations/working-draw-2026-12-31/draws.csv" as std.types.NonEmptyStr
+
+type RecordedDraw { setup: String, position: std.nat.Nat, draw: product.part_power_rule.WorkingDraw }
+
+type CardHeat { board: product.placement_supply.PhysicalAssetIdentity, needs: std.measure.Milliwatt?, standing: product.part_power_rule.HeatStanding }
+
+fn draw_line(setup: String, position: std.nat.Nat, draw: product.part_power_rule.WorkingDraw, run: String) -> String {
+  join([setup, to_string(position), to_string(std.measure.milliwatt_count(w: draw.work)), to_string(std.measure.permille_count(p: draw.busy)), to_string(std.measure.milliwatt_count(w: draw.rest)), run], ",")
+}
+
+fn recorded_draw(line: String) -> std.types.List<RecordedDraw> {
+  let f = split(line, separator: ",")
+  let n = fn(i) { gunbc.fleet.part_heat_recordings.number_at(fields: f, at: i) }
+  match n(1) { std.optional.Absent => []  std.optional.Present { value: p } => match n(2) { std.optional.Absent => []  std.optional.Present { value: w } => match n(3) { std.optional.Absent => []  std.optional.Present { value: b } => match n(4) {
+    std.optional.Absent => []
+    std.optional.Present { value: r } => [RecordedDraw { setup: gunbc.fleet.part_heat_recordings.field(fields: f, at: 0), position: p, draw: product.part_power_rule.WorkingDraw { work: std.measure.milliwatt(count: w), busy: std.measure.permille(count: b), rest: std.measure.milliwatt(count: r) } }]
+  } } } }
+}
+
+fn recorded_draws_of(text: String) -> std.types.List<RecordedDraw> { flat_map(split(text, separator: "\n"), l => recorded_draw(line: l)) }
+
+fn recorded_draws() -> std.types.List<RecordedDraw> { recorded_draws_of(text: gunbc.fleet.part_heat_recordings.recorded_text(path: recorded_draws_path)) }
+
+fn needs_of(draws: std.types.List<RecordedDraw>, setup: String, position: std.nat.Nat) -> std.measure.Milliwatt? {
+  fold(filter(draws, d => d.setup == setup && d.position == position), init: std.optional.Absent, f: (most, d) => match most {
+    std.optional.Absent => std.optional.Present { value: product.part_power_rule.needed(draw: d.draw) }
+    std.optional.Present { value: m } => std.optional.Present { value: product.part_power_rule.larger(a: m, b: product.part_power_rule.needed(draw: d.draw)) }
+  })
+}
+
+fn card_heat(board: product.placement_supply.PhysicalAssetIdentity, needs: std.measure.Milliwatt?, parts: std.types.List<product.part_power_rule.Part>) -> CardHeat {
+  CardHeat { board: board, needs: needs, standing: match needs {
+    std.optional.Absent => product.part_power_rule.CoolingNotRead
+    std.optional.Present { value: n } => match filter(parts, p => p.name == (board as String)).first() {
+      std.optional.Absent => product.part_power_rule.CoolingNotRead
+      std.optional.Present { value: p } => product.part_power_rule.heat_standing(part: p, needs: n, recorded: parts, figures: gunbc.fleet.power_rule_figures.part_rule)
+    }
+  } }
+}
+
+fn heat_of(d: gunbc.serving.serving_deployment.ServingDeployment, draws: std.types.List<RecordedDraw>, parts: std.types.List<product.part_power_rule.Part>) -> std.types.List<CardHeat> {
+  fold(d.boards, init: [] as std.types.List<CardHeat>, f: (done, b) => concat(done, [card_heat(board: b, needs: needs_of(draws: draws, setup: d.setup.key as String, position: count(done)), parts: parts)]))
+}
+
+fn card_parts() -> std.types.List<product.part_power_rule.Part> {
+  flat_map(gunbc.fleet.power_rule_parts.parts_of(hosts: map(gunbc.fleet.host_power_constraints.host_power_constraint_rows, c => c.host)), m => map(m.cards, c => c.part))
+}
+
+fn watts_text(w: std.measure.Milliwatt) -> String { concat(to_string(std.measure.milliwatt_count(w: w) / 1000), " W") }
+
+fn objection(h: CardHeat) -> std.types.List<String> {
+  match h.standing {
+    product.part_power_rule.HoldsItsMargin => []
+    product.part_power_rule.UsesItsMargin => []
+    product.part_power_rule.Overheats { needs: n, sheds: s } => [join([h.board as String, " needs ", watts_text(w: n), " at working clocks and its cooling sheds ", watts_text(w: s)], "")]
+    product.part_power_rule.CoolingNotRead => [concat(h.board as String, " has no reading of its draw or of its cooling that covers this work")]
+  }
+}
+
+fn objections(d: gunbc.serving.serving_deployment.ServingDeployment, draws: std.types.List<RecordedDraw>, parts: std.types.List<product.part_power_rule.Part>) -> std.types.List<String> {
+  flat_map(heat_of(d: d, draws: draws, parts: parts), h => objection(h: h))
+}
+
+fn objections_today(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<String> {
+  objections(d: d, draws: recorded_draws(), parts: card_parts())
+}

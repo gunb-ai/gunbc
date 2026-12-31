@@ -297,3 +297,40 @@ fn clock_of(part: Part, share: std.measure.Permille) -> std.measure.Hertz? {
     std.optional.Present { value: c } => std.optional.Present { value: std.measure.hertz(count: std.measure.hertz_count(h: c) / 1000 * std.measure.permille_count(p: share)) }
   }
 }
+
+type WorkingDraw {
+  work: std.measure.Milliwatt
+  busy: std.measure.Permille
+  rest: std.measure.Milliwatt
+}
+
+type HeatStanding
+  = HoldsItsMargin
+  | UsesItsMargin
+  | Overheats { needs: std.measure.Milliwatt, sheds: std.measure.Milliwatt }
+  | CoolingNotRead
+
+fn needed(draw: WorkingDraw) -> std.measure.Milliwatt {
+  let busy = std.measure.permille_count(p: draw.busy)
+  std.measure.milliwatt(count: (mw_of(w: draw.work) * busy + mw_of(w: draw.rest) * std.nat.nat_saturating_sub(a: 1000, b: busy)) / 1000)
+}
+
+fn is_borrowed(basis: AllowanceBasis) -> Bool {
+  match basis { HeatEstimated { from: _ } => true  _ => false }
+}
+
+fn up_to_the_limit(figures: RuleFigures) -> RuleFigures {
+  RuleFigures { air: figures.air, margin: 0, share_of_a_borrowed_figure: figures.share_of_a_borrowed_figure, worth_changing: figures.worth_changing, fan_law: figures.fan_law }
+}
+
+fn heat_standing(part: Part, needs: std.measure.Milliwatt, recorded: std.types.List<Part>, figures: RuleFigures) -> HeatStanding {
+  match heat_allowance(part: part, recorded: recorded, figures: figures) {
+    std.optional.Absent => CoolingNotRead
+    std.optional.Present { value: kept } => if mw_of(w: needs) <= mw_of(w: kept.watts) { HoldsItsMargin } else if is_borrowed(basis: kept.basis) { CoolingNotRead } else {
+      match heat_allowance(part: part, recorded: recorded, figures: up_to_the_limit(figures: figures)) {
+        std.optional.Absent => CoolingNotRead
+        std.optional.Present { value: most } => if mw_of(w: needs) <= mw_of(w: most.watts) { UsesItsMargin } else { Overheats { needs: needs, sheds: most.watts } }
+      }
+    }
+  }
+}

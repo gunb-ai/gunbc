@@ -1,0 +1,13 @@
+module test.claim.closing.no_card_serves_that_its_cooling_cannot_carry
+
+
+fn refused(held: Bool) -> std.types.List<String> {
+  let draws = gunbc.serving.card_heat.recorded_draws()
+  let parts = gunbc.serving.card_heat.card_parts()
+  let own = filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d) && gunbc.serving.serving_deployment.takes_traffic(d: d) != held)
+  map(filter(own, d => count(gunbc.serving.card_heat.objections(d: d, draws: draws, parts: parts)) > 0), d => gunbc.serving.serving_deployment.deployment_name(d: d))
+}
+
+test fn every_card_that_takes_traffic_is_cooled_enough_for_its_work() -> Bool { refused(held: false) == ([] as std.types.List<String>) }
+
+test fn lionel_would_be_refused() -> Bool { refused(held: true) == ["lionel-0", "lionel-1", "lionel-2"] }

@@ -4,7 +4,7 @@ module test.claim.serving.request_count_witness
 fn setup(context: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.ServingSetup {
   let s = gunbc.serving.compute_benchmark_coverage.srv3_ada
   gunbc.serving.compute_benchmark_coverage.ServingSetup {
-    key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: s.drafting, engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
+    key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: s.drafting, engine: gunbc.serving.benchmark_engine.StrataEngine, power_limits: s.power_limits, memory: s.memory, access: s.access,
     configuration: gunbc.serving.benchmark_engine.configured(model: "m", version: "v", context: context, seats: 4, kv_cache: "int8"),
   }
 }
@@ -178,4 +178,17 @@ test fn a_way_does_not_inherit_the_successes_of_a_run_it_shared() -> Bool {
   let shared = map(own, r => gunbc.serving.task_benchmark.GradedRun { model: r.model, kv_cache: r.kv_cache, ran_on: [ken.key, batch.key], attempted: r.attempted, succeeded: r.succeeded, read: r.read, written: r.written, elapsed: r.elapsed })
   waiting_on(ways: [ken, batch], speeds: [30, 90], runs: own, offered: 100, overlapped: 2) == (batch.key as String)
     && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: shared, offered: 100, overlapped: 2) == "nothing"
+}
+
+test fn a_number_whose_mode_was_not_measured_needs_its_own_test() -> Bool {
+  let s = gunbc.serving.compute_benchmark_coverage.srv3_ada
+  let cells = gunbc.serving.request_count.measured_of(cells: [at(width: 1, together: 50), at(width: 2, together: 80)])
+  let measured_with = fn(seats, context) {
+    gunbc.serving.request_count.count_of(cells: cells, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup {
+      key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: gunbc.serving.compute_benchmark_coverage.q4_lite_drafting(seats: seats), engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
+      configuration: gunbc.serving.benchmark_engine.configured(model: "m", version: "v", context: context, seats: seats, kv_cache: "int8"),
+    })
+  }
+  gunbc.serving.request_count.answer_text(c: measured_with(2, 229376)) == "needs a test at 1" && gunbc.serving.request_count.settled(c: measured_with(2, 229376)) == std.optional.Absent
+    && gunbc.serving.request_count.settled(c: measured_with(1, 229376)) == std.optional.Present { value: 1 } && gunbc.serving.request_count.settled(c: measured_with(2, 250000)) == std.optional.Present { value: 2 }
 }

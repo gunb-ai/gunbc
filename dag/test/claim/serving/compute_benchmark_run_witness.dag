@@ -43,7 +43,7 @@ fn owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -
 }
 
 test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spill() -> Bool {
-  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 6
+  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 6
 }
 
 fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
@@ -185,7 +185,7 @@ test fn a_field_the_engine_does_not_report_stays_named_as_declared() -> Bool {
 
 fn drafting_with(seats: String) -> String { if seats == "1" { "one request only" } else { "never" } }
 
-fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.card_74c35a_0, facts: gunbc.serving.serving_layout.fleet_facts) }
+fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.with_requests(b: gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.card_74c35a_0, facts: gunbc.serving.serving_layout.fleet_facts), requests: 2) }
 
 fn live(seats: String, cap: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   step => gunbc.instruments.compute_benchmark_run.Done {
@@ -371,8 +371,21 @@ fn same(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c {
 
 fn differs(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c { gunbc.instruments.compute_benchmark_run.Differs { reason: _ } => true, _ => false } }
 
+fn cooled_run(objections: std.types.List<String>) -> String {
+  let go = gunbc.instruments.compute_benchmark_run.if_cooled(objections: objections, run: b => gunbc.instruments.compute_benchmark_run.Stopped { step: "ran", reason: "" })
+  ending(o: go(card()))
+}
+
+test fn a_card_with_an_objection_is_not_touched() -> Bool { cooled_run(objections: ["too hot"]) == "the card may not serve" && cooled_run(objections: []) == "ran" }
+
 test fn an_engine_that_drafts_otherwise_than_its_setup_says_is_refused() -> Bool {
   let running = fn(drafting) { reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", "2", "int8", drafting], power: "40.00 W") }
   let checked = fn(drafting) { gunbc.instruments.compute_benchmark_run.compare(act: running(drafting), b: card()) }
   same(checked("never")) && differs(checked("one request only")) && differs(checked("in batches")) && differs(checked("unreported"))
+}
+
+test fn a_restart_is_only_for_a_card_that_drafts_as_its_own_number_of_requests_would() -> Bool {
+  let asked = fn(n, drafting) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", n, "int8", drafting], power: "40.00 W"), b: card(), seats: seats(1, 1))) }
+  asked("2", "never") == "the card could not be emptied, so its engine was left running" && asked("4", "never") == "the card could not be emptied, so its engine was left running"
+    && all([asked("2", "one request only"), asked("4", "in batches"), asked("2", "in batches"), asked("2", "unreported")], e => e == "more than the number of requests differs, so nothing was changed")
 }
