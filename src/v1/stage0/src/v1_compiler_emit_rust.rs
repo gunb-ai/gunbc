@@ -3454,15 +3454,22 @@ pub fn local_names_into(
                     crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust),
                 )
             });
-        let children = n.children.clone().iter().cloned().fold(
-            here.clone(),
-            |names: Rc<BTreeSet<String>>, c: Rc<crate::v1_std_core::Node>| {
-                local_names_into(c.clone(), source_indices.clone(), names)
-            },
-        );
-        match n.body.clone() {
-            Some(b) => local_names_into(b.clone(), source_indices.clone(), children),
+        let children = v1_rt::concat(n.children.clone(), n.properties.clone())
+            .iter()
+            .cloned()
+            .fold(
+                here.clone(),
+                |names: Rc<BTreeSet<String>>, c: Rc<crate::v1_std_core::Node>| {
+                    local_names_into(c.clone(), source_indices.clone(), names)
+                },
+            );
+        let transport = match n.transport.clone() {
+            Some(t) => local_names_into(t.clone(), source_indices.clone(), children.clone()),
             std::option::Option::None => children.clone(),
+        };
+        match n.body.clone() {
+            Some(b) => local_names_into(b.clone(), source_indices.clone(), transport),
+            std::option::Option::None => transport.clone(),
         }
     })
 }
@@ -36710,7 +36717,8 @@ pub fn fm_head_bind_lets(head_binds: Rc<Vec<String>>, cursor_param: String) -> S
                         [
                             (acc.out.clone()).as_str(),
                             "let ",
-                            (hb).as_str(),
+                            (crate::v1_compiler_emit::emit_ident(hb.clone(), RenderTarget::Rust))
+                                .as_str(),
                             " = ",
                             (fm_head_read(cursor_param.clone(), acc.index.clone())).as_str(),
                             ".clone(); ",
@@ -36761,11 +36769,18 @@ pub fn fm_spine_binds(
             "".to_string()
         } else {
             if (len.clone() == 0) {
-                ["let ", (tail_bind).as_str(), " = __fm.clone(); "].concat()
+                [
+                    "let ",
+                    (crate::v1_compiler_emit::emit_ident(tail_bind.clone(), RenderTarget::Rust))
+                        .as_str(),
+                    " = __fm.clone(); ",
+                ]
+                .concat()
             } else {
                 [
                     "let ",
-                    (tail_bind).as_str(),
+                    (crate::v1_compiler_emit::emit_ident(tail_bind.clone(), RenderTarget::Rust))
+                        .as_str(),
                     ": Rc<Vec<_>> = Rc::new(__fm.skip(",
                     (crate::v1_compiler_emit_core_support::to_string(len.clone())).as_str(),
                     ")); ",

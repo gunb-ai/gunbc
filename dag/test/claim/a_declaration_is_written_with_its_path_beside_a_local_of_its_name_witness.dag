@@ -82,3 +82,11 @@ test fn a_call_in_a_default_beside_a_parameter_of_the_caller_has_its_path() -> g
 test fn a_call_in_a_default_beside_a_lambda_parameter_of_the_default_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn kept(all: Bool, people: List<lp.reader.Person> = [lp.reader.Person { name: \"a\" }] |> filter(named => lp.reader.named(person: named))) -> List<lp.reader.Person> {\n  if all { people } else { [] }\n}\n\nfn read(all: Bool) -> List<lp.reader.Person> {\n  lp.reader.kept(all: all)\n}\n", includes: ["crate::lp_reader::named(named"], excludes: [])
 }
+
+test fn a_call_in_a_service_argument_beside_a_lambda_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "service Tool {\n  operation Run {\n    input { people: List<String> }\n    output { exit_code: Int from \"exit_code\" }\n    readonly\n    transport shell { argv: [\"true\", join(people |> filter(named => lp.reader.named(person: lp.reader.Person { name: named })), \"\")] }\n    exit { 0 => Unit  nonzero => Unit }\n    mock_response { 0 => { exit_code: 0 } \"hermetic\" }\n  }\n}\n\nfn read() -> Int {\n  lp.reader.Tool.Run(people: [\"a\"]).exit_code\n}\n", includes: ["if crate::lp_reader::named(Rc::new(Person {"], excludes: [])
+}
+
+test fn names_in_a_list_pattern_are_written_as_their_uses_are() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(items: std.algebra.FreeMonoid<Int>) -> Int {\n  match items {\n    std.algebra.Cons { head: firstOne, tail: restOf } => firstOne + lp.reader.read(items: restOf)\n    std.algebra.Empty => 0\n  }\n}\n", includes: ["let first_one = (*__fm)[0].clone();", "let rest_of: Rc<Vec<_>> ="], excludes: [])
+}
