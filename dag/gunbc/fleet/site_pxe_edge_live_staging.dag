@@ -219,8 +219,12 @@ fn site_pxe_edge_live_staging_stage_name_on(host: gunbc.host_command_binding.Com
 fn site_pxe_edge_live_staging_leftovers_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingLeftovers {
   match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.ls_child_names_command(path: dir as String)) {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
-      LeftoversRead {
-        names: filter(split(s: o, delimiter: "\n"), n => starts_with(s: std.algebra.trim(s: n), prefix: site_pxe_edge_live_staging_stage_prefix as String)),
+      if o != "" && ends_with(s: o, suffix: "\u{0}") == false {
+        LeftoversUnreadable { reason: "the content directory listing ended a name without its separator" }
+      } else {
+        LeftoversRead {
+          names: filter(split(s: o, delimiter: "\u{0}"), n => n != "" && starts_with(s: n, prefix: site_pxe_edge_live_staging_stage_prefix as String)),
+        }
       }
     other =>
       LeftoversUnreadable { reason: join(["the content directory could not be listed for leftovers: ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
@@ -501,20 +505,35 @@ fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHo
   }
 }
 fn site_pxe_edge_live_staging_run(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize, rec: gunbc.host.host_image_manifest.HostImageBuildReceipt, paths: SitePxeEdgeLiveStagingPaths) -> SitePxeEdgeLiveStagingOutcome? {
-  let image_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.image)
-  let record_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.record)
-  let receipt_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.receipt)
   let dir_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.dir)
-  let record_text: String = site_pxe_edge_live_staging_record_text(digest_hex: digest_hex, size: size)
-  let receipt_text: String = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: rec)
   match site_pxe_edge_live_staging_dirs(host: host, root: root, parent: paths.dir as String) {
     std.optional.Present { value: d } => std.optional.Present { value: d }
     std.optional.Absent =>
-      let found: std.types.List<String> = match site_pxe_edge_live_staging_leftovers_on(host: host, dir: dir_path) {
-        LeftoversRead { names: ns } => map(ns, n => join([dir_path as String, "/", std.algebra.trim(s: n)], ""))
-        LeftoversUnreadable { reason: r } => [join([dir_path as String, ": ", r], "")]
+      match site_pxe_edge_live_staging_leftovers_on(host: host, dir: dir_path) {
+        LeftoversRead { names: ns } =>
+          match site_pxe_edge_live_staging_run_with_leftovers(host: host, root: root, source: source, digest_hex: digest_hex, size: size, rec: rec, paths: paths, dir_path: dir_path, found: map(ns, n => join([dir_path as String, "/", std.algebra.trim(s: n)], ""))) {
+            std.optional.Present { value: o } => std.optional.Present { value: o }
+            std.optional.Absent => std.optional.Absent
+          }
+        LeftoversUnreadable { reason: r } =>
+          std.optional.Present {
+            value: LiveStagingRefused {
+              step: "leftover listing",
+              reason: join([dir_path as String, " could not be listed, so the run cannot name what it would leave behind: ", r, "; nothing was copied"], ""),
+              leftovers: [],
+            },
+          }
       }
-      match site_pxe_edge_live_staging_source_visible_on(host: host, source: source) {
+    }
+}
+
+fn site_pxe_edge_live_staging_run_with_leftovers(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize, rec: gunbc.host.host_image_manifest.HostImageBuildReceipt, paths: SitePxeEdgeLiveStagingPaths, dir_path: std.types.NonEmptyStr, found: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  let image_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.image)
+  let record_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.record)
+  let receipt_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.receipt)
+  let record_text: String = site_pxe_edge_live_staging_record_text(digest_hex: digest_hex, size: size)
+  let receipt_text: String = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: rec)
+  match site_pxe_edge_live_staging_source_visible_on(host: host, source: source) {
         std.optional.Present { value: v } => std.optional.Present { value: v }
         std.optional.Absent =>
           match site_pxe_edge_live_staging_stage_name_on(host: host, dir: dir_path) {
@@ -555,7 +574,6 @@ fn site_pxe_edge_live_staging_run(host: gunbc.host_command_binding.CommandHost, 
                   }
               }
           }
-      }
   }
 }
 fn site_pxe_edge_live_staging_on(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
