@@ -128,14 +128,65 @@ test fn malformed_equal_to_the_checkout_is_never_compared_and_stays_refused() ->
   match gunbc.actions_run_binding.admit_optional_expected_revision_given(
     read: (gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: "RLM_EXPECTED_REVISION", value: test.claim.actions_run_binding_witness.expected_revision_fixture_sha }),
     binding: b,
-    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
   ) {
     gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
     gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
       e == test.claim.actions_run_binding_witness.expected_revision_fixture_sha && o == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
         && (match c {
-          std.optional.Present { value: _ } => true
-          std.optional.Absent => false
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        })
+  }
+}
+
+test fn malformed_reading_head_is_refused_without_a_question_though_an_allowing_supplier_is_handed_in() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: "RLM_EXPECTED_REVISION", value: "HEAD" }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
+      e == "HEAD" && o == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+        && (match c {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        })
+  }
+}
+
+test fn malformed_reading_a_branch_name_is_refused_without_a_question_though_an_allowing_supplier_is_handed_in() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: "RLM_EXPECTED_REVISION", value: "main" }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
+      e == "main" && o == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+        && (match c {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        })
+  }
+}
+
+test fn malformed_reading_a_short_sha_is_refused_without_a_question_though_an_allowing_supplier_is_handed_in() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: "RLM_EXPECTED_REVISION", value: "01234567" }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
+      e == "01234567" && o == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+        && (match c {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
         })
   }
 }
