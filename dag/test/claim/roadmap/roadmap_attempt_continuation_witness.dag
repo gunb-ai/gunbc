@@ -481,7 +481,7 @@ test fn refused_verification_retry_bound_joins_while_owed_and_refuses_when_spent
     _ => false
   })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts: 3 })) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryExhausted { attempts }, reason: _ } => attempts == 3
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: _, attempt_key, origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts } } => attempts == 3 && attempt_key == "a1"
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason: "ledger torn" })) }) {
@@ -489,7 +489,15 @@ test fn refused_verification_retry_bound_joins_while_owed_and_refuses_when_spent
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("operator resumes") && !reason.contains("retry ")
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key, origin } =>
+        attempt_key == "a1"
+          && reason.contains("operator resumes")
+          && !reason.contains("retry ")
+          && match origin { gunbc.roadmap.roadmap_launch_admission.VerificationRefused => true  _ => false }
+      _ => false
+    })
+    && !(match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
+      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } => true
       _ => false
     })
 }
@@ -513,9 +521,10 @@ test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key } =>
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key, origin } =>
         attempt_key == "a1"
-          && reason == "the prior attempt verified green and its review refused: minimize-redundancy: reviewer exited 218 without a verdict"
+          && reason.contains("minimize-redundancy: reviewer exited 218 without a verdict")
+          && match origin { gunbc.roadmap.roadmap_launch_admission.ReviewRefused => true  _ => false }
       _ => false
     })
     && !(match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
@@ -523,7 +532,7 @@ test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts: 4 })) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryExhausted { attempts }, reason: _ } => attempts == 4
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: _, attempt_key, origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts } } => attempts == 4 && attempt_key == "a1"
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason: "standings unreadable" })) }) {

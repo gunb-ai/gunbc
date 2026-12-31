@@ -1,0 +1,226 @@
+module test.claim.roadmap.belt_nothing_to_start_witness
+
+data all_quiet_refusals: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome> = [
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.VerificationRefused }, detail: "verification refused for the candidate" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.ReviewRefused }, detail: "review refused for the candidate" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }, detail: "the bound is spent" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused }, detail: "the audit refused" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue }, detail: "the timer may not continue" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: "a1" }, detail: "the worker is live" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: "a1" }, detail: "a verdict is awaited" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: "a1", redeliver_at: 1766800000 }, detail: "held until its instant" } },
+  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.LineageComplete, detail: "the lineage is complete" } },
+]
+
+fn quiet_cause(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause) -> std.optional.Optional<gunbc.roadmap.roadmap_launch_admission.NothingToStartCause> {
+  let route = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: decision, cause: cause)
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: route) {
+    std.optional.Present { value } => match value {
+      gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal } => match refusal {
+        gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: answered, detail: _ } => std.optional.Present { value: answered }
+        _ => none
+      }
+      _ => none
+    }
+    std.optional.Absent => none
+  }
+}
+
+fn origin_matches(seen: gunbc.roadmap.roadmap_launch_admission.NothingToStartOrigin, want: gunbc.roadmap.roadmap_launch_admission.NothingToStartOrigin) -> Bool {
+  match want {
+    gunbc.roadmap.roadmap_launch_admission.VerificationRefused => match seen { gunbc.roadmap.roadmap_launch_admission.VerificationRefused => true  _ => false }
+    gunbc.roadmap.roadmap_launch_admission.ReviewRefused => match seen { gunbc.roadmap.roadmap_launch_admission.ReviewRefused => true  _ => false }
+    gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: wanted } => match seen { gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: seen_attempts } => seen_attempts == wanted  _ => false }
+    gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused => match seen { gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused => true  _ => false }
+    gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue => match seen { gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue => true  _ => false }
+  }
+}
+
+fn quiet_cause_matches(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, want: gunbc.roadmap.roadmap_launch_admission.NothingToStartCause) -> Bool {
+  match test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause(decision: decision, cause: cause) {
+    std.optional.Absent => false
+    std.optional.Present { value } => match want {
+      gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: wanted_origin } =>
+        match value { gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: seen_origin } => test.claim.roadmap.belt_nothing_to_start_witness.origin_matches(seen: seen_origin, want: wanted_origin)  _ => false }
+      gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: wanted_key } =>
+        match value { gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: seen_key } => seen_key == wanted_key  _ => false }
+      gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: wanted_key } =>
+        match value { gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: seen_key } => seen_key == wanted_key  _ => false }
+      gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: wanted_key, redeliver_at: wanted_at } =>
+        match value { gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: seen_key, redeliver_at: seen_at } => seen_key == wanted_key && seen_at == wanted_at  _ => false }
+      gunbc.roadmap.roadmap_launch_admission.LineageComplete => match value { gunbc.roadmap.roadmap_launch_admission.LineageComplete => true  _ => false }
+    }
+  }
+}
+
+fn unanswered(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause) -> Bool {
+  let route = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: decision, cause: cause)
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: route) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+test fn every_quiet_cause_answers_not_admitted_before_any_preparation() -> Bool {
+  test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: "verification refused for the candidate", attempt_key: "a1", origin: gunbc.roadmap.roadmap_launch_admission.VerificationRefused }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.VerificationRefused })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: "review refused for the candidate", attempt_key: "a1", origin: gunbc.roadmap.roadmap_launch_admission.ReviewRefused }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.ReviewRefused })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: "the refused-retry bound is spent", attempt_key: "a1", origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: "the refused-retry bound is spent", attempt_key: "a1", origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }), cause: gunbc.roadmap.roadmap_spawn_mode.Operator, want: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: "the goal audit refused", attempt_key: "a1", origin: gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: "the worker is live", attempt_key: "a1" }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: "a1" })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.ReviewAwaited { reason: "a verdict is awaited", attempt_key: "a1" }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: "a1" })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.ReviewRetry { reason: "the review is owed again", attempt_key: "a1" }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: "a1" })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.HoldUntil { reason: "held until its instant", attempt_key: "a1", redeliver_at: 1766800000 }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: "a1", redeliver_at: 1766800000 })
+    && test.claim.roadmap.belt_nothing_to_start_witness.quiet_cause_matches(decision: (gunbc.roadmap.roadmap_attempt_continuation.AlreadyComplete { reason: "the lineage is complete" }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, want: gunbc.roadmap.roadmap_launch_admission.LineageComplete)
+}
+
+test fn startable_routes_stay_for_preparation_and_minting() -> Bool {
+  test.claim.roadmap.belt_nothing_to_start_witness.unanswered(decision: (gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "nothing ran yet" }), cause: gunbc.roadmap.roadmap_spawn_mode.Operator)
+    && test.claim.roadmap.belt_nothing_to_start_witness.unanswered(decision: (gunbc.roadmap.roadmap_attempt_continuation.Resume { reason: "the session died", attempt_key: "a1", ordinal: 2, causes: ["c"] }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
+    && test.claim.roadmap.belt_nothing_to_start_witness.unanswered(decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" }), cause: gunbc.roadmap.roadmap_spawn_mode.Operator)
+}
+
+test fn nothing_to_start_never_counts_as_failed_and_the_pass_tallies_not_admitted() -> Bool {
+  let t = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: test.claim.roadmap.belt_nothing_to_start_witness.all_quiet_refusals)
+  t.failed == 0 && t.not_admitted == 9 && t.deferred == 0 && t.spawned == 0 && t.pending == 0
+}
+
+test fn waiting_for_the_operator_is_loud_on_the_page_and_not_counted_as_failed() -> Bool {
+  let waiting = gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }, detail: "d" }
+  gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: waiting) == gunbc.roadmap.roadmap_belt_actuate.BandLoud
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: waiting }]).failed == 0
+}
+
+test fn the_other_causes_display_ok_bands() -> Bool {
+  gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: "a1" }, detail: "d" }) == gunbc.roadmap.roadmap_belt_actuate.BandOk
+    && gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: "a1" }, detail: "d" }) == gunbc.roadmap.roadmap_belt_actuate.BandOk
+    && gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: "a1", redeliver_at: 1766800000 }, detail: "d" }) == gunbc.roadmap.roadmap_belt_actuate.BandOk
+    && gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.LineageComplete, detail: "d" }) == gunbc.roadmap.roadmap_belt_actuate.BandOk
+}
+
+test fn nothing_to_start_answers_200_and_its_own_label() -> Bool {
+  let waiting = gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue }, detail: "d" }
+  gunbc.roadmap.roadmap_serve.launch_refusal_http_status(r: waiting) == 200
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: waiting) == "nothing_to_start"
+}
+
+test fn the_answer_names_the_cause_and_the_detail_in_words() -> Bool {
+  let reason = gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }, detail: "the prior attempt verified green and its review refused: minimize-redundancy is open" })
+  string_contains(s: reason, pattern: "a person must decide")
+    && string_contains(s: reason, pattern: "spent after 3 attempts")
+    && string_contains(s: reason, pattern: "minimize-redundancy is open")
+}
+
+test fn held_until_keeps_its_own_instant_in_the_cause() -> Bool {
+  let reason = gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: "a1", redeliver_at: 1766800000 }, detail: "the attempt waits for its redelivery" })
+  string_contains(s: reason, pattern: "1766800000")
+}
+
+test fn an_order_on_a_waiting_item_answers_in_words_and_exits_a_loud_failure() -> Bool {
+  let outcome = gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "nothing-to-start-node", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }, detail: "the prior attempt verified green and its review refused: minimize-redundancy is open" } }
+  match gunbc.roadmap.roadmap_belt_tick_cli.belt_order_dispatch_cli_response(outcome: outcome) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
+      (match exit { std.process.ExitSuccess => false  std.process.ExitFailure { code, reason: _ } => code != 0 })
+        && string_contains(s: bytes, pattern: "nothing_to_start")
+        && string_contains(s: bytes, pattern: "spent after 3 attempts")
+        && string_contains(s: bytes, pattern: "minimize-redundancy is open")
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+  }
+}
+
+test fn an_unreadable_ledger_still_ends_in_spawn_failed_loudly() -> Bool {
+  let torn = gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryLedgerUnreadable { reason: "torn" }, reason: "torn" }
+  test.claim.roadmap.belt_nothing_to_start_witness.unanswered(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) {
+      gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"
+      _ => false
+    })
+    && (match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
+      requested: gunbc.dispatch_attempt.DispatchAttempt {
+        instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+        node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "nothing-to-start-loud-node", prs: [], title: "Nothing to start loud"),
+        attempt_key: "feedfacefeedface",
+      },
+      launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: gunbc.dispatch_attempt.DispatchAttempt {
+        instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+        node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "nothing-to-start-loud-node", prs: [], title: "Nothing to start loud"),
+        attempt_key: "feedfacefeedface",
+      }, executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot }),
+      effort: extdeps.llm.cli.ReasoningMedium,
+      model: extdeps.llm.cli.ProviderAccountDefaultModel,
+    ) {
+      std.optional.Absent => false
+      std.optional.Present { value: prepared } =>
+        match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
+          probed_at: "2026-12-04T00:00:00Z",
+          workdir: "/nonexistent-witness-workdir",
+          admission_receipt: "",
+          provider_wire_label: "codex",
+          launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "nothing-to-start-loud-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance" as std.types.NonEmptyStr, revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
+          prepared: prepared,
+          request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
+          decision: torn,
+        ) {
+          gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id, step, detail: _, provider: _, launch: _ } => node_id == "nothing-to-start-loud-node" && step == "continuation"
+          _ => false
+        }
+    })
+}
+
+test fn a_quiet_route_that_reaches_the_start_fails_loudly() -> Bool {
+  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
+    requested: gunbc.dispatch_attempt.DispatchAttempt {
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+      node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "nothing-to-start-defensive-node", prs: [], title: "Nothing to start defensive"),
+      attempt_key: "feedfacefeedface",
+    },
+    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: gunbc.dispatch_attempt.DispatchAttempt {
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+      node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "nothing-to-start-defensive-node", prs: [], title: "Nothing to start defensive"),
+      attempt_key: "feedfacefeedface",
+    }, executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot }),
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: prepared } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
+        probed_at: "2026-12-04T00:00:00Z",
+        workdir: "/nonexistent-witness-workdir",
+        admission_receipt: "",
+        provider_wire_label: "codex",
+        launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "nothing-to-start-defensive-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance" as std.types.NonEmptyStr, revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
+        prepared: prepared,
+        request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
+        decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" }),
+      ) {
+        gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id, step, detail, provider: _, launch: _ } =>
+          node_id == "nothing-to-start-defensive-node"
+            && step == "nothing-to-start-after-preparation"
+            && detail == "the nothing-to-start answer before preparation dropped a case, so grain, identity and placement ran for a start that has nothing to start: the lineage ended without an approved candidate: review requested changes"
+        _ => false
+      }
+  }
+}
+
+test fn the_start_itself_answers_an_already_running_decision_before_any_preparation() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_after_claim_gate(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+    node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "nothing-to-start-in-start-node", prs: [], title: "Nothing to start in the start"),
+    probed_at: "2026-12-04T00:00:00Z",
+    launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "nothing-to-start-in-start-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance" as std.types.NonEmptyStr, revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
+    request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
+    executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
+    decision: (gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: "the worker is live", attempt_key: "a1" }),
+  ) {
+    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id, refusal } =>
+      node_id == "nothing-to-start-in-start-node"
+        && match refusal {
+          gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail: _ } =>
+            match cause { gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key } => attempt_key == "a1"  _ => false }
+          _ => false
+        }
+    _ => false
+  }
+}

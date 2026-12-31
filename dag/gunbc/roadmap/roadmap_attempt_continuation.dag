@@ -40,6 +40,8 @@ type ContinuationPlan
   | NextAttempt { reason: String, from_branch: String }
   | Restore { reason: String, attempt_key: String, from_branch: String }
   | ReviewRetry { reason: String, attempt_key: String }
+  | ReviewAwaited { reason: String, attempt_key: String }
+  | WaitsForOperator { reason: String, attempt_key: String, origin: gunbc.roadmap.roadmap_launch_admission.NothingToStartOrigin }
   | AlreadyComplete { reason: String }
   | Refuse { cause: RefuseCause, reason: String }
 
@@ -51,7 +53,6 @@ type RefuseCause
   | CaptureOwed { reason: String }
   | SegmentDamaged { segment: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind }
   | LedgerUnobservable { reason: String }
-  | RetryExhausted { attempts: Int }
   | RetryLedgerUnreadable { reason: String }
   | RecoveryRecordMalformed { mismatch: String }
   | RecoveryRecordUnreadable { detail: String }
@@ -339,13 +340,18 @@ fn continuation_refused_verification(prior: PriorExecutionObservation) -> Contin
         attempt_key: prior.attempt_key,
       }
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts } =>
-      Refuse { cause: RetryExhausted { attempts }, reason: gunbc.roadmap.roadmap_refused_retry.refused_retry_exhausted_reason(attempts: attempts) }
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
+        reason: gunbc.roadmap.roadmap_refused_retry.refused_retry_exhausted_reason(attempts: attempts),
+        attempt_key: prior.attempt_key,
+        origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts },
+      }
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason } =>
       Refuse { cause: RetryLedgerUnreadable { reason }, reason: join(["the belt could not establish the refused verification's retry standing (its receipt, its typed cause or its retry ledger), so it cannot say whether a retry is owed; the line stops and the operator decides: ", reason], "") }
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly =>
-      AlreadyRunning {
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
         reason: join(["the prior attempt ", prior.attempt_key, "'s verification was refused for a reason about the candidate, not its environment, so the belt does not re-run it on its own: the line stops here for the attempt and the operator resumes the verification (belt_verify_resume_cli), so the lineage is joined"], ""),
         attempt_key: prior.attempt_key,
+        origin: gunbc.roadmap.roadmap_launch_admission.VerificationRefused,
       }
   }
 }
@@ -388,11 +394,19 @@ fn continuation_refused_review(prior: PriorExecutionObservation) -> Continuation
         attempt_key: prior.attempt_key,
       }
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts } =>
-      Refuse { cause: RetryExhausted { attempts }, reason: gunbc.roadmap.roadmap_refused_retry.refused_retry_exhausted_reason(attempts: attempts) }
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
+        reason: gunbc.roadmap.roadmap_refused_retry.refused_retry_exhausted_reason(attempts: attempts),
+        attempt_key: prior.attempt_key,
+        origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts },
+      }
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason } =>
       Refuse { cause: RetryLedgerUnreadable { reason }, reason: join(["the belt could not establish the refused review's retry standing (its criterion standings), so it cannot say whether a re-run is owed; the line stops and the operator decides: ", reason], "") }
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly =>
-      AlreadyRunning { reason: join(["the prior attempt verified green and its review refused: ", detail], ""), attempt_key: prior.attempt_key }
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
+        reason: join(["the prior attempt verified green and its review refused: ", detail], ""),
+        attempt_key: prior.attempt_key,
+        origin: gunbc.roadmap.roadmap_launch_admission.ReviewRefused,
+      }
   }
 }
 
@@ -410,7 +424,7 @@ fn continuation_after_green_verification(prior: PriorExecutionObservation) -> Co
           continuation_segment_failed(prior: prior, why: join(["review requested changes: ", r.detail], ""))
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => continuation_after_approved_review(prior: prior)
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending =>
-          AlreadyRunning { reason: join(["the prior attempt verified green and awaits review: ", r.detail], ""), attempt_key: prior.attempt_key }
+          gunbc.roadmap.roadmap_attempt_continuation.ReviewAwaited { reason: join(["the prior attempt verified green and awaits review: ", r.detail], ""), attempt_key: prior.attempt_key }
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive =>
           AlreadyRunning { reason: "the prior attempt verified green and its reviewer is running; its result is awaited, and no attempt spawns beside it", attempt_key: prior.attempt_key }
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => continuation_refused_review(prior: prior)
@@ -433,11 +447,15 @@ fn continuation_after_approved_review(prior: PriorExecutionObservation) -> Conti
           continuation_segment_failed(prior: prior, why: join(["goal audit requested changes: ", a.detail], ""))
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => AlreadyComplete { reason: "the prior attempt verified green, its review approved and its goal audit approved; the lineage is complete and the operator's CONTINUE is a no-op -- nothing spawns" }
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending =>
-          AlreadyRunning { reason: join(["the prior attempt awaits its goal audit: ", a.detail], ""), attempt_key: prior.attempt_key }
+          gunbc.roadmap.roadmap_attempt_continuation.ReviewAwaited { reason: join(["the prior attempt awaits its goal audit: ", a.detail], ""), attempt_key: prior.attempt_key }
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive =>
           AlreadyRunning { reason: "the prior attempt's goal auditor is running; its result is awaited, and no attempt spawns beside it", attempt_key: prior.attempt_key }
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused =>
-          AlreadyRunning { reason: join(["the prior attempt's goal audit refused: ", a.detail], ""), attempt_key: prior.attempt_key }
+          gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
+            reason: join(["the prior attempt's goal audit refused: ", a.detail], ""),
+            attempt_key: prior.attempt_key,
+            origin: gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused,
+          }
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => Refuse { cause: SegmentDamaged { segment: gunbc.roadmap.roadmap_workflow_stage.GoalAuditWorkflowSegment }, reason: "the prior attempt's goal audit segment is stopped, a state the audit does not inhabit -- the segment record is damaged and the operator decides" }
       }
   }
