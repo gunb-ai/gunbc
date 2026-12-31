@@ -20,54 +20,14 @@
 //! fixture's qualified spelling draws a blocking diagnostic and the transaction refuses before any
 //! main is rendered, which would measure that refusal rather than the arm selection.
 
-use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
-
-use crate::helpers::workspace_root;
+use crate::helpers::{emit_fixture, emitted_file};
 
 const PROBE_ENTRY: &str = "fixtures/unknown_pipeline_driver/probe.dag";
 
-fn emission() -> v1_compiler::cli_run::CompileRun {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "fixtures/unknown_pipeline_driver".to_string(),
-    ];
-    compile_entry_emission(
-        &roots,
-        PROBE_ENTRY,
-        false,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    )
-}
-
 #[test]
 fn a_qualified_driver_reading_selects_the_arm_it_names() {
-    let run = emission();
-    let emission = run.emissions.first().unwrap_or_else(|| {
-        panic!(
-            "the probe entry must reach emission; disposition: {:?}",
-            run.disposition
-        )
-    });
-    let main_rs =
-        emission
-            .result
-            .files
-            .iter()
-            .find(|f| f.path.ends_with("main.rs"))
-            .unwrap_or_else(|| {
-                panic!(
-                "the probe declares a source-root Eval entry, so its emission carries a main.rs; \
-                 {:?} emitted paths: {:?}",
-                run.disposition,
-                emission.result.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>()
-            )
-            })
-            .content
-            .clone();
+    let result = emit_fixture(PROBE_ENTRY, false);
+    let main_rs = emitted_file(&result, "main.rs");
     assert!(
         main_rs.contains("NativeRouteEmittedBuild") && !main_rs.contains("compile_error!"),
         "a reading that resolves to SourceRootEvalDriver must render the source-root Eval main \

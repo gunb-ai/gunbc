@@ -12,57 +12,14 @@
 //! through the generated `sort_by` sites. No required lane runs this Rust unit test
 //! (`gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`); clippy `--all-targets` compiles it.
 
-use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
-
-use crate::helpers::workspace_root;
+use crate::helpers::{emit_fixture, emitted_file};
 
 const PROBE_ENTRY: &str = "fixtures/sort_by_decorate_once/probe.dag";
 
-fn emit_probe() -> String {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "fixtures/sort_by_decorate_once".to_string(),
-    ];
-    let run = compile_entry_emission(
-        &roots,
-        PROBE_ENTRY,
-        true,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    );
-    let emission = run.emissions.first().unwrap_or_else(|| {
-        panic!(
-            "the probe entry must reach emission; disposition: {:?}",
-            run.disposition
-        )
-    });
-    emission
-        .result
-        .files
-        .iter()
-        .find(|f| f.path.contains("test_fixture_sort_by_decorate_once"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the probe module must emit a file; emitted paths: {:?}",
-                emission
-                    .result
-                    .files
-                    .iter()
-                    .map(|f| f.path.clone())
-                    .collect::<Vec<_>>()
-            )
-        })
-        .content
-        .clone()
-}
-
-// ONE TEST: the emission needs the workspace as cwd and `set_current_dir` is process-global.
 #[test]
 fn sort_by_decorates_once_sorts_the_stored_key_and_undecorates() {
-    let emitted = emit_probe();
+    let result = emit_fixture(PROBE_ENTRY, true);
+    let emitted = emitted_file(&result, "test_fixture_sort_by_decorate_once.rs");
     let sites = emitted.matches("__keyed").count();
     assert!(
         sites > 0,

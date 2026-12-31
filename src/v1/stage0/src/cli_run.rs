@@ -10,12 +10,8 @@ use crate::module_path_index::{
 };
 use crate::std_node::compiler_recursive_types;
 use crate::std_types::kernel_type_set;
-#[cfg(test)]
-use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
-#[cfg(any(test, feature = "test_hooks"))]
-use crate::v1_compiler_infer_items::ResolvedGraph;
 use crate::v1_compiler_infer_types::node_declaration_identity;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
@@ -84,21 +80,12 @@ pub(crate) use entry_resolve::*;
 pub use entry_resolve::{resolve_seeded_compile_closure, EntryResolveRefusal};
 mod p1_cohort;
 pub(crate) use census_heads::*;
-#[cfg(any(test, feature = "test_hooks"))]
-#[allow(clippy::disallowed_macros)]
-mod declared_refs;
-#[cfg(any(test, feature = "test_hooks"))]
-pub use declared_refs::declared_import_closure_binding_observation_from_resolved;
 mod emit_host;
 pub(crate) use emit_host::*;
 pub use emit_host::{compile_dag_multi_module_fixture, FixtureBlockingRow};
-#[cfg(any(test, feature = "test_hooks"))]
-mod class_b_census;
-mod transport_word;
-#[cfg(any(test, feature = "test_hooks"))]
-pub(crate) use class_b_census::*;
 #[allow(clippy::disallowed_macros)]
 mod compile_clean;
+mod transport_word;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
 mod test_marker;
 
@@ -2636,57 +2623,6 @@ pub enum MultiModuleCompileFixtureOutcome {
     },
 }
 
-#[cfg(any(test, feature = "test_hooks"))]
-/// One symbol's binding observation on a declared-import-closure-only compile.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeclaredImportClosureBindingObserved {
-    pub binding_source: Option<UnlistedImportBindingSource>,
-    pub definer_module: Option<String>,
-    pub symbol_resolves: bool,
-    pub blocking_hard_diagnostic_count: i64,
-}
-
-#[cfg(any(test, feature = "test_hooks"))]
-/// Result of [`declared_import_closure_binding_observation_from_resolved`]. `NotRunnable` is distinct from
-/// an observed refusal so could-not-measure never reads as the subject passing (gunbc.design_argument::fail_closed).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DeclaredImportClosureBindingObservation {
-    Observed(DeclaredImportClosureBindingObserved),
-    NotRunnable(String),
-}
-
-#[cfg(any(test, feature = "test_hooks"))]
-/// The ONE named accidental-coverage exception for the Class B declared-import-closure
-/// observation (operator ruling 2026-08-09, via the parent lane).
-///
-/// `src/v2/std/grounding.dag` carries ZERO imports and reaches these types by dotted path, so
-/// they bind only when an unrelated importer has already pulled `v2.std.host_run` /
-/// `v2.std.verdict` into the assembled closure — a live Class B pool-membership-coincidence
-/// specimen, the class the import-strip cascade diagnosis says blocks further `dag/**`
-/// stripping. REJECTED alternatives: widening `class_b_declared_import_pool_roots` promotes
-/// pool-coincidence to gate policy and blinds the gate to the class it observes; restoring the
-/// module's import closure UN-STRIPS an already-stripped module, motion against the namespace
-/// lane whose terminal state deletes the import grammar — paid now and unwound later.
-///
-/// So this file is a COUNTED member of the accidental-coverage population instead of an
-/// invisible one in the same condition.
-///
-/// A roster of EXACT (file, type name) pairs, never a pattern: it must not weaken the
-/// observation for any other file, and a new unresolved type in this same file still refuses.
-/// Adding a row is a visible edit, not a policy that silently absorbs future breakage.
-///
-/// 🟡 dissolve-on: the closure-independent binding fix, or the provable-coverage construction
-/// check, that the import-strip witness-discovery cascade diagnosis names as the condition for
-/// unblocking `dag/**` stripping. When either lands, `grounding.dag` binds from its own declared
-/// closure and this roster goes to zero rows.
-const CLASS_B_ACCIDENTAL_COVERAGE_EXCEPTIONS: &[(&str, &str)] = &[
-    (
-        "src/v2/std/grounding.dag",
-        "v2.std.host_run.EmitHostRunReceipt",
-    ),
-    ("src/v2/std/grounding.dag", "v2.std.verdict.VerdictTally"),
-];
-
 // The memo's hit and miss counts. PROCESS-global, not thread-local: the memo is per-thread, so a
 // per-thread counter read from the ledger thread would report that thread's near-zero traffic
 // as the whole run's — a denominator depending on where it was read.
@@ -3249,11 +3185,6 @@ fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Opt
 
 #[cfg(test)]
 /// Module-path -> source-file index over a set of `.dag` source roots.
-///
-/// Named for what it computes, not its first caller: previously
-/// `selection_control_module_index`, homed with the affected-set selection-control suite, while
-/// the Class B import-closure gate below already depended on it across that seam. The suite is
-/// deleted; the index stays, because which file declares a module is what any import walk needs.
 fn dag_module_index(
     roots: &[PathBuf],
 ) -> Result<std::collections::HashMap<String, Vec<derived_row_roster::AcquiredDag>>, String> {
@@ -3275,38 +3206,6 @@ fn dag_module_index(
         }
     }
     Ok(index)
-}
-
-#[cfg(any(test, feature = "test_hooks"))]
-/// Binding-source attribution for the UnlistedImportUse census (issue 11).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum UnlistedImportBindingSource {
-    ListedImport,
-    PoolCoincidence,
-    DefinerResolvable,
-    /// Two or more modules declare this bare leaf, so no single definer can be named.
-    /// It is NOT a binding source that was determined; it is the state of not being determinable,
-    /// and it is a variant rather than a `None` definer so a consumer cannot read it as "unresolved".
-    AmbiguousLeaf,
-}
-
-/// Prefer an exact registry hit. A noncanonical qualifier can still resolve by
-/// its final component, where the compiler records ambiguity explicitly.
-#[cfg(any(test, feature = "test_hooks"))]
-fn definer_module_for_name(
-    graph: &ResolvedGraph,
-    name: &str,
-) -> Option<crate::v1_std_core::LeafOwner> {
-    if let Some(info) = graph.item_registry.get(name) {
-        return Some(crate::v1_std_core::LeafOwner::SingleOwner {
-            module: info.module_name.clone(),
-        });
-    }
-    let leaf = name.rsplit('.').next().unwrap_or(name);
-    graph
-        .item_leaf_owner_modules
-        .get(leaf)
-        .map(|owner| (**owner).clone())
 }
 
 /// Workspace-relative path for module-graph closure queries (`v2.lens.module_graph`).
@@ -4256,34 +4155,6 @@ pub fn compile_emission(request: &CompileRequest) -> CompileRun {
             emissions: Vec::new(),
         },
     }
-}
-
-#[cfg(any(test, feature = "test_hooks"))]
-/// Pool-scoped variant: builds the module index from `pool_roots` but compiles only
-/// the entry's declared import-edge closure. Use a tmp-root overlay (primary-precedence
-/// root[0]) when simulating a stripped entry so pool membership can affect resolution
-/// while the import closure stays entry-only; `entry_content_override` skips the pool
-/// entirely and is only for fast isolated negative controls without ambient pressure.
-pub fn compile_declared_import_closure_only_with_pool(
-    pool_roots: &[String],
-    entry_path: &str,
-    entry_content_override: Option<&str>,
-) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, String> {
-    let sources = if let Some(content) = entry_content_override {
-        vec![Rc::new(v1_compiler_compile::SourceFile {
-            path: entry_path.to_string(),
-            content: content.to_string(),
-        })]
-    } else {
-        let index = build_multi_entry_index_primary_precedence(pool_roots);
-        let entry = entry_source_from_index_or_disk(&index.source_files, entry_path)?;
-        let mut sources = resolve_transitively(entry, &index)?;
-        sources.dedup_by(|a, b| a.path == b.path);
-        sources
-    };
-    Ok(v1_compiler_compile::compile_to_resolved(Rc::new(
-        sources.into(),
-    )))
 }
 
 /// One demanded file's reference reading, parsed once per index (see
@@ -5502,7 +5373,7 @@ fn same_canonical_file(a: &str, b: &str) -> bool {
     }
 }
 
-#[cfg(any(test, feature = "test_hooks"))]
+#[cfg(test)]
 fn entry_source_from_index_or_disk(
     index: &ModuleSourceIndex,
     entry_path: &str,
@@ -6093,24 +5964,6 @@ pub fn build_multi_entry_index(source_roots: &[String]) -> MultiEntryIndex {
     // original caller's location.
     new_multi_entry_index_shell(
         try_build_module_index(source_roots)
-            .unwrap_or_else(|refusal| refuse_module_index_build(&refusal)),
-        source_roots,
-    )
-}
-
-#[cfg(any(test, feature = "test_hooks"))]
-/// Primary-precedence `MultiEntryIndex` — the index shape behind
-/// `--dependency-pool-index primary-precedence` (root[0] wins, later roots
-/// fill only absent modules). It exists so every cold loader runs the SAME
-/// both-closure fixpoint (`extend_sources_to_both_closure_fixpoint` requires the
-/// `MultiEntryIndex` for its pool reference pass), dissolving the gunbc.design_argument::single_authority
-/// closure-authority fork the two loaders' doc-comments each falsely claimed to be single.
-#[track_caller]
-fn build_multi_entry_index_primary_precedence(source_roots: &[String]) -> MultiEntryIndex {
-    #[cfg(test)]
-    yield_live_pool_before_building_another();
-    new_multi_entry_index_shell(
-        try_build_module_index_primary_precedence(source_roots)
             .unwrap_or_else(|refusal| refuse_module_index_build(&refusal)),
         source_roots,
     )
@@ -11941,159 +11794,6 @@ mod witness_layer_roots_compile_clean_tests {
                 None,
             );
         });
-    }
-
-    #[test]
-    fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
-        let parsed = compile_declared_import_closure_only_with_pool(
-            &[],
-            "broken/syntax.dag",
-            Some("module broken.syntax\n@@@ not valid dag\n"),
-        )
-        .expect("inline source");
-        assert!(parsed.diagnostics.iter().any(|error| matches!(
-            error.diagnostic.as_ref(),
-            crate::v1_std_core::CompilerDiagnostic::ParseError { .. }
-        )));
-
-        // The parser can recover a graph. Also check a missing graph in isolation,
-        // with no diagnostic that could account for the refusal.
-        let no_graph = v1_compiler_compile::ResolvedPipelineResult {
-            declarations: None,
-            graph: None,
-            diagnostics: Rc::new(im::Vector::new()),
-            ..(*parsed).clone()
-        };
-        for result in [parsed.as_ref(), &no_graph] {
-            let observation = declared_import_closure_binding_observation_from_resolved(
-                result,
-                "broken.syntax",
-                "rust_selection_policy_node",
-            );
-            assert!(
-                matches!(
-                    observation,
-                    DeclaredImportClosureBindingObservation::NotRunnable(_)
-                ),
-                "a failed compile cannot establish an unresolved binding: {observation:?}"
-            );
-        }
-    }
-
-    /// The accidental-coverage roster's EXECUTING evidence, positive control and
-    /// discriminating REDs together (review 50728).
-    ///
-    /// The authority row claims "planting a fourth unresolved type in that same file
-    /// returns the gate to false while the three named rows stay exempt". I had run that
-    /// by hand and reported it, which is not the same thing as it being enrolled: a manual
-    /// run proves the behaviour once, on one tree, for as long as someone remembers doing
-    /// it. Under gunbc.design_argument::guarantee_ladder the discriminating RED stays enrolled as the evidence that the
-    /// exemption is still exactly as narrow as the row says — otherwise the roster could
-    /// widen, or the predicate could stop matching on file, and nothing would notice.
-    ///
-    /// Three cases, because the roster is a pair and either half can fail independently:
-    /// the named pair is exempt; a DIFFERENT type in the SAME file is not; the SAME type in
-    /// a DIFFERENT file is not.
-    #[test]
-    fn class_b_accidental_coverage_exemption_is_exactly_the_named_pairs() {
-        use crate::v1_std_core::{make_error_node, CompilerDiagnostic};
-        let unresolved_at = |name: &str, file: &str| {
-            make_error_node(
-                Rc::new(CompilerDiagnostic::UnresolvedType {
-                    name: name.to_string(),
-                    span: Rc::new(SourceSpan {
-                        file: file.to_string(),
-                        start: 0,
-                        end: 1,
-                    }),
-                }),
-                "v2.std.grounding".to_string(),
-            )
-        };
-
-        // Positive control: both named rows are exempt, or the roster does nothing.
-        for (file, ty) in CLASS_B_ACCIDENTAL_COVERAGE_EXCEPTIONS {
-            assert!(
-                class_b_diagnostic_is_named_exception(&unresolved_at(ty, file)),
-                "named roster row ({file}, {ty}) must be exempt"
-            );
-        }
-
-        // Discriminating RED 1: a different unresolved type in the SAME file still refuses.
-        // This is the one that separates a named row from a per-file pattern.
-        assert!(
-            !class_b_diagnostic_is_named_exception(&unresolved_at(
-                "v2.std.host_run.NotARealTypeControl",
-                "src/v2/std/grounding.dag",
-            )),
-            "an unnamed type in the exempted file must NOT be exempt — otherwise the roster \
-             is a file pattern that would absorb any future breakage in that file"
-        );
-
-        // Discriminating RED 2: the same type in a DIFFERENT file still refuses, so the
-        // exemption cannot leak to another module that happens to name the same type.
-        assert!(
-            !class_b_diagnostic_is_named_exception(&unresolved_at(
-                "v2.std.host_run.EmitHostRunReceipt",
-                "src/v2/std/some_other_module.dag",
-            )),
-            "a named type in an unnamed file must NOT be exempt"
-        );
-
-        // A non-UnresolvedType hard diagnostic is never exempt, whatever its file.
-        assert!(
-            !class_b_diagnostic_is_named_exception(&make_error_node(
-                Rc::new(CompilerDiagnostic::InternalError {
-                    message: "control".to_string(),
-                    span: Rc::new(SourceSpan {
-                        file: "src/v2/std/grounding.dag".to_string(),
-                        start: 0,
-                        end: 1,
-                    }),
-                }),
-                "v2.std.grounding".to_string(),
-            )),
-            "only UnresolvedType is exemptible; another hard diagnostic class must refuse"
-        );
-    }
-
-    #[test]
-    fn unrelated_hard_diagnostic_observation_is_not_runnable_at_producer() {
-        use crate::v1_std_core::{make_error_node, CompilerDiagnostic};
-        use DeclaredImportClosureBindingObservation::{NotRunnable, Observed};
-
-        const CONSUMER: &str = "v2.extdeps.languages.rust_fixtures";
-        const PATH: &str = "src/v2/extdeps/languages/rust_fixtures.dag";
-        let mut compiled = compile_declared_import_closure_only_with_pool(
-            &[],
-            PATH,
-            Some("module v2.extdeps.languages.rust_fixtures\n\ndata probe: Bool = true\n"),
-        )
-        .expect("inline source");
-        let result = Rc::make_mut(&mut compiled);
-        let observe = |r: &_| {
-            declared_import_closure_binding_observation_from_resolved(
-                r,
-                CONSUMER,
-                "rust_selection_policy_node",
-            )
-        };
-        assert!(result.diagnostics.is_empty());
-        assert!(matches!(observe(result), Observed(binding) if !binding.symbol_resolves));
-
-        Rc::make_mut(&mut result.diagnostics).push_back(make_error_node(
-            Rc::new(CompilerDiagnostic::InternalError {
-                message: "unrelated hard diagnostic".into(),
-                span: Rc::new(SourceSpan {
-                    file: PATH.into(),
-                    start: 0,
-                    end: 1,
-                }),
-            }),
-            CONSUMER.into(),
-        ));
-        let observed = observe(result);
-        assert!(matches!(observed, NotRunnable(_)), "{observed:?}");
     }
 }
 

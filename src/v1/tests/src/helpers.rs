@@ -34,6 +34,59 @@ pub fn compile_dag_named_with_source_roots(
     v1_compiler::v1_compiler_compile::compile_sources(Rc::new(sources.into()), target)
 }
 
+/// Run the standalone entry transaction. A failure to load the entry must
+/// never pass a negative check on the compiler's diagnostics or output.
+pub fn compile_rust_entry(
+    entry: &str,
+    roots: &[&str],
+    primary_precedence: bool,
+) -> Rc<PipelineResult> {
+    use v1_compiler::cli_run::{compile_entry_emission, CompileDisposition};
+    use v1_compiler::v1_compiler_artifact::RustEmitOutputForm;
+
+    std::env::set_current_dir(workspace_root()).expect("cwd");
+    let run = compile_entry_emission(
+        &roots.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        entry,
+        primary_precedence,
+        RenderTarget::Rust,
+        RustEmitOutputForm::StandaloneAssembly,
+    );
+    let [emission] = run.emissions.as_slice() else {
+        panic!(
+            "{entry}: expected a single Rust emission, got {:?}",
+            run.disposition
+        );
+    };
+    assert!(
+        !matches!(run.disposition, CompileDisposition::NotExecuted { .. }),
+        "{entry}: {:?}",
+        run.disposition
+    );
+    emission.result.clone()
+}
+
+pub fn emit_fixture(entry: &str, primary_precedence: bool) -> Rc<PipelineResult> {
+    let (dir, _) = entry.rsplit_once('/').expect("fixture directory");
+    compile_rust_entry(entry, &["dag", "src/v2", dir], primary_precedence)
+}
+
+pub fn emitted_file<'a>(result: &'a PipelineResult, name: &str) -> &'a str {
+    let mut hits = result
+        .files
+        .iter()
+        .filter(|f| std::path::Path::new(&f.path).ends_with(name));
+    let file = hits.next().unwrap_or_else(|| {
+        panic!(
+            "{name} missing from {:?}: {:?}",
+            result.files.iter().map(|f| &f.path).collect::<Vec<_>>(),
+            diagnostic_messages(result)
+        )
+    });
+    assert!(hits.next().is_none(), "multiple files named {name}");
+    &file.content
+}
+
 pub fn diagnostic_messages(result: &PipelineResult) -> Vec<String> {
     result
         .diagnostics

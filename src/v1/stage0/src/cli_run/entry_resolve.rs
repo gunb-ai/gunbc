@@ -115,21 +115,8 @@ fn file_key_in_workspace(workspace: &Path, rel: &str) -> String {
     normalize_repo_path(&module_index_path_key(&workspace.join(rel)))
 }
 
-/// The Class B gate skip-set: seed entries plus every module the one closure
-/// authority (`extend_sources_to_both_closure_fixpoint`) reaches from them —
-/// import edges, qualified references, and bare references, to a joint fixpoint.
-///
-/// WHY NOT THE IMPORT EDGES ALONE (gunbc.design_argument::single_authority, gunbc.design_argument::earliest_unjustified_boundary). This walker used to stop at
-/// `import` lines, a second closure rule beside the one the gate, the witness
-/// loader and regen share. An `import` line, a qualified reference and a bare
-/// reference are the same dependency edge, so the import-only walk was not a
-/// narrower closure but a blind one: a Class B entry whose imports reached a
-/// module that names a provider only by reference would omit that provider from
-/// the skip set, and a change to the provider would skip the gate.
-///
-/// Seeds are the declared entries only. The authority already follows import
-/// lines (via `module_paths_of_references` / `ref_out`); a second BFS here would
-/// be the fork this function exists to delete (review 76991).
+/// The native runner's identity includes providers reached by references as
+/// well as explicit import edges. Use the same closure as an in-memory entry.
 pub(crate) fn import_closure_dag_files(
     workspace: &Path,
     source_roots: &[PathBuf],
@@ -138,8 +125,8 @@ pub(crate) fn import_closure_dag_files(
     let mut seeds: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::new();
     for rel in seed_entries {
         let path = workspace.join(rel);
-        let content = std::fs::read_to_string(&path)
-            .map_err(|e| format!("read declared Class B gate entry {rel}: {e}"))?;
+        let content =
+            std::fs::read_to_string(&path).map_err(|e| format!("read closure entry {rel}: {e}"))?;
         let key = file_key_in_workspace(workspace, rel);
         seeds.push(Rc::new(v1_compiler_compile::SourceFile {
             path: key,
@@ -261,7 +248,7 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
         for rel in seed_entries {
             let path = workspace.join(rel);
             let content = std::fs::read_to_string(&path)
-                .map_err(|e| format!("read declared Class B gate entry {rel}: {e}"))?;
+                .map_err(|e| format!("read closure entry {rel}: {e}"))?;
             seen.insert(file_key_in_workspace(workspace, rel));
             queue.push(content);
         }
