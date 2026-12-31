@@ -5,15 +5,12 @@ edition = "2021"
 
 [features]
 default = []
-# The work-counter feature's bodies live in `v1_rt`, which this package does not compile: the
-# foundation crate `#[path]`-includes that file and the partition chain re-exports it back up
-# (`stage0_runtime/src/lib.rs` `pub mod v1_rt`, `stage0_v1_infer/src/lib.rs` `pub use
-# v1_stage0_runtime::*`). Cargo carries a requested feature down an edge only if the manifest on
-# that edge forwards it, so this host shell forwards to the one partition crate it links, which
-# forwards to the foundation crate (src/v1/stage0_crates.dag, stage0_partition_row_features).
-# Without the chain, `--features text_lookup_work_counter` named a feature whose bodies live two
-# packages below and every counter compiled to a no-op.
-text_lookup_work_counter = ["v1-stage0-v1-infer/text_lookup_work_counter"]
+# The direct partitions forward the work counter to the common runtime.
+text_lookup_work_counter = [
+    "v1-stage0-v1-infer/text_lookup_work_counter",
+    "v1-stage0-v1-emit-rust/text_lookup_work_counter",
+    "v1-stage0-v1-analysis/text_lookup_work_counter",
+]
 # Test-only interpreter instrumentation (default-off until armed). Compiled into shared release artifact; inert at runtime until armed.
 interp_test_witness = []
 test_hooks = []
@@ -41,14 +38,11 @@ test_hooks = []
 # atomically, so this taxes every collection op including the interpreter
 # hot path.
 im = { version = "15.1", features = ["serde"] }
-# THE PARTITION, LINKED. This crate is the host shell of the stage0 executable: it declares the
-# retained host modules and the emitted mirrors no partition crate owns yet, and it re-exports
-# this package for the seventy-one it does. One edge, not six -- each layered partition crate
-# re-exports the crates below it, so the top module-bearing package carries the whole chain.
-# Authority: v2.compiler.self_host.stage0_executable_assembly
-# (stage0_host_shell_partition_dependencies), projected through
-# gunbc.stage0.stage0_executable_assembly_generated.
+# The host links the top packages declared by
+# v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_partition_dependencies.
 v1-stage0-v1-infer = { path = "../stage0_v1_infer" }
+v1-stage0-v1-emit-rust = { path = "../stage0_v1_emit_rust" }
+v1-stage0-v1-analysis = { path = "../stage0_v1_analysis" }
 unicode-ident = "1"
 unicode-properties = { version = "0.1", features = ["emoji"] }
 stacker = "0.1"

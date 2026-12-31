@@ -57,6 +57,11 @@ type DbusBoundsDisposition
   | DbusBoundsUsed
   | DbusBoundsUnstated
 
+type UnavailableReadingDisposition
+  = UnavailableCountsAsLost
+  | UnavailableIsNotLost
+  | UnavailableUnstated
+
 type SensorReadingBounds
   = SensorBoundsDeclared { minimum: std.decimal.ExactDecimal, maximum: std.decimal.ExactDecimal }
   | SensorBoundsUnstated
@@ -73,6 +78,7 @@ type ProgramSensor {
   bounds: SensorReadingBounds
   dbus_bounds: DbusBoundsDisposition
   timeout: SensorTimeout
+  unavailable: UnavailableReadingDisposition
 }
 
 type DemandCurvePoint {
@@ -191,6 +197,12 @@ type OutputsAfterItStops
   | OutputsGoToTheZoneFailsafe { standing: extdeps.external_authority.CitedFigureStanding }
 
 data phosphor_pid_control_outputs_after_it_stops: OutputsAfterItStops = OutputsKeepTheLastDuty { standing: phosphor_pid_control_source(path: "meson.options") }
+
+type TemperatureOfAMachineThatIsOff
+  = NotCountedAsLostWhereTheProgramSaysSo { standing: extdeps.external_authority.CitedFigureStanding }
+  | CountedAsLost { standing: extdeps.external_authority.CitedFigureStanding }
+
+data phosphor_pid_control_temperature_of_a_machine_that_is_off: TemperatureOfAMachineThatIsOff = NotCountedAsLostWhereTheProgramSaysSo { standing: phosphor_pid_control_source(path: "dbus/dbuspassive.cpp") }
 
 type OutputWithoutAReading
   = TheFallbackIsAFloor { standing: extdeps.external_authority.CitedFigureStanding }

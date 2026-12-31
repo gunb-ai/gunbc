@@ -233,7 +233,7 @@ fn altrad8ud_rail_power_observe(report: String) -> std.process.ProcessExit {
   }
 }
 
-data regulator_temperature_sensors: std.types.List<std.types.NonEmptyStr> = ["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR"]
+data regulator_temperature_sensors: std.types.List<std.types.NonEmptyStr> = map(filter(extdeps.boards.asrock_rack.altrad8ud_sensors_of(subject: extdeps.boards.types.PowerRegulator), r => r.reader == extdeps.boards.types.ReadThroughTheProcessor), r => r.name)
 
 data regulator_temperature_family_path: std.types.NonEmptyStr = "/xyz/openbmc_project/sensors/temperature/TEMP_*_VRD"
 data observer_clock_source: std.types.NonEmptyStr = "observer clock (gunbc.clock_read clock_now_probed_at)"

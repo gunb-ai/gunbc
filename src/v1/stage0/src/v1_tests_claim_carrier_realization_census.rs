@@ -484,7 +484,7 @@ pub fn typed_item_rows(
                 module_file.clone(),
                 enclosing.clone(),
                 "fn_signature_return".to_string(),
-                crate::v1_compiler_infer::declared_return_type_node(item.clone()),
+                crate::v1_compiler_infer_queries::declared_return_type_node(item.clone()),
                 env.clone(),
                 type_decls.clone(),
                 si.clone(),
@@ -686,7 +686,7 @@ pub fn typed_census_from_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> String {
                 "REFUSED\tcompile_to_resolved produced no graph".to_string()
             }
             Some(g) => {
-                let type_decls = crate::v1_compiler_infer::build_emit_graph_info(
+                let type_decls = crate::v1_compiler_infer_queries::build_emit_graph_info(
                     g.modules.clone(),
                     g.item_registry.clone(),
                 )
