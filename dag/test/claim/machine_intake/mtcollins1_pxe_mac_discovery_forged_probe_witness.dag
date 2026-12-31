@@ -5,36 +5,39 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data forged_hold_source: String = "module probe_pxe_mac_discovery_forged_hold\n\nimport std.types { NonEmptyStr }\nimport product.host_identity { HostIdentity }\nimport gunbc.host_state_root { HostStateTree }\nimport gunbc.host.managed_host_unit_hold { boot_run_acquire_unit_hold, UnitHoldAcquisition }\n\nfn forged_hold(host: HostIdentity, run_id: NonEmptyStr, tree: HostStateTree) -> UnitHoldAcquisition { boot_run_acquire_unit_hold(host: host, run_id: run_id, tree: tree) }\n"
 
+data hold_control_source: String = "module probe_pxe_mac_discovery_forged_hold_control\n\nimport std.types { NonEmptyStr }\nimport product.host_identity { HostIdentity }\nimport gunbc.host_state_root { HostStateTree }\nimport gunbc.host.managed_host_unit_hold { boot_run_acquire_unit_hold, UnitHoldAcquisition }\n\nfn keep(x: UnitHoldAcquisition) -> UnitHoldAcquisition { x }\n"
+
 data forged_handoff_source: String = "module probe_pxe_mac_discovery_forged_handoff\n\nimport std.types { NonEmptyStr }\nimport extdeps.bmc.access_profile { BmcAccessObservation }\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootSelection }\nimport extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }\nimport product.host_identity { HostIdentity }\nimport gunbc.machine_intake.oob_boot_handoff { oob_boot_handoff, OobBootHandoffOutcome }\n\nfn forged_handoff(h: HostIdentity, o: BmcAccessObservation, u: NonEmptyStr, p: NonEmptyStr, s: IpmiBootSelection, r: BmcFirmwareReleaseCapabilityRow) -> OobBootHandoffOutcome { oob_boot_handoff(host: h, observation: o, username: u, password_file: p, selection: s, capability_row: r) }\n"
 
-data harness_control_source: String = "module probe_pxe_mac_discovery_harness_control\nimport std.types { NonEmptyStr }\nimport gunbc.machine_intake.mtcollins1_pxe_mac_discovery { mtcollins1_pxe_mac_discovery_label }\nfn label() -> NonEmptyStr { mtcollins1_pxe_mac_discovery_label }\n"
+data handoff_control_source: String = "module probe_pxe_mac_discovery_forged_handoff_control\n\nimport std.types { NonEmptyStr }\nimport extdeps.bmc.access_profile { BmcAccessObservation }\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootSelection }\nimport extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }\nimport product.host_identity { HostIdentity }\nimport gunbc.machine_intake.oob_boot_handoff { oob_boot_handoff, OobBootHandoffOutcome }\n\nfn keep(x: OobBootHandoffOutcome) -> OobBootHandoffOutcome { x }\n"
 
 
-fn forged_hold_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_hold_source))
-}
-
-fn forged_handoff_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_handoff_source))
-}
-
-fn harness_control_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source))
+fn fixture_of(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
 }
 
 
-test fn a_clean_source_compiles_with_no_blocking_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn the_hold_control_emits_with_its_imports() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: harness_control_fixture(),
-    emitted_file: "src/probe_pxe_mac_discovery_harness_control.rs",
-    includes: ["fn label"],
+    fixture: fixture_of(hold_control_source),
+    emitted_file: "src/probe_pxe_mac_discovery_forged_hold_control.rs",
+    includes: ["fn keep"],
+    excludes: []
+  )
+}
+
+test fn the_handoff_control_emits_with_its_imports() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: fixture_of(handoff_control_source),
+    emitted_file: "src/probe_pxe_mac_discovery_forged_handoff_control.rs",
+    includes: ["fn keep"],
     excludes: []
   )
 }
 
 test fn an_outside_caller_of_the_hold_acquire_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
-    fixture: forged_hold_fixture(),
+    fixture: fixture_of(forged_hold_source),
     expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
       rendered_path: "src/probe_pxe_mac_discovery_forged_hold.rs",
       rows: [
@@ -46,7 +49,7 @@ test fn an_outside_caller_of_the_hold_acquire_is_refused() -> gunbc.instruments.
 
 test fn an_outside_caller_of_the_boot_handoff_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
-    fixture: forged_handoff_fixture(),
+    fixture: fixture_of(forged_handoff_source),
     expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
       rendered_path: "src/probe_pxe_mac_discovery_forged_handoff.rs",
       rows: [
