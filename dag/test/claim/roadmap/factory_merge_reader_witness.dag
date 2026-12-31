@@ -835,6 +835,21 @@ test fn reader_change_request_on_page_two_stops() -> Bool {
   test.claim.roadmap.factory_merge_reader_witness.reader_decision_is_refuse(answer: answer, rule: "changes requested")
 }
 
+test fn reader_change_request_on_page_one_stops() -> Bool {
+  let page_one = [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 401, person_id: 904, login: "reviewer-cr", state: extdeps.github.pulls.ChangesRequested, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t0 })]
+  let page_two = [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 402, person_id: 905, login: "reviewer-b", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 })]
+  let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with2(
+ checks_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_checks_fetch(),
+ reviews_fetch: fn(c) { match c { std.page_fold.OffsetPage { page: 1 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: page_one, next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: 2)) std.page_fold.OffsetPage { page: 2 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: page_two, next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: 3)) std.page_fold.OffsetPage { page: 3 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [], next: std.page_fold.ContinuationClosed) _ => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [], next: std.page_fold.ContinuationClosed) } },
+ files_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_files_fetch(),
+ before: test.claim.roadmap.factory_merge_reader_witness.reader_clean_before(),
+ after: test.claim.roadmap.factory_merge_reader_witness.reader_clean_after(),
+ review: test.claim.roadmap.factory_merge_reader_witness.reader_clean_review(),
+ mergeability: test.claim.roadmap.factory_merge_reader_witness.reader_clean_mergeability()
+ )
+  test.claim.roadmap.factory_merge_reader_witness.reader_decision_is_refuse(answer: answer, rule: "changes requested")
+}
+
 test fn reader_src_v1_file_on_page_two_refuses() -> Bool {
   let page_one = concat(test.claim.roadmap.factory_merge_reader_witness.reader_fill_files(remaining: 99, n: 1), [test.claim.roadmap.factory_merge_reader_witness.reader_file(filename: "docs/keep.md")])
   let page_two = [test.claim.roadmap.factory_merge_reader_witness.reader_file(filename: "src/v1/stage0/src/changed.rs")]
