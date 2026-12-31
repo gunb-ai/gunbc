@@ -260,17 +260,16 @@ pub fn last_code_token_end(tokens: Rc<Vec<Rc<Token>>>) -> Option<i64> {
 }
 
 pub fn token_stream_has_no_lexemes(tokens: Rc<Vec<Rc<Token>>>) -> bool {
-    ((Rc::new({
-        let mut __result = Vec::new();
+    ({
+        let mut __result = 0i64;
         for t in tokens.iter().cloned() {
             if !is_trivia_shape(t.shape.clone()) {
-                __result.push(t);
+                let _ = t;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
-        == 0)
+    } == 0)
 }
 
 pub fn render_span_location_in_stream(
@@ -1585,24 +1584,18 @@ pub fn escape_decoding(source: Rc<Vec<i64>>, pos: i64, next: i64) -> Option<Unic
 pub fn drop_last(stack: Rc<Vec<i64>>) -> Rc<Vec<i64>> {
     {
         let len = (stack.clone().len() as i64);
-        Rc::new(
-            stack
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(Rc::new(vec![]), |result: Rc<Vec<i64>>, pair: (i64, i64)| {
-            if (pair.0.clone() < v1_rt::int_sub(len.clone(), 1)) {
-                Rc::new(v1_rt::append(result, pair.1.clone()))
-            } else {
-                result
-            }
-        })
+        stack
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(Rc::new(vec![]), |result: Rc<Vec<i64>>, pair: (i64, i64)| {
+                if (pair.0.clone() < v1_rt::int_sub(len.clone(), 1)) {
+                    Rc::new(v1_rt::append(result, pair.1.clone()))
+                } else {
+                    result
+                }
+            })
     }
 }
 

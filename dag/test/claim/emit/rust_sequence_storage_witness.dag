@@ -56,3 +56,87 @@ test data named_intermediate_survives_multiple_traversals: gunbc.instruments.mul
     includes: ["let mut __result = Vec::new()", "ys.iter().cloned()"],
     excludes: ["ys.into_iter()", "std::vec::Vec::new()"]
   )
+
+test data immediate_enumeration_streams_into_fold: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.indexed\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> enumerate |> fold(init: 0, f: (a, pair) => a + pair.first + pair.second) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_indexed.rs",
+    includes: [".enumerate()", "(i as i64, v)", ".fold("],
+    excludes: [".collect::<", ".into_iter()"]
+  )
+
+test data named_enumeration_is_reusable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.pairs\nimport std.types { List, Int }\nfn reuse(xs: List<Int>) -> Int {\n  let pairs = xs |> enumerate\n  pairs |> fold(init: count(pairs), f: (a, pair) => a + pair.first)\n}\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_pairs.rs",
+    includes: [".enumerate()", ".collect::<Vec<_>>()", ".fold("],
+    excludes: ["pairs.into_iter()"]
+  )
+
+test data count_tracks_each_match_without_a_list: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.matches\nimport std.types { List, Int }\nfn positives(xs: List<Int>) -> Int { xs |> filter(x => x > 0) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_matches.rs",
+    includes: ["let mut __result = 0i64", "__result += 1"],
+    excludes: ["__result.push(", "break;"]
+  )
+
+test data first_keeps_eager_callback_order: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.heads\nimport std.types { List, Int }\nfn mapped(xs: List<Int>) -> Int? { xs |> map(x => 10 / x) |> first }\nfn filtered(xs: List<Int>) -> Int? { xs |> filter(x => 10 / x > 0) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_heads.rs",
+    includes: ["__result.or(std::option::Option::Some(", "int_div("],
+    excludes: ["__result.push(", "break;", ".find(", ".next()", ".or_else("]
+  )
+
+test data expanded_values_keep_the_first_output: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.expanded\nimport std.types { List, Int }\nfn head(xs: List<List<Int>>) -> Int? { xs |> flat_map(row => row) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_expanded.rs",
+    includes: ["for __item in", "__result.or(std::option::Option::Some(__item))"],
+    excludes: ["__result.extend(", ".collect::<", "break;"]
+  )
+
+test data counting_mapped_values_still_evaluates_the_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.eager_count\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> map(x => 10 / x) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_eager_count.rs",
+    includes: ["int_div(", "__result += 1"],
+    excludes: ["__result.push(", ".len()"]
+  )
+
+test data named_expansion_consumes_shared_lists: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.rows\nimport std.types { List, Int }\nfn expand(x: Int) -> List<Int> { [x, x + 1] }\nfn head(xs: List<Int>) -> Int? { xs |> flat_map(expand) |> first }\nfn size(xs: List<Int>) -> Int { xs |> flat_map(expand) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_rows.rs",
+    includes: [".map(expand).flat_map(v1_rt::take_owned)", ".count() as i64", ".fold(std::option::Option::None"],
+    excludes: [".flat_map(expand)", ".collect::<"]
+  )

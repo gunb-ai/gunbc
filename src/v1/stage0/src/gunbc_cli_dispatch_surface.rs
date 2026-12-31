@@ -271,11 +271,12 @@ pub fn dispatch_local_binding_names(rows: Rc<Vec<Rc<CliSubcommandRow>>>) -> Rc<V
         Rc::new({
             let mut __result = Vec::new();
             for sub in rows.iter().cloned() {
-                __result.extend(
-                    (*modeled_subcommand_bound_fields(sub.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*modeled_subcommand_bound_fields(sub.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         }),
