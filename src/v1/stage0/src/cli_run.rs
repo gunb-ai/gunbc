@@ -3284,8 +3284,16 @@ pub struct CompileRun {
 /// exist" and "exists but is not ours" have different remedies (create the file vs move it into
 /// the tree), and one message for both would be state-space conflation.
 #[cfg(test)]
+fn outside_tree(source: &str) -> PrivateProbeRoot {
+    let dir = test_directory();
+    std::fs::write(dir.join("probe.dag"), source).expect("fixture write");
+    dir
+}
+
+#[cfg(test)]
 mod entry_admission_tests {
     use super::*;
+    use crate::v1_compiler_artifact::{RenderTarget::Rust, RustEmitOutputForm::StandaloneAssembly};
 
     /// ABSOLUTE, NOT cwd-RELATIVE, AND NOT A chdir. A test binary's cwd is the PACKAGE root while
     /// these fixtures live at the repo root, so paths must be rebased. The obvious fix --
@@ -3296,42 +3304,34 @@ mod entry_admission_tests {
         workspace_root().join(rel).to_string_lossy().to_string()
     }
 
-    fn cause_of(run: &CompileRun) -> (String, String) {
-        match &run.disposition {
+    const SUBJECT: &str = "fixtures/v2_emission_gate/green/subject.dag";
+
+    fn request(root: &str) -> CompileRequest {
+        CompileRequest::entry(&[ws(root)], &ws(SUBJECT), true, Rust, StandaloneAssembly)
+    }
+
+    fn cause_of(run: CompileRun) -> (String, String) {
+        match run.disposition {
             CompileDisposition::NotExecuted {
                 earlier_phase,
                 cause,
-            } => (earlier_phase.clone(), cause.clone()),
+            } => (earlier_phase, cause),
             other => panic!("expected NotExecuted, got {other:?}"),
         }
     }
 
     #[test]
     fn an_entry_outside_the_workspace_root_refuses_instead_of_panicking() {
-        // THE FILENAME CARRIES THE PID because this fleet runs concurrent `cargo test` invocations
-        // on one host: a fixed name lets two runs write and delete the same path, and the loser
-        // sees the file vanish mid-test — surfacing as a flake on the ABSENT-file arm, the very
-        // neighbouring refusal this test holds apart (review 55343, non-blocking; taken because a
-        // flake class costs more to diagnose later than to remove now).
-        let outside = std::env::temp_dir().join(format!(
-            "gunbc_entry_admission_probe_{}.dag",
-            std::process::id()
-        ));
-        std::fs::write(
-            &outside,
-            "module probe
-",
-        )
-        .expect("fixture write");
+        let dir = outside_tree("module probe\n");
+        let outside = dir.join("probe.dag");
         let run = compile_entry_emission(
             &["dag".to_string()],
             outside.to_str().expect("utf8 fixture path"),
             false,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-            // Pre-emission admission refusal: never reaches rendering; states the form explicitly.
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
+            Rust,
+            StandaloneAssembly,
         );
-        let (phase, cause) = cause_of(&run);
+        let (phase, cause) = cause_of(run);
         assert_eq!(phase, "entry-admission");
         assert!(
             cause.contains("outside the workspace root"),
@@ -3341,7 +3341,6 @@ mod entry_admission_tests {
             cause.contains(&process_workspace_root().display().to_string()),
             "the refusal must name the root it resolved, or it is unactionable: {cause}"
         );
-        let _ = std::fs::remove_file(&outside);
     }
 
     /// THE ADMISSION PREDICATE IS THE PROCESS-ROOT ONE, ASSERTED DIRECTLY, because the two
@@ -3357,11 +3356,8 @@ mod entry_admission_tests {
     /// why that is wrong for a user-supplied path (review 55344).
     #[test]
     fn the_entry_predicate_anchors_on_the_process_root_only() {
-        let outside = std::env::temp_dir().join(format!(
-            "gunbc_entry_predicate_probe_{}.dag",
-            std::process::id()
-        ));
-        std::fs::write(&outside, "module probe\n").expect("fixture write");
+        let dir = outside_tree("module probe\n");
+        let outside = dir.join("probe.dag");
         assert!(
             repo_relative_path(&outside).is_err(),
             "the process-root anchor must refuse a path outside the repository"
@@ -3370,7 +3366,6 @@ mod entry_admission_tests {
             repo_relative_path(&process_workspace_root().join("dag")).is_ok(),
             "and must admit one inside it, or it refuses everything"
         );
-        let _ = std::fs::remove_file(&outside);
     }
 
     /// SOURCE DISCOVERY REFUSES; IT DOES NOT PANIC.
@@ -3387,21 +3382,9 @@ mod entry_admission_tests {
     /// they go red both if the panic returns AND if the refusal loses its phase.
     #[test]
     fn a_missing_source_root_refuses_at_source_discovery_instead_of_panicking() {
-        let run = compile_emission(&CompileRequest {
-            subject: CompileSubject::Entry(ws("fixtures/v2_emission_gate/green/subject.dag")),
-            root_demand: RootDemandDeclaration::default(),
-            source_roots: vec![ws("fixtures/definitely-not-a-real-root")],
-            primary_precedence: true,
-            render_targets: vec![crate::v1_compiler_artifact::RenderTarget::Rust],
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
-        });
-        let (phase, cause) = match &run.disposition {
-            CompileDisposition::NotExecuted {
-                earlier_phase,
-                cause,
-            } => (earlier_phase.clone(), cause.clone()),
-            other => panic!("expected NotExecuted, got {other:?}"),
-        };
+        let (phase, cause) = cause_of(compile_emission(&request(
+            "fixtures/definitely-not-a-real-root",
+        )));
         assert_eq!(phase, "source-discovery", "cause: {cause}");
         assert!(
             cause.contains("source root does not exist"),
@@ -3413,21 +3396,7 @@ mod entry_admission_tests {
     /// would tell an author to create a path that already exists.
     #[test]
     fn a_file_named_as_a_source_root_refuses_and_says_it_is_not_a_directory() {
-        let run = compile_emission(&CompileRequest {
-            subject: CompileSubject::Entry(ws("fixtures/v2_emission_gate/green/subject.dag")),
-            root_demand: RootDemandDeclaration::default(),
-            source_roots: vec![ws("fixtures/v2_emission_gate/green/subject.dag")],
-            primary_precedence: true,
-            render_targets: vec![crate::v1_compiler_artifact::RenderTarget::Rust],
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
-        });
-        let (phase, cause) = match &run.disposition {
-            CompileDisposition::NotExecuted {
-                earlier_phase,
-                cause,
-            } => (earlier_phase.clone(), cause.clone()),
-            other => panic!("expected NotExecuted, got {other:?}"),
-        };
+        let (phase, cause) = cause_of(compile_emission(&request(SUBJECT)));
         assert_eq!(phase, "source-discovery", "cause: {cause}");
         assert!(
             cause.contains("not a directory"),
@@ -3441,15 +3410,9 @@ mod entry_admission_tests {
     /// clean empty one, which is the empty-observation narrow.
     #[test]
     fn a_request_naming_no_target_refuses_before_it_resolves() {
-        let run = compile_emission(&CompileRequest {
-            subject: CompileSubject::Entry(ws("fixtures/v2_emission_gate/green/subject.dag")),
-            root_demand: RootDemandDeclaration::default(),
-            source_roots: vec![ws("fixtures/v2_emission_gate/green")],
-            primary_precedence: true,
-            render_targets: Vec::new(),
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
-        });
-        let (phase, cause) = cause_of(&run);
+        let mut request = request("fixtures/v2_emission_gate/green");
+        request.render_targets.clear();
+        let (phase, cause) = cause_of(compile_emission(&request));
         assert_eq!(phase, "target-admission");
         assert!(
             cause.contains("names no render target"),
@@ -3498,18 +3461,15 @@ mod entry_admission_tests {
     /// wall.
     #[test]
     fn a_duplicate_target_refuses_before_the_subject_is_even_read() {
-        let run = compile_emission(&CompileRequest {
-            subject: CompileSubject::Entry("dag/definitely_not_a_real_entry_file.dag".to_string()),
-            root_demand: RootDemandDeclaration::default(),
-            source_roots: vec!["dag".to_string()],
-            primary_precedence: false,
-            render_targets: vec![
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            ],
-            output_form: crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
-        });
-        let (phase, cause) = cause_of(&run);
+        let mut request = CompileRequest::entry(
+            &["dag".to_string()],
+            "dag/definitely_not_a_real_entry_file.dag",
+            false,
+            Rust,
+            StandaloneAssembly,
+        );
+        request.render_targets.push(Rust);
+        let (phase, cause) = cause_of(compile_emission(&request));
         assert_eq!(
             phase, "target-admission",
             "a duplicate target must refuse before subject discovery, not after"
@@ -3526,11 +3486,10 @@ mod entry_admission_tests {
             &["dag".to_string()],
             "dag/definitely_not_a_real_entry_file.dag",
             false,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-            // Pre-emission entry-read refusal: never reaches rendering; states the form explicitly.
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
+            Rust,
+            StandaloneAssembly,
         );
-        let (phase, cause) = cause_of(&run);
+        let (phase, cause) = cause_of(run);
         assert_eq!(
             phase, "entry-read",
             "an absent file and a file outside the root are different facts"
@@ -3543,23 +3502,16 @@ mod entry_admission_tests {
     /// `repo_relative_path_normalized` while keying the module graph.
     #[test]
     fn a_dependency_root_in_another_tree_refuses_at_root_admission() {
-        let outside = std::env::temp_dir().join(format!(
-            "gunbc_dependency_root_admission_probe_{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&outside).expect("fixture dir");
-        std::fs::write(outside.join("probe.dag"), "module probe\n").expect("fixture write");
+        let outside = outside_tree("module probe\n");
         let outside_root = outside.to_string_lossy().into_owned();
         let run = compile_entry_emission(
             &["dag".to_string(), outside_root.clone()],
-            &ws("fixtures/v2_emission_gate/green/subject.dag"),
+            &ws(SUBJECT),
             false,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-            // Pre-emission root-admission refusal: never reaches rendering; states the form explicitly.
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
+            Rust,
+            StandaloneAssembly,
         );
-        let _ = std::fs::remove_dir_all(&outside);
-        let (phase, cause) = cause_of(&run);
+        let (phase, cause) = cause_of(run);
         assert_eq!(phase, "root-admission", "cause: {cause}");
         assert!(
             cause.contains(&outside_root)
@@ -3581,18 +3533,8 @@ mod entry_admission_tests {
 mod run_route_path_admission_tests {
     use super::*;
 
-    fn outside_tree(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc_run_route_admission_{tag}_{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("fixture dir");
-        std::fs::write(
-            dir.join("probe.dag"),
-            "module run_route_admission_probe\n\nfn probe() -> Bool {\n  true\n}\n",
-        )
-        .expect("fixture write");
-        dir
+    fn run_probe() -> PrivateProbeRoot {
+        outside_tree("module run_route_admission_probe\n\nfn probe() -> Bool {\n  true\n}\n")
     }
 
     fn refusal_of(source_roots: &[String], entry: &str) -> String {
@@ -3611,7 +3553,7 @@ mod run_route_path_admission_tests {
 
     #[test]
     fn the_run_route_refuses_a_root_and_an_entry_in_another_tree_instead_of_panicking() {
-        let outside = outside_tree("root");
+        let outside = run_probe();
         let root = outside.to_string_lossy().into_owned();
         let entry = outside.join("probe.dag").to_string_lossy().into_owned();
         let workspace = process_workspace_root().display().to_string();
@@ -3626,7 +3568,6 @@ mod run_route_path_admission_tests {
 
         // THE ENTRY HALF, with every root admitted, so the entry is what refuses.
         let by_entry = refusal_of(&["dag".to_string()], &entry);
-        let _ = std::fs::remove_dir_all(&outside);
         assert!(
             by_entry.starts_with(&format!("--entry {entry} is outside the workspace root"))
                 && by_entry.contains(&workspace),
@@ -3637,11 +3578,10 @@ mod run_route_path_admission_tests {
     #[test]
     fn source_root_admission_holds_absolute_roots_to_the_bound_root() {
         let base = process_workspace_root();
-        let outside = outside_tree("bind");
+        let outside = run_probe();
         let root = outside.to_string_lossy().into_owned();
         let refused = source_roots_admitted_under(&base, &["dag".to_string(), root.clone()])
             .expect_err("an absolute root in another tree must refuse at the bind");
-        let _ = std::fs::remove_dir_all(&outside);
         assert!(
             refused.starts_with(&format!(
                 "--source-root {root} is outside the workspace root"
@@ -4843,8 +4783,7 @@ mod closure_edge_demand_tests {
         let analog = format!(
             "#![allow(dead_code)]\nuse std::collections::HashMap;\nuse std::rc::Rc;\nstruct Entry<T> {{ x: T }}\nfn make<V>() -> Rc<HashMap<String, Entry<V>>> {{\n    Rc::new(HashMap{turbofish}::new())\n}}\nfn main() {{}}\n"
         );
-        let dir = std::env::temp_dir().join(format!("gunbc_empty_map_tf_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = test_directory();
         let src_path = dir.join("analog.rs");
         std::fs::write(&src_path, analog).expect("analog write");
         let rustc = std::process::Command::new("rustc")
@@ -4853,7 +4792,6 @@ mod closure_edge_demand_tests {
             .arg(&src_path)
             .output()
             .expect("rustc analog");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(
             rustc.status.success(),
             "analog of emitted empty_map turbofish must rustc: {}",
