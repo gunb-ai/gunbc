@@ -179,19 +179,22 @@ test fn waits_compare_by_line_level_limit_and_miss() -> Bool {
     && any(wait_lines, l => l.contains("RUN_POWER_PG wait to low") && l.contains("its forced shutdown makes 80 passes of 500 ms where the Ranger account states no limit; a miss there releases the shutdown requests and fails the operation."))
     && any(wait_lines, l => l.contains("RUN_POWER_PG wait to low") && l.contains("its requested shutdown makes 240 passes of 500 ms where the Ranger account states no limit; a miss there sets the requested host state back to on."))
     && count(wait_lines) == 8
+    && any(product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: public_waits, build: extdeps.nvidia.gracebmc_ranger.GraceBmcBuild { version: "GraceBMC-23.08-1-rc1", machine: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.machine, model_string: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.model_string, processor: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.processor, standing: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.standing }, scripts: [extdeps.nvidia.gracebmc_ranger.script_standby]), l => l.contains("Waits of the GraceBMC-23.08-1-rc1 account set against the public scripts of gb200nvl-bmc") && l.contains("establish the loop of neither Ranger build"))
+    && count(product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: [], build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts)) == 7
+    && all(skip(product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: [], build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts), 1), l => l.contains("no wait on a line of that name."))
     && product.p4261.ranger_public_corroboration.public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line: "STBY_POWER_EN-O", level: extdeps.electronic_component.logic_level.Low }) == "sets STBY_POWER_EN-O low and fails the operation"
     && product.p4261.ranger_public_corroboration.public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.MissIsOnlyLogged) == "is only logged"
     && product.p4261.ranger_public_corroboration.public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.MissForcesShutdownThenFails) == "forces a shutdown and fails the operation"
     && any(product.p4261.ranger_public_corroboration.wait_finding_lines(controller: controller, finding: product.p4261.ranger_public_corroboration.WaitFinding { wait: product.p4261.ranger_public_corroboration.RangerWait { script: extdeps.nvidia.gracebmc_ranger.Standby, signal: extdeps.nvidia.gracebmc_ranger.StbyPowerPg, level: extdeps.electronic_component.logic_level.High, limit: stated, on_miss: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown }, same_named: [product.p4261.ranger_public_corroboration.PublicWaitComparison { public: standby_wait_variant(until: extdeps.electronic_component.logic_level.High, passes: 150, pause_ms: 100, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails), limit: product.p4261.ranger_public_corroboration.LimitsDiffer, miss: product.p4261.ranger_public_corroboration.DifferentReaction }] }), l => l.contains("its controller start makes 150 passes of 100 ms, a different limit; a miss there fails the operation, a different reaction."))
 }
 
-fn start_log_announcing(text: std.types.NonEmptyStr) -> extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
+fn start_log_with(text: std.types.NonEmptyStr, scripts_read: Bool, restart_count: std.nat.Nat, cause_known: Bool) -> extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
   extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
-    controller_build: log.controller_build, that_builds_scripts_read: log.that_builds_scripts_read,
+    controller_build: log.controller_build, that_builds_scripts_read: scripts_read,
     standby_wait_logged_at: log.standby_wait_logged_at, standby_wait_announced_as: text, unit_failed_at: log.unit_failed_at, failed_wait_enables: log.failed_wait_enables,
-    second_start_after_first_seconds: log.second_start_after_first_seconds, restart_count_read: log.restart_count_read,
-    second_start_cause_known: log.second_start_cause_known, second_start_enables: log.second_start_enables,
+    second_start_after_first_seconds: log.second_start_after_first_seconds, restart_count_read: restart_count,
+    second_start_cause_known: cause_known, second_start_enables: log.second_start_enables,
     stby_power_pg_after_stby_power_en_ms: log.stby_power_pg_after_stby_power_en_ms,
     fpga_ready_after_resets_released_ms: log.fpga_ready_after_resets_released_ms, bmc_ready_after_fpga_ready_ms: log.bmc_ready_after_fpga_ready_ms,
     run_request_after_bmc_ready_about_seconds: log.run_request_after_bmc_ready_about_seconds,
@@ -207,7 +210,7 @@ test fn the_logged_announcement_is_the_public_scripts_text_and_text_alone() -> B
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
   let matches = product.p4261.ranger_public_corroboration.public_waits_announced_as(public_waits: public_waits, text: log.standby_wait_announced_as as String)
   let real_line = product.p4261.ranger_public_corroboration.announcement_line(controller: controller, public_waits: public_waits, log: log)
-  let other_line = product.p4261.ranger_public_corroboration.announcement_line(controller: controller, public_waits: public_waits, log: start_log_announcing(text: "Waiting for STBY_POWER_PG-I to assert."))
+  let other_line = product.p4261.ranger_public_corroboration.announcement_line(controller: controller, public_waits: public_waits, log: start_log_with(text: "Waiting for STBY_POWER_PG-I to assert.", scripts_read: log.that_builds_scripts_read, restart_count: log.restart_count_read, cause_known: log.second_start_cause_known))
   count(matches) == 1
     && all(matches, p => (p.line as String) == "STBY_POWER_PG-I" && p.passes == 200 && p.pause_ms == 100)
     && count(product.p4261.ranger_public_corroboration.public_waits_announced_as(public_waits: public_waits, text: "Waiting for STBY_POWER_PG-I to assert.")) == 0
@@ -234,6 +237,8 @@ test fn the_listed_script_names_exist_in_the_public_tree_and_its_start_unit_does
     && product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log).contains("bmc-boot-complete.service runs /usr/bin/env bmc_ready.sh and does not restart itself; required by nvidia-standby-poweron.service, host-poweron@.service.")
     && product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log).contains("K1 second start with restart count 0, cause unknown; the observed build's own unit is unread.")
     && product.p4261.ranger_public_corroboration.start_unit_line(unit: restarting, log: extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log).contains("and restarts itself;")
+    && product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: start_log_with(text: "fixture text", scripts_read: true, restart_count: 2, cause_known: true)).contains("K1 second start with restart count 2, cause reported.")
+    && !product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: start_log_with(text: "fixture text", scripts_read: true, restart_count: 2, cause_known: true)).contains("unread")
 }
 
 test fn p4265_0_is_the_first_repeat_of_p4265_under_entity_managers_rule() -> Bool {
