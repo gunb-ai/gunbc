@@ -1972,20 +1972,24 @@ fn instance_move_unit_answers_as(selection: gunbc.live_deploy.release_pair_deliv
   }
 }
 
+fn unit_state_among(state: String?, states: std.types.List<String>) -> Bool {
+  match state { std.optional.Present { value } => any(states, s => s == value)  std.optional.Absent => false }
+}
+
 fn instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, state: String?, file: extdeps.systemd.systemctl.UnitFileState?) -> MoveUnitAnswer {
   let name = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name as String
-  let is_in = fn(states) { any(states, s => state == (std.optional.Present { value: s })) }
-  let file_is = fn(files) { any(files, f => file == (std.optional.Present { value: f })) }
+  let enabled = file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled })
+  let kept_off = file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitDisabled }) || file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitMasked })
   match standing {
     gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns =>
-      if !file_is([extdeps.systemd.systemctl.UnitEnabled]) { UnitRefused { text: concat(name, " is declared running, and it is not enabled") } }
-      else if is_in(["active"]) { UnitAnswers }
-      else if is_in(["activating", "reloading"]) { UnitPending { text: concat(name, " is still starting") } }
+      if !enabled { UnitRefused { text: concat(name, " is declared running, and it is not enabled") } }
+      else if unit_state_among(state: state, states: ["active"]) { UnitAnswers }
+      else if unit_state_among(state: state, states: ["activating", "reloading"]) { UnitPending { text: concat(name, " is still starting") } }
       else { UnitRefused { text: concat(name, " is declared running, and it does not run") } }
     gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff =>
-      if !file_is([extdeps.systemd.systemctl.UnitDisabled, extdeps.systemd.systemctl.UnitMasked]) { UnitRefused { text: concat(name, " is declared off, and it is not disabled") } }
-      else if is_in(["inactive", "failed"]) { UnitAnswers }
-      else if is_in(["deactivating"]) { UnitPending { text: concat(name, " is still stopping") } }
+      if !kept_off { UnitRefused { text: concat(name, " is declared off, and it is not disabled") } }
+      else if unit_state_among(state: state, states: ["inactive", "failed"]) { UnitAnswers }
+      else if unit_state_among(state: state, states: ["deactivating"]) { UnitPending { text: concat(name, " is still stopping") } }
       else { UnitRefused { text: concat(name, " is declared off, and it is not stopped") } }
   }
 }
