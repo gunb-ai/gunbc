@@ -121,15 +121,15 @@ fn matches_words(words: std.types.List<String>, expected: std.types.List<String>
   }
 }
 
-test fn the_verify_step_name_is_distinct_from_install_and_retire() -> Bool {
+test fn the_drain_installs_its_snapshot_then_verifies_then_retires() -> Bool {
   let legs = drain_legs(spec: lab_spec())
   let install_name = join(["attempt-unit", "-helper-snapshot"], "")
   let retire_name = join(["attempt-unit", "-helper-snapshot-retire"], "")
   let verify_name = join(["attempt-unit", "-helper-snapshot-verify"], "")
+  let i = step_index(legs: legs, step: install_name)
   let v = step_index(legs: legs, step: verify_name)
   let r = step_index(legs: legs, step: retire_name)
-  v >= 0 && r >= 0 && v < r
-    && !any_leg(legs: legs, check: leg => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg) == install_name)
+  i >= 0 && i < v && v < r
 }
 
 test fn the_lab_helper_retains_snapshots_while_any_worker_or_drain_might_be_reading() -> Bool {
