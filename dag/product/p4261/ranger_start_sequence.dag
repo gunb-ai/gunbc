@@ -140,34 +140,49 @@ fn second_start_after_failure_at_most_ms(log: extdeps.nvidia.p4261_k1_chassis.Co
   }
 }
 
-type RunMissAccount {
-  wait: extdeps.nvidia.gracebmc_ranger.PassCountedWait
-  stated_miss_path_tenths: std.nat.Nat
-  after_miss_unlimited: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>
-  request_to_quiesced_at_least_seconds: std.nat.Nat
-  request_to_quiesced_at_most_seconds: std.nat.Nat
-  unaccounted_at_least_tenths: std.nat.Nat
-  unaccounted_at_most_tenths: std.nat.Nat
+fn nat_interval_if_ordered(low: std.nat.Nat, high: std.nat.Nat) -> std.types.List<std.interval.OrderedClosedInterval<std.nat.Nat>> {
+  match std.interval.closed_interval(low: low, high: high, le: (a, b) => a <= b) {
+    std.interval.IntervalReady { interval } => [interval],
+    std.interval.IntervalRefused { reason: _ } => [],
+  }
 }
 
-fn stated_miss_path_tenths(wait: extdeps.nvidia.gracebmc_ranger.PassCountedWait) -> std.nat.Nat {
-  wait.nominal_seconds * 10 + extdeps.nvidia.gracebmc_ranger.after_miss_stated_tenths(m: wait.on_miss)
+type RunMissAccount {
+  wait: extdeps.nvidia.gracebmc_ranger.PassCountedWait
+  stated_miss_path_tenths: std.interval.OrderedClosedInterval<std.nat.Nat>
+  after_miss_upper_limited: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>
+  after_miss_unlimited: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>
+  request_to_quiesced_seconds: std.interval.OrderedClosedInterval<std.nat.Nat>
+  unaccounted_tenths: std.interval.OrderedClosedInterval<std.nat.Nat>
+}
+
+fn stated_miss_path_tenths(wait: extdeps.nvidia.gracebmc_ranger.PassCountedWait) -> std.types.List<std.interval.OrderedClosedInterval<std.nat.Nat>> {
+  product.p4261.ranger_start_sequence.nat_interval_if_ordered(
+    low: wait.nominal_seconds * 10 + extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: wait.on_miss),
+    high: wait.nominal_seconds * 10 + extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: wait.on_miss) + extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: wait.on_miss))
+}
+
+fn unaccounted_for_tenths(span_seconds: std.interval.OrderedClosedInterval<std.nat.Nat>, path_tenths: std.interval.OrderedClosedInterval<std.nat.Nat>) -> std.types.List<std.interval.OrderedClosedInterval<std.nat.Nat>> {
+  flat_map(product.p4261.ranger_start_sequence.difference_if_defined(a: std.interval.interval_high(interval: span_seconds) * 10, b: std.interval.interval_low(interval: path_tenths)), most =>
+    product.p4261.ranger_start_sequence.nat_interval_if_ordered(
+      low: std.nat.nat_saturating_sub(a: std.interval.interval_low(interval: span_seconds) * 10, b: std.interval.interval_high(interval: path_tenths)),
+      high: most))
 }
 
 fn run_miss_accounts(waits: std.types.List<extdeps.nvidia.gracebmc_ranger.PassCountedWait>, request_after_bmc_ready: std.nat.Nat, not_yet_at: std.nat.Nat, by: std.nat.Nat) -> std.types.List<product.p4261.ranger_start_sequence.RunMissAccount> {
   flat_map(waits, w =>
     flat_map(product.p4261.ranger_start_sequence.difference_if_defined(a: not_yet_at, b: request_after_bmc_ready), at_least =>
       flat_map(product.p4261.ranger_start_sequence.difference_if_defined(a: by, b: request_after_bmc_ready), at_most =>
-        flat_map(product.p4261.ranger_start_sequence.difference_if_defined(a: at_least * 10, b: product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w)), low =>
-          map(product.p4261.ranger_start_sequence.difference_if_defined(a: at_most * 10, b: product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w)), high => product.p4261.ranger_start_sequence.RunMissAccount {
-            wait: w,
-            stated_miss_path_tenths: product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w),
-            after_miss_unlimited: extdeps.nvidia.gracebmc_ranger.after_miss_unlimited_waits(m: w.on_miss),
-            request_to_quiesced_at_least_seconds: at_least,
-            request_to_quiesced_at_most_seconds: at_most,
-            unaccounted_at_least_tenths: low,
-            unaccounted_at_most_tenths: high,
-          })))))
+        flat_map(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: at_least, high: at_most), span =>
+          flat_map(product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w), path =>
+            map(product.p4261.ranger_start_sequence.unaccounted_for_tenths(span_seconds: span, path_tenths: path), rest => product.p4261.ranger_start_sequence.RunMissAccount {
+              wait: w,
+              stated_miss_path_tenths: path,
+              after_miss_upper_limited: extdeps.nvidia.gracebmc_ranger.after_miss_upper_limited_waits(m: w.on_miss),
+              after_miss_unlimited: extdeps.nvidia.gracebmc_ranger.after_miss_unlimited_waits(m: w.on_miss),
+              request_to_quiesced_seconds: span,
+              unaccounted_tenths: rest,
+            }))))))
 }
 
 fn k1_run_miss_accounts(log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog) -> std.types.List<product.p4261.ranger_start_sequence.RunMissAccount> {
@@ -180,6 +195,14 @@ fn k1_run_miss_accounts(log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog)
 
 fn tenths_text(tenths: std.nat.Nat) -> String {
   join([to_string(tenths / 10), ".", to_string(tenths % 10)], "")
+}
+
+fn tenths_interval_text(interval: std.interval.OrderedClosedInterval<std.nat.Nat>) -> String {
+  if std.interval.interval_low(interval: interval) == std.interval.interval_high(interval: interval) {
+    product.p4261.ranger_start_sequence.tenths_text(tenths: std.interval.interval_low(interval: interval))
+  } else {
+    join([product.p4261.ranger_start_sequence.tenths_text(tenths: std.interval.interval_low(interval: interval)), " to ", product.p4261.ranger_start_sequence.tenths_text(tenths: std.interval.interval_high(interval: interval))], "")
+  }
 }
 
 fn controller_identity_line(controller: extdeps.nvidia.ranger_tray.RangerController) -> String {
@@ -223,7 +246,9 @@ fn k1_start_log_lines(log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog) -
     ": ", to_string(account.observed_ms_per_pass), " ms a pass against a ", to_string(account.stated_pause_ms), " ms pause, ", to_string(account.whole_nominal_waits), if account.whole_nominal_waits == 1 { " whole wait. " } else { " whole waits. " },
     if log.retry_seen { "A retry was seen." } else { "No retry seen." },
   ], ""))), map(product.p4261.ranger_start_sequence.k1_run_miss_accounts(log: log), account => join([
-    extdeps.nvidia.gracebmc_ranger.signal_name(s: account.wait.signal), " wait: ", to_string(account.wait.passes), " passes, ", to_string(account.wait.nominal_seconds), " s nominal. Request to Quiesced ", to_string(account.request_to_quiesced_at_least_seconds), " to ", to_string(account.request_to_quiesced_at_most_seconds), " s. Stated miss path", match account.wait.on_miss { extdeps.nvidia.gracebmc_ranger.MissForcesShutdown => " with forced shutdown ", _ => " " }, product.p4261.ranger_start_sequence.tenths_text(tenths: account.stated_miss_path_tenths), " s. Unaccounted ", product.p4261.ranger_start_sequence.tenths_text(tenths: account.unaccounted_at_least_tenths), " to ", product.p4261.ranger_start_sequence.tenths_text(tenths: account.unaccounted_at_most_tenths), " s. ",
+    extdeps.nvidia.gracebmc_ranger.signal_name(s: account.wait.signal), " wait: ", to_string(account.wait.passes), " passes, ", to_string(account.wait.nominal_seconds), " s nominal. Request to Quiesced ", to_string(std.interval.interval_low(interval: account.request_to_quiesced_seconds)), " to ", to_string(std.interval.interval_high(interval: account.request_to_quiesced_seconds)), " s. Stated miss path", match account.wait.on_miss { extdeps.nvidia.gracebmc_ranger.MissForcesShutdown => " with forced shutdown ", _ => " " }, product.p4261.ranger_start_sequence.tenths_interval_text(interval: account.stated_miss_path_tenths), " s. ",
+    if count(account.after_miss_upper_limited) == 0 { "" } else { join(["Upper limit only on the later ", join(map(account.after_miss_upper_limited, x => extdeps.nvidia.gracebmc_ranger.signal_name(s: x)), ", "), " wait. "], "") },
+    "Unaccounted ", product.p4261.ranger_start_sequence.tenths_interval_text(interval: account.unaccounted_tenths), " s. ",
     if count(account.after_miss_unlimited) == 0 { "" } else { join(["No stated limit on the later ", join(map(account.after_miss_unlimited, x => extdeps.nvidia.gracebmc_ranger.signal_name(s: x)), ", "), " wait. "], "") },
     to_string(log.run_processes_at_each_sample), " ", log.run_process_name as String, if log.run_processes_at_each_sample == 1 { " process" } else { " processes" }, " at each ", to_string(log.sample_period_seconds), " s sample",
     if log.run_inner_steps_logged { "." } else { "; inner steps not logged." },

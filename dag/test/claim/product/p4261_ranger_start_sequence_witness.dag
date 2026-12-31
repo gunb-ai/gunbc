@@ -171,31 +171,54 @@ test fn the_second_start_came_within_two_seconds_of_the_failure_with_no_recorded
     && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("Second start 27 s after the first"))
 }
 
-test fn the_stated_miss_path_covers_about_half_of_the_request_to_quiesced_span() -> Bool {
+test fn the_stated_miss_path_is_a_range_because_the_shutdown_wait_states_only_a_limit() -> Bool {
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
   let accounts = product.p4261.ranger_start_sequence.k1_run_miss_accounts(log: log)
   let run_waits = extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_run_power, awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg)
+  let delay_of_the_same_length = extdeps.nvidia.gracebmc_ranger.Script { name: extdeps.nvidia.gracebmc_ranger.ForcedOff, actions: [extdeps.nvidia.gracebmc_ranger.DelayTenths { tenths_of_second: 400 }, extdeps.nvidia.gracebmc_ranger.DelayTenths { tenths_of_second: 20 }] }
+  let wait_without_a_limit = extdeps.nvidia.gracebmc_ranger.Script { name: extdeps.nvidia.gracebmc_ranger.ForcedOff, actions: [extdeps.nvidia.gracebmc_ranger.WaitUntil { signal: extdeps.nvidia.gracebmc_ranger.ShdnOkL, level: extdeps.nvidia.gracebmc_ranger.Low, limit: extdeps.nvidia.gracebmc_ranger.LimitNotStated, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }] }
+  let wait_with_no_follow_up = [extdeps.nvidia.gracebmc_ranger.PassCountedWait { signal: extdeps.nvidia.gracebmc_ranger.RunPowerPg, passes: 200, nominal_seconds: 20, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }]
   log.last_sample_before_quiesced_seconds == 123 && log.sample_period_seconds == 6 && extdeps.nvidia.p4261_k1_chassis.quiesced_by_seconds(log: log) == 129
     && log.run_request_after_bmc_ready_about_seconds == 2
-    && extdeps.nvidia.gracebmc_ranger.script_stated_tenths(s: extdeps.nvidia.gracebmc_ranger.script_forced_off) == 420
+    && extdeps.nvidia.gracebmc_ranger.script_fixed_tenths(s: extdeps.nvidia.gracebmc_ranger.script_forced_off) == 20
+    && extdeps.nvidia.gracebmc_ranger.script_wait_limit_tenths(s: extdeps.nvidia.gracebmc_ranger.script_forced_off) == 400
+    && count(extdeps.nvidia.gracebmc_ranger.script_upper_limited_waits(s: extdeps.nvidia.gracebmc_ranger.script_forced_off)) == 1
+    && all(extdeps.nvidia.gracebmc_ranger.script_upper_limited_waits(s: extdeps.nvidia.gracebmc_ranger.script_forced_off), x => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: extdeps.nvidia.gracebmc_ranger.ShdnOkL))
     && count(extdeps.nvidia.gracebmc_ranger.script_unlimited_waits(s: extdeps.nvidia.gracebmc_ranger.script_forced_off)) == 1
-    && extdeps.nvidia.gracebmc_ranger.after_miss_stated_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.nvidia.gracebmc_ranger.Low }) == 0
-    && extdeps.nvidia.gracebmc_ranger.after_miss_stated_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0
+    && extdeps.nvidia.gracebmc_ranger.script_fixed_tenths(s: delay_of_the_same_length) == 420 && extdeps.nvidia.gracebmc_ranger.script_wait_limit_tenths(s: delay_of_the_same_length) == 0
+    && count(extdeps.nvidia.gracebmc_ranger.script_upper_limited_waits(s: delay_of_the_same_length)) == 0
+    && extdeps.nvidia.gracebmc_ranger.script_fixed_tenths(s: wait_without_a_limit) == 0 && extdeps.nvidia.gracebmc_ranger.script_wait_limit_tenths(s: wait_without_a_limit) == 0
+    && count(extdeps.nvidia.gracebmc_ranger.script_upper_limited_waits(s: wait_without_a_limit)) == 0 && count(extdeps.nvidia.gracebmc_ranger.script_unlimited_waits(s: wait_without_a_limit)) == 1
+    && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown) == 20 && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown) == 400
+    && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.nvidia.gracebmc_ranger.Low }) == 0
+    && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.nvidia.gracebmc_ranger.Low }) == 0
+    && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0 && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0
+    && count(extdeps.nvidia.gracebmc_ranger.after_miss_upper_limited_waits(m: extdeps.nvidia.gracebmc_ranger.MissNotStated)) == 0
     && count(run_waits) == 1
-    && all(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.StbyPowerPg), w => product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w) == 200)
+    && any(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.StbyPowerPg), w => any(product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w), p => std.interval.interval_low(interval: p) == 200 && std.interval.interval_high(interval: p) == 200))
     && count(accounts) == 1
     && all(accounts, acct => extdeps.nvidia.gracebmc_ranger.same_signal(a: acct.wait.signal, b: extdeps.nvidia.gracebmc_ranger.RunPowerPg) && acct.wait.passes == 200 && acct.wait.nominal_seconds == 20
-      && acct.stated_miss_path_tenths == 620
-      && acct.request_to_quiesced_at_least_seconds == 121 && acct.request_to_quiesced_at_most_seconds == 127
-      && acct.unaccounted_at_least_tenths == 590 && acct.unaccounted_at_most_tenths == 650
-      && (acct.stated_miss_path_tenths * 10) / acct.request_to_quiesced_at_most_seconds == 48
-      && (acct.stated_miss_path_tenths * 10) / acct.request_to_quiesced_at_least_seconds == 51
+      && std.interval.interval_low(interval: acct.stated_miss_path_tenths) == 220 && std.interval.interval_high(interval: acct.stated_miss_path_tenths) == 620
+      && std.interval.interval_low(interval: acct.request_to_quiesced_seconds) == 121 && std.interval.interval_high(interval: acct.request_to_quiesced_seconds) == 127
+      && std.interval.interval_low(interval: acct.unaccounted_tenths) == 590 && std.interval.interval_high(interval: acct.unaccounted_tenths) == 1050
+      && count(acct.after_miss_upper_limited) == 1 && all(acct.after_miss_upper_limited, x => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: extdeps.nvidia.gracebmc_ranger.ShdnOkL))
       && count(acct.after_miss_unlimited) == 1 && all(acct.after_miss_unlimited, x => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: extdeps.nvidia.gracebmc_ranger.RunPowerPg)))
-    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56)) == 0
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: wait_with_no_follow_up, request_after_bmc_ready: 2, not_yet_at: 123, by: 129)) == 1
+    && all(product.p4261.ranger_start_sequence.run_miss_accounts(waits: wait_with_no_follow_up, request_after_bmc_ready: 2, not_yet_at: 123, by: 129), acct =>
+      std.interval.interval_low(interval: acct.stated_miss_path_tenths) == 200 && std.interval.interval_high(interval: acct.stated_miss_path_tenths) == 200
+      && std.interval.interval_low(interval: acct.unaccounted_tenths) == 1010 && std.interval.interval_high(interval: acct.unaccounted_tenths) == 1070
+      && count(acct.after_miss_upper_limited) == 0 && count(acct.after_miss_unlimited) == 0)
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56)) == 1
+    && all(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56), acct =>
+      std.interval.interval_low(interval: acct.unaccounted_tenths) == 0 && std.interval.interval_high(interval: acct.unaccounted_tenths) == 320)
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 12, by: 18)) == 0
     && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 130, not_yet_at: 123, by: 129)) == 0
+    && count(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 7, high: 3)) == 0 && count(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 3, high: 3)) == 1
     && log.run_processes_at_each_sample == 1 && !log.run_inner_steps_logged
     && product.p4261.ranger_start_sequence.tenths_text(tenths: 425) == "42.5"
-    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("RUN_POWER_PG wait: 200 passes, 20 s nominal. Request to Quiesced 121 to 127 s. Stated miss path with forced shutdown 62.0 s. Unaccounted 59.0 to 65.0 s. No stated limit on the later RUN_POWER_PG wait. 1 powerctrl process at each 6 s sample; inner steps not logged."))
+    && any(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 425, high: 425), i => product.p4261.ranger_start_sequence.tenths_interval_text(interval: i) == "42.5")
+    && any(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 220, high: 620), i => product.p4261.ranger_start_sequence.tenths_interval_text(interval: i) == "22.0 to 62.0")
+    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("RUN_POWER_PG wait: 200 passes, 20 s nominal. Request to Quiesced 121 to 127 s. Stated miss path with forced shutdown 22.0 to 62.0 s. Upper limit only on the later SHDN_OK_L wait. Unaccounted 59.0 to 105.0 s. No stated limit on the later RUN_POWER_PG wait. 1 powerctrl process at each 6 s sample; inner steps not logged."))
 }
 
 test fn the_management_module_has_recognition_marks_and_still_no_part_number() -> Bool {

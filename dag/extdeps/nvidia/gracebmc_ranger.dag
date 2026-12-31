@@ -437,9 +437,8 @@ fn pass_pause_ms(w: PassCountedWait) -> std.nat.Nat? {
   }
 }
 
-fn action_stated_tenths(a: ScriptAction) -> std.nat.Nat {
+fn action_fixed_tenths(a: ScriptAction) -> std.nat.Nat {
   match a {
-    WaitUntil { signal: _, level: _, limit, on_miss: _ } => match stated_limit_seconds(limit: limit) { std.optional.Present { value } => value * 10, std.optional.Absent => 0 },
     PulseLine { signal: _, level: _, tenths_of_second } => tenths_of_second,
     DelayTenths { tenths_of_second } => tenths_of_second,
     ReadAgainAfter { signal: _, seconds } => seconds * 10,
@@ -447,8 +446,26 @@ fn action_stated_tenths(a: ScriptAction) -> std.nat.Nat {
   }
 }
 
-fn script_stated_tenths(s: Script) -> std.nat.Nat {
-  fold(s.actions, init: 0, f: (acc, a) => acc + action_stated_tenths(a: a))
+fn action_wait_limit_tenths(a: ScriptAction) -> std.nat.Nat {
+  match a {
+    WaitUntil { signal: _, level: _, limit, on_miss: _ } => match stated_limit_seconds(limit: limit) { std.optional.Present { value } => value * 10, std.optional.Absent => 0 },
+    _ => 0,
+  }
+}
+
+fn script_fixed_tenths(s: Script) -> std.nat.Nat {
+  fold(s.actions, init: 0, f: (acc, a) => acc + action_fixed_tenths(a: a))
+}
+
+fn script_wait_limit_tenths(s: Script) -> std.nat.Nat {
+  fold(s.actions, init: 0, f: (acc, a) => acc + action_wait_limit_tenths(a: a))
+}
+
+fn script_upper_limited_waits(s: Script) -> std.types.List<RangerSignal> {
+  flat_map(s.actions, a => match a {
+    WaitUntil { signal, level: _, limit, on_miss: _ } => match limit { LimitNotStated => [], _ => [signal] },
+    _ => [],
+  })
 }
 
 fn script_unlimited_waits(s: Script) -> std.types.List<RangerSignal> {
@@ -466,10 +483,24 @@ fn script_after_miss(m: OnMiss) -> Script? {
   }
 }
 
-fn after_miss_stated_tenths(m: OnMiss) -> std.nat.Nat {
+fn after_miss_fixed_tenths(m: OnMiss) -> std.nat.Nat {
   match script_after_miss(m: m) {
-    std.optional.Present { value: follow } => script_stated_tenths(s: follow),
+    std.optional.Present { value: follow } => script_fixed_tenths(s: follow),
     std.optional.Absent => 0,
+  }
+}
+
+fn after_miss_wait_limit_tenths(m: OnMiss) -> std.nat.Nat {
+  match script_after_miss(m: m) {
+    std.optional.Present { value: follow } => script_wait_limit_tenths(s: follow),
+    std.optional.Absent => 0,
+  }
+}
+
+fn after_miss_upper_limited_waits(m: OnMiss) -> std.types.List<RangerSignal> {
+  match script_after_miss(m: m) {
+    std.optional.Present { value: follow } => script_upper_limited_waits(s: follow),
+    std.optional.Absent => [],
   }
 }
 

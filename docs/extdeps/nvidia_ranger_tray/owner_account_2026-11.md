@@ -462,10 +462,12 @@ up to 40 s for SHDN_OK_L. The owner: "That accounts for roughly half of the two 
 cannot account for the rest."
 
 This repository's arithmetic on those figures: the span from the request to Quiesced is 121 to
-127 s. The 20 s wait, the wait of up to 40 s for SHDN_OK_L and the 2 s pause after it come to
-62 s, which leaves 59 to 65 s unaccounted. The later wait for RUN_POWER_PG to read 0 has no
-stated limit. These figures replace "after 25 seconds" and "about two minutes" in the
-follow-up above.
+127 s. The 20 s wait and the 2 s pause after the shutdown wait come to 22 s. The wait for
+SHDN_OK_L is stated only as an upper limit of 40 s, and how long it took was not logged, so
+the stated path takes between 22 and 62 s and leaves between 59 and 105 s unaccounted. The
+owner's "roughly half" matches the case in which that wait ran its whole 40 s. The later wait
+for RUN_POWER_PG to read 0 has no stated limit. These figures replace "after 25 seconds" and
+"about two minutes" in the follow-up above.
 
 ### The E4833's USB port
 
