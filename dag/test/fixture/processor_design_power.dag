@@ -1,0 +1,28 @@
+module test.fixture.processor_design_power
+
+
+fn with_design_power(row: extdeps.cpu.types.CpuModelCatalogRow, watts: std.nat.Nat, standing: extdeps.external_authority.CitedFigureStanding) -> extdeps.cpu.types.CpuModelCatalogRow {
+  extdeps.cpu.types.CpuModelCatalogRow {
+    model_number: row.model_number,
+    oem_listing_id: row.oem_listing_id,
+    vendor: row.vendor,
+    architecture: row.architecture,
+    cores: row.cores,
+    threads: row.threads,
+    nominal_sustained_per_thread_hz: row.nominal_sustained_per_thread_hz,
+    nominal_clock_standing: row.nominal_clock_standing,
+    socket: row.socket,
+    tdp_watts: std.measure.watt(count: watts),
+    tdp_standing: standing,
+    l1_cache: row.l1_cache,
+    l1_cache_citations: row.l1_cache_citations,
+    l2_cache: row.l2_cache,
+    l2_cache_citations: row.l2_cache_citations,
+    l3_cache: row.l3_cache,
+    l3_cache_citations: row.l3_cache_citations,
+  }
+}
+
+fn processor_without_a_cited_design_power() -> extdeps.cpu.types.CpuModelCatalogRow {
+  with_design_power(row: extdeps.cpu.ampere.altra_q8030_catalog, watts: 161, standing: extdeps.cpu.types.cpu_tdp_unread_standing)
+}

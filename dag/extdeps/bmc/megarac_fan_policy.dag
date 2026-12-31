@@ -20,31 +20,10 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   further_citations: []
 }
 
-data megarac_fan_policy_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "AMI MegaRAC fan/thermal control documentation for the build under test: whether a failsafe state exists, what enters and leaves it, and the duty held in it. The REST fan-mode surface is a separate cited-but-not-executed bind (MegaRacFanModeSurfaceReadsCited) and does not discharge this obligation." }
+data megarac_fan_policy_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "AMI MegaRAC fan/thermal control documentation for the build under test: whether a failsafe state exists, what enters and leaves it, and the duty held in it. The fan requests of its web interface (extdeps.bmc.megarac megarac_op_fan_set_fan_speed) do not discharge this obligation." }
 
 fn megarac_fan_policy_read_obligation() -> std.types.NonEmptyStr? {
   extdeps.external_authority.cited_figure_read_obligation(standing: megarac_fan_policy_standing)
-}
-
-type MegaRacFanControlTransport
-  = MegaRacSpxRest {}
-
-type MegaRacFanModeSurface
-  = MegaRacFanModeSurfaceUnbound { read_obligation: std.types.NonEmptyStr }
-  | MegaRacFanModeSurfaceReadsCited {
-    transport: MegaRacFanControlTransport,
-    write_obligation: std.types.NonEmptyStr,
-    contract_note: std.types.NonEmptyStr,
-  }
-  | MegaRacFanModeSurfaceWritesBound {
-    transport: MegaRacFanControlTransport,
-    contract_note: std.types.NonEmptyStr,
-  }
-
-data megarac_fan_mode_surface: MegaRacFanModeSurface = MegaRacFanModeSurfaceReadsCited {
-  transport: MegaRacSpxRest {},
-  write_obligation: "wet write/readback fold that POSTs set_fan_speed fan_pwm_all and set_manager_status and reads get_fan_info pwm echo plus thermal-guard dwell; catalog rows megarac_op_fan_set_fan_speed and megarac_op_session_login are shape, not that fold",
-  contract_note: "Foxconn Mt. Collins MegaRAC 0.32, served UI source.min.js gzip sha256 prefix ee9b14cbf7141b78 (AMI copyright, off-tree). GET /api/fan_control/get_manager_status manager_disabled 0 or 1, and GET /api/fan_control/get_fan_info rows id, fan_number, fan_speed, fan_pwm (UI labels speed as PWM percentage). Instance values of those GETs live in gunbc.machine_intake.megarac_fan_mode_observation.",
 }
 
 type MegaRacFanManagerStanding
@@ -114,33 +93,5 @@ fn megarac_fan_pwm_all_body(pwm: MegaRacFanPwmAll) -> std.types.NonEmptyStr? {
     MegaRacFanPwmAllAdmitted { wire: w } =>
       std.optional.Present { value: concat(concat("{\"fan_pwm_all\":\"", w as String), "\"}") as std.types.NonEmptyStr }
     MegaRacFanPwmAllRefused { duty: _ } => std.optional.Absent
-  }
-}
-
-fn megarac_fan_mode_surface_read_obligation(surface: MegaRacFanModeSurface) -> std.types.NonEmptyStr? {
-  match surface {
-    MegaRacFanModeSurfaceUnbound { read_obligation: o } => std.optional.Present { value: o }
-    MegaRacFanModeSurfaceReadsCited { transport: _, write_obligation: _, contract_note: _ } => std.optional.Absent
-    MegaRacFanModeSurfaceWritesBound { transport: _, contract_note: _ } => std.optional.Absent
-  }
-}
-
-fn megarac_fan_mode_surface_write_obligation(surface: MegaRacFanModeSurface) -> std.types.NonEmptyStr? {
-  match surface {
-    MegaRacFanModeSurfaceUnbound { read_obligation: o } => std.optional.Present { value: o }
-    MegaRacFanModeSurfaceReadsCited { transport: _, write_obligation: o, contract_note: _ } => std.optional.Present { value: o }
-    MegaRacFanModeSurfaceWritesBound { transport: _, contract_note: _ } => std.optional.Absent
-  }
-}
-
-fn megarac_fan_sdr_protocol_floor() -> extdeps.bmc.endpoint.BmcProtocol {
-  extdeps.bmc.endpoint.Ipmi
-}
-
-fn megarac_fan_mode_transport(surface: MegaRacFanModeSurface) -> MegaRacFanControlTransport? {
-  match surface {
-    MegaRacFanModeSurfaceUnbound { read_obligation: _ } => std.optional.Absent
-    MegaRacFanModeSurfaceReadsCited { transport: t, write_obligation: _, contract_note: _ } => std.optional.Present { value: t }
-    MegaRacFanModeSurfaceWritesBound { transport: t, contract_note: _ } => std.optional.Present { value: t }
   }
 }

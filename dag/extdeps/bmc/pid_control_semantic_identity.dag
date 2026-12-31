@@ -80,7 +80,10 @@ fn thermal_controller_json(controller: extdeps.bmc.pid_control_program.ThermalDe
     extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: controller.name as String)),
     extdeps.languages.json.emit.json_kv(key: "inputs", value: inputs_json(inputs: controller.inputs)),
     extdeps.languages.json.emit.json_kv(key: "setpoint", value: decimal_json(value: std.measure.measure_count(m: controller.setpoint))),
-    extdeps.languages.json.emit.json_kv(key: "failsafe_output", value: demand_json(value: controller.failsafe_output)),
+    extdeps.languages.json.emit.json_kv(key: "failsafe_output", value: match controller.failsafe_output {
+      std.optional.Absent => extdeps.languages.json.emit.json_null()
+      std.optional.Present { value: own } => demand_json(value: own)
+    }),
     extdeps.languages.json.emit.json_kv(key: "sample_period", value: decimal_json(value: std.measure.measure_count(m: controller.sample_period))),
     extdeps.languages.json.emit.json_kv(key: "positive_hysteresis", value: decimal_json(value: std.measure.measure_count(m: controller.positive_hysteresis))),
     extdeps.languages.json.emit.json_kv(key: "negative_hysteresis", value: decimal_json(value: std.measure.measure_count(m: controller.negative_hysteresis))),

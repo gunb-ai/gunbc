@@ -13,22 +13,19 @@ type AltraThermalRun {
   observations: std.types.List<gunbc.bmc.altrad8ud_rail_power.HostRailPowerObservation>
 }
 
-fn observation_covers(o: gunbc.bmc.altrad8ud_rail_power.HostRailPowerObservation, host: gunbc.bmc.altrad8ud_fan_program.FanHost) -> Bool {
+fn observation_covers(o: gunbc.bmc.altrad8ud_rail_power.HostRailPowerObservation, host: product.host_identity.HostIdentity) -> Bool {
+  let slots = gunbc.bmc.altrad8ud_fan_program.populated_dimm_slots(host: host)
   match o {
     gunbc.bmc.altrad8ud_rail_power.RailPowerObserved { host: h, observed_at: _, core_vrd: _, soc_vrd: _, dimm_vrs: _, soc_temperature: _, dimm_temperatures: dimms } =>
-      product.host_identity.host_identity_eq(a: h, b: host.host.identity)
-        && (host.dimms |> all(slot => dimms |> any(d => d.slot == slot)))
-        && (dimms |> all(d => host.dimms |> any(slot => slot == d.slot)))
+      product.host_identity.host_identity_eq(a: h, b: host)
+        && (slots |> all(slot => dimms |> any(d => d.slot == slot)))
+        && (dimms |> all(d => slots |> any(slot => slot == d.slot)))
     gunbc.bmc.altrad8ud_rail_power.RailPowerRefused { host: _, sensor_path: _, reason: _ } => false
   }
 }
 
-fn run_covers_hosts(run: AltraThermalRun, hosts: std.types.List<gunbc.bmc.altrad8ud_fan_program.FanHost>) -> Bool {
+fn run_covers_hosts(run: AltraThermalRun, hosts: std.types.List<product.host_identity.HostIdentity>) -> Bool {
   hosts |> all(h => run.observations |> any(o => observation_covers(o: o, host: h)))
-}
-
-fn run_covers_the_altrad8ud_fleet(run: AltraThermalRun) -> Bool {
-  run_covers_hosts(run: run, hosts: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts)
 }
 
 fn dimm(slot: std.types.NonEmptyStr, c: Int) -> gunbc.bmc.altrad8ud_rail_power.DimmTemperature {

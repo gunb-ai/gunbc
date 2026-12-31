@@ -1,0 +1,92 @@
+module gunbc.serving.setup_memory
+
+
+type CardMemory {
+  total: std.measure.ByteSize
+  driver_reserved: std.measure.ByteSize
+  engine_reserve: std.measure.ByteSize
+}
+
+type PartKind = WeightsPart | RequestStatePart | DraftModelPart | WorkingPart
+
+type MemoryPart {
+  kind: PartKind
+  name: std.types.NonEmptyStr
+  size: gunbc.serving.serving_host_memory.ServingMemoryReading
+}
+
+type SetupMemory
+  = CachedOnCard { card: CardMemory, parts: std.types.List<MemoryPart>, cache_per_token: std.measure.ByteSize }
+  | SetupMemoryUnread { reason: std.types.NonEmptyStr }
+
+type MemoryFit
+  = FitsOnCard { spare: std.measure.ByteSize }
+  | OverflowsCard { short: std.measure.ByteSize }
+  | FitUnknown { missing: std.types.List<std.types.NonEmptyStr> }
+
+fn held(xs: std.types.List<std.measure.ByteSize>) -> std.nat.Nat { std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_bytes_total(xs: xs)) }
+
+fn compare(available: std.nat.Nat, needed: std.nat.Nat) -> MemoryFit {
+  if needed > available { OverflowsCard { short: std.measure.byte_size(count: needed - available) } } else { FitsOnCard { spare: std.measure.byte_size(count: available - needed) } }
+}
+
+fn memory_fit(memory: SetupMemory, held_tokens: std.measure.TokenCount) -> MemoryFit {
+  match memory {
+    SetupMemoryUnread { reason: r } => FitUnknown { missing: [r] }
+    CachedOnCard { card: c, parts: ps, cache_per_token: k } => {
+      let missing = flat_map(ps, p => gunbc.serving.serving_host_memory.serving_reading_missing(r: p.size))
+      if count(missing) > 0 { FitUnknown { missing: missing } } else {
+        let fixed = held(xs: concat([c.driver_reserved, c.engine_reserve], map(ps, p => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: p.size))))
+        compare(available: std.measure.byte_size_count(b: c.total), needed: fixed + std.measure.byte_size_count(b: cache_needed(cache_per_token: k, held_tokens: held_tokens)))
+      }
+    }
+  }
+}
+
+fn kind_total(parts: std.types.List<MemoryPart>, kind: PartKind) -> std.measure.ByteSize {
+  gunbc.serving.serving_host_memory.serving_bytes_total(xs: map(filter(parts, p => p.kind == kind), p => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: p.size)))
+}
+
+fn cache_needed(cache_per_token: std.measure.ByteSize, held_tokens: std.measure.TokenCount) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: cache_per_token) * std.measure.token_count_value(t: held_tokens))
+}
+
+fn mib(count: std.nat.Nat) -> std.measure.ByteSize { std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: count)) }
+
+fn part(kind: PartKind, name: String, size: std.nat.Nat, provenance: String) -> MemoryPart {
+  MemoryPart { kind: kind, name: name as std.types.NonEmptyStr, size: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: mib(count: size), provenance: provenance as std.types.NonEmptyStr } }
+}
+
+type Qwen4Load {
+  total: std.nat.Nat
+  driver_reserved: std.nat.Nat
+  trunk: std.nat.Nat
+  packed_copies: std.nat.Nat
+  recurrent_state: std.nat.Nat
+  drafter: std.nat.Nat
+  loaded: std.nat.Nat
+}
+
+fn qwen4_compact_memory(load: Qwen4Load) -> SetupMemory {
+  let log = "john's Strata q4-lite load log, four slots, 229,376 context, 2026-12-29"
+  let experts = 8192
+  let empty_cache = 82
+  let named = load.trunk + experts + load.packed_copies + load.recurrent_state + load.drafter + empty_cache
+  CachedOnCard {
+    card: CardMemory { total: mib(count: load.total), driver_reserved: mib(count: load.driver_reserved), engine_reserve: mib(count: 1000) },
+    parts: [
+      part(kind: WeightsPart, name: "trunk weights", size: load.trunk, provenance: log),
+      part(kind: WeightsPart, name: "expert weights", size: experts, provenance: log),
+      part(kind: WeightsPart, name: "packed copies", size: load.packed_copies, provenance: log),
+      part(kind: RequestStatePart, name: "recurrent state", size: load.recurrent_state, provenance: log),
+      part(kind: DraftModelPart, name: "draft model", size: load.drafter, provenance: log),
+      part(kind: WorkingPart, name: "empty cache", size: empty_cache, provenance: log),
+      part(kind: WorkingPart, name: "engine working memory", size: load.loaded - named, provenance: "nvidia-smi memory.used at load less the parts the load log names, john, 2026-12-29"),
+    ],
+    cache_per_token: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 10)),
+  }
+}
+
+data john_v100_16_memory: SetupMemory = qwen4_compact_memory(load: Qwen4Load { total: 16384, driver_reserved: 240, trunk: 2161, packed_copies: 0, recurrent_state: 1897, drafter: 1012, loaded: 14421 })
+data john_p100_memory: SetupMemory = qwen4_compact_memory(load: Qwen4Load { total: 16384, driver_reserved: 115, trunk: 2161, packed_copies: 0, recurrent_state: 1897, drafter: 1012, loaded: 14345 })
+data john_v100_32_memory: SetupMemory = qwen4_compact_memory(load: Qwen4Load { total: 32768, driver_reserved: 274, trunk: 2652, packed_copies: 1475, recurrent_state: 2011, drafter: 1233, loaded: 17230 })

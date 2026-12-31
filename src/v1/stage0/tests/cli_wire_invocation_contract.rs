@@ -114,7 +114,10 @@ fn interpreted_bindings_keep_their_result_contracts() {
     std::env::set_current_dir(&root).unwrap();
     let instrument = |name, expected, detail: &str| {
         let label = format!("//gunbc/instruments:{name}");
-        let result = test_verb(&TestInvocationOptions::single_operand(&label));
+        let result = test_verb(&TestInvocationOptions {
+            operands: vec![label.clone()],
+            ..Default::default()
+        });
         assert_eq!(result.termination, expected, "{}", result.message);
         assert!(result.message.contains(detail), "{}", result.message);
     };
