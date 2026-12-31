@@ -20538,7 +20538,7 @@ fn rest_body_undecodable_value(ctx: &InterpContext, status: u16, cause: String) 
 #[derive(Clone)]
 enum RestBodyObservationHost {
     Read(String),
-    ReadRefused(String),
+    ReadRefused,
 }
 
 #[derive(Clone)]
@@ -20760,7 +20760,7 @@ fn rest_observation_from_value(
                 }) if ctx.sym_eq(*variant_name, "RestBodyReadRefused") => {
                     match ctx.field(fields, "cause") {
                         Some(Value::Str(cause)) if !cause.is_empty() => {
-                            RestBodyObservationHost::ReadRefused(cause.to_string())
+                            RestBodyObservationHost::ReadRefused
                         }
                         _ => return Err(malformed()),
                     }
@@ -20925,26 +20925,18 @@ fn observe_rest_exchange(
     } else {
         request.call()
     };
-    match response {
-        Ok(response) => {
-            let status = response.status();
-            let body = response.into_string().map_or_else(
-                |error| RestBodyObservationHost::ReadRefused(error.to_string()),
-                RestBodyObservationHost::Read,
-            );
-            RestExchangeObservationHost::Response { status, body }
-        }
-        Err(ureq::Error::Status(status, response)) => {
-            let body = response.into_string().map_or_else(
-                |error| RestBodyObservationHost::ReadRefused(error.to_string()),
-                RestBodyObservationHost::Read,
-            );
-            RestExchangeObservationHost::Response { status, body }
-        }
+    let (status, response) = match response {
+        Ok(response) => (response.status(), response),
+        Err(ureq::Error::Status(status, response)) => (status, response),
         Err(ureq::Error::Transport(error)) => {
-            RestExchangeObservationHost::ExchangeRefused(rest_transport_cause(&error))
+            return RestExchangeObservationHost::ExchangeRefused(rest_transport_cause(&error));
         }
-    }
+    };
+    let body = response.into_string().map_or(
+        RestBodyObservationHost::ReadRefused,
+        RestBodyObservationHost::Read,
+    );
+    RestExchangeObservationHost::Response { status, body }
 }
 
 fn decide_rest_exchange(
@@ -20960,12 +20952,12 @@ fn decide_rest_exchange(
         }
         RestExchangeObservationHost::Response {
             status,
-            body: RestBodyObservationHost::ReadRefused(cause),
+            body: RestBodyObservationHost::ReadRefused,
         } => {
             return refused(rest_body_undecodable_value(
                 ctx,
                 status,
-                rest_body_read_refused_cause(&cause),
+                rest_cause_text::rest_body_read_refused_cause_text(),
             ));
         }
         RestExchangeObservationHost::Response {
@@ -20981,8 +20973,8 @@ fn decide_rest_exchange(
     } else {
         let json = match serde_json::from_str::<serde_json::Value>(&body) {
             Ok(json) => json,
-            Err(error) => {
-                let cause = rest_body_not_json_cause(&error.to_string(), body.len());
+            Err(_) => {
+                let cause = rest_body_not_json_cause(body.len());
                 return refused(rest_body_undecodable_value(ctx, status, cause));
             }
         };
@@ -22189,10 +22181,6 @@ pub enum RestResponseDecodeCause {
     /// No `CoproductWireContract` row names this coproduct and its declaring module has no
     /// `wire_contract` encoding: its wire spelling is undeclared.
     NoWireContract,
-    /// The declaring module's `wire_contract` does not resolve to an encoding.
-    ModuleWireContractUnresolved { cause: String },
-    /// More than one contract row names this coproduct.
-    AmbiguousWireContract { count: usize },
     /// The contract's encoding is not `StringVariant`, the only encoding a nullary JSON string
     /// can inhabit.
     UnsupportedEncoding { encoding: String },
@@ -22201,12 +22189,10 @@ pub enum RestResponseDecodeCause {
     /// than one row names the coproduct. Refused AT THE CONTRACT: the default form is never
     /// substituted for a declaration that says otherwise (gunbc.design_argument::fail_closed).
     ContractUnusable { message: String },
-    /// The contract's naming policy has no realization here.
-    UnsupportedNaming { naming: String },
     /// The JSON value is not a string.
     NotAString { json_kind: &'static str },
     /// The string names no arm under the contract's naming policy.
-    UnknownSpelling { spelling: String },
+    UnknownSpelling,
     /// A record member is spelled as a renamed field's AUTHORED name rather than its declared
     /// wire key (`from`). The authored name is reserved: it is not a wire spelling of that field.
     AuthoredNameIsNotTheWireKey { authored: String, wire: String },
@@ -22215,58 +22201,12 @@ pub enum RestResponseDecodeCause {
     AmbiguousWireSpelling { authored: String, wire: String },
     /// A field declared `std.decimal` `ExactDecimal` was answered by a JSON value that is not a
     /// finite decimal number whose digits fit the record's Int units.
-    NotAnExactDecimal { json_text: String },
+    NotAnExactDecimal,
 }
 
-/// THE DECLARED-SIDE CAUSE TEXT, safe to publish on a credential path. The `Display` below can carry a
-/// value the RESPONSE put there — `spelling`, `json_text`, the wire spelling of an ambiguous arm — and this
-/// string leaves the interpreter inside refusal text that the publish path may echo, which is why
-/// `rest_refusal_text` published only 'status 200 undecodable' and the 2026-11-10 heal-publish outage
-/// (every `github.Pulls.Get` refused at `NoWireContract`) was undiagnosable from CI. This rendering keeps
-/// what is DECLARED — the cause kind, the coproduct's name, the encoding and naming policy, the row count
-/// — and drops what the body supplied. The overall shape, `... at <located field> (<coproduct>)`, is
-/// pinned by claims this module does not own (`an_unknown_spelling_refuses_at_the_located_field` and
-/// `a_coproduct_with_no_declared_wire_spelling_refuses_even_an_authored_match` in
-/// `dag/test/claim/rest_exchange_replay.dag`), so it is not free to drift. The located `field_path` is
-/// KEPT, for the mirror-image reason:
-/// every part of it is an authored name out of the DECLARATION, never a key out of the body —
-/// `decode_json_by_declared_field` seeds it from `authored_name_at` of the declared field, a list descent
-/// appends the position, and the coproduct arm appends a DECLARED member's authored name. That is also
-/// what `the_text_true_under_a_declared_bool_refuses_at_decode` in
-/// `dag/test/claim/rest_exchange_replay.dag` pins: the located field has to be readable in the cause.
-/// THE OTHER THREE `RestBodyUndecodable` CAUSES, RENDERED FROM DECLARED FACTS ONLY.
-///
-/// `rest_refusal_text` (gunbc.heal_publication) publishes this cause on a credential path, so the
-/// invariant has to hold for EVERY place that mints the refusal, not only for the type-directed decode:
-/// each renderer below takes the host- or body-derived text it refuses to publish, and the accompanying
-/// test plants a marker in that exact value. Dropping the text costs diagnosis, so the loss is stated
-/// rather than hidden: a body-read failure keeps only the status (the transport's own io text echoed
-/// request material into a token-bearing path), a non-JSON body keeps that it was not JSON plus how many
-/// bytes arrived (a `serde_json` message carries offsets into the body and sometimes the offending token,
-/// while the byte count is a number out of the transport's own buffer), and uninhabited members keep how
-/// many there were plus their names WHEN THOSE NAMES ARE DECLARATIONS. The distinction is carried by
-/// `RestNullMembers`: `rest_payload_null_fields` reports its names out of the mapped record, and that
-/// record is NOT reliably declared-side -- `map_response_to_value_json` falls through to `json_to_value`
-/// when the output type resolves to no children, which puts the keys the body PRESENTED into the record --
-/// so a record whose members are all fields the declared output names publishes them, as every segment of
-/// `field_path` above is an authored name out of the declaration tree, and any other record publishes only
-/// the count.
-fn rest_body_read_refused_cause(io_error: &str) -> String {
-    // The parameter is the text being dropped; it stays visible so the test can plant a marker in the
-    // exact value this renderer refuses to publish.
-    let _ = io_error;
-    rest_cause_text::rest_body_read_refused_cause_text()
-}
-
-fn rest_body_not_json_cause(parse_error: &str, received_bytes: usize) -> String {
-    // The parse message is still dropped -- a `serde_json` message carries offsets into the body and
-    // sometimes the offending token -- but the SIZE of what arrived is kept, because it is a count out of
-    // the transport's own buffer and not a byte of the body. It is what separates a truncated or partial
-    // 200 (the likeliest transient, and the one a replay of the same bytes cannot reproduce) from a
-    // complete body that simply does not fit the declaration; before it those two printed the same line.
-    let _ = parse_error;
-    // The phrase is the single authority's; the byte count is interpreter-only -- a count out of the
-    // transport's own buffer, not a byte of the body -- so it is appended here, not declared.
+// The byte count distinguishes truncation from a complete but invalid body.
+// The parser's message could quote the response and never enters a refusal.
+fn rest_body_not_json_cause(received_bytes: usize) -> String {
     format!(
         "{}, after {received_bytes} bytes received",
         rest_cause_text::rest_body_not_json_cause_text()
@@ -22294,66 +22234,26 @@ fn rest_body_null_members_cause(members: &RestNullMembers) -> String {
     }
 }
 
-/// THE ONE PLACE the two renamed-member sentences are worded, shared by the published declared-side cause
-/// below and by `Display`, so the two renderers of one cause cannot drift apart. Both sentences name
-/// DECLARATIONS, never body material: at the renamed-member loop of `decode_record_by_declared_type` the
-/// `authored` name is `authored_name_at(ctx.si(), f)` and the `wire` key is `extract_from_key(f, ctx)`,
-/// each read off the declared child `f`. The response decides only WHICH of the two causes fires, by which
-/// keys it presents, so it cannot put a string into either name -- which is what licenses publishing them
-/// on a credential path, by the same test `rest_body_null_members_cause` applies to member names.
-fn rest_authored_name_sentence(authored: &str, wire: &str) -> String {
-    format!(
-        "member `{}` is the authored name of a field whose declared wire key is `{}`",
-        authored, wire
-    )
-}
-
-/// The ambiguous-spelling companion of [`rest_authored_name_sentence`]: the body presented both spellings
-/// ONE declaration owns. Both names are declared, for the reason given there.
-fn rest_ambiguous_spelling_sentence(authored: &str, wire: &str) -> String {
-    format!(
-        "both `{}` and its authored name `{}` are present; the field's spelling is ambiguous",
-        wire, authored
-    )
-}
-
-/// THE TYPE-DIRECTED DECODE'S CAUSE, published by `rest_refusal_text` (gunbc.heal_publication) on a
-/// credential path. What is withheld is decided PAYLOAD BY PAYLOAD, not by which renderer a cause reaches:
-/// dropped are `UnknownSpelling`'s `spelling` and `NotAnExactDecimal`'s `json_text`, both copied from the
-/// body's own key and text, and `ModuleWireContractUnresolved`'s `cause`, an upstream message a body can
-/// influence -- `undecodable_cause_is_declared_side_only` plants a sentinel in exactly those payloads.
-/// Published are the coproduct, the located field path (every segment an authored name out of the
-/// declaration tree), the declared members in `rest_body_null_members_cause` when they are declarations,
-/// and the renamed-member pair below, whose two names are read off the declaration. A new arm must be
-/// classified the same way, on the same evidence: where does its payload come from.
-///
-/// `AmbiguousWireContract` counts the rows rather than listing them because a `CoproductWireContract` row
-/// is repository content, not response content, and printing one would report a row an operator can read.
+/// Both Display and heal publication use this message. Field paths come from
+/// declarations and list positions. Renamed fields carry both declared names.
+/// Unknown spellings and invalid numbers carry no response text.
 fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
     let declared = match &refusal.cause {
         RestResponseDecodeCause::DeclarationUnresolved => "the coproduct's declaration identity is unresolved".to_string(),
         RestResponseDecodeCause::NoWireContract => "no CoproductWireContract row is realized for this coproduct and its module declares no wire_contract, so its wire spelling is undeclared".to_string(),
-        RestResponseDecodeCause::ModuleWireContractUnresolved { .. } => "the declaring module's wire_contract does not resolve to an encoding".to_string(),
-        RestResponseDecodeCause::AmbiguousWireContract { count } => format!("{} CoproductWireContract rows name this coproduct", count),
         RestResponseDecodeCause::UnsupportedEncoding { encoding } => format!("the contract's encoding {} is not a nullary JSON string encoding", encoding),
         // DECLARED, not presented: the message is minted from the contract row and the coproduct's
         // own arms, never from the body.
         RestResponseDecodeCause::ContractUnusable { message } => message.clone(),
-        RestResponseDecodeCause::UnsupportedNaming { naming } => format!("the contract's naming policy {} has no realization here", naming),
         RestResponseDecodeCause::NotAString { json_kind } => format!("the member is a {} where a string was declared", json_kind),
-        RestResponseDecodeCause::UnknownSpelling { .. } => "the presented string names no arm of the declared coproduct".to_string(),
-        // DECLARED, not presented -- so the pair is published, through the one sentence each shares with
-        // `Display`. Withholding it was the defect this closes: the operator of the heal publisher was told
-        // "a renamed member is spelled by its authored name" with no spelling named, which the person who
-        // owns the workload identity pool provider cannot act on. Measured by the claims at
-        // dag/test/claim/dedicated_federation_provision_witness.dag.
-        RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
-            rest_authored_name_sentence(authored, wire)
-        }
-        RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => {
-            rest_ambiguous_spelling_sentence(authored, wire)
-        }
-        RestResponseDecodeCause::NotAnExactDecimal { .. } => "the member is not a finite exact decimal number".to_string(),
+        RestResponseDecodeCause::UnknownSpelling => "the presented string names no arm of the declared coproduct".to_string(),
+        RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => format!(
+            "member `{authored}` is the authored name of a field whose declared wire key is `{wire}`"
+        ),
+        RestResponseDecodeCause::AmbiguousWireSpelling { authored, wire } => format!(
+            "both `{wire}` and its authored name `{authored}` are present; the field's spelling is ambiguous"
+        ),
+        RestResponseDecodeCause::NotAnExactDecimal => "the member is not a finite exact decimal number".to_string(),
     };
     // The assembly template is the single authority's. The `declared` phrase above is the enum's
     // SELECTED cause -- that selection is a decision and stays Rust (see the module header) -- and
@@ -22585,33 +22485,24 @@ fn decode_json_by_declared_type(
         }
     }
     if wire_is_exact_decimal(ty, ctx) {
-        if let serde_json::Value::Number(n) = json {
-            let text = n.to_string();
-            return match exact_decimal_from_json_number_text(&text) {
-                Some((units, fraction_digits)) => {
-                    let mut fields: HamtMap<CanonKey, Value> = HamtMap::new();
-                    if let Some(ck) = CanonKey::new(str_value("units")) {
-                        fields.insert(ck, Value::Int(units));
-                    }
-                    if let Some(ck) = CanonKey::new(str_value("fraction_digits")) {
-                        fields.insert(ck, Value::Int(fraction_digits));
-                    }
-                    Ok(map_value(fields))
-                }
-                None => Err(RestResponseDecodeRefusal {
-                    field_path: path.to_string(),
-                    coproduct: name.clone(),
-                    cause: RestResponseDecodeCause::NotAnExactDecimal { json_text: text },
-                }),
-            };
+        let decimal = match json {
+            serde_json::Value::Number(n) => exact_decimal_from_json_number_text(&n.to_string()),
+            _ => None,
+        };
+        let Some((units, fraction_digits)) = decimal else {
+            return Err(RestResponseDecodeRefusal {
+                field_path: path.to_string(),
+                coproduct: name.clone(),
+                cause: RestResponseDecodeCause::NotAnExactDecimal,
+            });
+        };
+        let mut fields = HamtMap::new();
+        for (field, value) in [("units", units), ("fraction_digits", fraction_digits)] {
+            if let Some(key) = CanonKey::new(str_value(field)) {
+                fields.insert(key, Value::Int(value));
+            }
         }
-        return Err(RestResponseDecodeRefusal {
-            field_path: path.to_string(),
-            coproduct: name.clone(),
-            cause: RestResponseDecodeCause::NotAnExactDecimal {
-                json_text: json.to_string(),
-            },
-        });
+        return Ok(map_value(fields));
     }
     if ty.connective == Connective::Disj {
         let nullary =
@@ -22751,7 +22642,7 @@ fn decode_nullary_coproduct(
     };
     for arm in ty.children.iter() {
         let arm_name = authored_name_at(ctx.si(), arm.clone());
-        if data_path_wire_variant_tag(arm_name.clone(), policy.clone()) == Some(spelling.clone()) {
+        if data_path_wire_variant_tag(arm_name.clone(), policy.clone()).as_ref() == Some(spelling) {
             return Ok(Value::Variant {
                 type_name: ctx.sym(name),
                 variant_name: ctx.sym(&arm_name),
@@ -22759,9 +22650,7 @@ fn decode_nullary_coproduct(
             });
         }
     }
-    Err(refuse(RestResponseDecodeCause::UnknownSpelling {
-        spelling: spelling.clone(),
-    }))
+    Err(refuse(RestResponseDecodeCause::UnknownSpelling))
 }
 
 /// THE DEPTH A JSON ENCODING MAY REACH, DERIVED FROM THE READER RATHER THAN RESTATED. Every serde_json
@@ -30395,116 +30284,38 @@ mod t9_host_recursion_probes {
         drop(value);
     }
 
-    /// THE UNDECODABLE CAUSE IS DECLARED-SIDE ONLY (heal-publish outage, 2026-11-10). The publish path
-    /// prints `rest_response_declared_cause` on a credential path (gunbc.heal_publication
-    /// rest_refusal_text), so nothing the RESPONSE presented may appear in it: the cause kind, the
-    /// coproduct, the located field and the declared encoding/naming/count are kept -- the path is an
-    /// authored name out of the declaration tree, never a key out of the body -- and the strings the body
-    /// presented are dropped. Every variant of `RestResponseDecodeCause` that
-    /// carries a RESPONSE-supplied payload is planted here -- `UnknownSpelling`, `NotAnExactDecimal` and
-    /// `ModuleWireContractUnresolved` -- so an arm edited later to interpolate its payload turns red
-    /// instead of publishing it. The two renamed-member causes are NOT among them and are asserted the
-    /// other way, below: their payloads are read off the declaration (`authored_name_at(ctx.si(), f)` and
-    /// `extract_from_key(f, ctx)` on the declared child), so the response cannot put a string into them and
-    /// the operator is owed the pair. Classify a new arm by where its payload comes from, not by which
-    /// renderer it reaches.
+    // Replay claims exercise body read errors, malformed JSON, unknown spellings and
+    // invalid decimals. Check the names and counts retained at the publication boundary.
     #[test]
     fn undecodable_cause_is_declared_side_only() {
-        let located = |cause: crate::v1_interpreter::RestResponseDecodeCause| {
-            crate::v1_interpreter::RestResponseDecodeRefusal {
+        use super::{RestResponseDecodeCause as Cause, RestResponseDecodeRefusal};
+        let render = |cause| {
+            RestResponseDecodeRefusal {
                 field_path: "pulls.head.sha".to_string(),
                 coproduct: "PullRequestState".to_string(),
                 cause,
             }
+            .to_string()
         };
-        let no_contract = crate::v1_interpreter::rest_response_declared_cause(&located(
-            crate::v1_interpreter::RestResponseDecodeCause::NoWireContract,
-        ));
+        let no_contract = render(Cause::NoWireContract);
         assert!(
             no_contract.contains("CoproductWireContract")
-                && no_contract.contains("PullRequestState"),
-            "the cause lost what the publisher needs to diagnose: {no_contract}"
+                && no_contract.contains("PullRequestState")
+                && no_contract.contains("pulls.head.sha"),
+            "{no_contract}"
         );
+        let authored_key = render(Cause::AuthoredNameIsNotTheWireKey {
+            authored: "issuer_uri".to_string(),
+            wire: "issuerUri".to_string(),
+        });
         assert!(
-            no_contract.contains("pulls.head.sha"),
-            "the cause lost the located declared field, which is what a refusal is diagnosed from: {no_contract}"
+            authored_key.contains("member `issuer_uri` is the authored name of a field whose declared wire key is `issuerUri`") && authored_key.contains("pulls.head.sha"), "{authored_key}"
         );
-        let spelling = crate::v1_interpreter::rest_response_declared_cause(&located(
-            crate::v1_interpreter::RestResponseDecodeCause::UnknownSpelling {
-                spelling: "FAKE-SECRET-MARKER".to_string(),
-            },
-        ));
-        assert!(
-            !spelling.contains("FAKE-SECRET-MARKER"),
-            "cause echoed the presented spelling: {spelling}"
-        );
-        let decimal = crate::v1_interpreter::rest_response_declared_cause(&located(
-            crate::v1_interpreter::RestResponseDecodeCause::NotAnExactDecimal {
-                json_text: "FAKE-SECRET-MARKER".to_string(),
-            },
-        ));
-        assert!(
-            !decimal.contains("FAKE-SECRET-MARKER"),
-            "cause echoed the presented number: {decimal}"
-        );
-        let module_contract = crate::v1_interpreter::rest_response_declared_cause(&located(
-            crate::v1_interpreter::RestResponseDecodeCause::ModuleWireContractUnresolved {
-                cause: "FAKE-SECRET-MARKER".to_string(),
-            },
-        ));
-        assert!(
-            !module_contract.contains("FAKE-SECRET-MARKER"),
-            "cause echoed the module's own unresolved text: {module_contract}"
-        );
-        // The renamed-member pair is declared-side, so the published cause must NAME it -- worded by the
-        // sentence `Display` shares, which is what keeps the published line, this test and the DAG claims
-        // from drifting apart. That a body VALUE never reaches the line is checked end to end by
-        // `the_provider_refusal_names_the_declared_pair_and_echoes_no_body_value` in
-        // dag/test/claim/dedicated_federation_provision_witness.dag, which decodes a body whose value is
-        // "https://attacker.invalid" and requires that value to be absent.
-        let authored_key = crate::v1_interpreter::rest_response_declared_cause(&located(
-            crate::v1_interpreter::RestResponseDecodeCause::AuthoredNameIsNotTheWireKey {
-                authored: "issuer_uri".to_string(),
-                wire: "issuerUri".to_string(),
-            },
-        ));
-        assert!(
-            authored_key.contains("member `issuer_uri` is the authored name of a field whose declared wire key is `issuerUri`")
-                && authored_key.contains("pulls.head.sha"),
-            "the declared spelling pair was withheld from the published cause: {authored_key}"
-        );
-        let both_spellings = crate::v1_interpreter::rest_response_declared_cause(&located(
-            crate::v1_interpreter::RestResponseDecodeCause::AmbiguousWireSpelling {
-                authored: "issuer_uri".to_string(),
-                wire: "issuerUri".to_string(),
-            },
-        ));
-        assert!(
-            both_spellings.contains("both `issuerUri` and its authored name `issuer_uri` are present; the field's spelling is ambiguous"),
-            "the ambiguous-spelling sentence was not the one its shared owner words: {both_spellings}"
-        );
-        let read_refused = crate::v1_interpreter::rest_body_read_refused_cause(
-            "io error: FAKE-SECRET-MARKER while reading a body sent with FAKE-SECRET-MARKER",
-        );
-        assert!(
-            !read_refused.contains("FAKE-SECRET-MARKER"),
-            "a body-read cause echoed the transport's own text: {read_refused}"
-        );
-        let not_json = crate::v1_interpreter::rest_body_not_json_cause(
-            "expected value at line 1 column 1: FAKE-SECRET-MARKER",
-            4096,
-        );
-        assert!(
-            !not_json.contains("FAKE-SECRET-MARKER"),
-            "a non-JSON cause echoed the parse error: {not_json}"
-        );
-        assert!(
-            not_json.contains("4096 bytes"),
-            "a non-JSON cause lost how many bytes arrived, which is what tells a truncated 200 from a \
-             complete body that does not fit: {not_json}"
-        );
-        // Declared members: the names are the operation's own, so they are published -- this is the
-        // sentence a run needs, and the one the 2026-11-10 outage never printed.
+        let both = render(Cause::AmbiguousWireSpelling {
+            authored: "issuer_uri".to_string(),
+            wire: "issuerUri".to_string(),
+        });
+        assert!(both.contains("both `issuerUri` and its authored name `issuer_uri` are present; the field's spelling is ambiguous"), "{both}");
         let declared_members = crate::v1_interpreter::rest_body_null_members_cause(
             &crate::v1_interpreter::RestNullMembers {
                 paths: vec!["pulls.head.sha".to_string(), "pulls.user".to_string()],
