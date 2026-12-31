@@ -231,6 +231,23 @@ test fn an_apply_keeps_the_machines_that_start_from_the_edge() -> Bool {
   }
 }
 
+fn first_part(text: String, delimiter: String) -> String {
+  match split(s: text, delimiter: delimiter).first() {
+    Present { value: p } => p
+    Absent => ""
+  }
+}
+
+fn served_paths_in(menu: String) -> std.types.List<String> {
+  map(std.algebra.skip(xs: split(s: menu, delimiter: "http://192.168.1.196:8080/"), n: 1), rest => fold([" ", ",", "\n"], init: rest, f: (acc, d) => first_part(text: acc, delimiter: d)))
+}
+
+test fn no_cleanup_reaches_what_a_machine_starts_from() -> Bool {
+  let paths = flat_map(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_network_start_files(bind: edge_server), f => served_paths_in(menu: f.content))
+  let cleaned = p => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_served_path_is_cleanup_owned(served_path: p as std.types.NonEmptyStr)
+  any(paths, p => p == "lionel-disk/table.cpio") && any(paths, p => p == "live-bios/seed/") && !any(paths, cleaned) && cleaned("seed/h8dg6-live/")
+}
+
 test fn unit_runs_dnsmasq_on_the_edge_config() -> Bool {
   let u = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_unit_file()
   u.path == "/etc/systemd/system/gunbc-site-pxe-edge.service"
