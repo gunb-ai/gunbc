@@ -1920,7 +1920,7 @@ test fn a_silent_controller_refusing_with_icmp_is_a_missing_response_inside_the_
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && string_contains(s: receipt, pattern: matrix_cold_reset_loss_by_no_response)
         && string_contains(s: receipt, pattern: matrix_cold_reset_verbose_unanswered_record)
-        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")) == 0
+        && !std.algebra.string_contains(s: receipt, pattern: "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")
         && string_contains(s: receipt, pattern: "observed=recovered after the attempt and stayed available through the window: available before")
     }
     _ => false
