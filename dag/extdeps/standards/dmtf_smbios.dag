@@ -1,0 +1,60 @@
+module extdeps.standards.dmtf_smbios
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.7.1.pdf"
+  }
+}
+
+type BaseboardBoardType {
+  byte_value: std.nat.Nat
+  meaning: std.types.NonEmptyStr
+}
+
+type BaseboardStructure {
+  document: std.types.NonEmptyStr
+  specification_version: std.types.NonEmptyStr
+  structure_type: std.nat.Nat
+  board_types: std.types.List<BaseboardBoardType>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data smbios_baseboard: BaseboardStructure = BaseboardStructure {
+  document: "DSP0134",
+  specification_version: "3.7.1",
+  structure_type: 2,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  board_types: [
+    BaseboardBoardType { byte_value: 1, meaning: "Unknown" },
+    BaseboardBoardType { byte_value: 2, meaning: "Other" },
+    BaseboardBoardType { byte_value: 3, meaning: "Server Blade" },
+    BaseboardBoardType { byte_value: 4, meaning: "Connectivity Switch" },
+    BaseboardBoardType { byte_value: 5, meaning: "System Management Module" },
+    BaseboardBoardType { byte_value: 6, meaning: "Processor Module" },
+    BaseboardBoardType { byte_value: 7, meaning: "I/O Module" },
+    BaseboardBoardType { byte_value: 8, meaning: "Memory Module" },
+    BaseboardBoardType { byte_value: 9, meaning: "Daughter board" },
+    BaseboardBoardType { byte_value: 10, meaning: "Motherboard (includes processor, memory, and I/O)" },
+    BaseboardBoardType { byte_value: 11, meaning: "Processor/Memory Module" },
+    BaseboardBoardType { byte_value: 12, meaning: "Processor/IO Module" },
+    BaseboardBoardType { byte_value: 13, meaning: "Interconnect board" },
+  ],
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.standards.dmtf_smbios",
+      decl_name: "smbios_baseboard",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn baseboard_types_meaning(structure: BaseboardStructure, text: String) -> std.types.List<BaseboardBoardType> {
+  filter(structure.board_types, row => (row.meaning as String) == text)
+}

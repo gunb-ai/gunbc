@@ -1,0 +1,482 @@
+module test.claim.product.p4261_ranger_public_corroboration_witness
+
+
+fn package_with(balls: std.types.List<extdeps.bmc.aspeed_ast2600.Ast2600GpioBall>) -> extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio {
+  let real = extdeps.bmc.aspeed_ast2600.ast2600_package_gpio
+  extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio { balls: balls, kernel_release: real.kernel_release, standing: real.standing }
+}
+
+fn controller_with(lines: std.types.List<extdeps.nvidia.gb200nvl_bmc.NamedLine>) -> extdeps.nvidia.gb200nvl_bmc.Gb200nvlController {
+  let real = extdeps.nvidia.gb200nvl_bmc.gb200nvl_bmc
+  extdeps.nvidia.gb200nvl_bmc.Gb200nvlController {
+    machine: real.machine, model_string: real.model_string, processor: real.processor, kernel_release: real.kernel_release,
+    host_console_uart: real.host_console_uart, output_suffix: real.output_suffix, input_suffix: real.input_suffix, lines: lines, standing: real.standing,
+  }
+}
+
+fn standby_pin() -> extdeps.bmc.aspeed_ast2600.Ast2600GpioPin {
+  extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortW, bit: 7)
+}
+
+fn spare_ball() -> extdeps.bmc.aspeed_ast2600.Ast2600GpioBall {
+  extdeps.bmc.aspeed_ast2600.ast2600_gpio_ball(port: extdeps.bmc.aspeed_ast2600.PortW, bit: 7, ball: "ZZ9")
+}
+
+test fn every_reported_ball_is_the_ball_of_its_pin_and_a_changed_table_shows() -> Bool {
+  let package = extdeps.bmc.aspeed_ast2600.ast2600_package_gpio
+  let bindings = extdeps.nvidia.gracebmc_ranger.ranger_signal_bindings
+  let findings = product.p4261.ranger_public_corroboration.ball_findings(package: package, bindings: bindings)
+  let moved = package_with(balls: map(package.balls, row => if extdeps.bmc.aspeed_ast2600.ast2600_same_pin(a: row.pin, b: standby_pin()) { spare_ball() } else { row }))
+  let without = package_with(balls: filter(package.balls, row => !extdeps.bmc.aspeed_ast2600.ast2600_same_pin(a: row.pin, b: standby_pin())))
+  let doubled = package_with(balls: concat(package.balls, [spare_ball()]))
+  let moved_findings = product.p4261.ranger_public_corroboration.ball_findings(package: moved, bindings: bindings)
+  let real_line = product.p4261.ranger_public_corroboration.balls_line(package: package, bindings: bindings)
+  let moved_line = product.p4261.ranger_public_corroboration.balls_line(package: moved, bindings: bindings)
+  count(package.balls) == extdeps.nvidia.gracebmc_ranger.ranger_gpio_controller.line_count
+    && all(package.balls, row => extdeps.bmc.aspeed_ast2600.ast2600_pin_bit_in_range(p: row.pin))
+    && all(package.balls, row => count(extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: row.pin)) == 1)
+    && all(package.balls, row => count(filter(package.balls, other => (other.ball as String) == (row.ball as String))) == 1)
+    && count(findings) == count(bindings)
+    && all(findings, f => product.p4261.ranger_public_corroboration.ball_agrees(finding: f))
+    && count(filter(moved_findings, f => !product.p4261.ranger_public_corroboration.ball_agrees(finding: f))) == 1
+    && any(moved_findings, f => match f {
+      product.p4261.ranger_public_corroboration.BallDiffers { signal, reported, package: in_table } => extdeps.nvidia.gracebmc_ranger.same_signal(a: signal, b: extdeps.nvidia.gracebmc_ranger.StbyPowerEn) && (reported as String) == "AD8" && (in_table as String) == "ZZ9",
+      _ => false,
+    })
+    && any(product.p4261.ranger_public_corroboration.ball_findings(package: without, bindings: bindings), f => match f {
+      product.p4261.ranger_public_corroboration.PinNotInThePackageTable { signal } => extdeps.nvidia.gracebmc_ranger.same_signal(a: signal, b: extdeps.nvidia.gracebmc_ranger.StbyPowerEn),
+      _ => false,
+    })
+    && any(product.p4261.ranger_public_corroboration.ball_findings(package: doubled, bindings: bindings), f => match f {
+      product.p4261.ranger_public_corroboration.PinOnSeveralBalls { signal, balls } => extdeps.nvidia.gracebmc_ranger.same_signal(a: signal, b: extdeps.nvidia.gracebmc_ranger.StbyPowerEn) && count(balls) == 2,
+      _ => false,
+    })
+    && real_line.contains("26 of 26 reported balls are the balls of their pins.")
+    && !real_line.contains("Not matching")
+    && moved_line.contains("25 of 26 reported balls")
+    && moved_line.contains("STBY_POWER_EN reported on AD8 where the table has ZZ9")
+}
+
+test fn shared_names_are_counted_by_direction_and_carry_no_pin() -> Bool {
+  let controller = extdeps.nvidia.gb200nvl_bmc.gb200nvl_bmc
+  let bindings = extdeps.nvidia.gracebmc_ranger.ranger_signal_bindings
+  let findings = product.p4261.ranger_public_corroboration.name_findings(controller: controller, bindings: bindings)
+  let standby_enable = extdeps.nvidia.gracebmc_ranger.binding_of(s: extdeps.nvidia.gracebmc_ranger.StbyPowerEn)
+  let run_good = extdeps.nvidia.gracebmc_ranger.binding_of(s: extdeps.nvidia.gracebmc_ranger.RunPowerPg)
+  let other_way = controller_with(lines: [extdeps.nvidia.gb200nvl_bmc.soc_line(name: "STBY_POWER_EN-I", offset: 99)])
+  let at_the_pin = controller_with(lines: [extdeps.nvidia.gb200nvl_bmc.soc_line(name: "STBY_POWER_EN-O", offset: 183)])
+  let twice = controller_with(lines: [extdeps.nvidia.gb200nvl_bmc.serial_line(name: "RUN_POWER_PG-I", offset: 18), extdeps.nvidia.gb200nvl_bmc.expander_line(name: "RUN_POWER_PG-I", expander: extdeps.nvidia.gb200nvl_bmc.gb200nvl_expander_i2c9_20, offset: 3)])
+  let twice_findings = product.p4261.ranger_public_corroboration.name_findings(controller: twice, bindings: run_good)
+  let names_text = product.p4261.ranger_public_corroboration.names_line(controller: controller, ranger: extdeps.nvidia.ranger_tray.ranger_controller, bindings: bindings)
+  count(controller.lines) == 231
+    && count(product.p4261.ranger_public_corroboration.names_with_the_same_direction(findings: findings)) == 19
+    && count(product.p4261.ranger_public_corroboration.names_in_the_other_direction_only(findings: findings)) == 0
+    && count(product.p4261.ranger_public_corroboration.names_absent(findings: findings)) == 7
+    && all(["BMC_EP_PERST_EN", "LOCAL_RUN_PWR_EN", "IOM_PWR_EN", "GLOBAL_WP", "BB_PRSNT_L", "FPGA_READY", "THERM_FPGA_OVERT_L"], n => any(product.p4261.ranger_public_corroboration.names_absent(findings: findings), f => product.p4261.ranger_public_corroboration.finding_signal_name(finding: f) == n))
+    && count(product.p4261.ranger_public_corroboration.names_on_soc_gpio(findings: findings)) == 4
+    && count(product.p4261.ranger_public_corroboration.names_on_soc_gpio_at_the_ranger_pin(findings: findings)) == 0
+    && count(product.p4261.ranger_public_corroboration.names_on_serial_gpio(findings: findings)) == 11
+    && count(product.p4261.ranger_public_corroboration.names_on_an_expander(findings: findings)) == 5
+    && count(product.p4261.ranger_public_corroboration.names_on_several_carriers(findings: findings)) == 1
+    && all(product.p4261.ranger_public_corroboration.names_on_several_carriers(findings: findings), f => product.p4261.ranger_public_corroboration.finding_signal_name(finding: f) == "FPGA_RST_L")
+    && count(standby_enable) == 1 && count(run_good) == 1
+    && count(product.p4261.ranger_public_corroboration.names_in_the_other_direction_only(findings: product.p4261.ranger_public_corroboration.name_findings(controller: other_way, bindings: standby_enable))) == 1
+    && count(product.p4261.ranger_public_corroboration.names_with_the_same_direction(findings: product.p4261.ranger_public_corroboration.name_findings(controller: other_way, bindings: standby_enable))) == 0
+    && count(product.p4261.ranger_public_corroboration.names_absent(findings: product.p4261.ranger_public_corroboration.name_findings(controller: other_way, bindings: run_good))) == 1
+    && count(product.p4261.ranger_public_corroboration.names_on_soc_gpio_at_the_ranger_pin(findings: product.p4261.ranger_public_corroboration.name_findings(controller: at_the_pin, bindings: standby_enable))) == 1
+    && count(product.p4261.ranger_public_corroboration.names_on_several_carriers(findings: twice_findings)) == 1
+    && count(product.p4261.ranger_public_corroboration.names_on_serial_gpio(findings: twice_findings)) == 1
+    && count(product.p4261.ranger_public_corroboration.names_on_an_expander(findings: twice_findings)) == 1
+    && count(product.p4261.ranger_public_corroboration.names_on_soc_gpio(findings: twice_findings)) == 0
+    && names_text.contains("another platform on the same AST2600: 19 of 26 Ranger line names exist there with the same direction, 0 only with the other direction, absent: BMC_EP_PERST_EN")
+    && names_text.contains("Of the 19: 4 on the processor's own pins there, 0 of them at the Ranger's pin; 11 on its serial GPIO; 5 behind an I2C expander; on more than one carrier: FPGA_RST_L (expander at address 39 on I2C bus 9 line 8, processor GPIO line 98).")
+    && product.p4261.ranger_public_corroboration.carrier_text(carrier: extdeps.nvidia.gb200nvl_bmc.gb200nvl_expander_i2c5_mux72_1_21) == "expander at address 33 on I2C bus 5 behind the mux at address 114 channel 1"
+    && product.p4261.ranger_public_corroboration.line_place_text(line: extdeps.nvidia.gb200nvl_bmc.soc_1v8_line(name: "FIXTURE-O", offset: 3)) == "processor 1.8 V GPIO line 3"
+    && product.p4261.ranger_public_corroboration.line_place_text(line: extdeps.nvidia.gb200nvl_bmc.serial_line(name: "FIXTURE-O", offset: 18)) == "serial GPIO line 18"
+    && names_text.contains("A shared name carries no pin and no baseboard contact across platforms.")
+}
+
+fn standby_wait_variant(until: extdeps.electronic_component.logic_level.LogicLevel, passes: std.nat.Nat, pause_ms: std.nat.Nat, on_miss: extdeps.nvidia.gb200nvl_bmc.WaitMiss) -> extdeps.nvidia.gb200nvl_bmc.PolledWait {
+  extdeps.nvidia.gb200nvl_bmc.powerctrl_wait(operation: extdeps.nvidia.gb200nvl_bmc.ControllerStart, line: "STBY_POWER_PG-I", until: until, passes: passes, pause_ms: pause_ms, announced_as: "fixture announcement", on_miss: on_miss)
+}
+
+fn limits_differ(comparison: product.p4261.ranger_public_corroboration.LimitComparison) -> Bool {
+  match comparison {
+    product.p4261.ranger_public_corroboration.LimitsDiffer => true,
+    _ => false,
+  }
+}
+
+fn same_reaction(comparison: product.p4261.ranger_public_corroboration.MissComparison) -> Bool {
+  match comparison {
+    product.p4261.ranger_public_corroboration.SameReaction => true,
+    _ => false,
+  }
+}
+
+fn different_reaction(comparison: product.p4261.ranger_public_corroboration.MissComparison) -> Bool {
+  match comparison {
+    product.p4261.ranger_public_corroboration.DifferentReaction => true,
+    _ => false,
+  }
+}
+
+fn only_the_public_script_states_a_limit(comparison: product.p4261.ranger_public_corroboration.LimitComparison) -> Bool {
+  match comparison {
+    product.p4261.ranger_public_corroboration.OnlyThePublicScriptStatesALimit => true,
+    _ => false,
+  }
+}
+
+fn findings_for(findings: std.types.List<product.p4261.ranger_public_corroboration.WaitFinding>, signal: extdeps.nvidia.gracebmc_ranger.RangerSignal, level: extdeps.electronic_component.logic_level.LogicLevel) -> std.types.List<product.p4261.ranger_public_corroboration.WaitFinding> {
+  filter(findings, f => extdeps.nvidia.gracebmc_ranger.same_signal(a: f.wait.signal, b: signal) && extdeps.electronic_component.logic_level.same_level(a: f.wait.level, b: level))
+}
+
+test fn waits_compare_by_line_level_limit_and_miss() -> Bool {
+  let controller = extdeps.nvidia.gb200nvl_bmc.gb200nvl_bmc
+  let public_waits = extdeps.nvidia.gb200nvl_bmc.gb200nvl_polled_waits
+  let findings = product.p4261.ranger_public_corroboration.wait_findings(controller: controller, public_waits: public_waits, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts)
+  let standby = findings_for(findings: findings, signal: extdeps.nvidia.gracebmc_ranger.StbyPowerPg, level: extdeps.electronic_component.logic_level.High)
+  let fpga = findings_for(findings: findings, signal: extdeps.nvidia.gracebmc_ranger.FpgaReady, level: extdeps.electronic_component.logic_level.High)
+  let run_on = findings_for(findings: findings, signal: extdeps.nvidia.gracebmc_ranger.RunPowerPg, level: extdeps.electronic_component.logic_level.High)
+  let reset_out = findings_for(findings: findings, signal: extdeps.nvidia.gracebmc_ranger.SysRstOutL, level: extdeps.electronic_component.logic_level.High)
+  let shutdown_ok = findings_for(findings: findings, signal: extdeps.nvidia.gracebmc_ranger.ShdnOkL, level: extdeps.electronic_component.logic_level.Low)
+  let run_off = findings_for(findings: findings, signal: extdeps.nvidia.gracebmc_ranger.RunPowerPg, level: extdeps.electronic_component.logic_level.Low)
+  let stated = extdeps.nvidia.gracebmc_ranger.LimitPasses { passes: 200, nominal_seconds: 20 }
+  let sets_back = extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerEn, level: extdeps.electronic_component.logic_level.Low }
+  let wait_lines = product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: public_waits, build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts)
+  let wrong_level_only = product.p4261.ranger_public_corroboration.wait_findings(controller: controller, public_waits: [standby_wait_variant(until: extdeps.electronic_component.logic_level.Low, passes: 200, pause_ms: 100, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails)], scripts: [extdeps.nvidia.gracebmc_ranger.script_standby])
+  count(findings) == 6
+    && count(standby) == 1 && all(standby, f => count(f.same_named) == 1 && all(f.same_named, c => same_reaction(comparison: c.miss) && (match c.limit {
+      product.p4261.ranger_public_corroboration.SamePassesAndPause { passes, pause_ms } => passes == 200 && pause_ms == 100,
+      _ => false,
+    })))
+    && count(fpga) == 1 && all(fpga, f => count(f.same_named) == 0)
+    && count(run_on) == 1 && all(run_on, f => count(f.same_named) == 1 && all(f.same_named, c => same_reaction(comparison: c.miss) && (match c.limit {
+      product.p4261.ranger_public_corroboration.SamePassesAndPause { passes, pause_ms } => passes == 200 && pause_ms == 100,
+      _ => false,
+    })))
+    && count(reset_out) == 1 && all(reset_out, f => count(f.same_named) == 1 && all(f.same_named, c => only_the_public_script_states_a_limit(comparison: c.limit) && c.public.pause_ms == 0 && c.public.passes == 200))
+    && count(shutdown_ok) == 1 && all(shutdown_ok, f => count(f.same_named) == 1 && all(f.same_named, c => match c.limit {
+      product.p4261.ranger_public_corroboration.SameNominalSeconds { seconds } => seconds == 40,
+      _ => false,
+    }))
+    && count(run_off) == 1 && all(run_off, f => count(f.same_named) == 2 && all(f.same_named, c => only_the_public_script_states_a_limit(comparison: c.limit)))
+    && limits_differ(comparison: product.p4261.ranger_public_corroboration.limit_comparison(limit: stated, public: standby_wait_variant(until: extdeps.electronic_component.logic_level.High, passes: 150, pause_ms: 100, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails)))
+    && limits_differ(comparison: product.p4261.ranger_public_corroboration.limit_comparison(limit: stated, public: standby_wait_variant(until: extdeps.electronic_component.logic_level.High, passes: 200, pause_ms: 50, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails)))
+    && !limits_differ(comparison: product.p4261.ranger_public_corroboration.limit_comparison(limit: stated, public: standby_wait_variant(until: extdeps.electronic_component.logic_level.High, passes: 200, pause_ms: 100, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails)))
+    && limits_differ(comparison: product.p4261.ranger_public_corroboration.limit_comparison(limit: extdeps.nvidia.gracebmc_ranger.LimitUpToSeconds { seconds: 40 }, public: standby_wait_variant(until: extdeps.electronic_component.logic_level.High, passes: 80, pause_ms: 250, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails)))
+    && same_reaction(comparison: product.p4261.ranger_public_corroboration.miss_comparison(controller: controller, ranger: sets_back, public: extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line: "STBY_POWER_EN-O", level: extdeps.electronic_component.logic_level.Low }))
+    && different_reaction(comparison: product.p4261.ranger_public_corroboration.miss_comparison(controller: controller, ranger: sets_back, public: extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line: "STBY_POWER_EN-O", level: extdeps.electronic_component.logic_level.High }))
+    && different_reaction(comparison: product.p4261.ranger_public_corroboration.miss_comparison(controller: controller, ranger: sets_back, public: extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line: "RUN_POWER_EN-O", level: extdeps.electronic_component.logic_level.Low }))
+    && different_reaction(comparison: product.p4261.ranger_public_corroboration.miss_comparison(controller: controller, ranger: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown, public: extdeps.nvidia.gb200nvl_bmc.MissFails))
+    && count(wrong_level_only) == 2 && all(wrong_level_only, f => count(f.same_named) == 0)
+    && any(wait_lines, l => l.contains("GraceBMC-23.06-2-rc1") && l.contains("They are another platform's scripts and establish the loop of neither Ranger build."))
+    && any(wait_lines, l => l.contains("STBY_POWER_PG wait to high, against gb200nvl-bmc: the same 200 passes of 100 ms as its controller start, with the same reaction on a miss."))
+    && any(wait_lines, l => l.contains("FPGA_READY wait to high, against gb200nvl-bmc: no wait on a line of that name."))
+    && any(wait_lines, l => l.contains("SYS_RST_OUT_L wait to high") && l.contains("its host power-on makes 200 passes with no pause where the Ranger account states no limit; a miss there fails the operation."))
+    && any(wait_lines, l => l.contains("SHDN_OK_L wait to low") && l.contains("the same nominal 40 s as its forced shutdown, 80 passes of 500 ms; a miss there releases the shutdown requests and fails the operation."))
+    && any(wait_lines, l => l.contains("RUN_POWER_PG wait to low") && l.contains("its forced shutdown makes 80 passes of 500 ms where the Ranger account states no limit; a miss there releases the shutdown requests and fails the operation."))
+    && any(wait_lines, l => l.contains("RUN_POWER_PG wait to low") && l.contains("its requested shutdown makes 240 passes of 500 ms where the Ranger account states no limit; a miss there sets the requested host state back to on."))
+    && count(wait_lines) == 8
+    && any(product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: public_waits, build: extdeps.nvidia.gracebmc_ranger.GraceBmcBuild { version: "GraceBMC-23.08-1-rc1", machine: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.machine, model_string: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.model_string, processor: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.processor, standing: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.standing }, scripts: [extdeps.nvidia.gracebmc_ranger.script_standby]), l => l.contains("Waits of the GraceBMC-23.08-1-rc1 account set against the public scripts of gb200nvl-bmc") && l.contains("establish the loop of neither Ranger build"))
+    && count(product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: [], build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts)) == 7
+    && all(skip(product.p4261.ranger_public_corroboration.waits_lines(controller: controller, public_waits: [], build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts), 1), l => l.contains("no wait on a line of that name."))
+    && product.p4261.ranger_public_corroboration.public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line: "STBY_POWER_EN-O", level: extdeps.electronic_component.logic_level.Low }) == "sets STBY_POWER_EN-O low and fails the operation"
+    && product.p4261.ranger_public_corroboration.public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.MissIsOnlyLogged) == "is only logged"
+    && product.p4261.ranger_public_corroboration.public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.MissForcesShutdownThenFails) == "forces a shutdown and fails the operation"
+    && any(product.p4261.ranger_public_corroboration.wait_finding_lines(controller: controller, finding: product.p4261.ranger_public_corroboration.WaitFinding { wait: product.p4261.ranger_public_corroboration.RangerWait { script: extdeps.nvidia.gracebmc_ranger.Standby, signal: extdeps.nvidia.gracebmc_ranger.StbyPowerPg, level: extdeps.electronic_component.logic_level.High, limit: stated, on_miss: extdeps.nvidia.gracebmc_ranger.MissForcesShutdown }, same_named: [product.p4261.ranger_public_corroboration.PublicWaitComparison { public: standby_wait_variant(until: extdeps.electronic_component.logic_level.High, passes: 150, pause_ms: 100, on_miss: extdeps.nvidia.gb200nvl_bmc.MissFails), limit: product.p4261.ranger_public_corroboration.LimitsDiffer, miss: product.p4261.ranger_public_corroboration.DifferentReaction }] }), l => l.contains("its controller start makes 150 passes of 100 ms, a different limit; a miss there fails the operation, a different reaction."))
+}
+
+fn start_log_with(text: std.types.NonEmptyStr, scripts_read: Bool, restart_count: std.nat.Nat, cause_known: Bool) -> extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
+  let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
+  extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
+    controller_build: log.controller_build, that_builds_scripts_read: scripts_read,
+    standby_wait_logged_at: log.standby_wait_logged_at, standby_wait_announced_as: text, unit_failed_at: log.unit_failed_at, failed_wait_enables: log.failed_wait_enables,
+    second_start_after_first_seconds: log.second_start_after_first_seconds, restart_count_read: restart_count,
+    second_start_cause_known: cause_known, second_start_enables: log.second_start_enables,
+    stby_power_pg_after_stby_power_en_ms: log.stby_power_pg_after_stby_power_en_ms,
+    fpga_ready_after_resets_released_ms: log.fpga_ready_after_resets_released_ms, bmc_ready_after_fpga_ready_ms: log.bmc_ready_after_fpga_ready_ms,
+    run_request_after_bmc_ready_about_seconds: log.run_request_after_bmc_ready_about_seconds,
+    last_sample_before_quiesced_seconds: log.last_sample_before_quiesced_seconds, sample_period_seconds: log.sample_period_seconds,
+    run_process_name: log.run_process_name, run_processes_at_each_sample: log.run_processes_at_each_sample,
+    run_inner_steps_logged: log.run_inner_steps_logged, retry_seen: log.retry_seen, standing: log.standing,
+  }
+}
+
+test fn the_logged_announcement_is_the_public_scripts_text_and_text_alone() -> Bool {
+  let controller = extdeps.nvidia.gb200nvl_bmc.gb200nvl_bmc
+  let public_waits = extdeps.nvidia.gb200nvl_bmc.gb200nvl_polled_waits
+  let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
+  let matches = product.p4261.ranger_public_corroboration.public_waits_announced_as(public_waits: public_waits, text: log.standby_wait_announced_as as String)
+  let real_line = product.p4261.ranger_public_corroboration.announcement_line(controller: controller, public_waits: public_waits, log: log)
+  let other_line = product.p4261.ranger_public_corroboration.announcement_line(controller: controller, public_waits: public_waits, log: start_log_with(text: "Waiting for STBY_POWER_PG-I to assert.", scripts_read: log.that_builds_scripts_read, restart_count: log.restart_count_read, cause_known: log.second_start_cause_known))
+  count(matches) == 1
+    && all(matches, p => (p.line as String) == "STBY_POWER_PG-I" && p.passes == 200 && p.pause_ms == 100)
+    && count(product.p4261.ranger_public_corroboration.public_waits_announced_as(public_waits: public_waits, text: "Waiting for STBY_POWER_PG-I to assert.")) == 0
+    && count(product.p4261.ranger_public_corroboration.public_waits_announced_as(public_waits: public_waits, text: "Waiting for RUN_POWER_PG-I to go low")) == 2
+    && real_line.contains("under GraceBMC-23.08-1-rc1 is the announcement of the STBY_POWER_PG-I wait in the controller start of gb200nvl-bmc, 200 passes of 100 ms.")
+    && real_line.contains("Equal text does not give the observed build's pass count.")
+    && other_line.contains("is not an announcement in the public scripts of gb200nvl-bmc.")
+    && !other_line.contains("pass count")
+}
+
+test fn the_listed_script_names_exist_in_the_public_tree_and_its_start_unit_does_not_restart_itself() -> Bool {
+  let recipes = extdeps.nvidia.gb200nvl_bmc.nvidia_bmc_recipe_scripts
+  let files = extdeps.nvidia.gracebmc_ranger.ranger_script_files
+  let unit = extdeps.nvidia.gb200nvl_bmc.nvidia_bmc_boot_complete
+  let restarting = extdeps.nvidia.gb200nvl_bmc.PublicServiceUnit { unit: unit.unit, service: [extdeps.systemd.unit_file.Restart { policy: "on-failure" }, extdeps.systemd.unit_file.ExecStart { command: "/usr/bin/env bmc_ready.sh" }], required_by_units: unit.required_by_units, standing: unit.standing }
+  count(product.p4261.ranger_public_corroboration.script_files_in_the_public_tree(recipes: recipes, files: files)) == count(files)
+    && count(product.p4261.ranger_public_corroboration.script_files_in_the_public_tree(recipes: recipes, files: [extdeps.nvidia.gracebmc_ranger.ScriptFile { role: extdeps.nvidia.gracebmc_ranger.StandbyRequest, file_name: "ranger_only.sh", directory: std.optional.Absent }])) == 0
+    && product.p4261.ranger_public_corroboration.script_files_line(recipes: recipes, files: files).contains("7 of the 7 script file names in the owner's account exist in NVIDIA's public OpenBMC tree, under its recipes bmc-post-boot-cfg, powerctrl, powerstatus, fpga-ready-monitor.")
+    && product.p4261.ranger_public_corroboration.script_files_line(recipes: recipes, files: files).contains("A shared file name does not establish shared contents.")
+    && !extdeps.systemd.unit_file.systemd_service_restarts_itself(directives: unit.service)
+    && extdeps.systemd.unit_file.systemd_service_restarts_itself(directives: restarting.service)
+    && !extdeps.systemd.unit_file.systemd_service_restarts_itself(directives: [])
+    && count(extdeps.nvidia.gb200nvl_bmc.unit_start_commands(unit: unit)) == 1
+    && product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log).contains("bmc-boot-complete.service runs /usr/bin/env bmc_ready.sh and does not restart itself; required by nvidia-standby-poweron.service, host-poweron@.service.")
+    && product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log).contains("K1 second start with restart count 0, cause unknown; the observed build's own unit is unread.")
+    && product.p4261.ranger_public_corroboration.start_unit_line(unit: restarting, log: extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log).contains("and restarts itself;")
+    && product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: start_log_with(text: "fixture text", scripts_read: true, restart_count: 2, cause_known: true)).contains("K1 second start with restart count 2, cause reported.")
+    && !product.p4261.ranger_public_corroboration.start_unit_line(unit: unit, log: start_log_with(text: "fixture text", scripts_read: true, restart_count: 2, cause_known: true)).contains("unread")
+}
+
+test fn p4265_0_is_the_first_repeat_of_p4265_under_entity_managers_rule() -> Bool {
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  let marks = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  count(product.p4261.ranger_public_corroboration.first_repeat_names(naming: naming, names: marks.fru_object_names)) == 1
+    && all(product.p4261.ranger_public_corroboration.first_repeat_names(naming: naming, names: marks.fru_object_names), pair => (pair.first as String) == "P4265" && (pair.repeat as String) == "P4265_0")
+    && extdeps.bmc.openbmc_entity_manager.fru_repeat_object_name(naming: naming, first_name: "P4265", earlier_repeats: 0) == "P4265_0"
+    && extdeps.bmc.openbmc_entity_manager.fru_repeat_object_name(naming: naming, first_name: "P4265", earlier_repeats: 1) == "P4265_1"
+    && count(product.p4261.ranger_public_corroboration.first_repeat_names(naming: naming, names: ["P4265", "P4265_1"])) == 0
+    && count(product.p4261.ranger_public_corroboration.first_repeat_names(naming: naming, names: ["P4265", "P42650"])) == 0
+    && count(product.p4261.ranger_public_corroboration.first_repeat_names(naming: naming, names: ["P4265_0"])) == 0
+    && count(product.p4261.ranger_public_corroboration.first_repeat_names(naming: naming, names: ["P2020", "P4265_0"])) == 0
+    && count(product.p4261.ranger_public_corroboration.fru_names_lines(naming: naming, marks: marks)) == 1
+    && all(product.p4261.ranger_public_corroboration.fru_names_lines(naming: naming, marks: marks), l => l.contains("FRU object P4265_0: OpenBMC entity-manager, source of 2023-03-16, names a record from BOARD_PRODUCT_NAME, else PRODUCT_PRODUCT_NAME and gives the first record that repeats a name the suffix _0.") && l.contains("Under that rule P4265_0 is a second record named P4265, not a second number.") && l.contains("The tray's entity-manager revision is not reported."))
+}
+
+fn marks_variant(part_number: std.types.NonEmptyStr?, inventory_label: std.types.NonEmptyStr, dmi_description: std.types.NonEmptyStr, dmi_field: extdeps.nvidia.ranger_tray.LabelField) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+    part_number: part_number, fru_object_names: real.fru_object_names,
+    inventory_label: extdeps.nvidia.ranger_tray.ReportedLabel { text: inventory_label, field: real.inventory_label.field },
+    record_chip: real.record_chip,
+    host_dmi_description: extdeps.nvidia.ranger_tray.ReportedLabel { text: dmi_description, field: dmi_field },
+    host_dmi_maker: real.host_dmi_maker, faceplate: real.faceplate,
+  }
+}
+
+fn controller_with_marks(marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> extdeps.nvidia.ranger_tray.RangerController {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller
+  extdeps.nvidia.ranger_tray.RangerController { slot: real.slot, processor: real.processor, marks: marks, standing: real.standing }
+}
+
+fn structure_of_version(version: std.types.NonEmptyStr) -> extdeps.standards.dmtf_smbios.BaseboardStructure {
+  let real = extdeps.standards.dmtf_smbios.smbios_baseboard
+  extdeps.standards.dmtf_smbios.BaseboardStructure { document: real.document, specification_version: version, structure_type: real.structure_type, board_types: real.board_types, standing: real.standing }
+}
+
+fn dmi_text(text: std.types.NonEmptyStr) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  marks_variant(part_number: std.optional.Absent, inventory_label: real.inventory_label.text, dmi_description: text, dmi_field: real.host_dmi_description.field)
+}
+
+fn dmi_field(field: extdeps.nvidia.ranger_tray.LabelField) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  marks_variant(part_number: std.optional.Absent, inventory_label: real.inventory_label.text, dmi_description: real.host_dmi_description.text, dmi_field: field)
+}
+
+test fn the_dmi_description_is_a_board_type_text_and_not_a_product_name() -> Bool {
+  let structure = extdeps.standards.dmtf_smbios.smbios_baseboard
+  let printing = extdeps.tools.dmidecode.dmidecode_base_board
+  let marks = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  count(printing.types) == 13
+    && all(printing.types, t => count(filter(printing.types, o => o.code == t.code)) == 1 && t.code >= 1 && t.code <= 13)
+    && count(structure.board_types) == 13
+    && all(structure.board_types, m => count(filter(structure.board_types, o => o.byte_value == m.byte_value)) == 1 && count(filter(printing.types, t => t.code == m.byte_value)) == 1)
+    && count(filter(structure.board_types, m => any(printing.types, t => t.code == m.byte_value && (t.printed_as as String) == (m.meaning as String)))) == 8
+    && count(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: marks.host_dmi_description.text as String)) == 1
+    && all(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: marks.host_dmi_description.text as String), m => m.byte_value == 5)
+    && count(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: "Motherboard")) == 0
+    && count(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: marks.host_dmi_description.text as String)) == 1
+    && all(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: marks.host_dmi_description.text as String), t => t.code == 5)
+    && count(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: "System Management Board")) == 0
+    && all(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: "Motherboard"), t => t.code == 10)
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: marks) == "Host DMI \"System Management Module\" is the SMBIOS specification's meaning of baseboard board type 5 (DSP0134 3.7.1, structure type 2) and dmidecode's text for base board type 5, printed as Type and separate from Product Name. The field it was read from is not reported; read from Type it names a class of board, not a product."
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure_of_version(version: "9.9.9"), printing: printing, marks: marks).contains("(DSP0134 9.9.9, structure type 2)")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Motherboard")).contains("Host DMI \"Motherboard\" is dmidecode's text for base board type 10, printed as Type and separate from Product Name.")
+    && !product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Motherboard")).contains("SMBIOS specification's meaning")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Interconnect board")).contains("Host DMI \"Interconnect board\" is the SMBIOS specification's meaning of baseboard board type 13 (DSP0134 3.7.1, structure type 2).")
+    && !product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Interconnect board")).contains("dmidecode's text")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_field(field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Type" })).contains("It was read from that field, so it names a class of board, not a product.")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_field(field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Product Name" })).contains("It was read from Product Name, a different field.")
+    && !product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_field(field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Product Name" })).contains("class of board")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "P3809")) == "Host DMI \"P3809\" is neither a board type meaning of the SMBIOS specification nor one of dmidecode's base board type texts."
+}
+
+fn capture_with(chassis: std.types.List<extdeps.nvidia.gh200_redfish_capture.CapturedChassis>) -> extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture {
+  let real = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
+  extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture { captured_on: real.captured_on, manager_firmware: real.manager_firmware, chassis_with_part_numbers: chassis, controller_chassis_sensors: real.controller_chassis_sensors, standing: real.standing }
+}
+
+fn is_the_p3809_candidate(standing: product.p4261.ranger_public_corroboration.ModuleIdentityStanding) -> Bool {
+  match standing {
+    product.p4261.ranger_public_corroboration.CandidateByASharedSensorName { sensor: _, chassis, settled_by } =>
+      (chassis.id as String) == "BMC_0" && (chassis.part_number as String) == "699-13809-0401-500" && settled_by.controller_bus == 11 && settled_by.address == 80
+        && (match chassis.model {
+          std.optional.Present { value: model } => (model as String) == "P3809",
+          std.optional.Absent => false,
+        }),
+    _ => false,
+  }
+}
+
+fn is_no_candidate(standing: product.p4261.ranger_public_corroboration.ModuleIdentityStanding) -> Bool {
+  match standing {
+    product.p4261.ranger_public_corroboration.NoPublicCandidate => true,
+    _ => false,
+  }
+}
+
+fn marks_with_fru_names(names: std.types.List<std.types.NonEmptyStr>) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+    part_number: real.part_number, fru_object_names: names, inventory_label: real.inventory_label, record_chip: real.record_chip,
+    host_dmi_description: real.host_dmi_description, host_dmi_maker: real.host_dmi_maker, faceplate: real.faceplate,
+  }
+}
+
+fn documentation_with_object_name(name: std.types.NonEmptyStr) -> extdeps.nvidia.p3809_bmc_module.P3809Documentation {
+  let real = extdeps.nvidia.p3809_bmc_module.p3809_documentation
+  extdeps.nvidia.p3809_bmc_module.P3809Documentation {
+    fru_record: extdeps.nvidia.p3809_bmc_module.DocumentedFruRecord {
+      documented_for: real.fru_record.documented_for, fru_object_name: name, board_product_name: real.fru_record.board_product_name,
+      board_part_number: real.fru_record.board_part_number, product_product_name: real.fru_record.product_product_name, standing: real.fru_record.standing,
+    },
+    root_of_trust_variants: real.root_of_trust_variants, gh200_package: real.gh200_package,
+  }
+}
+
+fn naming_preferring_the_product_name() -> extdeps.bmc.openbmc_entity_manager.FruObjectNaming {
+  let real = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  extdeps.bmc.openbmc_entity_manager.FruObjectNaming {
+    source_revision_date: real.source_revision_date, field_preference: [extdeps.bmc.openbmc_entity_manager.ProductProductName, extdeps.bmc.openbmc_entity_manager.BoardProductName],
+    repeat_separator: real.repeat_separator, first_repeat_index: real.first_repeat_index, standing: real.standing,
+  }
+}
+
+fn controller_chassis(model: std.types.NonEmptyStr?, part_number: std.types.NonEmptyStr) -> extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture {
+  capture_with(chassis: [extdeps.nvidia.gh200_redfish_capture.CapturedChassis { id: "BMC_0", model: model, part_number: part_number }])
+}
+
+test fn a_shared_sensor_name_gives_a_candidate_and_only_a_part_number_identifies() -> Bool {
+  let capture = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  let ranger = extdeps.nvidia.ranger_tray.ranger_controller
+  let docs = extdeps.nvidia.p3809_bmc_module.p3809_documentation
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  let standings = product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: real)
+  let another_sensor = product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: marks_variant(part_number: std.optional.Absent, inventory_label: "TEMP_PDB", dmi_description: real.host_dmi_description.text, dmi_field: real.host_dmi_description.field))
+  let numbered = marks_variant(part_number: std.optional.Present { value: "fixture-part-number" }, inventory_label: real.inventory_label.text, dmi_description: real.host_dmi_description.text, dmi_field: real.host_dmi_description.field)
+  let lines = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: docs, naming: naming)
+  count(capture.controller_chassis_sensors) == 25
+    && count(capture.chassis_with_part_numbers) == 9
+    && count(extdeps.nvidia.gh200_redfish_capture.sensors_with_id(capture: capture, id: real.inventory_label.text as String)) == 1
+    && count(standings) == 1
+    && all(standings, s => is_the_p3809_candidate(standing: s) && !product.p4261.ranger_public_corroboration.identity_is_established(standing: s))
+    && count(another_sensor) == 1 && all(another_sensor, s => is_the_p3809_candidate(standing: s))
+    && count(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: numbered)) == 1
+    && all(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: numbered), s => product.p4261.ranger_public_corroboration.identity_is_established(standing: s))
+    && all(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture_with(chassis: []), marks: real), s => is_no_candidate(standing: s))
+    && count(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture_with(chassis: []), marks: real)) == 1
+    && all(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: marks_variant(part_number: std.optional.Absent, inventory_label: "TEMP_UNLISTED", dmi_description: real.host_dmi_description.text, dmi_field: real.host_dmi_description.field)), s => is_no_candidate(standing: s))
+    && count(lines) == 3
+    && any(lines, l => l.contains("TEMP_DCSCM is a temperature sensor of chassis BMC_0 in a public GH200 Redfish capture of 2024-08-23, firmware GH200-24.05-2: model P3809, part number 699-13809-0401-500.") && l.contains("A candidate for the module in J18 DC-SCM, not an identification.") && l.contains("Settled by the part number in the record chip on controller bus 11 at address 80."))
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: controller_with_marks(marks: numbered), documentation: docs, naming: naming)) == 0
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture_with(chassis: []), controller: ranger, documentation: docs, naming: naming)) == 0
+}
+
+test fn the_reported_fru_names_are_set_against_nvidias_own_record_of_the_candidate() -> Bool {
+  let capture = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
+  let ranger = extdeps.nvidia.ranger_tray.ranger_controller
+  let docs = extdeps.nvidia.p3809_bmc_module.p3809_documentation
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  let lines = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: docs, naming: naming)
+  let named = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: controller_with_marks(marks: marks_with_fru_names(names: ["P4265", "P3809"])), documentation: docs, naming: naming)
+  let renamed = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: documentation_with_object_name(name: "BMC_FRU"), naming: naming)
+  let product_first = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: docs, naming: naming_preferring_the_product_name())
+  let with_erot = product.p4261.ranger_public_corroboration.module_identity_lines(capture: controller_chassis(model: std.optional.Present { value: "P3809" }, part_number: "699-13809-0100-500"), controller: ranger, documentation: docs, naming: naming)
+  (docs.gh200_package.package_name_contains as String) == (docs.fru_record.board_product_name as String)
+    && count(extdeps.nvidia.p3809_bmc_module.variants_matching(variants: docs.root_of_trust_variants, part_number: docs.fru_record.board_part_number as String)) == 1
+    && all(extdeps.nvidia.p3809_bmc_module.variants_matching(variants: docs.root_of_trust_variants, part_number: docs.fru_record.board_part_number as String), v => !v.has_external_root_of_trust)
+    && count(extdeps.nvidia.p3809_bmc_module.variants_matching(variants: docs.root_of_trust_variants, part_number: "699-13809-0401-500")) == 0
+    && count(product.p4261.ranger_public_corroboration.documented_record_rule_names(naming: naming, record: docs.fru_record)) == 1
+    && all(product.p4261.ranger_public_corroboration.documented_record_rule_names(naming: naming, record: docs.fru_record), n => n == "P3809")
+    && all(product.p4261.ranger_public_corroboration.documented_record_rule_names(naming: naming_preferring_the_product_name(), record: docs.fru_record), n => n == "P3840")
+    && any(lines, l => l == "NVIDIA's GH200 firmware guide names the P3809 package as the one for the BMC tray. Its IGX documentation shows a P3809 with part number 699-13809-0300-QS2 and tells 13809-0300 without ERoT hardware from 13809-0100 with ERoT hardware; the capture's 699-13809-0401-500 matches none of them.")
+    && any(lines, l => l == "That documentation holds the P3809's record as FRU object P3809, the name entity-manager's rule gives it. The owner's account names the FRU objects P4265, P4265_0 and none named P3809: the reported names do not support the candidate.")
+    && count(named) == 3
+    && any(named, l => l.contains("The owner's account names the FRU objects P4265, P3809, which include it."))
+    && all(named, l => !l.contains("do not support the candidate"))
+    && any(renamed, l => l.contains("as FRU object BMC_FRU, where entity-manager's rule gives P3809.") && l.contains("and none named BMC_FRU: the reported names do not support the candidate."))
+    && any(product_first, l => l.contains("as FRU object P3809, where entity-manager's rule gives P3840."))
+    && any(with_erot, l => l.contains("the capture's 699-13809-0100-500 is 13809-0100 with ERoT hardware."))
+    && all(with_erot, l => !l.contains("matches none of them"))
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: controller_chassis(model: std.optional.Present { value: "P9999" }, part_number: "699-13809-0401-500"), controller: ranger, documentation: docs, naming: naming)) == 1
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: controller_chassis(model: std.optional.Absent, part_number: "699-13809-0401-500"), controller: ranger, documentation: docs, naming: naming)) == 1
+}
+
+fn platforms_with(machine_configurations: std.types.List<std.types.NonEmptyStr>, device_trees: std.types.List<std.types.NonEmptyStr>) -> extdeps.nvidia.published_bmc_platforms.PublishedBmcPlatforms {
+  let real = extdeps.nvidia.published_bmc_platforms.nvidia_published_bmc_platforms
+  extdeps.nvidia.published_bmc_platforms.PublishedBmcPlatforms {
+    nvidia_layer_machine_configurations: machine_configurations, kernel_release: real.kernel_release,
+    kernel_device_trees_named_for_nvidia: device_trees, standing: real.standing,
+  }
+}
+
+test fn the_public_tree_names_a_ranger_machine_and_holds_no_configuration_for_it() -> Bool {
+  let platforms = extdeps.nvidia.published_bmc_platforms.nvidia_published_bmc_platforms
+  let manifest = extdeps.nvidia.published_bmc_platforms.ranger_gpu_oob_manifest
+  let configured = product.p4261.ranger_public_corroboration.published_platforms_line(platforms: platforms_with(machine_configurations: ["gb200nvl-bmc", "ranger"], device_trees: ["aspeed-bmc-nvidia-gb200nvl-bmc.dts", "aspeed-bmc-nvidia-fixture.dts"]), manifest: manifest)
+  let filled = extdeps.nvidia.published_bmc_platforms.GpuOobManifest { machine_override: manifest.machine_override, fpga_entries: 2, gpu_entries: 8, standing: manifest.standing }
+  count(platforms.nvidia_layer_machine_configurations) == 6
+    && (manifest.machine_override as String) == "ranger" && manifest.fpga_entries == 0 && manifest.gpu_entries == 0
+    && !extdeps.nvidia.published_bmc_platforms.machine_is_configured(platforms: platforms, machine: manifest.machine_override as String)
+    && extdeps.nvidia.published_bmc_platforms.machine_is_configured(platforms: platforms, machine: "gb200nvl-bmc")
+    && count(platforms.kernel_device_trees_named_for_nvidia) == 1
+    && product.p4261.ranger_public_corroboration.published_platforms_line(platforms: platforms, manifest: manifest) == "NVIDIA's public OpenBMC tree names a machine ranger in its GPU out-of-band recipe, with a manifest of 0 FPGA and 0 GPU entries; its NVIDIA layer holds no machine configuration of that name, its machine configurations being gb200nvl-bmc-ut3, gb200nvl-bmc, gb200nvl-bmc-dgx, gb200nvl-hmc, gb200nvl-pmc, pcie-gpu-bmc. Linux 6.18 holds 1 Aspeed device tree named for NVIDIA: aspeed-bmc-nvidia-gb200nvl-bmc.dts. Neither says which scripts a build for that machine runs."
+    && configured.contains("its NVIDIA layer holds a machine configuration of that name, its machine configurations being gb200nvl-bmc, ranger.")
+    && configured.contains("Linux 6.18 holds 2 Aspeed device trees named for NVIDIA: aspeed-bmc-nvidia-gb200nvl-bmc.dts, aspeed-bmc-nvidia-fixture.dts.")
+    && !configured.contains("Neither says")
+    && product.p4261.ranger_public_corroboration.published_platforms_line(platforms: platforms, manifest: filled).contains("with a manifest of 2 FPGA and 8 GPU entries;")
+}
+
+fn console_on_uart(uart: std.nat.Nat) -> extdeps.nvidia.ranger_tray.ModuleConsole {
+  let real = extdeps.nvidia.ranger_tray.module_console
+  extdeps.nvidia.ranger_tray.ModuleConsole {
+    controller_uart: uart, baud: real.baud, service: real.service, logged: real.logged, served_over_ssh: real.served_over_ssh,
+    via_management_cable: real.via_management_cable, identified_cable: real.identified_cable, contact: real.contact, standing: real.standing,
+  }
+}
+
+test fn uart3_is_the_host_console_on_both_and_its_input_is_one_of_eight() -> Bool {
+  let console = extdeps.nvidia.ranger_tray.module_console
+  let controller = extdeps.nvidia.gb200nvl_bmc.gb200nvl_bmc
+  let routing = extdeps.bmc.aspeed_ast2600.ast2600_uart3_routing
+  let pins = extdeps.bmc.aspeed_ast2600.ast2600_uart3_pins
+  let package = extdeps.bmc.aspeed_ast2600.ast2600_package_gpio
+  let unreported = extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.ControllerUartInputSelection)
+  let lines = product.p4261.ranger_public_corroboration.console_uart_lines(console: console, controller: controller, routing: routing, pins: pins, package: package, input_selection_unreported: unreported)
+  console.controller_uart == controller.host_console_uart
+    && routing.uart == console.controller_uart && pins.uart == console.controller_uart
+    && count(routing.options) == 8
+    && count(filter(routing.options, o => (o as String) == (routing.own_pins_option as String))) == 1
+    && count(extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: pins.transmit)) == 1 && all(extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: pins.transmit), b => (b as String) == "C15")
+    && count(extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: pins.receive)) == 1 && all(extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: pins.receive), b => (b as String) == "F15")
+    && unreported
+    && count(lines) == 1
+    && all(lines, l => l.contains("Host console on controller UART3 in the Ranger tray and on gb200nvl-bmc.") && l.contains("to 8 inputs (io3, io4, io1, io2, uart4, uart1, uart2, io10); with io3 its own pins are ball C15 (transmit) and ball F15 (receive).") && l.contains("Which input the tray selects is not in the owner's account."))
+    && count(product.p4261.ranger_public_corroboration.console_uart_lines(console: console_on_uart(uart: 1), controller: controller, routing: routing, pins: pins, package: package, input_selection_unreported: unreported)) == 0
+    && all(product.p4261.ranger_public_corroboration.console_uart_lines(console: console, controller: controller, routing: routing, pins: pins, package: package, input_selection_unreported: false), l => !l.contains("not in the owner's account"))
+}

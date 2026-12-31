@@ -260,6 +260,15 @@ type SystemdServiceDirective
   | ServiceExecSetting { setting: SystemdExecSetting }
 
 
+data systemd_restart_policy_never: std.types.NonEmptyStr = "no" as std.types.NonEmptyStr
+
+fn systemd_service_restarts_itself(directives: std.types.List<SystemdServiceDirective>) -> Bool {
+  any(directives, d => match d {
+    Restart { policy } => (policy as String) != (systemd_restart_policy_never as String)
+    _ => false
+  })
+}
+
 type SystemdExecSetting
   = ExecDynamicUser
   | ExecPrivateNetwork

@@ -1,0 +1,591 @@
+module product.p4261.ranger_public_corroboration
+
+
+type BallFinding
+  = BallAgrees { signal: extdeps.nvidia.gracebmc_ranger.RangerSignal, ball: std.types.NonEmptyStr }
+  | BallDiffers { signal: extdeps.nvidia.gracebmc_ranger.RangerSignal, reported: std.types.NonEmptyStr, package: std.types.NonEmptyStr }
+  | PinNotInThePackageTable { signal: extdeps.nvidia.gracebmc_ranger.RangerSignal }
+  | PinOnSeveralBalls { signal: extdeps.nvidia.gracebmc_ranger.RangerSignal, balls: std.types.List<std.types.NonEmptyStr> }
+
+fn ball_findings_for(package: extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio, binding: extdeps.nvidia.gracebmc_ranger.SignalBinding) -> std.types.List<BallFinding> {
+  let balls = extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: binding.pin)
+  if count(balls) == 0 {
+    [PinNotInThePackageTable { signal: binding.signal }]
+  } else if count(balls) == 1 {
+    map(balls, ball => if (ball as String) == (binding.ball as String) { BallAgrees { signal: binding.signal, ball: ball } } else { BallDiffers { signal: binding.signal, reported: binding.ball, package: ball } })
+  } else {
+    [PinOnSeveralBalls { signal: binding.signal, balls: balls }]
+  }
+}
+
+fn ball_findings(package: extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio, bindings: std.types.List<extdeps.nvidia.gracebmc_ranger.SignalBinding>) -> std.types.List<BallFinding> {
+  flat_map(bindings, binding => ball_findings_for(package: package, binding: binding))
+}
+
+fn ball_agrees(finding: BallFinding) -> Bool {
+  match finding {
+    BallAgrees { signal: _, ball: _ } => true,
+    _ => false,
+  }
+}
+
+fn ball_finding_text(finding: BallFinding) -> String {
+  match finding {
+    BallAgrees { signal, ball } => join([extdeps.nvidia.gracebmc_ranger.signal_name(s: signal), " on ", ball as String], ""),
+    BallDiffers { signal, reported, package } => join([extdeps.nvidia.gracebmc_ranger.signal_name(s: signal), " reported on ", reported as String, " where the table has ", package as String], ""),
+    PinNotInThePackageTable { signal } => join([extdeps.nvidia.gracebmc_ranger.signal_name(s: signal), " on a pin the table does not list"], ""),
+    PinOnSeveralBalls { signal, balls } => join([extdeps.nvidia.gracebmc_ranger.signal_name(s: signal), " on a pin the table lists on ", join(map(balls, b => b as String), ", ")], ""),
+  }
+}
+
+fn balls_line(package: extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio, bindings: std.types.List<extdeps.nvidia.gracebmc_ranger.SignalBinding>) -> String {
+  let findings = ball_findings(package: package, bindings: bindings)
+  let others = filter(findings, f => !ball_agrees(finding: f))
+  join([
+    "Public check, AST2600 pin table of Linux ", package.kernel_release as String, ": ", to_string(count(filter(findings, f => ball_agrees(finding: f)))), " of ", to_string(count(bindings)), " reported balls are the balls of their pins.",
+    if count(others) == 0 { "" } else { join([" Not matching: ", join(map(others, f => ball_finding_text(finding: f)), "; "), "."], "") },
+  ], "")
+}
+
+fn direction_suffix(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, direction: extdeps.nvidia.gracebmc_ranger.LineDirection) -> String {
+  match direction {
+    extdeps.nvidia.gracebmc_ranger.ControllerDrives => controller.output_suffix as String,
+    extdeps.nvidia.gracebmc_ranger.BoardAnswers => controller.input_suffix as String,
+  }
+}
+
+fn other_direction(direction: extdeps.nvidia.gracebmc_ranger.LineDirection) -> extdeps.nvidia.gracebmc_ranger.LineDirection {
+  match direction {
+    extdeps.nvidia.gracebmc_ranger.ControllerDrives => extdeps.nvidia.gracebmc_ranger.BoardAnswers,
+    extdeps.nvidia.gracebmc_ranger.BoardAnswers => extdeps.nvidia.gracebmc_ranger.ControllerDrives,
+  }
+}
+
+fn line_name_for(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, signal: extdeps.nvidia.gracebmc_ranger.RangerSignal, direction: extdeps.nvidia.gracebmc_ranger.LineDirection) -> String {
+  join([extdeps.nvidia.gracebmc_ranger.signal_name(s: signal), direction_suffix(controller: controller, direction: direction)], "")
+}
+
+type NameFinding
+  = SameNameSameDirection { binding: extdeps.nvidia.gracebmc_ranger.SignalBinding, lines: std.types.List<extdeps.nvidia.gb200nvl_bmc.NamedLine> }
+  | SameNameOtherDirectionOnly { binding: extdeps.nvidia.gracebmc_ranger.SignalBinding, lines: std.types.List<extdeps.nvidia.gb200nvl_bmc.NamedLine> }
+  | NameAbsent { binding: extdeps.nvidia.gracebmc_ranger.SignalBinding }
+
+fn name_finding(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, binding: extdeps.nvidia.gracebmc_ranger.SignalBinding) -> NameFinding {
+  let same = extdeps.nvidia.gb200nvl_bmc.lines_named(controller: controller, name: line_name_for(controller: controller, signal: binding.signal, direction: binding.direction))
+  let other = extdeps.nvidia.gb200nvl_bmc.lines_named(controller: controller, name: line_name_for(controller: controller, signal: binding.signal, direction: other_direction(direction: binding.direction)))
+  if count(same) > 0 {
+    SameNameSameDirection { binding: binding, lines: same }
+  } else if count(other) > 0 {
+    SameNameOtherDirectionOnly { binding: binding, lines: other }
+  } else {
+    NameAbsent { binding: binding }
+  }
+}
+
+fn name_findings(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, bindings: std.types.List<extdeps.nvidia.gracebmc_ranger.SignalBinding>) -> std.types.List<NameFinding> {
+  map(bindings, binding => name_finding(controller: controller, binding: binding))
+}
+
+fn finding_signal_name(finding: NameFinding) -> String {
+  match finding {
+    SameNameSameDirection { binding, lines: _ } => extdeps.nvidia.gracebmc_ranger.signal_name(s: binding.signal),
+    SameNameOtherDirectionOnly { binding, lines: _ } => extdeps.nvidia.gracebmc_ranger.signal_name(s: binding.signal),
+    NameAbsent { binding } => extdeps.nvidia.gracebmc_ranger.signal_name(s: binding.signal),
+  }
+}
+
+fn same_direction_lines(finding: NameFinding) -> std.types.List<extdeps.nvidia.gb200nvl_bmc.NamedLine> {
+  match finding {
+    SameNameSameDirection { binding: _, lines } => lines,
+    _ => [],
+  }
+}
+
+fn on_soc_gpio(line: extdeps.nvidia.gb200nvl_bmc.NamedLine) -> Bool {
+  match line.carrier {
+    extdeps.nvidia.gb200nvl_bmc.SocGpio => true,
+    _ => false,
+  }
+}
+
+fn on_serial_gpio(line: extdeps.nvidia.gb200nvl_bmc.NamedLine) -> Bool {
+  match line.carrier {
+    extdeps.nvidia.gb200nvl_bmc.SocSerialGpio => true,
+    _ => false,
+  }
+}
+
+fn on_an_expander(line: extdeps.nvidia.gb200nvl_bmc.NamedLine) -> Bool {
+  match line.carrier {
+    extdeps.nvidia.gb200nvl_bmc.I2cExpander { soc_i2c_node: _, behind: _, address: _ } => true,
+    _ => false,
+  }
+}
+
+fn names_with_the_same_direction(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => count(same_direction_lines(finding: f)) > 0)
+}
+
+fn names_in_the_other_direction_only(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => match f {
+    SameNameOtherDirectionOnly { binding: _, lines: _ } => true,
+    _ => false,
+  })
+}
+
+fn names_absent(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => match f {
+    NameAbsent { binding: _ } => true,
+    _ => false,
+  })
+}
+
+fn names_on_soc_gpio(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => any(same_direction_lines(finding: f), l => on_soc_gpio(line: l)))
+}
+
+fn names_on_soc_gpio_at_the_ranger_pin(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => match f {
+    SameNameSameDirection { binding, lines } => any(lines, l => on_soc_gpio(line: l) && l.offset == extdeps.nvidia.gracebmc_ranger.gpio_offset(pin: binding.pin)),
+    _ => false,
+  })
+}
+
+fn names_on_serial_gpio(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => any(same_direction_lines(finding: f), l => on_serial_gpio(line: l)))
+}
+
+fn names_on_an_expander(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => any(same_direction_lines(finding: f), l => on_an_expander(line: l)))
+}
+
+fn names_on_several_carriers(findings: std.types.List<NameFinding>) -> std.types.List<NameFinding> {
+  filter(findings, f => count(same_direction_lines(finding: f)) > 1)
+}
+
+fn signal_names_text(findings: std.types.List<NameFinding>) -> String {
+  join(map(findings, f => finding_signal_name(finding: f)), ", ")
+}
+
+fn carrier_text(carrier: extdeps.nvidia.gb200nvl_bmc.LineCarrier) -> String {
+  match carrier {
+    extdeps.nvidia.gb200nvl_bmc.SocGpio => "processor GPIO",
+    extdeps.nvidia.gb200nvl_bmc.SocGpio1v8 => "processor 1.8 V GPIO",
+    extdeps.nvidia.gb200nvl_bmc.SocSerialGpio => "serial GPIO",
+    extdeps.nvidia.gb200nvl_bmc.I2cExpander { soc_i2c_node, behind, address } => join([
+      "expander at address ", to_string(address), " on I2C bus ", to_string(soc_i2c_node),
+      join(map(behind, m => join([" behind the mux at address ", to_string(m.mux_address), " channel ", to_string(m.channel)], "")), ""),
+    ], ""),
+  }
+}
+
+fn line_place_text(line: extdeps.nvidia.gb200nvl_bmc.NamedLine) -> String {
+  join([carrier_text(carrier: line.carrier), " line ", to_string(line.offset)], "")
+}
+
+fn names_with_their_places_text(findings: std.types.List<NameFinding>) -> String {
+  join(map(findings, f => join([finding_signal_name(finding: f), " (", join(map(same_direction_lines(finding: f), l => line_place_text(line: l)), ", "), ")"], "")), ", ")
+}
+
+fn platform_text(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController) -> String {
+  join([controller.machine as String, " (", controller.model_string as String, ")"], "")
+}
+
+fn names_line(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, ranger: extdeps.nvidia.ranger_tray.RangerController, bindings: std.types.List<extdeps.nvidia.gracebmc_ranger.SignalBinding>) -> String {
+  let findings = name_findings(controller: controller, bindings: bindings)
+  let same = names_with_the_same_direction(findings: findings)
+  let absent = names_absent(findings: findings)
+  let several = names_on_several_carriers(findings: findings)
+  join([
+    "Public check, device tree of ", platform_text(controller: controller), " in Linux ", controller.kernel_release as String, ", another platform",
+    if (controller.processor.ordering_part_number as String) == (ranger.processor.ordering_part_number as String) { join([" on the same ", ranger.processor.ordering_part_number as String], "") } else { " on a different processor" },
+    ": ", to_string(count(same)), " of ", to_string(count(bindings)), " Ranger line names exist there with the same direction, ", to_string(count(names_in_the_other_direction_only(findings: findings))), " only with the other direction",
+    if count(absent) == 0 { "" } else { join([", absent: ", signal_names_text(findings: absent)], "") },
+    ". Of the ", to_string(count(same)), ": ", to_string(count(names_on_soc_gpio(findings: findings))), " on the processor's own pins there, ", to_string(count(names_on_soc_gpio_at_the_ranger_pin(findings: findings))), " of them at the Ranger's pin; ", to_string(count(names_on_serial_gpio(findings: findings))), " on its serial GPIO; ", to_string(count(names_on_an_expander(findings: findings))), " behind an I2C expander",
+    if count(several) == 0 { "" } else { join(["; on more than one carrier: ", names_with_their_places_text(findings: several)], "") },
+    ". A shared name carries no pin and no baseboard contact across platforms.",
+  ], "")
+}
+
+type RangerWait {
+  script: extdeps.nvidia.gracebmc_ranger.ScriptName
+  signal: extdeps.nvidia.gracebmc_ranger.RangerSignal
+  level: extdeps.electronic_component.logic_level.LogicLevel
+  limit: extdeps.nvidia.gracebmc_ranger.WaitLimit
+  on_miss: extdeps.nvidia.gracebmc_ranger.OnMiss
+}
+
+fn ranger_waits(scripts: std.types.List<extdeps.nvidia.gracebmc_ranger.Script>) -> std.types.List<RangerWait> {
+  flat_map(scripts, s => flat_map(s.actions, action => match action {
+    extdeps.nvidia.gracebmc_ranger.WaitUntil { signal, level, limit, on_miss } => [RangerWait { script: s.name, signal: signal, level: level, limit: limit, on_miss: on_miss }],
+    _ => [],
+  }))
+}
+
+type LimitComparison
+  = SamePassesAndPause { passes: std.nat.Nat, pause_ms: std.nat.Nat }
+  | SameNominalSeconds { seconds: std.nat.Nat }
+  | OnlyThePublicScriptStatesALimit
+  | LimitsDiffer
+
+fn limit_comparison(limit: extdeps.nvidia.gracebmc_ranger.WaitLimit, public: extdeps.nvidia.gb200nvl_bmc.PolledWait) -> LimitComparison {
+  let public_ms = extdeps.nvidia.gb200nvl_bmc.polled_wait_nominal_ms(wait: public)
+  match limit {
+    extdeps.nvidia.gracebmc_ranger.LimitNotStated => OnlyThePublicScriptStatesALimit,
+    extdeps.nvidia.gracebmc_ranger.LimitPasses { passes, nominal_seconds } =>
+      if passes == public.passes && nominal_seconds * std.measure.milliseconds_per_second() == public_ms { SamePassesAndPause { passes: passes, pause_ms: public.pause_ms } } else { LimitsDiffer },
+    extdeps.nvidia.gracebmc_ranger.LimitAboutSeconds { seconds } =>
+      if seconds * std.measure.milliseconds_per_second() == public_ms { SameNominalSeconds { seconds: seconds } } else { LimitsDiffer },
+    extdeps.nvidia.gracebmc_ranger.LimitUpToSeconds { seconds } =>
+      if seconds * std.measure.milliseconds_per_second() == public_ms { SameNominalSeconds { seconds: seconds } } else { LimitsDiffer },
+  }
+}
+
+type MissComparison
+  = SameReaction
+  | DifferentReaction
+  | RangerReactionNotStated
+
+fn miss_comparison(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, ranger: extdeps.nvidia.gracebmc_ranger.OnMiss, public: extdeps.nvidia.gb200nvl_bmc.WaitMiss) -> MissComparison {
+  match ranger {
+    extdeps.nvidia.gracebmc_ranger.MissNotStated => RangerReactionNotStated,
+    extdeps.nvidia.gracebmc_ranger.MissSetsBack { signal, level } => match public {
+      extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line, level: public_level } =>
+        if (line as String) == line_name_for(controller: controller, signal: signal, direction: extdeps.nvidia.gracebmc_ranger.ControllerDrives) && extdeps.electronic_component.logic_level.same_level(a: level, b: public_level) { SameReaction } else { DifferentReaction },
+      _ => DifferentReaction,
+    },
+    extdeps.nvidia.gracebmc_ranger.MissForcesShutdown => match public {
+      extdeps.nvidia.gb200nvl_bmc.MissForcesShutdownThenFails => SameReaction,
+      _ => DifferentReaction,
+    },
+  }
+}
+
+type PublicWaitComparison {
+  public: extdeps.nvidia.gb200nvl_bmc.PolledWait
+  limit: LimitComparison
+  miss: MissComparison
+}
+
+type WaitFinding {
+  wait: RangerWait
+  same_named: std.types.List<PublicWaitComparison>
+}
+
+fn wait_finding(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, public_waits: std.types.List<extdeps.nvidia.gb200nvl_bmc.PolledWait>, wait: RangerWait) -> WaitFinding {
+  WaitFinding {
+    wait: wait,
+    same_named: map(
+      filter(public_waits, p => (p.line as String) == line_name_for(controller: controller, signal: wait.signal, direction: extdeps.nvidia.gracebmc_ranger.BoardAnswers) && extdeps.electronic_component.logic_level.same_level(a: p.until, b: wait.level)),
+      p => PublicWaitComparison { public: p, limit: limit_comparison(limit: wait.limit, public: p), miss: miss_comparison(controller: controller, ranger: wait.on_miss, public: p.on_miss) }),
+  }
+}
+
+fn wait_findings(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, public_waits: std.types.List<extdeps.nvidia.gb200nvl_bmc.PolledWait>, scripts: std.types.List<extdeps.nvidia.gracebmc_ranger.Script>) -> std.types.List<WaitFinding> {
+  map(ranger_waits(scripts: scripts), wait => wait_finding(controller: controller, public_waits: public_waits, wait: wait))
+}
+
+fn level_word(level: extdeps.electronic_component.logic_level.LogicLevel) -> String {
+  match level {
+    extdeps.electronic_component.logic_level.Low => "low",
+    extdeps.electronic_component.logic_level.High => "high",
+  }
+}
+
+fn operation_text(operation: extdeps.nvidia.gb200nvl_bmc.Gb200nvlOperation) -> String {
+  match operation {
+    extdeps.nvidia.gb200nvl_bmc.ControllerStart => "controller start",
+    extdeps.nvidia.gb200nvl_bmc.HostPowerOn => "host power-on",
+    extdeps.nvidia.gb200nvl_bmc.ForcedShutdown => "forced shutdown",
+    extdeps.nvidia.gb200nvl_bmc.RequestedShutdown => "requested shutdown",
+  }
+}
+
+fn passes_text(public: extdeps.nvidia.gb200nvl_bmc.PolledWait) -> String {
+  if public.pause_ms == 0 {
+    join([to_string(public.passes), " passes with no pause"], "")
+  } else {
+    join([to_string(public.passes), " passes of ", to_string(public.pause_ms), " ms"], "")
+  }
+}
+
+fn public_miss_text(miss: extdeps.nvidia.gb200nvl_bmc.WaitMiss) -> String {
+  match miss {
+    extdeps.nvidia.gb200nvl_bmc.MissSetsLineThenFails { line, level } => join(["sets ", line as String, " ", level_word(level: level), " and fails the operation"], ""),
+    extdeps.nvidia.gb200nvl_bmc.MissFails => "fails the operation",
+    extdeps.nvidia.gb200nvl_bmc.MissIsOnlyLogged => "is only logged",
+    extdeps.nvidia.gb200nvl_bmc.MissForcesShutdownThenFails => "forces a shutdown and fails the operation",
+    extdeps.nvidia.gb200nvl_bmc.MissReleasesShutdownRequestsThenFails => "releases the shutdown requests and fails the operation",
+    extdeps.nvidia.gb200nvl_bmc.MissRestoresTheRequestedHostState => "sets the requested host state back to on",
+  }
+}
+
+fn public_comparison_text(comparison: PublicWaitComparison) -> String {
+  let operation = operation_text(operation: comparison.public.operation)
+  join([
+    match comparison.limit {
+      SamePassesAndPause { passes: _, pause_ms: _ } => join(["the same ", passes_text(public: comparison.public), " as its ", operation], ""),
+      SameNominalSeconds { seconds } => join(["the same nominal ", to_string(seconds), " s as its ", operation, ", ", passes_text(public: comparison.public)], ""),
+      OnlyThePublicScriptStatesALimit => join(["its ", operation, " makes ", passes_text(public: comparison.public), " where the Ranger account states no limit"], ""),
+      LimitsDiffer => join(["its ", operation, " makes ", passes_text(public: comparison.public), ", a different limit"], ""),
+    },
+    match comparison.miss {
+      SameReaction => ", with the same reaction on a miss",
+      DifferentReaction => join(["; a miss there ", public_miss_text(miss: comparison.public.on_miss), ", a different reaction"], ""),
+      RangerReactionNotStated => join(["; a miss there ", public_miss_text(miss: comparison.public.on_miss)], ""),
+    },
+  ], "")
+}
+
+fn wait_finding_lines(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, finding: WaitFinding) -> std.types.List<String> {
+  let subject = join([extdeps.nvidia.gracebmc_ranger.signal_name(s: finding.wait.signal), " wait to ", level_word(level: finding.wait.level), ", against ", controller.machine as String, ": "], "")
+  if count(finding.same_named) == 0 {
+    [join([subject, "no wait on a line of that name."], "")]
+  } else {
+    map(finding.same_named, c => join([subject, public_comparison_text(comparison: c), "."], ""))
+  }
+}
+
+fn waits_lines(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, public_waits: std.types.List<extdeps.nvidia.gb200nvl_bmc.PolledWait>, build: extdeps.nvidia.gracebmc_ranger.GraceBmcBuild, scripts: std.types.List<extdeps.nvidia.gracebmc_ranger.Script>) -> std.types.List<String> {
+  concat(
+    [join(["Waits of the ", build.version as String, " account set against the public scripts of ", platform_text(controller: controller), ". They are another platform's scripts and establish the loop of neither Ranger build."], "")],
+    flat_map(wait_findings(controller: controller, public_waits: public_waits, scripts: scripts), finding => wait_finding_lines(controller: controller, finding: finding)))
+}
+
+fn public_waits_announced_as(public_waits: std.types.List<extdeps.nvidia.gb200nvl_bmc.PolledWait>, text: String) -> std.types.List<extdeps.nvidia.gb200nvl_bmc.PolledWait> {
+  filter(public_waits, p => (p.announced_as as String) == text)
+}
+
+fn announcement_line(controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, public_waits: std.types.List<extdeps.nvidia.gb200nvl_bmc.PolledWait>, log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog) -> String {
+  let matches = public_waits_announced_as(public_waits: public_waits, text: log.standby_wait_announced_as as String)
+  join([
+    "K1 log text \"", log.standby_wait_announced_as as String, "\" under ", log.controller_build as String,
+    if count(matches) == 0 {
+      join([" is not an announcement in the public scripts of ", controller.machine as String, "."], "")
+    } else {
+      join([" is the announcement of ", join(map(matches, p => join(["the ", p.line as String, " wait in the ", operation_text(operation: p.operation), " of ", controller.machine as String, ", ", passes_text(public: p)], "")), "; "), ". Equal text does not give the observed build's pass count."], "")
+    },
+  ], "")
+}
+
+fn start_unit_line(unit: extdeps.nvidia.gb200nvl_bmc.PublicServiceUnit, log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog) -> String {
+  join([
+    "In NVIDIA's public tree ", unit.unit as String, " runs ", join(extdeps.nvidia.gb200nvl_bmc.unit_start_commands(unit: unit), ", "),
+    if extdeps.systemd.unit_file.systemd_service_restarts_itself(directives: unit.service) { " and restarts itself" } else { " and does not restart itself" },
+    "; required by ", join(map(unit.required_by_units, u => u as String), ", "),
+    ". K1 second start with restart count ", to_string(log.restart_count_read),
+    if log.second_start_cause_known { ", cause reported" } else { ", cause unknown" },
+    if log.that_builds_scripts_read { "." } else { "; the observed build's own unit is unread." },
+  ], "")
+}
+
+fn script_files_in_the_public_tree(recipes: std.types.List<extdeps.nvidia.gb200nvl_bmc.RecipeScripts>, files: std.types.List<extdeps.nvidia.gracebmc_ranger.ScriptFile>) -> std.types.List<extdeps.nvidia.gracebmc_ranger.ScriptFile> {
+  filter(files, f => count(extdeps.nvidia.gb200nvl_bmc.recipes_with_script(recipes: recipes, file_name: f.file_name as String)) > 0)
+}
+
+fn script_files_line(recipes: std.types.List<extdeps.nvidia.gb200nvl_bmc.RecipeScripts>, files: std.types.List<extdeps.nvidia.gracebmc_ranger.ScriptFile>) -> String {
+  let found = script_files_in_the_public_tree(recipes: recipes, files: files)
+  let holding = filter(recipes, r => any(found, f => any(r.script_file_names, n => (n as String) == (f.file_name as String))))
+  join([
+    to_string(count(found)), " of the ", to_string(count(files)), " script file names in the owner's account exist in NVIDIA's public OpenBMC tree",
+    if count(holding) == 0 { "" } else { join([", under its recipes ", join(map(holding, r => r.recipe as String), ", ")], "") },
+    ". A shared file name does not establish shared contents.",
+  ], "")
+}
+
+fn published_platforms_line(platforms: extdeps.nvidia.published_bmc_platforms.PublishedBmcPlatforms, manifest: extdeps.nvidia.published_bmc_platforms.GpuOobManifest) -> String {
+  let configured = extdeps.nvidia.published_bmc_platforms.machine_is_configured(platforms: platforms, machine: manifest.machine_override as String)
+  join([
+    "NVIDIA's public OpenBMC tree names a machine ", manifest.machine_override as String, " in its GPU out-of-band recipe, with a manifest of ", to_string(manifest.fpga_entries), " FPGA and ", to_string(manifest.gpu_entries), " GPU entries; its NVIDIA layer holds ",
+    if configured { "a" } else { "no" },
+    " machine configuration of that name, its machine configurations being ", join(map(platforms.nvidia_layer_machine_configurations, c => c as String), ", "),
+    ". Linux ", platforms.kernel_release as String, " holds ", to_string(count(platforms.kernel_device_trees_named_for_nvidia)),
+    if count(platforms.kernel_device_trees_named_for_nvidia) == 1 { " Aspeed device tree named for NVIDIA: " } else { " Aspeed device trees named for NVIDIA: " },
+    join(map(platforms.kernel_device_trees_named_for_nvidia, d => d as String), ", "), ".",
+    if configured { "" } else { " Neither says which scripts a build for that machine runs." },
+  ], "")
+}
+
+type RepeatName {
+  first: std.types.NonEmptyStr
+  repeat: std.types.NonEmptyStr
+}
+
+fn first_repeat_names(naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, names: std.types.List<std.types.NonEmptyStr>) -> std.types.List<RepeatName> {
+  flat_map(names, first_name => map(
+    filter(names, other => (other as String) == extdeps.bmc.openbmc_entity_manager.fru_repeat_object_name(naming: naming, first_name: first_name as String, earlier_repeats: 0)),
+    other => RepeatName { first: first_name, repeat: other }))
+}
+
+fn fru_names_lines(naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> std.types.List<String> {
+  map(first_repeat_names(naming: naming, names: marks.fru_object_names), pair => join([
+    "FRU object ", pair.repeat as String, ": OpenBMC entity-manager, source of ", naming.source_revision_date as String, ", names a record from ",
+    join(map(naming.field_preference, f => extdeps.bmc.openbmc_entity_manager.fru_name_field_key(field: f)), ", else "),
+    " and gives the first record that repeats a name the suffix ", naming.repeat_separator as String, to_string(naming.first_repeat_index),
+    ". Under that rule ", pair.repeat as String, " is a second record named ", pair.first as String, ", not a second number. The tray's entity-manager revision is not reported.",
+  ], ""))
+}
+
+fn dmi_description_line(structure: extdeps.standards.dmtf_smbios.BaseboardStructure, printing: extdeps.tools.dmidecode.BaseBoardPrinting, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> String {
+  let text = marks.host_dmi_description.text as String
+  let by_the_specification = map(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: text), m => join([
+    "the SMBIOS specification's meaning of baseboard board type ", to_string(m.byte_value), " (", structure.document as String, " ", structure.specification_version as String, ", structure type ", to_string(structure.structure_type), ")",
+  ], ""))
+  let by_the_tool = map(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: text), t => join([
+    "dmidecode's text for base board type ", to_string(t.code), ", printed as ", printing.type_attribute as String, " and separate from ", printing.product_name_attribute as String,
+  ], ""))
+  let readings = concat(by_the_specification, by_the_tool)
+  join([
+    "Host DMI \"", text, "\"",
+    if count(readings) == 0 {
+      " is neither a board type meaning of the SMBIOS specification nor one of dmidecode's base board type texts."
+    } else {
+      join([
+        " is ", join(readings, " and "), ".",
+        match marks.host_dmi_description.field {
+          extdeps.nvidia.ranger_tray.LabelFieldNotReported => join([" The field it was read from is not reported; read from ", printing.type_attribute as String, " it names a class of board, not a product."], ""),
+          extdeps.nvidia.ranger_tray.LabelFieldNamed { field } =>
+            if (field as String) == (printing.type_attribute as String) { " It was read from that field, so it names a class of board, not a product." } else { join([" It was read from ", field as String, ", a different field."], "") },
+        },
+      ], "")
+    },
+  ], "")
+}
+
+type ModuleIdentityStanding
+  = PartNumberReported { number: std.types.NonEmptyStr }
+  | CandidateByASharedSensorName { sensor: extdeps.nvidia.gh200_redfish_capture.CapturedSensor, chassis: extdeps.nvidia.gh200_redfish_capture.CapturedChassis, settled_by: extdeps.nvidia.ranger_tray.ControllerRecordChip }
+  | NoPublicCandidate
+
+fn module_identity_standings(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> std.types.List<ModuleIdentityStanding> {
+  match marks.part_number {
+    std.optional.Present { value: number } => [PartNumberReported { number: number }],
+    std.optional.Absent => {
+      let candidates = flat_map(extdeps.nvidia.gh200_redfish_capture.sensors_with_id(capture: capture, id: marks.inventory_label.text as String), sensor =>
+        map(extdeps.nvidia.gh200_redfish_capture.chassis_with_id(capture: capture, id: sensor.chassis as String), chassis =>
+          CandidateByASharedSensorName { sensor: sensor, chassis: chassis, settled_by: marks.record_chip }))
+      if count(candidates) == 0 { [NoPublicCandidate] } else { candidates }
+    },
+  }
+}
+
+fn identity_is_established(standing: ModuleIdentityStanding) -> Bool {
+  match standing {
+    PartNumberReported { number: _ } => true,
+    _ => false,
+  }
+}
+
+fn sensor_kind_text(kind: extdeps.bmc.redfish_telemetry.RedfishPointKind) -> String {
+  match kind {
+    extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius => "temperature",
+    extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => "fan speed",
+    extdeps.bmc.redfish_telemetry.RedfishOtherReading { reading_type } => reading_type as String,
+  }
+}
+
+fn documented_record_rule_names(naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, record: extdeps.nvidia.p3809_bmc_module.DocumentedFruRecord) -> std.types.List<String> {
+  take(map(naming.field_preference, f => match f {
+    extdeps.bmc.openbmc_entity_manager.BoardProductName => record.board_product_name as String,
+    extdeps.bmc.openbmc_entity_manager.ProductProductName => record.product_product_name as String,
+  }), 1)
+}
+
+fn variant_text(variant: extdeps.nvidia.p3809_bmc_module.RootOfTrustVariant) -> String {
+  join([variant.part_number_contains as String, if variant.has_external_root_of_trust { " with ERoT hardware" } else { " without ERoT hardware" }], "")
+}
+
+fn candidate_documentation_lines(chassis: extdeps.nvidia.gh200_redfish_capture.CapturedChassis, documentation: extdeps.nvidia.p3809_bmc_module.P3809Documentation, naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> std.types.List<String> {
+  let record = documentation.fru_record
+  let is_the_documented_board = match chassis.model {
+    std.optional.Present { value: model } => (model as String) == (record.board_product_name as String),
+    std.optional.Absent => false,
+  }
+  if is_the_documented_board {
+    let rule_names = documented_record_rule_names(naming: naming, record: record)
+    let matching = extdeps.nvidia.p3809_bmc_module.variants_matching(variants: documentation.root_of_trust_variants, part_number: chassis.part_number as String)
+    let reported = filter(marks.fru_object_names, n => (n as String) == (record.fru_object_name as String))
+    [
+      join([
+        "NVIDIA's ", documentation.gh200_package.system as String, " firmware guide names the ", documentation.gh200_package.package_name_contains as String, " package as the one for the ", documentation.gh200_package.updates as String,
+        ". Its ", record.documented_for as String, " documentation shows a ", record.board_product_name as String, " with part number ", record.board_part_number as String, " and tells ",
+        join(map(documentation.root_of_trust_variants, v => variant_text(variant: v)), " from "),
+        "; the capture's ", chassis.part_number as String,
+        if count(matching) == 0 { " matches none of them." } else { join([" is ", join(map(matching, v => variant_text(variant: v)), ", "), "."], "") },
+      ], ""),
+      join([
+        "That documentation holds the ", record.board_product_name as String, "'s record as FRU object ", record.fru_object_name as String,
+        if any(rule_names, n => n == (record.fru_object_name as String)) { ", the name entity-manager's rule gives it" } else { join([", where entity-manager's rule gives ", join(rule_names, ", ")], "") },
+        ". The owner's account names the FRU objects ", join(map(marks.fru_object_names, n => n as String), ", "),
+        if count(reported) == 0 { join([" and none named ", record.fru_object_name as String, ": the reported names do not support the candidate."], "") } else { ", which include it." },
+      ], ""),
+    ]
+  } else {
+    []
+  }
+}
+
+fn module_identity_lines(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture, controller: extdeps.nvidia.ranger_tray.RangerController, documentation: extdeps.nvidia.p3809_bmc_module.P3809Documentation, naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming) -> std.types.List<String> {
+  flat_map(module_identity_standings(capture: capture, marks: controller.marks), standing => match standing {
+    PartNumberReported { number: _ } => [],
+    NoPublicCandidate => [],
+    CandidateByASharedSensorName { sensor, chassis, settled_by } => concat([join([
+      sensor.id as String, " is a ", sensor_kind_text(kind: sensor.kind), " sensor of chassis ", chassis.id as String, " in a public GH200 Redfish capture of ", capture.captured_on as String, ", firmware ", capture.manager_firmware as String, ": ",
+      match chassis.model {
+        std.optional.Present { value: model } => join(["model ", model as String, ", "], ""),
+        std.optional.Absent => "",
+      },
+      "part number ", chassis.part_number as String, ". A candidate for the module in ", extdeps.zt_systems.ranger_front_io_board.front_io_print_at(p: controller.slot), ", not an identification. Settled by the part number in the record chip on controller bus ", to_string(settled_by.controller_bus), " at address ", to_string(settled_by.address), ".",
+    ], "")], candidate_documentation_lines(chassis: chassis, documentation: documentation, naming: naming, marks: controller.marks)),
+  })
+}
+
+fn uart_pin_balls(package: extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio, pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin) -> String {
+  join(map(extdeps.bmc.aspeed_ast2600.ast2600_balls_of(package: package, pin: pin), b => b as String), ", ")
+}
+
+fn console_uart_lines(console: extdeps.nvidia.ranger_tray.ModuleConsole, controller: extdeps.nvidia.gb200nvl_bmc.Gb200nvlController, routing: extdeps.bmc.aspeed_ast2600.Ast2600UartRouting, pins: extdeps.bmc.aspeed_ast2600.Ast2600UartPins, package: extdeps.bmc.aspeed_ast2600.Ast2600PackageGpio, input_selection_unreported: Bool) -> std.types.List<String> {
+  if routing.uart == console.controller_uart && pins.uart == console.controller_uart {
+    [join([
+      "Host console on controller UART", to_string(console.controller_uart), " in the Ranger tray",
+      if controller.host_console_uart == console.controller_uart { join([" and on ", controller.machine as String], "") } else { join(["; ", controller.machine as String, " uses UART", to_string(controller.host_console_uart)], "") },
+      ". The processor can connect that UART to ", to_string(count(routing.options)), " inputs (", join(map(routing.options, o => o as String), ", "), "); with ", routing.own_pins_option as String, " its own pins are ball ", uart_pin_balls(package: package, pin: pins.transmit), " (transmit) and ball ", uart_pin_balls(package: package, pin: pins.receive), " (receive).",
+      if input_selection_unreported { " Which input the tray selects is not in the owner's account." } else { "" },
+    ], "")]
+  } else {
+    []
+  }
+}
+
+fn public_corroboration_lines() -> std.types.List<String> {
+  let package = extdeps.bmc.aspeed_ast2600.ast2600_package_gpio
+  let bindings = extdeps.nvidia.gracebmc_ranger.ranger_signal_bindings
+  let controller = extdeps.nvidia.gb200nvl_bmc.gb200nvl_bmc
+  let public_waits = extdeps.nvidia.gb200nvl_bmc.gb200nvl_polled_waits
+  let ranger = extdeps.nvidia.ranger_tray.ranger_controller
+  let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  concat(concat(concat(concat(concat(
+    [
+      balls_line(package: package, bindings: bindings),
+      names_line(controller: controller, ranger: ranger, bindings: bindings),
+    ],
+    waits_lines(controller: controller, public_waits: public_waits, build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger, scripts: extdeps.nvidia.gracebmc_ranger.ranger_scripts)),
+    [
+      announcement_line(controller: controller, public_waits: public_waits, log: log),
+      start_unit_line(unit: extdeps.nvidia.gb200nvl_bmc.nvidia_bmc_boot_complete, log: log),
+      script_files_line(recipes: extdeps.nvidia.gb200nvl_bmc.nvidia_bmc_recipe_scripts, files: extdeps.nvidia.gracebmc_ranger.ranger_script_files),
+      published_platforms_line(platforms: extdeps.nvidia.published_bmc_platforms.nvidia_published_bmc_platforms, manifest: extdeps.nvidia.published_bmc_platforms.ranger_gpu_oob_manifest),
+    ]),
+    fru_names_lines(naming: naming, marks: ranger.marks)),
+    concat(
+      [dmi_description_line(structure: extdeps.standards.dmtf_smbios.smbios_baseboard, printing: extdeps.tools.dmidecode.dmidecode_base_board, marks: ranger.marks)],
+      module_identity_lines(capture: extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture, controller: ranger, documentation: extdeps.nvidia.p3809_bmc_module.p3809_documentation, naming: naming))),
+    console_uart_lines(
+      console: extdeps.nvidia.ranger_tray.module_console,
+      controller: controller,
+      routing: extdeps.bmc.aspeed_ast2600.ast2600_uart3_routing,
+      pins: extdeps.bmc.aspeed_ast2600.ast2600_uart3_pins,
+      package: package,
+      input_selection_unreported: extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.ControllerUartInputSelection)))
+}

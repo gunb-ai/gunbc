@@ -259,6 +259,32 @@ fn names_that_are_the_tray_number(names: std.types.List<std.types.NonEmptyStr>, 
     map(filter(names, n => (n as String) == join(["P", code], "")), n => n as String))
 }
 
+fn models_of(chassis: extdeps.nvidia.gh200_redfish_capture.CapturedChassis) -> std.types.List<String> {
+  match chassis.model {
+    std.optional.Present { value: model } => [model as String],
+    std.optional.Absent => [],
+  }
+}
+
+fn capture_rows_with_a_model_and_a_board_code(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture) -> std.types.List<extdeps.nvidia.gh200_redfish_capture.CapturedChassis> {
+  filter(capture.chassis_with_part_numbers, c => count(product.p4261.ranger_start_sequence.models_of(chassis: c)) > 0 && count(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: c.part_number)) > 0)
+}
+
+fn capture_rows_named_by_their_board_code(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture) -> std.types.List<extdeps.nvidia.gh200_redfish_capture.CapturedChassis> {
+  filter(product.p4261.ranger_start_sequence.capture_rows_with_a_model_and_a_board_code(capture: capture), c =>
+    any(product.p4261.ranger_start_sequence.models_of(chassis: c), model => any(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: c.part_number), code => starts_with(s: model, prefix: join(["P", code], "")))))
+}
+
+fn capture_board_code_line(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture) -> String {
+  let both = product.p4261.ranger_start_sequence.capture_rows_with_a_model_and_a_board_code(capture: capture)
+  let named = product.p4261.ranger_start_sequence.capture_rows_named_by_their_board_code(capture: capture)
+  join([
+    "In the public GH200 Redfish capture of ", capture.captured_on as String, " the model begins with P and the board code of the part number on ", to_string(count(named)), " of ", to_string(count(both)), " chassis rows that carry both",
+    if count(named) == 0 { "" } else { join([": ", join(map(named, c => join([c.id as String, " ", c.part_number as String], "")), ", ")], "") },
+    ".",
+  ], "")
+}
+
 fn reported_label_text(label: extdeps.nvidia.ranger_tray.ReportedLabel) -> String {
   join([label.text as String, match label.field {
     extdeps.nvidia.ranger_tray.LabelFieldNotReported => ", record field not reported",
@@ -354,5 +380,7 @@ fn first_boot_lines() -> std.types.List<String> {
     join(["Tray acquisition report, search dated ", supply.search_date as String, ". Check that the front IO board, management module, power board and ", to_string(supply.baseboard_cables_included), " baseboard cables are included. ", if supply.original_reseller_still_trading { "" } else { "The original reseller no longer trades. " }, "Current availability unknown."], ""),
     product.p4261.ranger_start_sequence.controller_marks_line(controller: extdeps.nvidia.ranger_tray.ranger_controller, tray: extdeps.nvidia.ranger_tray.ranger_tray),
     product.e4833.unit_b.other_p2312_line(comparison: hmc),
-  ], product.p4261.ranger_start_sequence.k1_start_log_lines(log: k1_log))
+  ], concat(product.p4261.ranger_start_sequence.k1_start_log_lines(log: k1_log), concat(
+    product.p4261.ranger_public_corroboration.public_corroboration_lines(),
+    [product.p4261.ranger_start_sequence.capture_board_code_line(capture: extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture)])))
 }

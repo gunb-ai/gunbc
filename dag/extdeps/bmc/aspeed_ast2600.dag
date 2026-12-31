@@ -8,6 +8,27 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   }
 }
 
+data ast2600_linux_pinctrl_driver: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/drivers/pinctrl/aspeed/pinctrl-aspeed-g6.c"
+  }
+}
+
+data ast2600_linux_soc_tree: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/arch/arm/boot/dts/aspeed/aspeed-g6.dtsi"
+  }
+}
+
+data ast2600_linux_uart_routing_driver: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/drivers/soc/aspeed/aspeed-uart-routing.c"
+  }
+}
+
 type AspeedAst2600CatalogRow {
   ordering_part_number: std.types.NonEmptyStr
   manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
@@ -27,7 +48,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [ast2600_linux_pinctrl_driver, ast2600_linux_soc_tree, ast2600_linux_uart_routing_driver]
 }
 
 type Ast2600GpioPort
@@ -69,4 +90,112 @@ fn ast2600_pin_bit_in_range(p: Ast2600GpioPin) -> Bool {
 
 fn ast2600_pin_text(p: Ast2600GpioPin) -> String {
   join([ast2600_port_letter(p: p.port), to_string(p.bit)], "")
+}
+
+type Ast2600GpioBall {
+  pin: Ast2600GpioPin
+  ball: std.types.NonEmptyStr
+}
+
+fn ast2600_gpio_ball(port: Ast2600GpioPort, bit: std.nat.Nat, ball: std.types.NonEmptyStr) -> Ast2600GpioBall {
+  Ast2600GpioBall { pin: ast2600_pin(port: port, bit: bit), ball: ball }
+}
+
+type Ast2600PackageGpio {
+  balls: std.types.List<Ast2600GpioBall>
+  kernel_release: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data ast2600_package_gpio: Ast2600PackageGpio = Ast2600PackageGpio {
+  kernel_release: "6.18",
+  standing: extdeps.external_authority.CitedToAuthority { authority: ast2600_linux_pinctrl_driver },
+  balls: [
+    ast2600_gpio_ball(port: PortA, bit: 0, ball: "M24"), ast2600_gpio_ball(port: PortA, bit: 1, ball: "M25"), ast2600_gpio_ball(port: PortA, bit: 2, ball: "L26"), ast2600_gpio_ball(port: PortA, bit: 3, ball: "K24"),
+    ast2600_gpio_ball(port: PortA, bit: 4, ball: "K26"), ast2600_gpio_ball(port: PortA, bit: 5, ball: "L24"), ast2600_gpio_ball(port: PortA, bit: 6, ball: "L23"), ast2600_gpio_ball(port: PortA, bit: 7, ball: "K25"),
+    ast2600_gpio_ball(port: PortB, bit: 0, ball: "J26"), ast2600_gpio_ball(port: PortB, bit: 1, ball: "K23"), ast2600_gpio_ball(port: PortB, bit: 2, ball: "H26"), ast2600_gpio_ball(port: PortB, bit: 3, ball: "J25"),
+    ast2600_gpio_ball(port: PortB, bit: 4, ball: "J23"), ast2600_gpio_ball(port: PortB, bit: 5, ball: "G26"), ast2600_gpio_ball(port: PortB, bit: 6, ball: "H25"), ast2600_gpio_ball(port: PortB, bit: 7, ball: "J24"),
+    ast2600_gpio_ball(port: PortC, bit: 0, ball: "H24"), ast2600_gpio_ball(port: PortC, bit: 1, ball: "J22"), ast2600_gpio_ball(port: PortC, bit: 2, ball: "H22"), ast2600_gpio_ball(port: PortC, bit: 3, ball: "H23"),
+    ast2600_gpio_ball(port: PortC, bit: 4, ball: "G22"), ast2600_gpio_ball(port: PortC, bit: 5, ball: "F22"), ast2600_gpio_ball(port: PortC, bit: 6, ball: "G23"), ast2600_gpio_ball(port: PortC, bit: 7, ball: "G24"),
+    ast2600_gpio_ball(port: PortD, bit: 0, ball: "F23"), ast2600_gpio_ball(port: PortD, bit: 1, ball: "F26"), ast2600_gpio_ball(port: PortD, bit: 2, ball: "F25"), ast2600_gpio_ball(port: PortD, bit: 3, ball: "E26"),
+    ast2600_gpio_ball(port: PortD, bit: 4, ball: "F24"), ast2600_gpio_ball(port: PortD, bit: 5, ball: "E23"), ast2600_gpio_ball(port: PortD, bit: 6, ball: "E24"), ast2600_gpio_ball(port: PortD, bit: 7, ball: "E25"),
+    ast2600_gpio_ball(port: PortE, bit: 0, ball: "D26"), ast2600_gpio_ball(port: PortE, bit: 1, ball: "D24"), ast2600_gpio_ball(port: PortE, bit: 2, ball: "C25"), ast2600_gpio_ball(port: PortE, bit: 3, ball: "C26"),
+    ast2600_gpio_ball(port: PortE, bit: 4, ball: "C24"), ast2600_gpio_ball(port: PortE, bit: 5, ball: "B26"), ast2600_gpio_ball(port: PortE, bit: 6, ball: "B25"), ast2600_gpio_ball(port: PortE, bit: 7, ball: "B24"),
+    ast2600_gpio_ball(port: PortF, bit: 0, ball: "D22"), ast2600_gpio_ball(port: PortF, bit: 1, ball: "E22"), ast2600_gpio_ball(port: PortF, bit: 2, ball: "D23"), ast2600_gpio_ball(port: PortF, bit: 3, ball: "C23"),
+    ast2600_gpio_ball(port: PortF, bit: 4, ball: "C22"), ast2600_gpio_ball(port: PortF, bit: 5, ball: "A25"), ast2600_gpio_ball(port: PortF, bit: 6, ball: "A24"), ast2600_gpio_ball(port: PortF, bit: 7, ball: "A23"),
+    ast2600_gpio_ball(port: PortG, bit: 0, ball: "E21"), ast2600_gpio_ball(port: PortG, bit: 1, ball: "B22"), ast2600_gpio_ball(port: PortG, bit: 2, ball: "C21"), ast2600_gpio_ball(port: PortG, bit: 3, ball: "A22"),
+    ast2600_gpio_ball(port: PortG, bit: 4, ball: "A21"), ast2600_gpio_ball(port: PortG, bit: 5, ball: "E20"), ast2600_gpio_ball(port: PortG, bit: 6, ball: "D21"), ast2600_gpio_ball(port: PortG, bit: 7, ball: "B21"),
+    ast2600_gpio_ball(port: PortH, bit: 0, ball: "A18"), ast2600_gpio_ball(port: PortH, bit: 1, ball: "B18"), ast2600_gpio_ball(port: PortH, bit: 2, ball: "C18"), ast2600_gpio_ball(port: PortH, bit: 3, ball: "A17"),
+    ast2600_gpio_ball(port: PortH, bit: 4, ball: "D18"), ast2600_gpio_ball(port: PortH, bit: 5, ball: "B17"), ast2600_gpio_ball(port: PortH, bit: 6, ball: "C17"), ast2600_gpio_ball(port: PortH, bit: 7, ball: "E18"),
+    ast2600_gpio_ball(port: PortI, bit: 0, ball: "D17"), ast2600_gpio_ball(port: PortI, bit: 1, ball: "A16"), ast2600_gpio_ball(port: PortI, bit: 2, ball: "E17"), ast2600_gpio_ball(port: PortI, bit: 3, ball: "D16"),
+    ast2600_gpio_ball(port: PortI, bit: 4, ball: "C16"), ast2600_gpio_ball(port: PortI, bit: 5, ball: "E16"), ast2600_gpio_ball(port: PortI, bit: 6, ball: "B16"), ast2600_gpio_ball(port: PortI, bit: 7, ball: "A15"),
+    ast2600_gpio_ball(port: PortJ, bit: 0, ball: "B20"), ast2600_gpio_ball(port: PortJ, bit: 1, ball: "A20"), ast2600_gpio_ball(port: PortJ, bit: 2, ball: "E19"), ast2600_gpio_ball(port: PortJ, bit: 3, ball: "D20"),
+    ast2600_gpio_ball(port: PortJ, bit: 4, ball: "C19"), ast2600_gpio_ball(port: PortJ, bit: 5, ball: "A19"), ast2600_gpio_ball(port: PortJ, bit: 6, ball: "C20"), ast2600_gpio_ball(port: PortJ, bit: 7, ball: "D19"),
+    ast2600_gpio_ball(port: PortK, bit: 0, ball: "A11"), ast2600_gpio_ball(port: PortK, bit: 1, ball: "C11"), ast2600_gpio_ball(port: PortK, bit: 2, ball: "D12"), ast2600_gpio_ball(port: PortK, bit: 3, ball: "E13"),
+    ast2600_gpio_ball(port: PortK, bit: 4, ball: "D11"), ast2600_gpio_ball(port: PortK, bit: 5, ball: "E11"), ast2600_gpio_ball(port: PortK, bit: 6, ball: "F13"), ast2600_gpio_ball(port: PortK, bit: 7, ball: "E12"),
+    ast2600_gpio_ball(port: PortL, bit: 0, ball: "D15"), ast2600_gpio_ball(port: PortL, bit: 1, ball: "A14"), ast2600_gpio_ball(port: PortL, bit: 2, ball: "E15"), ast2600_gpio_ball(port: PortL, bit: 3, ball: "A13"),
+    ast2600_gpio_ball(port: PortL, bit: 4, ball: "C15"), ast2600_gpio_ball(port: PortL, bit: 5, ball: "F15"), ast2600_gpio_ball(port: PortL, bit: 6, ball: "B14"), ast2600_gpio_ball(port: PortL, bit: 7, ball: "C14"),
+    ast2600_gpio_ball(port: PortM, bit: 0, ball: "D14"), ast2600_gpio_ball(port: PortM, bit: 1, ball: "B13"), ast2600_gpio_ball(port: PortM, bit: 2, ball: "A12"), ast2600_gpio_ball(port: PortM, bit: 3, ball: "E14"),
+    ast2600_gpio_ball(port: PortM, bit: 4, ball: "B12"), ast2600_gpio_ball(port: PortM, bit: 5, ball: "C12"), ast2600_gpio_ball(port: PortM, bit: 6, ball: "C13"), ast2600_gpio_ball(port: PortM, bit: 7, ball: "D13"),
+    ast2600_gpio_ball(port: PortN, bit: 0, ball: "P25"), ast2600_gpio_ball(port: PortN, bit: 1, ball: "N23"), ast2600_gpio_ball(port: PortN, bit: 2, ball: "N25"), ast2600_gpio_ball(port: PortN, bit: 3, ball: "N24"),
+    ast2600_gpio_ball(port: PortN, bit: 4, ball: "P26"), ast2600_gpio_ball(port: PortN, bit: 5, ball: "M23"), ast2600_gpio_ball(port: PortN, bit: 6, ball: "N26"), ast2600_gpio_ball(port: PortN, bit: 7, ball: "M26"),
+    ast2600_gpio_ball(port: PortO, bit: 0, ball: "AD26"), ast2600_gpio_ball(port: PortO, bit: 1, ball: "AD22"), ast2600_gpio_ball(port: PortO, bit: 2, ball: "AD23"), ast2600_gpio_ball(port: PortO, bit: 3, ball: "AD24"),
+    ast2600_gpio_ball(port: PortO, bit: 4, ball: "AD25"), ast2600_gpio_ball(port: PortO, bit: 5, ball: "AC22"), ast2600_gpio_ball(port: PortO, bit: 6, ball: "AC24"), ast2600_gpio_ball(port: PortO, bit: 7, ball: "AC23"),
+    ast2600_gpio_ball(port: PortP, bit: 0, ball: "AB22"), ast2600_gpio_ball(port: PortP, bit: 1, ball: "W24"), ast2600_gpio_ball(port: PortP, bit: 2, ball: "AA23"), ast2600_gpio_ball(port: PortP, bit: 3, ball: "AA24"),
+    ast2600_gpio_ball(port: PortP, bit: 4, ball: "W23"), ast2600_gpio_ball(port: PortP, bit: 5, ball: "AB23"), ast2600_gpio_ball(port: PortP, bit: 6, ball: "AB24"), ast2600_gpio_ball(port: PortP, bit: 7, ball: "Y23"),
+    ast2600_gpio_ball(port: PortQ, bit: 0, ball: "AA25"), ast2600_gpio_ball(port: PortQ, bit: 1, ball: "AB25"), ast2600_gpio_ball(port: PortQ, bit: 2, ball: "Y24"), ast2600_gpio_ball(port: PortQ, bit: 3, ball: "AB26"),
+    ast2600_gpio_ball(port: PortQ, bit: 4, ball: "Y26"), ast2600_gpio_ball(port: PortQ, bit: 5, ball: "AC26"), ast2600_gpio_ball(port: PortQ, bit: 6, ball: "Y25"), ast2600_gpio_ball(port: PortQ, bit: 7, ball: "AA26"),
+    ast2600_gpio_ball(port: PortR, bit: 0, ball: "V25"), ast2600_gpio_ball(port: PortR, bit: 1, ball: "U24"), ast2600_gpio_ball(port: PortR, bit: 2, ball: "V24"), ast2600_gpio_ball(port: PortR, bit: 3, ball: "V26"),
+    ast2600_gpio_ball(port: PortR, bit: 4, ball: "U25"), ast2600_gpio_ball(port: PortR, bit: 5, ball: "T23"), ast2600_gpio_ball(port: PortR, bit: 6, ball: "W26"), ast2600_gpio_ball(port: PortR, bit: 7, ball: "U26"),
+    ast2600_gpio_ball(port: PortS, bit: 0, ball: "R23"), ast2600_gpio_ball(port: PortS, bit: 1, ball: "T25"), ast2600_gpio_ball(port: PortS, bit: 2, ball: "T26"), ast2600_gpio_ball(port: PortS, bit: 3, ball: "R24"),
+    ast2600_gpio_ball(port: PortS, bit: 4, ball: "R26"), ast2600_gpio_ball(port: PortS, bit: 5, ball: "P24"), ast2600_gpio_ball(port: PortS, bit: 6, ball: "P23"), ast2600_gpio_ball(port: PortS, bit: 7, ball: "T24"),
+    ast2600_gpio_ball(port: PortT, bit: 0, ball: "AD20"), ast2600_gpio_ball(port: PortT, bit: 1, ball: "AC18"), ast2600_gpio_ball(port: PortT, bit: 2, ball: "AE19"), ast2600_gpio_ball(port: PortT, bit: 3, ball: "AD19"),
+    ast2600_gpio_ball(port: PortT, bit: 4, ball: "AC19"), ast2600_gpio_ball(port: PortT, bit: 5, ball: "AB19"), ast2600_gpio_ball(port: PortT, bit: 6, ball: "AB18"), ast2600_gpio_ball(port: PortT, bit: 7, ball: "AE18"),
+    ast2600_gpio_ball(port: PortU, bit: 0, ball: "AB16"), ast2600_gpio_ball(port: PortU, bit: 1, ball: "AA17"), ast2600_gpio_ball(port: PortU, bit: 2, ball: "AB17"), ast2600_gpio_ball(port: PortU, bit: 3, ball: "AE16"),
+    ast2600_gpio_ball(port: PortU, bit: 4, ball: "AC16"), ast2600_gpio_ball(port: PortU, bit: 5, ball: "AA16"), ast2600_gpio_ball(port: PortU, bit: 6, ball: "AD16"), ast2600_gpio_ball(port: PortU, bit: 7, ball: "AC17"),
+    ast2600_gpio_ball(port: PortV, bit: 0, ball: "AB15"), ast2600_gpio_ball(port: PortV, bit: 1, ball: "AF14"), ast2600_gpio_ball(port: PortV, bit: 2, ball: "AD14"), ast2600_gpio_ball(port: PortV, bit: 3, ball: "AC15"),
+    ast2600_gpio_ball(port: PortV, bit: 4, ball: "AE15"), ast2600_gpio_ball(port: PortV, bit: 5, ball: "AE14"), ast2600_gpio_ball(port: PortV, bit: 6, ball: "AD15"), ast2600_gpio_ball(port: PortV, bit: 7, ball: "AF15"),
+    ast2600_gpio_ball(port: PortW, bit: 0, ball: "AB7"), ast2600_gpio_ball(port: PortW, bit: 1, ball: "AB8"), ast2600_gpio_ball(port: PortW, bit: 2, ball: "AC8"), ast2600_gpio_ball(port: PortW, bit: 3, ball: "AC7"),
+    ast2600_gpio_ball(port: PortW, bit: 4, ball: "AE7"), ast2600_gpio_ball(port: PortW, bit: 5, ball: "AF7"), ast2600_gpio_ball(port: PortW, bit: 6, ball: "AD7"), ast2600_gpio_ball(port: PortW, bit: 7, ball: "AD8"),
+    ast2600_gpio_ball(port: PortX, bit: 0, ball: "AE8"), ast2600_gpio_ball(port: PortX, bit: 1, ball: "AA9"), ast2600_gpio_ball(port: PortX, bit: 2, ball: "AC9"), ast2600_gpio_ball(port: PortX, bit: 3, ball: "AF8"),
+    ast2600_gpio_ball(port: PortX, bit: 4, ball: "AB9"), ast2600_gpio_ball(port: PortX, bit: 5, ball: "AD9"), ast2600_gpio_ball(port: PortX, bit: 6, ball: "AF9"), ast2600_gpio_ball(port: PortX, bit: 7, ball: "AB10"),
+    ast2600_gpio_ball(port: PortY, bit: 0, ball: "AF11"), ast2600_gpio_ball(port: PortY, bit: 1, ball: "AD12"), ast2600_gpio_ball(port: PortY, bit: 2, ball: "AE11"), ast2600_gpio_ball(port: PortY, bit: 3, ball: "AA12"),
+    ast2600_gpio_ball(port: PortY, bit: 4, ball: "AE12"), ast2600_gpio_ball(port: PortY, bit: 5, ball: "AF12"), ast2600_gpio_ball(port: PortY, bit: 6, ball: "AC12"), ast2600_gpio_ball(port: PortY, bit: 7, ball: "AB12"),
+    ast2600_gpio_ball(port: PortZ, bit: 0, ball: "AC10"), ast2600_gpio_ball(port: PortZ, bit: 1, ball: "AD10"), ast2600_gpio_ball(port: PortZ, bit: 2, ball: "AE10"), ast2600_gpio_ball(port: PortZ, bit: 3, ball: "AB11"),
+    ast2600_gpio_ball(port: PortZ, bit: 4, ball: "AC11"), ast2600_gpio_ball(port: PortZ, bit: 5, ball: "AA11"), ast2600_gpio_ball(port: PortZ, bit: 6, ball: "AD11"), ast2600_gpio_ball(port: PortZ, bit: 7, ball: "AF10"),
+  ],
+}
+
+fn ast2600_same_pin(a: Ast2600GpioPin, b: Ast2600GpioPin) -> Bool {
+  ast2600_port_index(p: a.port) == ast2600_port_index(p: b.port) && a.bit == b.bit
+}
+
+fn ast2600_balls_of(package: Ast2600PackageGpio, pin: Ast2600GpioPin) -> std.types.List<std.types.NonEmptyStr> {
+  map(filter(package.balls, row => ast2600_same_pin(a: row.pin, b: pin)), row => row.ball)
+}
+
+type Ast2600UartPins {
+  uart: std.nat.Nat
+  transmit: Ast2600GpioPin
+  receive: Ast2600GpioPin
+}
+
+data ast2600_uart3_pins: Ast2600UartPins = Ast2600UartPins {
+  uart: 3,
+  transmit: Ast2600GpioPin { port: PortL, bit: 4 },
+  receive: Ast2600GpioPin { port: PortL, bit: 5 },
+}
+
+type Ast2600UartRouting {
+  uart: std.nat.Nat
+  own_pins_option: std.types.NonEmptyStr
+  options: std.types.List<std.types.NonEmptyStr>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data ast2600_uart3_routing: Ast2600UartRouting = Ast2600UartRouting {
+  uart: 3,
+  own_pins_option: "io3",
+  options: ["io3", "io4", "io1", "io2", "uart4", "uart1", "uart2", "io10"],
+  standing: extdeps.external_authority.CitedToAuthority { authority: ast2600_linux_uart_routing_driver },
 }

@@ -1,0 +1,80 @@
+module extdeps.nvidia.p3809_bmc_module
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "docs.nvidia.com/igx/bmc/5.4/management/firmware-update.html"
+  }
+}
+
+data gh200_firmware_update_examples: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "docs.nvidia.com/multi-node-nvlink-systems/nvfupd-guide/examples/gh200.html"
+  }
+}
+
+type DocumentedFruRecord {
+  documented_for: std.types.NonEmptyStr
+  fru_object_name: std.types.NonEmptyStr
+  board_product_name: std.types.NonEmptyStr
+  board_part_number: std.types.NonEmptyStr
+  product_product_name: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type RootOfTrustVariant {
+  part_number_contains: std.types.NonEmptyStr
+  has_external_root_of_trust: Bool
+}
+
+type FirmwarePackageNaming {
+  system: std.types.NonEmptyStr
+  package_name_contains: std.types.NonEmptyStr
+  updates: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type P3809Documentation {
+  fru_record: DocumentedFruRecord
+  root_of_trust_variants: std.types.List<RootOfTrustVariant>
+  gh200_package: FirmwarePackageNaming
+}
+
+data p3809_documentation: P3809Documentation = P3809Documentation {
+  fru_record: DocumentedFruRecord {
+    documented_for: "IGX",
+    fru_object_name: "P3809",
+    board_product_name: "P3809",
+    board_part_number: "699-13809-0300-QS2",
+    product_product_name: "P3840",
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  },
+  root_of_trust_variants: [
+    RootOfTrustVariant { part_number_contains: "13809-0300", has_external_root_of_trust: false },
+    RootOfTrustVariant { part_number_contains: "13809-0100", has_external_root_of_trust: true },
+  ],
+  gh200_package: FirmwarePackageNaming {
+    system: "GH200",
+    package_name_contains: "P3809",
+    updates: "BMC tray",
+    standing: extdeps.external_authority.CitedToAuthority { authority: gh200_firmware_update_examples },
+  },
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.nvidia.p3809_bmc_module",
+      decl_name: "p3809_documentation",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [gh200_firmware_update_examples]
+}
+
+fn variants_matching(variants: std.types.List<RootOfTrustVariant>, part_number: String) -> std.types.List<RootOfTrustVariant> {
+  filter(variants, v => string_contains(s: part_number, pattern: v.part_number_contains as String))
+}
