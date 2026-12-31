@@ -21637,22 +21637,32 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
 
         // Replace the executable before the two readers start. Mutate a
         // neighbour during their interval to avoid racing exec with a write.
-        let start = Barrier::new(3);
-        let finish = Barrier::new(3);
+        let phase = Barrier::new(3);
         let result = std::thread::scope(|scope| {
             let replacement = writer.with_extension("replacement");
             fs::copy("/bin/false", &replacement)
                 .map_err(|e| format!("stage hostile probe: {e}"))?;
             fs::rename(replacement, &writer).map_err(|e| format!("replace probe: {e}"))?;
             let read = || {
-                start.wait();
+                phase.wait();
                 let result = Command::new(&reader).status();
-                finish.wait();
+                phase.wait();
                 result.map(|s| s.success()).map_err(|e| e.to_string())
             };
-            let a = scope.spawn(read);
-            let b = scope.spawn(read);
-            start.wait();
+            // If the second spawn fails, the first reader must be able to
+            // exit without waiting for a third participant at the barrier.
+            let (ready, other) = std::sync::mpsc::channel::<()>();
+            let a = std::thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    other.recv().map_err(|e| e.to_string())?;
+                    read()
+                })
+                .map_err(|e| format!("start reader-a: {e}"))?;
+            let b = std::thread::Builder::new()
+                .spawn_scoped(scope, read)
+                .map_err(|e| format!("start reader-b: {e}"))?;
+            ready.send(()).map_err(|e| e.to_string())?;
+            phase.wait();
             let staged = writer.with_extension("concurrent-staged");
             let mutation = fs::write(&staged, b"hostile-writer")
                 .map_err(|e| format!("stage concurrent toolchain mutation: {e}"))
@@ -21660,7 +21670,7 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
                     fs::rename(staged, writer.with_extension("concurrent"))
                         .map_err(|e| format!("install concurrent toolchain mutation: {e}"))
                 });
-            finish.wait();
+            phase.wait();
             let (a, b) = (a.join(), b.join());
             mutation?;
             let a = a.map_err(|_| "reader-a panicked")??;
