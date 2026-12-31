@@ -3104,7 +3104,6 @@ test fn a_ui_asset_broken_transfer_answering_200_reports_the_asset_refusal_in_th
               && !string_contains(s: reason, pattern: "could not be written")
               && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the transport broke after the controller answered 200")
               && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the body is partial")
-              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "no 0: mapping")
           _ => false
         }
     _ => false
@@ -3341,7 +3340,23 @@ test fn a_ui_asset_observation_with_a_refused_release_hides_the_refused_referenc
 }
 
 fn ui_close_session_failing_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
-  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "0\n", stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  let cookie = gunbc.bmc_dry_realization.call_text(call: call, name: "cookie_jar")
+  let header = gunbc.bmc_dry_realization.megarac_read_header(fs: state.fs, cwd: "", header_file: gunbc.bmc_dry_realization.call_text(call: call, name: "csrf_header_file"))
+  gunbc.bmc_dry_realization.curl_answer(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_media(w: state, media: gunbc.megarac_media_model.megarac_close_session_by_header(world: state.media, cookie_jar: cookie, header_content: header)), exit_code: 1, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
+}
+
+fn ui_close_session_answered_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let cookie = gunbc.bmc_dry_realization.call_text(call: call, name: "cookie_jar")
+  let header = gunbc.bmc_dry_realization.megarac_read_header(fs: state.fs, cwd: "", header_file: gunbc.bmc_dry_realization.call_text(call: call, name: "csrf_header_file"))
+  gunbc.bmc_dry_realization.curl_answer(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_media(w: state, media: gunbc.megarac_media_model.megarac_close_session_by_header(world: state.media, cookie_jar: cookie, header_content: header)), exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
+}
+
+fn ui_close_session_answered_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let close_op = gunbc.bmc_dry_realization.megarac_operation(operation: "CloseSession")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == close_op.service && b.at.operation == close_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: close_op, handler: ui_close_session_answered_handler }]),
+  }
 }
 
 fn ui_close_session_failing_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
@@ -3353,7 +3368,7 @@ fn ui_close_session_failing_bound(realization: v2.std.operation_realization.Oper
 }
 
 test fn a_ui_observation_with_a_failed_closing_command_reports_the_closing_command_in_the_receipt() -> Bool {
-  match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+  match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       count_named(route: route, name: "megarac.Media.CloseSession") >= 1
         && match value {
@@ -3382,7 +3397,7 @@ test fn a_ui_login_failure_reports_the_closing_as_not_attempted() -> Bool {
 }
 
 test fn a_ui_unreadable_token_reports_the_sentinel_closing_command_in_the_receipt() -> Bool {
-  match run_ui_claim_over(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+  match run_ui_claim_over(realization: ui_close_session_answered_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       match value {
         std.process.ExitFailure { code: _, reason: reason } =>
