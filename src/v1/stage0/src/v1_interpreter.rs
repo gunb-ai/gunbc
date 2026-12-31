@@ -4655,13 +4655,15 @@ service pc.Probe {
     fn the_token_in_its_header_is_sent_and_absent_from_the_request_line() {
         let stub = RestStub::bind();
         let endpoint = stub.endpoint();
-        let server = stub.answer_once();
         let result = compile_fixture_in_corpus(
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
         );
         let graph = result.graph.as_ref().expect("fixture graph");
         let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
+        // The listener's deadline covers the exchange. Compiling the
+        // corpus in a debug build can take longer than that deadline.
+        let server = stub.answer_once();
         let outcome = super::run_in_context_with_args(&ctx, "witness", &[]);
         let request = server
             .join()
