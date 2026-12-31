@@ -1,0 +1,121 @@
+module test.claim.anonymous_record_literal_census_witness
+
+
+fn fixture_span(start: Int, end: Int) -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "census_fixture.dag", start: start, end: end }
+}
+
+fn record_type_named(name: String) -> v1.std.core.Node {
+  v1.std.core.make_named_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, expr_data: v1.std.core.NoExprData, children: [], inferred: none, span: v1.std.core.kernel_span(name: name), name_span: v1.std.core.kernel_span(name: name))
+}
+
+fn receiver_value() -> v1.std.core.Node {
+  v1.std.core.make_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.ExprVar { binding_kind: none }, children: [], inferred: Present { value: v1.std.core.Resolved { node: record_type_named(name: "RlrSpec") } }, span: fixture_span(start: 10, end: 11))
+}
+
+fn field_value(start: Int) -> v1.std.core.Node {
+  v1.std.core.make_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.NoExprData, children: [], inferred: none, span: fixture_span(start: start, end: start + 1))
+}
+
+fn record_literal(field: String, value: v1.std.core.Node, start: Int, end: Int) -> v1.std.core.Node {
+  let field_init = v1.std.core.make_field_init_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: field, value: value, span: fixture_span(start: start + 2, end: end - 2), name_span: fixture_span(start: start + 2, end: start + 3))
+  v1.std.core.make_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: [field_init], inferred: none, span: fixture_span(start: start, end: end))
+}
+
+fn argument(value: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: none, value: value, span: value.span, name_span: value.span)
+}
+
+fn call_named(name: String, target: v1.std.core.CallTargetIdentity, arguments: List<v1.std.core.Node>) -> v1.std.core.Node {
+  v1.std.core.make_named_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: target } }, descent_evidence: none }, children: arguments, inferred: none, span: fixture_span(start: 5, end: 40), name_span: v1.std.core.kernel_span(name: name))
+}
+
+fn runtime_with() -> v1.std.core.CallTargetIdentity {
+  v1.std.core.RuntimePrimitiveCall { primitive_name: "with", projected_from: none }
+}
+
+fn patch_of_b() -> v1.std.core.Node {
+  record_literal(field: "b", value: field_value(start: 17), start: 13, end: 21)
+}
+
+fn sites_of(n: v1.std.core.Node) -> List<v1.compiler.emit_rust.AnonymousRecordLiteralSite> {
+  v1.compiler.emit_rust.anonymous_record_literal_sites(n: n, scope: v1.compiler.emit.empty_emit_scope())
+}
+
+fn site_is_patch_at(site: v1.compiler.emit_rust.AnonymousRecordLiteralSite, start: Int, receiver: String) -> Bool {
+  match site {
+    v1.compiler.emit_rust.RecordUpdatePatchSite { literal: l, receiver: r } => l.span.start == start && r == receiver
+    v1.compiler.emit_rust.StandaloneRecordLiteralSite { literal: _ } => false
+  }
+}
+
+fn site_is_standalone_at(site: v1.compiler.emit_rust.AnonymousRecordLiteralSite, start: Int) -> Bool {
+  match site {
+    v1.compiler.emit_rust.StandaloneRecordLiteralSite { literal: l } => l.span.start == start
+    v1.compiler.emit_rust.RecordUpdatePatchSite { literal: _, receiver: _ } => false
+  }
+}
+
+test fn a_record_update_patch_is_a_spread_site_of_its_receiver() -> Bool {
+  let sites = sites_of(n: call_named(name: "with", target: runtime_with(), arguments: [argument(value: receiver_value()), argument(value: patch_of_b())]))
+  (sites |> count) == 1 && sites |> all(s => site_is_patch_at(site: s, start: 13, receiver: "RlrSpec"))
+}
+
+test fn a_literal_nested_in_a_patch_field_stays_a_standalone_literal() -> Bool {
+  let inner = record_literal(field: "x", value: field_value(start: 21), start: 17, end: 25)
+  let patch = record_literal(field: "b", value: inner, start: 13, end: 28)
+  let sites = sites_of(n: call_named(name: "with", target: runtime_with(), arguments: [argument(value: receiver_value()), argument(value: patch)]))
+  (sites |> count) == 2
+    && (sites |> filter(s => site_is_patch_at(site: s, start: 13, receiver: "RlrSpec")) |> count) == 1
+    && (sites |> filter(s => site_is_standalone_at(site: s, start: 17)) |> count) == 1
+}
+
+test fn a_literal_passed_to_a_declared_function_spelled_with_stays_a_standalone_literal() -> Bool {
+  let declared = v1.std.core.SourceDeclarationCall { owner_module_path: "census_fixture", decl_name: "with" }
+  let sites = sites_of(n: call_named(name: "with", target: declared, arguments: [argument(value: receiver_value()), argument(value: patch_of_b())]))
+  (sites |> count) == 1 && sites |> all(s => site_is_standalone_at(site: s, start: 13))
+}
+
+fn census_row(start: Int, arm: v1.compiler.emit_rust.AnonymousRecordLiteralCensusArm) -> v1.compiler.emit_rust.AnonymousRecordLiteralCensusRow {
+  v1.compiler.emit_rust.AnonymousRecordLiteralCensusRow {
+    module_name: "census_fixture",
+    span: fixture_span(start: start, end: start + 8),
+    at: none,
+    field_names: ["b"],
+    expectation: v1.compiler.emit_rust.LiteralMintedItsOwnProduct,
+    realization: arm
+  }
+}
+
+fn tuple_arm() -> v1.compiler.emit_rust.AnonymousRecordLiteralCensusArm {
+  v1.compiler.emit_rust.CensusRealizedAsRecordLiteral { realization: v1.compiler.emit_rust.RecordLiteralTuple { roster: ["b"] } }
+}
+
+fn record_arm() -> v1.compiler.emit_rust.AnonymousRecordLiteralCensusArm {
+  v1.compiler.emit_rust.CensusRealizedAsRecordLiteral { realization: v1.compiler.emit_rust.RecordLiteralStruct { name: "RlrSpec" } }
+}
+
+test fn closures_that_agree_on_an_occurrence_keep_one_row() -> Bool {
+  let merge = v1.compiler.emit_rust.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 13, arm: tuple_arm())]])
+  (merge.rows |> count) == 1
+    && (merge.disagreements |> count) == 0
+    && v1.compiler.emit_rust.anonymous_record_literal_census_agrees(merge: merge)
+}
+
+test fn closures_that_disagree_on_an_occurrence_are_a_typed_disagreement() -> Bool {
+  let merge = v1.compiler.emit_rust.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 13, arm: record_arm())]])
+  let report = v1.compiler.emit_rust.anonymous_record_literal_census_report(merge: merge)
+  (merge.rows |> count) == 1
+    && (merge.disagreements |> count) == 1
+    && !v1.compiler.emit_rust.anonymous_record_literal_census_agrees(merge: merge)
+    && merge.disagreements |> all(d => v1.compiler.emit_rust.anonymous_record_literal_arm_word(a: d.kept.realization) == "tuple" && v1.compiler.emit_rust.anonymous_record_literal_arm_word(a: d.other.realization) == "nominal")
+    && (report |> filter(line => line.starts_with("disagree\t")) |> count) == 2
+    && (report |> filter(line => line == "disagreements\t1") |> count) == 1
+}
+
+test fn distinct_occurrences_are_each_kept() -> Bool {
+  let merge = v1.compiler.emit_rust.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 30, arm: record_arm())]])
+  (merge.rows |> count) == 2
+    && (merge.disagreements |> count) == 0
+    && v1.compiler.emit_rust.anonymous_record_literal_census_agrees(merge: merge)
+}
