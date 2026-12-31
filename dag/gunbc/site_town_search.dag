@@ -37,10 +37,24 @@ fn tenths_of_miles(metres: Int) -> Int { metres * 10000 / extdeps.units.statute_
 
 fn radius_metres(radius: extdeps.units.statute_mile.StatuteMile) -> Int { radius.tenths * extdeps.units.statute_mile.millimetres_per_mile / 10000 }
 
+type Lead {
+  defined: Bool
+  tracked: extdeps.land_use.pa_data_center_tracker.PaTownRule?
+}
+
+fn lead_at(place: extdeps.census.town_positions_2020.TownPosition) -> Lead {
+  Lead {
+    defined: gunbc.site_county_survey.all_definitions().any(d => same_place(a: d.county, a_town: d.municipality, b: place.county, b_town: place.town)),
+    tracked: first(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => same_place(a: r.county, a_town: r.town, b: place.county, b_town: place.town))),
+  }
+}
+
 type TownFinding {
   place: extdeps.census.town_positions_2020.TownPosition
   distance_tenths: Int
   districts: std.types.List<gunbc.land_use.district_uses.DistrictUse>
+  sources: std.types.List<String>
+  lead: Lead
 }
 
 fn same_place(a: gunbc.land_use.types.County, a_town: std.types.NonEmptyStr, b: gunbc.land_use.types.County, b_town: std.types.NonEmptyStr) -> Bool {
@@ -48,9 +62,10 @@ fn same_place(a: gunbc.land_use.types.County, a_town: std.types.NonEmptyStr, b: 
 }
 
 fn finding(place: extdeps.census.town_positions_2020.TownPosition, metres: Int) -> TownFinding {
+  let tables = filter(gunbc.site_address_report.town_districts, t => same_place(a: t.county, a_town: t.town, b: place.county, b_town: place.town))
   TownFinding {
-    place: place, distance_tenths: tenths_of_miles(metres: metres),
-    districts: flat_map(filter(gunbc.site_address_report.town_districts, t => same_place(a: t.county, a_town: t.town, b: place.county, b_town: place.town)), t => t.districts),
+    place: place, distance_tenths: tenths_of_miles(metres: metres), districts: flat_map(tables, t => t.districts),
+    sources: map(tables, t => concat("     ", gunbc.land_use.use_lines.standing_text(standing: t.standing))), lead: lead_at(place: place),
   }
 }
 
@@ -74,41 +89,7 @@ fn miles_text(tenths: Int) -> String { join([to_string(tenths / 10), ".", to_str
 
 fn town_text(f: TownFinding) -> String { join([f.place.town as String, ", ", f.place.county.name as String, " ", f.place.county.region_code as String], "") }
 
-fn zone_text(district: gunbc.land_use.district_uses.DistrictUse, use: gunbc.land_use.district_uses.UseStanding) -> String {
-  match use {
-    gunbc.land_use.district_uses.UseAllowed { approval: _, wording: _, limit: std.optional.Present { value: _ } } => concat(district.district as String, "*")
-    _ => district.district as String
-  }
-}
-
-fn same_need(a: gunbc.land_use.district_uses.HearingNeed, b: gunbc.land_use.district_uses.HearingNeed) -> Bool {
-  match a {
-    gunbc.land_use.district_uses.NoHearing => match b { gunbc.land_use.district_uses.NoHearing => true, _ => false }
-    gunbc.land_use.district_uses.HearingFirst => match b { gunbc.land_use.district_uses.HearingFirst => true, _ => false }
-    gunbc.land_use.district_uses.NotAllowedHere => match b { gunbc.land_use.district_uses.NotAllowedHere => true, _ => false }
-  }
-}
-
-fn allowed_in(label: String, f: TownFinding, need: gunbc.land_use.district_uses.HearingNeed, use: fn(gunbc.land_use.district_uses.DistrictUse) -> gunbc.land_use.district_uses.UseStanding) -> std.types.List<String> {
-  let zones = filter(f.districts, d => same_need(a: gunbc.land_use.district_uses.hearing_need(use: use(d)), b: need))
-  let after = match need { gunbc.land_use.district_uses.HearingFirst => " after a hearing: ", _ => ": " }
-  if (zones |> count) == 0 { [] } else { [join(["      ", label, after, join(map(zones, d => zone_text(district: d, use: use(d))), ", ")], "")] }
-}
-
-fn use_lines(f: TownFinding, need: gunbc.land_use.district_uses.HearingNeed) -> std.types.List<String> {
-  flat_map([
-    allowed_in(label: "office", f: f, need: need, use: d => d.office),
-    allowed_in(label: "home office", f: f, need: need, use: d => d.home_office),
-    allowed_in(label: "computing as the business", f: f, need: need, use: d => d.data_center),
-  ], xs => xs)
-}
-
-fn finding_lines(f: TownFinding, needs: std.types.List<gunbc.land_use.district_uses.HearingNeed>) -> std.types.List<String> {
-  let uses = flat_map(needs, n => use_lines(f: f, need: n))
-  if (uses |> count) == 0 { [] } else { concat([join(["  ", miles_text(tenths: f.distance_tenths), "  ", town_text(f: f)], "")], uses) }
-}
-
-type Ring { inner_tenths: Int, outer_tenths: Int }
+type Ring { inner_tenths: Int, outer_tenths: Int, last: Bool }
 
 fn tenths_int(m: extdeps.units.statute_mile.StatuteMile) -> Int { m.tenths }
 
@@ -120,12 +101,12 @@ fn next_edge_in(edges: std.types.List<Int>, outer: Int) -> Int {
 fn rings(policy: SearchPolicy) -> std.types.List<Ring> {
   let limit = tenths_int(m: policy.radius)
   let inside = filter(map(policy.nearer_first, m => tenths_int(m: m)), t => t > 0 && t < limit)
-  let edges = concat(inside, [limit])
-  map(edges, outer => Ring { inner_tenths: next_edge_in(edges: edges, outer: outer), outer_tenths: outer }) |> sort_by(r => r.outer_tenths)
+  let edges = std.list.distinct_by_key(xs: concat(inside, [limit]), key: e => to_string(e))
+  map(edges, outer => Ring { inner_tenths: next_edge_in(edges: edges, outer: outer), outer_tenths: outer, last: outer == limit }) |> sort_by(r => r.outer_tenths)
 }
 
 fn in_ring(f: TownFinding, ring: Ring) -> Bool {
-  (ring.inner_tenths == 0 || f.distance_tenths >= ring.inner_tenths) && (f.distance_tenths < ring.outer_tenths)
+  (ring.inner_tenths == 0 || f.distance_tenths >= ring.inner_tenths) && (ring.last || f.distance_tenths < ring.outer_tenths)
 }
 
 type RankedRing { ring: Ring, rank: Int }
@@ -135,32 +116,76 @@ fn ranked_rings(policy: SearchPolicy) -> std.types.List<RankedRing> {
   map(all, r => RankedRing { ring: r, rank: (filter(all, o => o.outer_tenths <= r.outer_tenths) |> count) })
 }
 
-fn needs_at(ranked: RankedRing, priority: Int, hearing_drops: Int) -> std.types.List<gunbc.land_use.district_uses.HearingNeed> {
-  concat(
-    if ranked.rank == priority { [gunbc.land_use.district_uses.NoHearing] } else { [] },
-    if ranked.rank + hearing_drops == priority { [gunbc.land_use.district_uses.HearingFirst] } else { [] },
-  )
+fn route_priority(ranked: RankedRing, approval: gunbc.land_use.district_uses.Approval, hearing_drops: Int) -> Int {
+  if gunbc.land_use.district_uses.needs_hearing(approval: approval) { ranked.rank + hearing_drops } else { ranked.rank }
+}
+
+fn finding_lines(f: TownFinding, ranked: RankedRing, priority: Int, hearing_drops: Int) -> std.types.List<String> {
+  let lines = gunbc.land_use.use_lines.route_lines(districts: f.districts, keep: r => route_priority(ranked: ranked, approval: r.approval, hearing_drops: hearing_drops) == priority, indent: "      ")
+  if (lines |> count) == 0 { [] } else { flat_map([[join(["  ", miles_text(tenths: f.distance_tenths), "  ", town_text(f: f)], "")], lines, f.sources], xs => xs) }
 }
 
 fn ring_name(ring: Ring) -> String { join([miles_text(tenths: ring.inner_tenths), " to ", miles_text(tenths: ring.outer_tenths)], "") }
 
-fn need_name(need: gunbc.land_use.district_uses.HearingNeed) -> String {
-  match need {
-    gunbc.land_use.district_uses.NoHearing => " without a hearing"
-    gunbc.land_use.district_uses.HearingFirst => " after a hearing"
-    gunbc.land_use.district_uses.NotAllowedHere => " not allowed"
-  }
+fn priority_names(ranked: std.types.List<RankedRing>, priority: Int, hearing_drops: Int) -> std.types.List<String> {
+  flat_map(ranked, r => concat(
+    if r.rank == priority { [concat(ring_name(ring: r.ring), " by right")] } else { [] },
+    if r.rank + hearing_drops == priority { [concat(ring_name(ring: r.ring), " with a hearing")] } else { [] },
+  ))
 }
 
 fn priority_text(findings: std.types.List<TownFinding>, ranked: std.types.List<RankedRing>, priority: Int, hearing_drops: Int) -> std.types.List<String> {
-  let named = flat_map(ranked, r => map(needs_at(ranked: r, priority: priority, hearing_drops: hearing_drops), n => concat(ring_name(ring: r.ring), need_name(need: n))))
-  let lines = flat_map(findings, f => flat_map(filter(ranked, r => in_ring(f: f, ring: r.ring)), r => finding_lines(f: f, needs: needs_at(ranked: r, priority: priority, hearing_drops: hearing_drops))))
-  if (named |> count) == 0 { [] } else { concat(["", join(["PRIORITY ", to_string(priority), ": ", join(named, "; ")], "")], lines) }
+  let lines = flat_map(findings, f => flat_map(filter(ranked, r => in_ring(f: f, ring: r.ring)), r => finding_lines(f: f, ranked: r, priority: priority, hearing_drops: hearing_drops)))
+  if (lines |> count) == 0 { [] } else { concat(["", join(["PRIORITY ", to_string(priority), ": ", join(priority_names(ranked: ranked, priority: priority, hearing_drops: hearing_drops), "; ")], "")], lines) }
+}
+
+fn lead_text(lead: Lead) -> std.types.List<String> {
+  concat(
+    if lead.defined { ["its data center definition is read"] } else { [] },
+    match lead.tracked {
+      std.optional.Present { value: s } => match s.status {
+        extdeps.land_use.pa_data_center_tracker.NoRuleFound => []
+        _ => [concat(gunbc.site_county_survey.status_label(status: s.status), if s.allowed_where == "" { "" } else { concat(": ", s.allowed_where) })]
+      }
+      std.optional.Absent => []
+    },
+  )
+}
+
+fn has_zones(f: TownFinding) -> Bool { (f.districts |> count) > 0 }
+
+fn tracked_adopted(f: TownFinding) -> Bool {
+  match f.lead.tracked {
+    std.optional.Present { value: s } => match s.status { extdeps.land_use.pa_data_center_tracker.RuleAdopted => true, _ => false }
+    std.optional.Absent => false
+  }
+}
+
+fn coverage_line(findings: std.types.List<TownFinding>, ring: Ring) -> String {
+  let here = std.list.distinct_by_key(xs: filter(findings, f => in_ring(f: f, ring: ring)), key: f => extdeps.census.town_positions_2020.authority_key(position: f.place))
+  join([
+    "  ", ring_name(ring: ring), ": ", to_string(here |> count), " towns; ", to_string(filter(here, f => has_zones(f: f)) |> count), " with zone rules, ",
+    to_string(filter(here, f => f.lead.defined) |> count), " with a data center definition, ", to_string(filter(here, f => has_zones(f: f) && f.lead.defined) |> count), " with both, ",
+    to_string(filter(here, f => !has_zones(f: f) && tracked_adopted(f: f)) |> count), " with only a tracker saying a rule was adopted",
+  ], "")
+}
+
+fn unsettled_text(f: TownFinding) -> std.types.List<String> {
+  let lines = gunbc.land_use.use_lines.unsettled_lines(districts: f.districts, indent: "      ")
+  if (lines |> count) == 0 { [] } else { flat_map([[join(["  ", miles_text(tenths: f.distance_tenths), "  ", town_text(f: f)], "")], lines, map(lead_text(lead: f.lead), l => concat("      ", l))], xs => xs) }
 }
 
 fn unread_text(findings: std.types.List<TownFinding>, ring: Ring) -> std.types.List<String> {
-  let unread = filter(findings, f => in_ring(f: f, ring: ring) && (f.districts |> count) == 0)
-  if (unread |> count) == 0 { [] } else { [join(["  ", ring_name(ring: ring), " (", to_string(unread |> count), "): ", join(map(unread, f => town_text(f: f)), "; ")], "")] }
+  let unread = std.list.distinct_by_key(xs: filter(findings, f => in_ring(f: f, ring: ring) && !has_zones(f: f)), key: f => extdeps.census.town_positions_2020.authority_key(position: f.place))
+  let led = filter(unread, f => (lead_text(lead: f.lead) |> count) > 0)
+  let bare = filter(unread, f => (lead_text(lead: f.lead) |> count) == 0)
+  if (unread |> count) == 0 { [] } else {
+    flat_map([
+      [join(["  ", ring_name(ring: ring), " (", to_string(unread |> count), ")"], "")],
+      map(led, f => join(["    ", miles_text(tenths: f.distance_tenths), "  ", town_text(f: f), ": ", join(lead_text(lead: f.lead), "; ")], "")),
+      if (bare |> count) == 0 { [] } else { [concat("    no lead yet: ", join(map(bare, f => town_text(f: f)), "; "))] },
+    ], xs => xs)
+  }
 }
 
 fn search_text(policy: SearchPolicy) -> String {
@@ -170,10 +195,14 @@ fn search_text(policy: SearchPolicy) -> String {
       let ranked = ranked_rings(policy: policy)
       let drops: Int = policy.hearing_drops
       let priorities = std.list.distinct_by_key(xs: flat_map(ranked, r => [r.rank, r.rank + drops]), key: n => to_string(n)) |> sort_by(p => p)
-      join(concat(concat(
-        [join([to_string(found |> count), " towns within ", miles_text(tenths: policy.radius.tenths), " of ", policy.town as String, ", straight line between town centers. * marks a zone with limits."], "")],
+      join(flat_map([
+        [join(["Within ", miles_text(tenths: policy.radius.tenths), " of ", policy.town as String, ", straight line between town centers."], "")],
+        ["No limit shown means none was recorded, not that there is none. This does not decide what a town would call your equipment.", "", "HOW MUCH HAS BEEN READ"],
+        map(ranked, r => coverage_line(findings: found, ring: r.ring)),
         flat_map(priorities, p => priority_text(findings: found, ranked: ranked, priority: p, hearing_drops: drops)),
-      ), concat(["", "ZONE RULES NOT READ, so unknown rather than ruled out"], flat_map(ranked, r => unread_text(findings: found, ring: r.ring)))), "\n")
+        ["", "USES NOT SETTLED IN TOWNS THAT HAVE ZONE RULES"], flat_map(found, f => unsettled_text(f: f)),
+        ["", "ZONE RULES NOT READ, so unknown rather than ruled out"], flat_map(ranked, r => unread_text(findings: found, ring: r.ring)),
+      ], xs => xs), "\n")
     }
   }
 }

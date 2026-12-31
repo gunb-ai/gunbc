@@ -25,12 +25,14 @@ type CensusPlace {
   region_code: std.types.NonEmptyStr
   county: std.types.NonEmptyStr
   town: std.types.NonEmptyStr
+  geoid: std.types.NonEmptyStr
   place: std.types.NonEmptyStr?
   point: extdeps.esri.arcgis_rest.MapPoint
 }
 
 type CensusRead
   = CensusFound { place: CensusPlace }
+  | CensusSeveral { addresses: std.types.List<String> }
   | CensusNoMatch
   | CensusUnreadable { cause: String }
 
@@ -62,23 +64,37 @@ fn name_of(geographies: extdeps.languages.json.emit.JsonValue, layer: String, ke
   }
 }
 
+fn matched_address(found: extdeps.languages.json.emit.JsonValue) -> String {
+  match extdeps.languages.json.parse.json_field_string(obj: found, key: "matchedAddress") {
+    extdeps.languages.json.parse.FieldRead { value: a } => a
+    _ => ""
+  }
+}
+
+fn matched_places(matches: std.types.List<extdeps.languages.json.emit.JsonValue>) -> CensusRead {
+  match std.list.sole_where(xs: matches, keep: m => true) {
+    std.list.SoleMatchOne { value: m } => matched_place(found: m)
+    _ => if (matches |> count) == 0 { CensusNoMatch } else { CensusSeveral { addresses: map(matches, m => matched_address(found: m)) } }
+  }
+}
+
 fn matched_place(found: extdeps.languages.json.emit.JsonValue) -> CensusRead {
   match member(obj: found, key: "geographies") {
     std.optional.Present { value: g } => match name_of(geographies: g, layer: "States", key: "STUSAB") {
       std.optional.Present { value: region } => match name_of(geographies: g, layer: "Counties", key: "BASENAME") {
         std.optional.Present { value: county } => match name_of(geographies: g, layer: "County Subdivisions", key: "NAME") {
-          std.optional.Present { value: town } => match member(obj: found, key: "coordinates") {
+          std.optional.Present { value: town } => match name_of(geographies: g, layer: "County Subdivisions", key: "GEOID") {
+           std.optional.Absent => CensusUnreadable { cause: "the match has no town code" }
+           std.optional.Present { value: geoid } => match member(obj: found, key: "coordinates") {
             std.optional.Present { value: at } => match extdeps.esri.arcgis_rest.map_point(obj: at) {
               std.optional.Present { value: p } => {
-                let address = match extdeps.languages.json.parse.json_field_string(obj: found, key: "matchedAddress") {
-                  extdeps.languages.json.parse.FieldRead { value: a } => a
-                  _ => ""
-                }
-                CensusFound { place: CensusPlace { address: address, region_code: region, county: county, town: town, place: name_of(geographies: g, layer: "Incorporated Places", key: "NAME"), point: p } }
+                let address = matched_address(found: found)
+                CensusFound { place: CensusPlace { address: address, region_code: region, county: county, town: town, geoid: geoid, place: name_of(geographies: g, layer: "Incorporated Places", key: "NAME"), point: p } }
               }
               std.optional.Absent => CensusUnreadable { cause: "the match has no usable coordinates" }
             }
             std.optional.Absent => CensusUnreadable { cause: "the match has no coordinates" }
+           }
           }
           std.optional.Absent => CensusUnreadable { cause: "the match names no town" }
         }
@@ -95,9 +111,9 @@ fn read_census(body: String) -> CensusRead {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => CensusUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match member(obj: v, key: "result") {
       std.optional.Present { value: r } => match member(obj: r, key: "addressMatches") {
-        std.optional.Present { value: ms } => match head(value: std.optional.Present { value: ms }) {
-          std.optional.Present { value: m } => matched_place(found: m)
-          std.optional.Absent => CensusNoMatch
+        std.optional.Present { value: ms } => match ms {
+          extdeps.languages.json.emit.JsonArray { elements: xs } => matched_places(matches: xs)
+          _ => CensusUnreadable { cause: "addressMatches is not a list" }
         }
         std.optional.Absent => CensusUnreadable { cause: "no addressMatches in the answer" }
       }

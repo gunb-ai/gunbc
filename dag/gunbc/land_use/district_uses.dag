@@ -1,14 +1,22 @@
 module gunbc.land_use.district_uses
 
-
 type Approval = ByRight | SpecialException | ConditionalUse
 
+type UseRole = MainUse | AccessoryUse | MainOrAccessory | RoleNotStated
+
+type UseRoute {
+  approval: Approval
+  role: UseRole
+  wording: std.types.NonEmptyStr?
+  limit: std.types.NonEmptyStr?
+}
+
 type UseStanding
-  = UseAllowed { approval: Approval, wording: std.types.NonEmptyStr?, limit: std.types.NonEmptyStr? }
+  = UseAllowed { routes: std.types.List<UseRoute> }
   | UseFollowsBase
   | UseNotListed
   | UseProhibited
-  | UseUnread
+  | UseUnread { reported: std.types.NonEmptyStr? }
 
 type DistrictUse {
   district: std.types.NonEmptyStr
@@ -16,7 +24,8 @@ type DistrictUse {
   section: std.types.NonEmptyStr
   office: UseStanding
   home_office: UseStanding
-  data_center: UseStanding
+  computing: UseStanding
+  note: std.types.NonEmptyStr?
 }
 
 type TownDistricts {
@@ -26,18 +35,24 @@ type TownDistricts {
   standing: extdeps.external_authority.CitedFigureStanding
 }
 
-type HearingNeed = NoHearing | HearingFirst | NotAllowedHere
-
-fn hearing_need(use: UseStanding) -> HearingNeed {
-  match use {
-    UseAllowed { approval: a, wording: _, limit: _ } => match a {
-      ByRight => NoHearing
-      SpecialException => HearingFirst
-      ConditionalUse => HearingFirst
-    }
-    UseFollowsBase => NotAllowedHere
-    UseNotListed => NotAllowedHere
-    UseProhibited => NotAllowedHere
-    UseUnread => NotAllowedHere
+fn needs_hearing(approval: Approval) -> Bool {
+  match approval {
+    ByRight => false
+    SpecialException => true
+    ConditionalUse => true
   }
+}
+
+fn routes_of(use: UseStanding) -> std.types.List<UseRoute> {
+  match use {
+    UseAllowed { routes: rs } => rs
+    UseFollowsBase => []
+    UseNotListed => []
+    UseProhibited => []
+    UseUnread { reported: _ } => []
+  }
+}
+
+fn is_unread(use: UseStanding) -> Bool {
+  match use { UseUnread { reported: _ } => true, _ => false }
 }

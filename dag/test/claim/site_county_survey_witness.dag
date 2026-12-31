@@ -50,7 +50,7 @@ test fn a_size_cap_spares_the_designed_site_and_hampton_turns_on_its_definition(
   let cap = extdeps.municipality.new_brunswick_nj.new_brunswick_data_center_rule
   town_asks(county: "Sussex", town: "Hampton Township", ask: site)
     && town_asks(county: "Hudson", town: "Bayonne City", ask: site)
-    && !town_asks(county: "Hudson", town: "Jersey City", ask: site)
+    && !asks(rule: extdeps.municipality.jersey_city_nj.jersey_city_data_center_rule, ask: site)
     && !town_asks(county: "Middlesex", town: "New Brunswick City", ask: site)
     && !closes(rule: cap, ask: site)
     && closes(rule: cap, ask: ask(watts: 6000000, square_feet: 1))
@@ -60,37 +60,70 @@ test fn the_designed_site_stays_under_twenty_kilowatts() -> Bool {
   std.measure.measure_le(gunbc.site_county_survey.designed_site().power, std.measure.watt(count: 20000))
 }
 
-fn use_of(serves: gunbc.site_county_survey.Serves, placement: gunbc.site_county_survey.Placement, building: std.nat.Nat) -> gunbc.site_county_survey.EquipmentUse {
-  gunbc.site_county_survey.EquipmentUse { serves: serves, placement: placement, floor_area: std.measure.square_foot(count: 100), main_building: std.optional.Present { value: std.measure.square_foot(count: building) } }
+type Facts { supports: Bool?, away: Bool?, customers: Bool? }
+
+fn yes() -> Bool? { std.optional.Present { value: true } }
+
+fn no() -> Bool? { std.optional.Present { value: false } }
+
+fn activity(facts: Facts, placement: gunbc.site_county_survey.Placement, building: std.nat.Nat) -> gunbc.site_county_survey.SiteActivity {
+  gunbc.site_county_survey.SiteActivity {
+    label: "fixture", placement: placement, supports_main_use: facts.supports, reaches_off_site: facts.away, outside_customers: facts.customers,
+    floor_area: std.measure.square_foot(count: 100), main_building: if building == 0 { none } else { std.optional.Present { value: std.measure.square_foot(count: building) } },
+  }
 }
 
-fn verdict(town: String, use: gunbc.site_county_survey.EquipmentUse) -> String {
-  match std.list.first_where(xs: extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions, keep: d => (d.municipality as String) == town) {
-    std.optional.Present { value: d } => gunbc.site_county_survey.verdict_label(verdict: gunbc.site_county_survey.definition_verdict(definition: d, use: use)) as String
+fn office_room() -> Facts { Facts { supports: yes(), away: no(), customers: no() } }
+
+fn verdict(town: String, activity: gunbc.site_county_survey.SiteActivity) -> String {
+  match std.list.first_where(xs: gunbc.site_county_survey.all_definitions(), keep: d => (d.municipality as String) == town) {
+    std.optional.Present { value: d } => gunbc.site_county_survey.verdict_text(verdict: gunbc.site_county_survey.definition_verdict(definition: d, activity: activity))
     std.optional.Absent => "no such town"
   }
 }
 
-test fn who_it_serves_decides_hampton() -> Bool {
-  verdict(town: "Hampton Township", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.SeparateOnSameLot, building: 2000)) == "not a data center"
-    && verdict(town: "Hampton Township", use: use_of(serves: gunbc.site_county_survey.OutsideCustomers, placement: gunbc.site_county_survey.SeparateOnSameLot, building: 2000)) == "a data center"
+test fn the_same_room_changes_answer_with_what_it_is_for() -> Bool {
+  let office = verdict(town: "Bethlehem township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
+  let remote = verdict(town: "Bethlehem township", activity: activity(facts: Facts { supports: none, away: yes(), customers: no() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
+  office == "not a data center" && remote.contains("open until you know") && remote.contains("secondary to a lawful main use")
 }
 
-test fn a_server_building_alone_on_its_lot_is_never_clearly_outside() -> Bool {
-  std.algebra.length(gunbc.site_county_survey.towns_that_say(verdict: gunbc.site_county_survey.OutsideDefinition, use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.OnlyUseOfLot, building: 2000))) == 0
-    && verdict(town: "Hampton Township", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.OnlyUseOfLot, building: 2000)) == "text does not settle it"
+test fn a_separate_building_with_no_stated_main_use_is_not_called_exempt() -> Bool {
+  let unknown = activity(facts: Facts { supports: none, away: none, customers: no() }, placement: gunbc.site_county_survey.SeparateOnSameLot, building: 2000)
+  verdict(town: "Bethlehem township", activity: unknown).contains("open until you know") && verdict(town: "Bayonne City", activity: unknown).contains("open until you know")
+}
+
+test fn own_use_exemption_stays_open_when_your_people_are_elsewhere() -> Bool {
+  let away = activity(facts: Facts { supports: yes(), away: yes(), customers: no() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)
+  verdict(town: "Bayonne City", activity: away).contains("your own people somewhere else")
+    && verdict(town: "Bayonne City", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "not a data center"
+}
+
+test fn no_written_exemption_is_not_proof_that_a_supporting_room_is_covered() -> Bool {
+  let palmer = verdict(town: "Palmer township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
+  palmer.contains("because its rule does not say")
 }
 
 test fn a_two_percent_room_needs_a_building_fifty_times_its_size() -> Bool {
-  verdict(town: "Burlington Township", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.InsideMainBuilding, building: 5000)) == "not a data center"
-    && verdict(town: "Burlington Township", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.InsideMainBuilding, building: 4999)) == "text does not settle it"
-    && verdict(town: "Burlington Township", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.SeparateOnSameLot, building: 5000)) == "text does not settle it"
+  verdict(town: "Burlington Township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 5000)) == "not a data center"
+    && verdict(town: "Burlington Township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 4999)) != "not a data center"
+    && verdict(town: "Burlington Township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 0)).contains("how big the main building is")
 }
 
-test fn a_small_node_that_sells_compute_is_named_where_the_town_names_it() -> Bool {
-  verdict(town: "South Plainfield Borough", use: use_of(serves: gunbc.site_county_survey.OutsideCustomers, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "a data center"
-    && verdict(town: "South Plainfield Borough", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "not a data center"
-    && verdict(town: "Howell Township", use: use_of(serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "a data center"
+test fn a_small_site_that_sells_is_covered_where_the_town_names_it() -> Bool {
+  verdict(town: "South Plainfield Borough", activity: activity(facts: Facts { supports: yes(), away: yes(), customers: yes() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "a data center"
+    && verdict(town: "South Plainfield Borough", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "not a data center"
+}
+
+test fn a_tracker_entry_and_a_read_rule_for_one_town_are_both_kept() -> Bool {
+  let county = gunbc.land_use.types.County { name: "Hunterdon", region_code: "NJ" }
+  let clinton = join(map(filter(gunbc.site_county_survey.town_rules(county: county), r => (r.municipality as String) == "Clinton Township"), r => gunbc.site_county_survey.rule_text(rule: r)), " / ")
+  clinton.contains("permitted use, any size") && clinton.contains("a ban or limit has passed")
+}
+
+test fn every_pennsylvania_county_with_towns_is_in_the_survey() -> Bool {
+  let unread = map(gunbc.site_county_survey.unread_counties(), c => c.name as String)
+  unread.any(c => c == "Chester") && unread.any(c => c == "Montgomery") && !unread.any(c => c == "Northampton")
 }
 
 fn rule_places(rule: gunbc.land_use.types.MunicipalRule) -> Bool {
@@ -100,7 +133,11 @@ fn rule_places(rule: gunbc.land_use.types.MunicipalRule) -> Bool {
 test fn every_new_jersey_rule_names_a_real_municipality_or_one_owed_its_type() -> Bool {
   let rules = flat_map(extdeps.census.town_positions_2020.counties_in(region_code: "NJ"), c => gunbc.site_county_survey.town_rules(county: c))
   let unplaced = filter(rules, r => !rule_places(rule: r))
-  std.list.list_cover(held: unplaced, expected: extdeps.land_use.anjec_data_center_tracker.anjec_names_without_municipal_type, eq: gunbc.site_county_survey.same_town)
+  std.list.list_cover(held: unplaced, expected: extdeps.land_use.anjec_data_center_tracker.anjec_names_without_municipal_type, eq: same_town)
+}
+
+fn same_town(a: gunbc.land_use.types.MunicipalRule, b: gunbc.land_use.types.MunicipalRule) -> Bool {
+  gunbc.land_use.types.county_eq(a: a.county, b: b.county) && (a.municipality as String) == (b.municipality as String)
 }
 
 fn has_county(counties: std.types.List<gunbc.land_use.types.County>, name: std.types.NonEmptyStr) -> Bool {
@@ -114,9 +151,4 @@ test fn every_new_jersey_county_has_an_electric_utility_and_every_plan_share_a_c
   std.list.list_cover(held: served, expected: counties, eq: gunbc.land_use.types.county_eq)
     && planned.all(c => std.list.list_member(xs: counties, x: c, eq: gunbc.land_use.types.county_eq))
     && has_county(counties: counties, name: "Hudson")
-}
-
-test fn a_room_measured_against_an_unknown_building_is_left_open() -> Bool {
-  let unknown = gunbc.site_county_survey.EquipmentUse { serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.InsideMainBuilding, floor_area: std.measure.square_foot(count: 100), main_building: none }
-  verdict(town: "Burlington Township", use: unknown) == "text does not settle it"
 }
