@@ -1,0 +1,109 @@
+module test.claim.site_address_report_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data census_answer: String = "\{\"result\":\{\"input\":\{\"address\":\{\"address\":\"411 Main St, Catskill, NY\"},\"vintage\":\{\"isDefault\":true,\"id\":\"4\",\"vintageName\":\"Current_Current\",\"vintageDescription\":\"Current Vintage - Current Benchmark\"},\"benchmark\":\{\"isDefault\":true,\"benchmarkDescription\":\"Public Address Ranges - Current Benchmark\",\"id\":\"4\",\"benchmarkName\":\"Public_AR_Current\"}},\"addressMatches\":[\{\"tigerLine\":\{\"side\":\"L\",\"tigerLineId\":\"35672904\"},\"geographies\":\{\"States\":[\{\"STATENS\":\"01779796\",\"GEOID\":\"36\",\"CENTLAT\":\"+42.9196122\",\"AREAWATER\":19256680224,\"STATE\":\"36\",\"BASENAME\":\"New York\",\"STUSAB\":\"NY\",\"OID\":\"27490100833860\",\"LSADC\":\"00\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.9133974\",\"DIVISION\":\"2\",\"NAME\":\"New York\",\"REGION\":\"1\",\"OBJECTID\":25,\"CENTLON\":\"-075.5941454\",\"AREALAND\":122049230845,\"INTPTLON\":\"-075.5962723\",\"MTFCC\":\"G4000\"}],\"County Subdivisions\":[\{\"COUSUB\":\"13013\",\"GEOID\":\"3603913013\",\"CENTLAT\":\"+42.2062651\",\"AREAWATER\":9650633,\"STATE\":\"36\",\"BASENAME\":\"Catskill\",\"OID\":\"27690720132518\",\"LSADC\":\"43\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.2086890\",\"NAME\":\"Catskill town\",\"OBJECTID\":13661,\"CENTLON\":\"-073.9435348\",\"COUSUBCC\":\"T1\",\"AREALAND\":156530007,\"INTPTLON\":\"-073.9388876\",\"MTFCC\":\"G4040\",\"COUSUBNS\":\"00978803\",\"COUNTY\":\"039\"}],\"Incorporated Places\":[\{\"DISP_CLR\":4,\"STGEOMETRY_Area\":13507093.424728973,\"NECTAPCI\":\"N\",\"GEOID\":\"3613002\",\"CENTLAT\":\"+42.2144910\",\"AREAWATER\":1500234,\"BASENAME\":\"Catskill\",\"STATE\":\"36\",\"OID\":\"27890720137172\",\"LSADC\":\"47\",\"PLACE\":\"13002\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.2173149\",\"NAME\":\"Catskill village\",\"OBJECTID\":19165,\"PLACECC\":\"C1\",\"CENTLON\":\"-073.8656987\",\"STGEOMETRY_Length\":17544.403574188625,\"CBSAPCI\":\"N\",\"AREALAND\":5904023,\"INTPTLON\":\"-073.8580282\",\"PLACENS\":\"02391588\",\"MTFCC\":\"G4110\"}],\"Counties\":[\{\"GEOID\":\"36039\",\"CENTLAT\":\"+42.2765618\",\"AREAWATER\":28201062,\"STATE\":\"36\",\"BASENAME\":\"Greene\",\"OID\":\"27590720072149\",\"LSADC\":\"06\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.2869702\",\"NAME\":\"Greene County\",\"OBJECTID\":196,\"CENTLON\":\"-074.1228803\",\"COUNTYCC\":\"H1\",\"COUNTYNS\":\"00974118\",\"AREALAND\":1676140479,\"INTPTLON\":\"-074.1495421\",\"MTFCC\":\"G4020\",\"COUNTY\":\"039\"}]},\"coordinates\":\{\"x\":-73.866069420363,\"y\":42.220411120481},\"addressComponents\":\{\"zip\":\"12414\",\"streetName\":\"MAIN\",\"preType\":\"\",\"city\":\"CATSKILL\",\"preDirection\":\"\",\"suffixDirection\":\"\",\"fromAddress\":\"401\",\"state\":\"NY\",\"suffixType\":\"ST\",\"toAddress\":\"411\",\"suffixQualifier\":\"\",\"preQualifier\":\"\"},\"matchedAddress\":\"411 MAIN ST, CATSKILL, NY, 12414\"}]}}"
+
+data ulster_zones_answer: String = "\{\"features\":[\{\"attributes\":\{\"ZONE_CODE\":\"T5N\",\"ZONE_DESC\":\"Neighborhood Mixed Use\",\"YEAR\":\"2023\"}},\{\"attributes\":\{\"ZONE_CODE\":\"T5MS\",\"ZONE_DESC\":\"Main Street Mixed Use\",\"YEAR\":\"2023\"}}]}"
+
+data exact_answer: String = "\{\"spatialReference\":\{\"wkid\":4326},\"candidates\":[\{\"address\":\"630 Avenue C, Bayonne, New Jersey, 07002\",\"location\":\{\"x\":-74.116845000001,\"y\":40.668399000003},\"score\":100,\"attributes\":\{\"Addr_type\":\"PointAddress\"}}]}"
+
+data street_answer: String = "\{\"spatialReference\":\{\"wkid\":4326},\"candidates\":[\{\"address\":\"630 Avenue C, Bayonne, New Jersey, 07002\",\"location\":\{\"x\":-74.116845000001,\"y\":40.668399000003},\"score\":100,\"attributes\":\{\"Addr_type\":\"StreetAddress\"}}]}"
+
+fn sample_place(region_code: std.types.NonEmptyStr, county: std.types.NonEmptyStr, town: std.types.NonEmptyStr, reach: extdeps.esri.arcgis_rest.PointReach) -> gunbc.site_address_report.SitePlace {
+  gunbc.site_address_report.SitePlace { address: "sample", region_code: region_code, county: county, town: town, village: none, point: extdeps.esri.arcgis_rest.MapPoint { longitude: "-74.1", latitude: "40.6" }, reach: reach }
+}
+
+fn report_of(place: gunbc.site_address_report.SitePlace, zones: std.types.List<gunbc.site_address_report.LayerAnswer>) -> String {
+  gunbc.site_address_report.report_text(place: place, zones: zones, limits: [], ask: gunbc.site_county_survey.designed_site())
+}
+
+test fn a_census_answer_names_the_town_the_county_and_the_village() -> Bool {
+  match extdeps.census.geocoder.read_census(body: census_answer) {
+    extdeps.census.geocoder.CensusFound { place: p } => (p.region_code as String) == "NY" && (p.county as String) == "Greene" && (p.town as String) == "Catskill town"
+      && (p.point.longitude as String) == "-73.866069420363"
+      && report_of(place: gunbc.site_address_report.estimated_place(found: p), zones: []).contains("may zone for itself: Catskill village")
+      && report_of(place: gunbc.site_address_report.estimated_place(found: p), zones: []).contains("treat them as a guide")
+    _ => false
+  }
+}
+
+test fn an_unknown_address_and_a_broken_answer_are_told_apart() -> Bool {
+  let unknown = match extdeps.census.geocoder.read_census(body: "\{\"result\":\{\"addressMatches\":[]}}") { extdeps.census.geocoder.CensusNoMatch => true, _ => false }
+  let broken = match extdeps.census.geocoder.read_census(body: "<html>") { extdeps.census.geocoder.CensusUnreadable { cause: _ } => true, _ => false }
+  unknown && broken
+}
+
+test fn a_refused_map_query_is_not_read_as_an_empty_map() -> Bool {
+  let layer = extdeps.county.ulster_ny.ulster_zone_layer
+  let refused = gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: "\{\"error\":\{\"code\":400,\"message\":\"Failed to execute query.\"}}", layer: layer) }
+  let empty = gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: "\{\"features\":[]}", layer: layer) }
+  let near = extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }
+  gunbc.site_address_report.answer_text(answer: refused, reach: near).contains("check by hand")
+    && gunbc.site_address_report.answer_text(answer: empty, reach: near).contains("within 30 m of the estimated spot")
+    && gunbc.site_address_report.answer_text(answer: empty, reach: extdeps.esri.arcgis_rest.AtThePoint).contains("at the address")
+}
+
+test fn two_zones_near_an_estimated_spot_are_both_shown() -> Bool {
+  let layer = extdeps.county.ulster_ny.ulster_zone_layer
+  let answer = gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: ulster_zones_answer, layer: layer) }
+  let text = report_of(place: sample_place(region_code: "NY", county: "Ulster", town: "Kingston city", reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }), zones: [answer])
+  text.contains("one or more of: T5N, Neighborhood Mixed Use") && text.contains("T5MS, Main Street Mixed Use")
+}
+
+test fn only_an_exact_address_replaces_the_street_estimate() -> Bool {
+  let place = sample_place(region_code: "NJ", county: "Hudson", town: "Bayonne City", reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 })
+  let exact = gunbc.site_address_report.at_candidate(place: place, found: extdeps.esri.arcgis_rest.first_candidate(body: exact_answer))
+  let street = gunbc.site_address_report.at_candidate(place: place, found: extdeps.esri.arcgis_rest.first_candidate(body: street_answer))
+  (exact.point.latitude as String) == "40.668399000003" && (match exact.reach { extdeps.esri.arcgis_rest.AtThePoint => true, _ => false })
+    && (street.point.latitude as String) == "40.6" && (match street.reach { extdeps.esri.arcgis_rest.AtThePoint => false, _ => true })
+}
+
+test fn the_search_radius_reaches_the_map_query_only_for_an_estimate() -> Bool {
+  let point = extdeps.esri.arcgis_rest.MapPoint { longitude: "-74.1", latitude: "40.6" }
+  let layer = extdeps.county.ulster_ny.ulster_zone_layer
+  let near = extdeps.esri.arcgis_rest.point_query_url(layer: layer, point: point, reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }) as String
+  let at = extdeps.esri.arcgis_rest.point_query_url(layer: layer, point: point, reach: extdeps.esri.arcgis_rest.AtThePoint) as String
+  near.contains("geometry=-74.1,40.6") && near.contains("&distance=30&units=esriSRUnit_Meter") && !at.contains("distance")
+}
+
+fn time_is(region_code: std.types.NonEmptyStr, path: gunbc.site_address_report.WorkPath, calendar: std.nat.Nat, business: std.nat.Nat, open: std.nat.Nat) -> Bool {
+  let t = gunbc.site_address_report.official_time(region_code: region_code, path: path)
+  t.calendar_days == calendar && t.business_days == business && t.open_steps == open
+}
+
+test fn review_limits_add_up_for_each_state() -> Bool {
+  time_is(region_code: "NJ", path: gunbc.site_address_report.AllowedInExistingRoom, calendar: 0, business: 33, open: 0)
+    && time_is(region_code: "NJ", path: gunbc.site_address_report.VarianceNeeded, calendar: 165, business: 33, open: 0)
+    && time_is(region_code: "PA", path: gunbc.site_address_report.SitePlanNeeded, calendar: 90, business: 30, open: 0)
+    && time_is(region_code: "PA", path: gunbc.site_address_report.VarianceNeeded, calendar: 205, business: 30, open: 0)
+}
+
+test fn new_york_steps_without_a_number_stay_open_and_the_county_runs_alongside() -> Bool {
+  time_is(region_code: "NY", path: gunbc.site_address_report.SitePlanNeeded, calendar: 124, business: 0, open: 1)
+    && time_is(region_code: "NY", path: gunbc.site_address_report.VarianceNeeded, calendar: 62, business: 0, open: 2)
+}
+
+test fn bayonne_exempts_your_own_room_and_not_selling_from_it() -> Bool {
+  let text = report_of(place: sample_place(region_code: "NJ", county: "Hudson", town: "Bayonne City", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+  text.contains("own work only, a room inside a house or business: not a data center")
+    && text.contains("sells computing to others, a room inside a house or business: a data center")
+    && text.contains("Zone: not on a zone map this can search")
+}
+
+test fn a_town_without_a_rule_on_record_is_not_called_open() -> Bool {
+  let text = report_of(place: sample_place(region_code: "PA", county: "Wayne", town: "Honesdale borough", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+  text.contains("not proof there is none") && text.contains("has not been read")
+}
+
+test fn every_pennsylvania_and_new_york_county_lists_its_towns() -> Bool {
+  gunbc.site_county_survey.county_readings.all(r => extdeps.census.county_subdivisions_2020.county_town_rosters.any(t =>
+    extdeps.land_use.types.county_eq(a: t.county, b: r.county) && (t.towns |> count) > 0))
+}
+
+test fn finishing_your_own_pennsylvania_case_late_wins_nothing() -> Bool {
+  let yours = gunbc.site_address_report.step_line(region_code: "PA", step: extdeps.land_use.review_clock.VarianceCase)
+  let theirs = gunbc.site_address_report.step_line(region_code: "PA", step: extdeps.land_use.review_clock.VarianceDecision)
+  yours.contains("100 calendar days") && !yours.contains("counts as approved") && theirs.contains("counts as approved")
+}

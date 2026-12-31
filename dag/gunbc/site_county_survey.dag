@@ -373,6 +373,12 @@ fn local_rules_text(rules: extdeps.land_use.types.LocalRules) -> String {
   }
 }
 
+fn unread_town_text(county: extdeps.land_use.types.County) -> String {
+  let towns = flat_map(filter(extdeps.census.county_subdivisions_2020.county_town_rosters, r => extdeps.land_use.types.county_eq(a: r.county, b: county)), r => r.towns)
+  let unread = filter(towns, t => !extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions.any(d => extdeps.land_use.types.county_eq(a: d.county, b: county) && (d.municipality as String) == (t as String)))
+  join(["  towns whose own data center definition is not read: ", to_string(std.algebra.length(unread)), " of ", to_string(std.algebra.length(towns)), " - ", names(xs: unread)], "")
+}
+
 fn reading_text(reading: extdeps.land_use.types.CountyReading) -> String {
   join([
     heading(county: reading.county, derived: reading_outlook(reading: reading)),
@@ -380,6 +386,7 @@ fn reading_text(reading: extdeps.land_use.types.CountyReading) -> String {
     join(["  data center rules: ", local_rules_text(rules: reading.local_rules), standing_text(standing: reading.local_rules_standing)], ""),
     concat("  regional limits: ", if std.algebra.length(reading.regional_limits) == 0 { "none found" } else { names(xs: reading.regional_limits) }),
     join(["  electricity: ", if std.algebra.length(reading.utilities) == 0 { "not read" } else { join(map(reading.utilities, u => join([u.utility as String, " (", u.area as String, ")"], "")), ", ") }, standing_text(standing: reading.utility_standing)], ""),
+    unread_town_text(county: reading.county),
   ], "\n")
 }
 

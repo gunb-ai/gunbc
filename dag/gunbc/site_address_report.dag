@@ -1,0 +1,346 @@
+module gunbc.site_address_report
+
+
+data map_deadline: std.measure.Second = std.measure.second(count: 20)
+
+data street_search_metres: std.nat.Nat = 30
+
+type SitePlace {
+  address: String
+  region_code: std.types.NonEmptyStr
+  county: std.types.NonEmptyStr
+  town: std.types.NonEmptyStr
+  village: std.types.NonEmptyStr?
+  point: extdeps.esri.arcgis_rest.MapPoint
+  reach: extdeps.esri.arcgis_rest.PointReach
+}
+
+type LayerAnswer {
+  layer: extdeps.esri.arcgis_rest.MapLayer
+  read: extdeps.esri.arcgis_rest.LayerRead
+}
+
+fn text_eq(a: std.types.NonEmptyStr, b: String) -> Bool { (a as String) == b }
+
+fn zone_layers(place: SitePlace) -> std.types.List<extdeps.esri.arcgis_rest.MapLayer> {
+  if text_eq(a: place.region_code, b: "NJ") {
+    let county_maps = if text_eq(a: place.county, b: "Somerset") { [extdeps.county.somerset_nj.somerset_zone_layer] } else { [] }
+    let town_maps = if text_eq(a: place.town, b: "Hoboken City") { [extdeps.municipality.hoboken_nj.hoboken_zone_layer] } else { [] }
+    concat(concat(county_maps, town_maps), [extdeps.land_use.nj_pinelands_commission.pinelands_zone_layer])
+  } else {
+    if text_eq(a: place.region_code, b: "PA") && text_eq(a: place.county, b: "Bucks") { [extdeps.county.bucks_pa.bucks_zone_layer] } else {
+      if text_eq(a: place.region_code, b: "PA") && text_eq(a: place.county, b: "Berks") { [extdeps.county.berks_pa.berks_zone_layer] } else {
+        if text_eq(a: place.region_code, b: "NY") && text_eq(a: place.county, b: "Ulster") { [extdeps.county.ulster_ny.ulster_zone_layer] } else { [] }
+      }
+    }
+  }
+}
+
+fn limit_layers(region_code: std.types.NonEmptyStr) -> std.types.List<extdeps.esri.arcgis_rest.MapLayer> {
+  if text_eq(a: region_code, b: "NJ") {
+    [
+      extdeps.land_use.njogis.nj_lot_layer,
+      extdeps.land_use.nj_dca_zoning_index.nj_zoning_index_layer,
+      extdeps.land_use.njdep_map_layers.nj_power_layer,
+      extdeps.land_use.njdep_map_layers.nj_sewer_layer,
+      extdeps.land_use.njdep_map_layers.nj_flood_layer,
+      extdeps.land_use.njdep_map_layers.nj_wetland_layer,
+      extdeps.land_use.njdep_map_layers.nj_coastal_layer,
+      extdeps.land_use.njdep_map_layers.nj_historic_layer,
+      extdeps.land_use.nj_highlands_council.highlands_layer,
+    ]
+  } else {
+    if text_eq(a: region_code, b: "NY") {
+      [extdeps.land_use.ny_tax_parcels.ny_lot_layer, extdeps.land_use.fema_flood_hazard.fema_flood_layer]
+    } else {
+      [extdeps.land_use.fema_flood_hazard.fema_flood_layer]
+    }
+  }
+}
+
+fn answer_text(answer: LayerAnswer, reach: extdeps.esri.arcgis_rest.PointReach) -> String {
+  let said = match answer.read {
+    extdeps.esri.arcgis_rest.LayerUnanswered { cause: c } => concat("no answer from this map, check by hand: ", c)
+    extdeps.esri.arcgis_rest.LayerRows { rows: rows } =>
+      if (rows |> count) == 0 {
+        match reach {
+          extdeps.esri.arcgis_rest.AtThePoint => "none on this map at the address"
+          extdeps.esri.arcgis_rest.WithinMetres { metres: m } => join(["none on this map within ", to_string(m), " m of the estimated spot"], "")
+        }
+      } else {
+        if (rows |> count) == 1 { join(rows, "") } else { concat("one or more of: ", join(rows, "; ")) }
+      }
+  }
+  join(["  ", answer.layer.label as String, ": ", said], "")
+}
+
+data review_limits: std.types.List<extdeps.land_use.review_clock.ReviewLimit> = flat_map([
+  extdeps.statute.nj_municipal_land_use_law.nj_land_use_limits,
+  extdeps.statute.nj_uniform_construction_code.nj_construction_limits,
+  extdeps.statute.pa_municipalities_planning_code.pa_land_use_limits,
+  extdeps.statute.pa_uniform_construction_code.pa_construction_limits,
+  extdeps.statute.ny_town_law.ny_town_limits,
+  extdeps.statute.ny_general_municipal_law_239m.ny_county_referral_limits,
+], xs => xs)
+
+type WorkPath = AllowedInExistingRoom | SitePlanNeeded | VarianceNeeded
+
+fn path_label(path: WorkPath) -> String {
+  match path {
+    AllowedInExistingRoom => "The zone allows it, in an existing room"
+    SitePlanNeeded => "The town asks for a site plan, as it may for a separate structure"
+    VarianceNeeded => "The zone does not allow it, so it needs a variance"
+  }
+}
+
+fn step_text(step: extdeps.land_use.review_clock.ReviewStep) -> String {
+  match step {
+    extdeps.land_use.review_clock.ZoningPermitReview => "zoning permit"
+    extdeps.land_use.review_clock.ConstructionPermitReview => "building permit"
+    extdeps.land_use.review_clock.InspectionVisit => "each inspection (one is counted)"
+    extdeps.land_use.review_clock.CompletenessCheck => "check that the application is complete"
+    extdeps.land_use.review_clock.SitePlanHearing => "site plan hearing held"
+    extdeps.land_use.review_clock.SitePlanDecision => "site plan decision"
+    extdeps.land_use.review_clock.CountyReferral => "county review, alongside the town's"
+    extdeps.land_use.review_clock.VarianceHearing => "variance hearing held"
+    extdeps.land_use.review_clock.VarianceCase => "your case finished at the hearings"
+    extdeps.land_use.review_clock.VarianceDecision => "variance decision"
+  }
+}
+
+fn path_steps(region_code: std.types.NonEmptyStr, path: WorkPath) -> std.types.List<extdeps.land_use.review_clock.ReviewStep> {
+  let board = if text_eq(a: region_code, b: "NJ") {
+    match path {
+      AllowedInExistingRoom => []
+      SitePlanNeeded => [extdeps.land_use.review_clock.CompletenessCheck, extdeps.land_use.review_clock.SitePlanDecision]
+      VarianceNeeded => [extdeps.land_use.review_clock.CompletenessCheck, extdeps.land_use.review_clock.VarianceDecision]
+    }
+  } else {
+    if text_eq(a: region_code, b: "PA") {
+      match path {
+        AllowedInExistingRoom => []
+        SitePlanNeeded => [extdeps.land_use.review_clock.SitePlanDecision]
+        VarianceNeeded => [extdeps.land_use.review_clock.VarianceHearing, extdeps.land_use.review_clock.VarianceCase, extdeps.land_use.review_clock.VarianceDecision]
+      }
+    } else {
+      match path {
+        AllowedInExistingRoom => []
+        SitePlanNeeded => [extdeps.land_use.review_clock.SitePlanHearing, extdeps.land_use.review_clock.CountyReferral, extdeps.land_use.review_clock.SitePlanDecision]
+        VarianceNeeded => [extdeps.land_use.review_clock.VarianceHearing, extdeps.land_use.review_clock.CountyReferral, extdeps.land_use.review_clock.VarianceDecision]
+      }
+    }
+  }
+  let permits = if text_eq(a: region_code, b: "NJ") {
+    [extdeps.land_use.review_clock.ZoningPermitReview, extdeps.land_use.review_clock.ConstructionPermitReview, extdeps.land_use.review_clock.InspectionVisit]
+  } else { [extdeps.land_use.review_clock.ConstructionPermitReview] }
+  concat(board, permits)
+}
+
+fn limit_for(region_code: std.types.NonEmptyStr, step: extdeps.land_use.review_clock.ReviewStep) -> extdeps.land_use.review_clock.ReviewLimit? {
+  first(filter(review_limits, l => text_eq(a: l.region_code, b: region_code as String) && step_text(step: l.step) == step_text(step: step)))
+}
+
+type OfficialTime { business_days: std.nat.Nat, calendar_days: std.nat.Nat, open_steps: std.nat.Nat }
+
+fn runs_alongside(step: extdeps.land_use.review_clock.ReviewStep) -> Bool {
+  match step { extdeps.land_use.review_clock.CountyReferral => true, _ => false }
+}
+
+fn add_step(acc: OfficialTime, region_code: std.types.NonEmptyStr, step: extdeps.land_use.review_clock.ReviewStep) -> OfficialTime {
+  let open = OfficialTime { business_days: acc.business_days, calendar_days: acc.calendar_days, open_steps: acc.open_steps + 1 }
+  if runs_alongside(step: step) { acc } else {
+    match limit_for(region_code: region_code, step: step) {
+      std.optional.Absent => open
+      std.optional.Present { value: l } => match l.limit {
+        extdeps.land_use.review_clock.LimitUnread { obligation: _ } => open
+        extdeps.land_use.review_clock.WithinDays { days: n, kind: k } => match k {
+          extdeps.land_use.review_clock.BusinessDays => OfficialTime { business_days: acc.business_days + n, calendar_days: acc.calendar_days, open_steps: acc.open_steps }
+          extdeps.land_use.review_clock.CalendarDays => OfficialTime { business_days: acc.business_days, calendar_days: acc.calendar_days + n, open_steps: acc.open_steps }
+        }
+      }
+    }
+  }
+}
+
+fn official_time(region_code: std.types.NonEmptyStr, path: WorkPath) -> OfficialTime {
+  path_steps(region_code: region_code, path: path) |> fold(
+    init: OfficialTime { business_days: 0, calendar_days: 0, open_steps: 0 },
+    f: fn(acc, s) { add_step(acc: acc, region_code: region_code, step: s) }
+  )
+}
+
+fn missed_text(missed: extdeps.land_use.review_clock.MissedDeadline) -> String {
+  match missed {
+    extdeps.land_use.review_clock.CountsAsApproved => "; if missed, it counts as approved"
+    extdeps.land_use.review_clock.CountsAsDenied => "; if missed, it counts as denied and you can appeal"
+    extdeps.land_use.review_clock.ProceedsWithout => "; if missed, the town may go ahead without it"
+    extdeps.land_use.review_clock.MissedUnread => ""
+  }
+}
+
+fn step_line(region_code: std.types.NonEmptyStr, step: extdeps.land_use.review_clock.ReviewStep) -> String {
+  let said = match limit_for(region_code: region_code, step: step) {
+    std.optional.Absent => "no limit on record"
+    std.optional.Present { value: l } => match l.limit {
+      extdeps.land_use.review_clock.LimitUnread { obligation: o } => concat("no number yet, still to read: ", o as String)
+      extdeps.land_use.review_clock.WithinDays { days: n, kind: k } => {
+        let unit = match k { extdeps.land_use.review_clock.BusinessDays => " business days", extdeps.land_use.review_clock.CalendarDays => " calendar days" }
+        join(["up to ", to_string(n), unit, " from ", l.starts as String, missed_text(missed: l.missed)], "")
+      }
+    }
+  }
+  join(["    ", step_text(step: step), ": ", said], "")
+}
+
+fn time_text(time: OfficialTime) -> String {
+  let parts = concat(
+    if time.calendar_days > 0 { [join([to_string(time.calendar_days), " calendar days"], "")] } else { [] },
+    if time.business_days > 0 { [join([to_string(time.business_days), " business days"], "")] } else { [] },
+  )
+  let open = if time.open_steps > 0 { [join([to_string(time.open_steps), " step(s) with no number"], "")] } else { [] }
+  join(concat(parts, open), " + ")
+}
+
+fn path_lines(region_code: std.types.NonEmptyStr, path: WorkPath) -> std.types.List<String> {
+  concat(
+    [join(["  ", path_label(path: path), ": ", time_text(time: official_time(region_code: region_code, path: path))], "")],
+    map(path_steps(region_code: region_code, path: path), s => step_line(region_code: region_code, step: s)),
+  )
+}
+
+fn town_definition(place: SitePlace) -> extdeps.land_use.types.DataCenterDefinition? {
+  first(filter(extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions, d =>
+    text_eq(a: place.region_code, b: d.county.region_code as String) && text_eq(a: place.county, b: d.county.name as String) && text_eq(a: place.town, b: d.municipality as String)))
+}
+
+fn place_rules(place: SitePlace) -> std.types.List<extdeps.land_use.types.MunicipalRule> {
+  filter(gunbc.site_county_survey.town_rules(county: extdeps.land_use.types.County { name: place.county, region_code: place.region_code }), r => text_eq(a: place.town, b: r.municipality as String))
+}
+
+fn county_lines(place: SitePlace) -> std.types.List<String> {
+  let county = extdeps.land_use.types.County { name: place.county, region_code: place.region_code }
+  let found = filter(gunbc.site_county_survey.county_readings, r => extdeps.land_use.types.county_eq(a: r.county, b: county))
+  if text_eq(a: place.region_code, b: "NJ") { [] } else {
+    if (found |> count) == 0 { ["  this county has not been read"] } else { map(found, r => concat("  county reading: ", gunbc.site_county_survey.local_rules_text(rules: r.local_rules))) }
+  }
+}
+
+fn definition_lines(place: SitePlace, ask: gunbc.site_county_survey.SiteAsk) -> std.types.List<String> {
+  match town_definition(place: place) {
+    std.optional.Present { value: d } => map(gunbc.site_county_survey.example_uses(ask: ask), u =>
+      join(["  ", gunbc.site_county_survey.use_text(use: u), ": ", gunbc.site_county_survey.verdict_label(verdict: gunbc.site_county_survey.definition_verdict(definition: d, use: u)) as String], ""))
+    std.optional.Absent => ["  the town's own definition of a data center has not been read"]
+  }
+}
+
+fn data_center_lines(place: SitePlace, ask: gunbc.site_county_survey.SiteAsk) -> std.types.List<String> {
+  let rules = place_rules(place: place)
+  let ruled = if (rules |> count) == 0 { ["  no data center rule on record for this town, which is not proof there is none"] } else { map(rules, r => concat("  ", gunbc.site_county_survey.rule_text(rule: r))) }
+  concat(concat(ruled, county_lines(place: place)), definition_lines(place: place, ask: ask))
+}
+
+fn has_own_government(place: SitePlace) -> Bool {
+  match place.village {
+    std.optional.Present { value: _ } => text_eq(a: place.region_code, b: "NY")
+    std.optional.Absent => false
+  }
+}
+
+fn clock_scope_lines(place: SitePlace) -> std.types.List<String> {
+  if has_own_government(place: place) { ["  These are the limits for New York towns. This spot is in a village or city, whose own state law has not been read, so treat them as a guide."] } else { [] }
+}
+
+fn where_lines(place: SitePlace) -> std.types.List<String> {
+  let village = match place.village {
+    std.optional.Present { value: v } => if has_own_government(place: place) { [concat("  Inside a village or city, which may zone for itself: ", v as String)] } else { [] }
+    std.optional.Absent => []
+  }
+  let precision = match place.reach {
+    extdeps.esri.arcgis_rest.AtThePoint => "  Spot: the address itself"
+    extdeps.esri.arcgis_rest.WithinMetres { metres: m } => join(["  Spot: estimated along the street, so maps are searched ", to_string(m), " m around it"], "")
+  }
+  concat([place.address, join(["  Town: ", place.town as String, ", ", place.county as String, " County, ", place.region_code as String], "")], concat(village, [precision]))
+}
+
+fn report_text(place: SitePlace, zones: std.types.List<LayerAnswer>, limits: std.types.List<LayerAnswer>, ask: gunbc.site_county_survey.SiteAsk) -> String {
+  let useful = filter(zones, z => match z.read { extdeps.esri.arcgis_rest.LayerRows { rows: rows } => (rows |> count) > 0, _ => true })
+  let zone_lines = if (useful |> count) == 0 { ["  Zone: not on a zone map this can search, so ask the town"] } else { map(useful, z => answer_text(answer: z, reach: place.reach)) }
+  join(flat_map([
+    where_lines(place: place),
+    ["", "The lot"], zone_lines, map(limits, l => answer_text(answer: l, reach: place.reach)),
+    ["", "Data center rule"], data_center_lines(place: place, ask: ask),
+    ["", "Official review limits added up, not counting drawings, revisions, agreed extensions, contractors or the power company"],
+    clock_scope_lines(place: place),
+    flat_map([AllowedInExistingRoom, SitePlanNeeded, VarianceNeeded], p => path_lines(region_code: place.region_code, path: p)),
+    ["", "Still by hand: whether this zone allows an office, home office or separate equipment building"],
+  ], xs => xs), "\n")
+}
+
+fn fetch(url: std.types.NonEmptyStr) -> String {
+  let got = extdeps.http.client.http.Client.GetWithin(url: url, max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: map_deadline))
+  if got.success { got.body } else { "" }
+}
+
+fn ask_layer(layer: extdeps.esri.arcgis_rest.MapLayer, place: SitePlace) -> LayerAnswer {
+  let body = fetch(url: extdeps.esri.arcgis_rest.point_query_url(layer: layer, point: place.point, reach: place.reach))
+  LayerAnswer { layer: layer, read: if body == "" { extdeps.esri.arcgis_rest.LayerUnanswered { cause: "the service did not respond" } } else { extdeps.esri.arcgis_rest.read_layer(body: body, layer: layer) } }
+}
+
+fn estimated_place(found: extdeps.census.geocoder.CensusPlace) -> SitePlace {
+  SitePlace {
+    address: found.address, region_code: found.region_code, county: found.county, town: found.town, village: found.place, point: found.point,
+    reach: extdeps.esri.arcgis_rest.WithinMetres { metres: street_search_metres },
+  }
+}
+
+fn at_candidate(place: SitePlace, found: extdeps.esri.arcgis_rest.AddressCandidate?) -> SitePlace {
+  match found {
+    std.optional.Present { value: c } => if c.exact {
+      SitePlace { address: c.address, region_code: place.region_code, county: place.county, town: place.town, village: place.village, point: c.point, reach: extdeps.esri.arcgis_rest.AtThePoint }
+    } else { place }
+    std.optional.Absent => place
+  }
+}
+
+fn in_town(place: SitePlace, read: extdeps.esri.arcgis_rest.LayerRead) -> SitePlace {
+  match read {
+    extdeps.esri.arcgis_rest.LayerRows { rows: rows } => match std.list.sole_where(xs: rows, keep: r => r != "") {
+      std.list.SoleMatchOne { value: t } => SitePlace { address: place.address, region_code: place.region_code, county: place.county, town: t as std.types.NonEmptyStr, village: place.village, point: place.point, reach: place.reach }
+      _ => place
+    }
+    extdeps.esri.arcgis_rest.LayerUnanswered { cause: _ } => place
+  }
+}
+
+fn refined_place(found: extdeps.census.geocoder.CensusPlace, encoded: std.types.NonEmptyStr) -> SitePlace {
+  let place = estimated_place(found: found)
+  if text_eq(a: place.region_code, b: "NJ") {
+    let spot = at_candidate(place: place, found: extdeps.esri.arcgis_rest.first_candidate(body: fetch(url: extdeps.land_use.njogis.nj_geocode_url(encoded_address: encoded))))
+    in_town(place: spot, read: ask_layer(layer: extdeps.land_use.njdep_map_layers.nj_town_layer, place: spot).read)
+  } else { place }
+}
+
+fn refusal(cause: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWireUnprintable { cause: cause as std.types.NonEmptyStr }
+}
+
+fn main(address: std.types.NonEmptyStr) -> gunbc.cli_wire.CliWireResponse {
+  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: address) {
+    extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => refusal(cause: "the address has characters that cannot be sent")
+    extdeps.uri.percent_encoding.UriPercentComponentEncoded(encoded) => {
+      let body = fetch(url: extdeps.census.geocoder.census_url(encoded_address: encoded))
+      if body == "" { refusal(cause: "the census address finder did not respond") } else {
+        match extdeps.census.geocoder.read_census(body: body) {
+          extdeps.census.geocoder.CensusNoMatch => refusal(cause: "no such address found; use street number, street, town and state")
+          extdeps.census.geocoder.CensusUnreadable { cause: c } => refusal(cause: c)
+          extdeps.census.geocoder.CensusFound { place: found } => {
+            let place = refined_place(found: found, encoded: encoded)
+            let zones = map(zone_layers(place: place), l => ask_layer(layer: l, place: place))
+            let limits = map(limit_layers(region_code: place.region_code), l => ask_layer(layer: l, place: place))
+            gunbc.cli_wire.CliWirePrintable { bytes: report_text(place: place, zones: zones, limits: limits, ask: gunbc.site_county_survey.designed_site()), exit: std.process.ExitSuccess }
+          }
+        }
+      }
+    }
+  }
+}

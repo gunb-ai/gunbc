@@ -1,0 +1,54 @@
+module extdeps.land_use.review_clock
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "en.wikipedia.org/wiki/Zoning_in_the_United_States"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.land_use.review_clock",
+      decl_name: "ReviewLimit",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type DayKind = CalendarDays | BusinessDays
+
+type DayLimit
+  = WithinDays { days: std.nat.Nat, kind: DayKind }
+  | LimitUnread { obligation: std.types.NonEmptyStr }
+
+type MissedDeadline
+  = CountsAsApproved
+  | CountsAsDenied
+  | ProceedsWithout
+  | MissedUnread
+
+type ReviewStep
+  = ZoningPermitReview
+  | ConstructionPermitReview
+  | InspectionVisit
+  | CompletenessCheck
+  | SitePlanHearing
+  | SitePlanDecision
+  | CountyReferral
+  | VarianceHearing
+  | VarianceCase
+  | VarianceDecision
+
+type ReviewLimit {
+  region_code: std.types.NonEmptyStr
+  step: ReviewStep
+  limit: DayLimit
+  starts: std.types.NonEmptyStr
+  missed: MissedDeadline
+  standing: extdeps.external_authority.CitedFigureStanding
+}
