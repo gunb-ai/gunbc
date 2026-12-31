@@ -595,26 +595,10 @@ fn observed_cgroup_bound_in(proc_self_cgroup: &str, sysfs_root: &std::path::Path
 #[cfg(test)]
 mod observed_cgroup_bound_tests {
     use super::{observed_cgroup_bound_in, CgroupBound};
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::cli_run::{test_directory, PrivateProbeRoot};
 
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-    // Plain functions rather than a struct with impls: an impl method is not citable as a
-    // DeclarationRef, and this module's items are enumerated in
-    // gunbc.user_work_observed_bound_seed_growth.
-    fn fixture_root() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-cgroup-bound-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&dir).expect("fixture root");
-        dir
-    }
-
-    fn tree(levels: &[(&str, &str, &str)]) -> PathBuf {
-        let root = fixture_root();
+    fn tree(levels: &[(&str, &str, &str)]) -> PrivateProbeRoot {
+        let root = test_directory();
         for (path, max, swap) in levels {
             let dir = root.join(path.trim_start_matches('/'));
             std::fs::create_dir_all(&dir).expect("mkdir");
@@ -625,22 +609,17 @@ mod observed_cgroup_bound_tests {
     }
 
     // Reads the verdict and removes the fixture, so each tree is read exactly once.
-    fn verdict(root: PathBuf, leaf: &str) -> &'static str {
-        let v = match observed_cgroup_bound_in(&format!("0::{leaf}\n"), &root) {
-            CgroupBound::Bounded => "bounded",
-            CgroupBound::Unbounded => "unbounded",
-            CgroupBound::Unread => "unread",
-        };
-        let _ = std::fs::remove_dir_all(&root);
-        v
+    fn verdict(root: &std::path::Path) -> CgroupBound {
+        observed_cgroup_bound_in("0::/system.slice/job.service\n", root)
     }
+
     #[test]
     fn a_finite_max_with_no_swap_on_the_unit_bounds_it() {
         let t = tree(&[
             ("/system.slice/job.service", "21474836480", "0"),
             ("/system.slice", "max", "max"),
         ]);
-        assert_eq!(verdict(t, "/system.slice/job.service"), "bounded");
+        assert!(matches!(verdict(&t), CgroupBound::Bounded));
     }
 
     #[test]
@@ -649,7 +628,7 @@ mod observed_cgroup_bound_tests {
             ("/system.slice/job.service", "max", "0"),
             ("/system.slice", "8589934592", "max"),
         ]);
-        assert_eq!(verdict(t, "/system.slice/job.service"), "bounded");
+        assert!(matches!(verdict(&t), CgroupBound::Bounded));
     }
 
     #[test]
@@ -658,37 +637,34 @@ mod observed_cgroup_bound_tests {
             ("/system.slice/job.service", "max", "max"),
             ("/system.slice", "8589934592", "0"),
         ]);
-        assert_eq!(verdict(t, "/system.slice/job.service"), "bounded");
+        assert!(matches!(verdict(&t), CgroupBound::Bounded));
     }
 
     #[test]
     fn unlimited_max_or_allowed_swap_or_out_of_range_never_bounds() {
         let unlimited = tree(&[("/system.slice/job.service", "max", "0")]);
-        assert_eq!(verdict(unlimited, "/system.slice/job.service"), "unbounded");
+        assert!(matches!(verdict(&unlimited), CgroupBound::Unbounded));
         let swap = tree(&[("/system.slice/job.service", "21474836480", "max")]);
-        assert_eq!(verdict(swap, "/system.slice/job.service"), "unbounded");
+        assert!(matches!(verdict(&swap), CgroupBound::Unbounded));
         let huge = tree(&[("/system.slice/job.service", "99999999999999999999999", "0")]);
-        assert_eq!(verdict(huge, "/system.slice/job.service"), "unbounded");
+        assert!(matches!(verdict(&huge), CgroupBound::Unbounded));
         let zero = tree(&[("/system.slice/job.service", "0", "0")]);
-        assert_eq!(verdict(zero, "/system.slice/job.service"), "unbounded");
+        assert!(matches!(verdict(&zero), CgroupBound::Unbounded));
         let zero_ancestor = tree(&[
             ("/system.slice/job.service", "21474836480", "0"),
             ("/system.slice", "0", "max"),
         ]);
-        assert_eq!(
-            verdict(zero_ancestor, "/system.slice/job.service"),
-            "unbounded"
-        );
+        assert!(matches!(verdict(&zero_ancestor), CgroupBound::Unbounded));
     }
 
     #[test]
     fn an_unreadable_chain_or_missing_line_is_unread_not_bounded() {
-        let empty = fixture_root();
+        let empty = test_directory();
         assert!(matches!(
             observed_cgroup_bound_in("1:name=systemd:/x\n", &empty),
             CgroupBound::Unread
         ));
-        assert_eq!(verdict(empty, "/system.slice/job.service"), "unread");
+        assert!(matches!(verdict(&empty), CgroupBound::Unread));
     }
 }
 
@@ -775,19 +751,7 @@ mod standing_fixture_tests {
     #[test]
     fn a_system_service_with_an_observed_bound_chain_admits_and_without_one_refuses() {
         let cg = "0::/system.slice/gunbc-revision-job.service";
-        let run = |bound| {
-            standing_wire(&standing_from_supplied(
-                false,
-                Some(cg),
-                true,
-                false,
-                false,
-                RootMemoryRead::Unreadable,
-                RootMemoryRead::Unreadable,
-                None,
-                bound,
-            ))
-        };
+        let run = |bound| system_slice_wire(cg, RootMemoryRead::Unreadable, bound);
         assert_eq!(run(CgroupBound::Bounded), "BoundedByObservedCgroup");
         assert_eq!(
             run(CgroupBound::Unbounded),
@@ -799,26 +763,30 @@ mod standing_fixture_tests {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn wire(
-        github_actions: bool,
-        cgroup: Option<&str>,
-        systemd_manager_present: bool,
-        user_manager_reachable: bool,
-        xdg_runtime_dir: bool,
-        root_memory: RootMemoryRead,
-        slice_memory: RootMemoryRead,
-        buildbuddy_run_id: Option<&str>,
-    ) -> String {
+    fn system_slice_wire(cgroup: &str, slice_memory: RootMemoryRead, bound: CgroupBound) -> String {
         standing_wire(&standing_from_supplied(
-            github_actions,
-            cgroup,
-            systemd_manager_present,
-            user_manager_reachable,
-            xdg_runtime_dir,
-            root_memory,
+            false,
+            Some(cgroup),
+            true,
+            false,
+            false,
+            RootMemoryRead::Unreadable,
             slice_memory,
-            buildbuddy_run_id,
+            None,
+            bound,
+        ))
+    }
+
+    fn namespace_wire(root_memory: RootMemoryRead, run_id: Option<&str>) -> String {
+        standing_wire(&standing_from_supplied(
+            false,
+            Some("0::/"),
+            false,
+            false,
+            false,
+            root_memory,
+            RootMemoryRead::Unreadable,
+            run_id,
             CgroupBound::Unread,
         ))
     }
@@ -826,16 +794,7 @@ mod standing_fixture_tests {
     #[test]
     fn sessions_slice_scope_refuses_as_uncapped_system_slice() {
         let cg = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/sessions.slice/docker-deadbeef.scope";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Unreadable, CgroupBound::Unread);
         assert_eq!(
             got,
             "UncappedSystemSlice:sessions.slice:docker-deadbeef.scope"
@@ -845,16 +804,7 @@ mod standing_fixture_tests {
     #[test]
     fn system_slice_service_refuses_uncapped() {
         let cg = "0::/system.slice/gunbc-tree-sync.service";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Unreadable, CgroupBound::Unread);
         assert_eq!(
             got,
             "UncappedSystemSlice:system.slice:gunbc-tree-sync.service"
@@ -863,92 +813,38 @@ mod standing_fixture_tests {
 
     #[test]
     fn namespaced_root_finite_memory_max_skips() {
-        let got = wire(
-            false,
-            Some("0::/"),
-            false,
-            false,
-            false,
-            RootMemoryRead::Capped(25769803776),
-            RootMemoryRead::Unreadable,
-            None,
-        );
+        let got = namespace_wire(RootMemoryRead::Capped(25769803776), None);
         assert_eq!(got, "ExemptBoundedContainer:25769803776");
     }
 
     #[test]
     fn namespaced_root_unbounded_memory_max_refuses() {
-        let got = wire(
-            false,
-            Some("0::/"),
-            false,
-            false,
-            false,
-            RootMemoryRead::Unbounded,
-            RootMemoryRead::Unreadable,
-            None,
-        );
+        let got = namespace_wire(RootMemoryRead::Unbounded, None);
         assert_eq!(got, "BoundedContainerUncapped");
     }
 
     #[test]
     fn namespaced_root_unbounded_memory_max_refuses_even_with_a_buildbuddy_run_id() {
-        let got = wire(
-            false,
-            Some("0::/"),
-            false,
-            false,
-            false,
-            RootMemoryRead::Unbounded,
-            RootMemoryRead::Unreadable,
-            Some("measured-rbe-run"),
-        );
+        let got = namespace_wire(RootMemoryRead::Unbounded, Some("measured-rbe-run"));
         assert_eq!(got, "BoundedContainerUncapped");
     }
 
     #[test]
     fn namespaced_root_zero_memory_max_refuses_even_with_a_buildbuddy_run_id() {
-        let got = wire(
-            false,
-            Some("0::/"),
-            false,
-            false,
-            false,
-            RootMemoryRead::Capped(0),
-            RootMemoryRead::Unreadable,
-            Some("measured-rbe-run"),
-        );
+        let got = namespace_wire(RootMemoryRead::Capped(0), Some("measured-rbe-run"));
         assert_eq!(got, "BoundedContainerUncapped");
     }
 
     #[test]
     fn namespaced_root_unreadable_memory_max_with_buildbuddy_run_id_is_externally_bounded() {
-        let got = wire(
-            false,
-            Some("0::/"),
-            false,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            Some("measured-rbe-run"),
-        );
+        let got = namespace_wire(RootMemoryRead::Unreadable, Some("measured-rbe-run"));
         assert_eq!(got, "ExternallyBoundedExecutor:measured-rbe-run");
     }
 
     #[test]
     fn modeled_slice_with_finite_memory_max_skips() {
         let cg = "0::/gunbc-repository-convergence.slice/gunbc-tree-sync.service";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(1),
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Capped(1), CgroupBound::Unread);
         assert_eq!(
             got,
             "ExemptSystemUnit:gunbc-repository-convergence.slice:gunbc-tree-sync.service:1"
@@ -962,16 +858,7 @@ mod standing_fixture_tests {
     #[test]
     fn belt_exit_under_the_deployment_slice_skips() {
         let cg = "0::/gunbc-roadmap.slice/gunbc-roadmap-belt-exit.service";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(1),
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Capped(1), CgroupBound::Unread);
         assert_eq!(
             got,
             "ExemptSystemUnit:gunbc-roadmap.slice:gunbc-roadmap-belt-exit.service:1"
@@ -981,16 +868,7 @@ mod standing_fixture_tests {
     #[test]
     fn modeled_slice_with_zero_memory_max_refuses() {
         let cg = "0::/gunbc-repository-convergence.slice/gunbc-tree-sync.service";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Capped(0),
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Capped(0), CgroupBound::Unread);
         assert_eq!(
             got,
             "UncappedSystemSlice:gunbc-repository-convergence.slice:gunbc-tree-sync.service"
@@ -1000,15 +878,10 @@ mod standing_fixture_tests {
     #[test]
     fn sessions_slice_with_finite_local_memory_max_skips() {
         let cg = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/sessions.slice/docker-deadbeef.scope";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
+        let got = system_slice_wire(
+            cg,
             RootMemoryRead::Capped(137438953472),
-            None,
+            CgroupBound::Unread,
         );
         assert_eq!(
             got,
@@ -1019,16 +892,7 @@ mod standing_fixture_tests {
     #[test]
     fn sessions_slice_with_unbounded_local_memory_max_refuses() {
         let cg = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/sessions.slice/docker-deadbeef.scope";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unbounded,
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Unbounded, CgroupBound::Unread);
         assert_eq!(
             got,
             "UncappedSystemSlice:sessions.slice:docker-deadbeef.scope"
@@ -1038,16 +902,7 @@ mod standing_fixture_tests {
     #[test]
     fn sessions_slice_with_unreadable_local_memory_max_refuses() {
         let cg = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/sessions.slice/docker-deadbeef.scope";
-        let got = wire(
-            false,
-            Some(cg),
-            true,
-            false,
-            false,
-            RootMemoryRead::Unreadable,
-            RootMemoryRead::Unreadable,
-            None,
-        );
+        let got = system_slice_wire(cg, RootMemoryRead::Unreadable, CgroupBound::Unread);
         assert_eq!(
             got,
             "UncappedSystemSlice:sessions.slice:docker-deadbeef.scope"

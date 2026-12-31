@@ -634,7 +634,7 @@ pub fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot, String
 
 /// The kernel's exclusive `mkdir` is the whole ownership claim: a directory that already exists
 /// was created by someone else and is refused, never adopted.
-fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String> {
+pub(crate) fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String> {
     // Socket probes put their listener and lock directly in this directory.
     // Set private permissions at creation, before any path is exposed.
     let mut builder = std::fs::DirBuilder::new();

@@ -4244,17 +4244,15 @@ fn typed_graph_exclusive_bytes_over(
 /// `(file, source)` pairs placed under `<dir>/test/claim`, which is the claim universe's location under a
 /// root -- the same shape the route's own discovery expects.
 #[cfg(test)]
-fn scratch_claim_root(name: &str, files: &[(&str, &str)]) -> String {
-    let dir = cli_run::workspace_root()
-        .join("target")
-        .join(format!("gunbc_claim_route_contract_{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
+fn scratch_claim_root(files: &[(&str, &str)]) -> cli_run::PrivateProbeRoot {
+    let dir =
+        cli_run::create_private_probe_root(&cli_run::workspace_root().join("target")).unwrap();
     let claim_dir = dir.join("test").join("claim");
     std::fs::create_dir_all(&claim_dir).expect("scratch claim dir");
     for (file, body) in files {
         std::fs::write(claim_dir.join(file), body).expect("scratch claim source");
     }
-    dir.to_string_lossy().into_owned()
+    dir
 }
 
 #[cfg(test)]
@@ -5108,20 +5106,6 @@ mod claim_route_result_contract_tests {
         assert!(fold.verdicts.is_empty());
     }
 
-    // ---- scratch claim root + the real route --------------------------------------------
-    fn scratch_root(name: &str, files: &[(&str, &str)]) -> String {
-        let dir = cli_run::workspace_root()
-            .join("target")
-            .join(format!("gunbc_claim_route_contract_{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        let claim_dir = dir.join("test").join("claim");
-        std::fs::create_dir_all(&claim_dir).expect("scratch claim dir");
-        for (file, body) in files {
-            std::fs::write(claim_dir.join(file), body).expect("scratch claim source");
-        }
-        dir.to_string_lossy().into_owned()
-    }
-
     /// Run the REAL claim route over one scratch corpus, selecting ONLY the scratch modules (the
     /// `zz_` prefix is unique to these fixtures -- no real `test.claim.zz_*` module exists), so the
     /// route evaluates the scratch claims and not the floor. This is the host route's own discipline
@@ -5141,25 +5125,11 @@ mod claim_route_result_contract_tests {
         files: &[(&str, &str)],
         module_selected: &dyn Fn(&str) -> bool,
     ) -> Vec<ClaimRouteMember> {
-        std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        let scratch = scratch_root("shared", files);
-        // The floor discovery authority and every real import a scratch fixture's closure can reach
-        // are under the floor's own witness roots, so the index walk uses them; the scratch dir is
-        // prepended so the scratch modules themselves are in the index.
-        let mut roots = vec![scratch];
+        let scratch = scratch_claim_root(files);
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
-        // The witness exercises SELECTION, not a mode: it asks the question an unspelled `gunbc test`
-        // asks, which `execution_mode_for` answers Hermetic, and passes no fixture store.
-        cli_run::run_claims(
-            &cli_run::DemandAcquisition::for_claims(&roots).expect("admit the fixture roots"),
-            &[],
-            module_selected,
-            &|_, _| true,
-            crate::v1_interpreter::ExecutionMode::Hermetic,
-            None,
-            None,
-        )
-        .expect("the scratch corpus must resolve to a collection, not a route refusal")
+        route_over(&roots, &[], module_selected)
+            .expect("the scratch corpus must resolve to a collection, not a route refusal")
     }
 
     fn route_over(
@@ -5205,40 +5175,28 @@ mod claim_route_result_contract_tests {
         labels
     }
 
-    struct GovernedClaimPackage(std::path::PathBuf);
-
-    impl GovernedClaimPackage {
-        fn new(package: &str, files: &[(&str, &str)]) -> Self {
-            let dir = cli_run::workspace_root()
-                .join("dag/test/claim")
-                .join(package);
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("governed fixture package");
-            for (file, body) in files {
-                std::fs::write(dir.join(file), body).expect("governed fixture source");
-            }
-            GovernedClaimPackage(dir)
+    fn governed_claim_package(package: &str, files: &[(&str, &str)]) -> cli_run::PrivateProbeRoot {
+        let dir = cli_run::workspace_root()
+            .join("dag/test/claim")
+            .join(package);
+        let root =
+            cli_run::create_exclusive_probe_root(dir).expect("exclusive governed fixture package");
+        for (file, body) in files {
+            std::fs::write(root.join(file), body).expect("governed fixture source");
         }
-    }
-
-    impl Drop for GovernedClaimPackage {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+        root
     }
 
     #[test]
     #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
     fn a_generated_provider_is_acquired_whatever_else_the_batch_selects() {
         let importer = "test.claim.zz_coercion_importer";
-        let scratch = scratch_root(
-            "provider_batch",
-            &[(
+        let scratch = scratch_claim_root(&[(
                 "zz_coercion_importer.dag",
                 "module test.claim.zz_coercion_importer\n\nimport std.coercion { dag_can_cast }\n\ntest fn zz_imports_the_route() -> Bool {\n  dag_can_cast(source_type: \"Int\", target_type: \"Int\") || true\n}\n",
             )],
         );
-        let mut roots = vec![scratch];
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let crossing = "test.claim.host_text_crossing_entry_witness";
         let isolated = route_over(&roots, &[module_scope(crossing, false)], &|m| m == crossing)
@@ -5268,9 +5226,7 @@ mod claim_route_result_contract_tests {
     fn a_bare_name_binds_alike_whatever_else_the_batch_selects() {
         let parent = "test.claim.zz_bare_parent";
         let child = "test.claim.zz_bare_parent.child";
-        let scratch = scratch_root(
-            "bare_batch",
-            &[
+        let scratch = scratch_claim_root(&[
                 (
                     "zz_bare_parent.dag",
                     "module test.claim.zz_bare_parent\n\nfn zz_bare_unique_helper() -> Bool {\n  true\n}\n\ntest fn zz_parent_calls_its_helper() -> Bool {\n  zz_bare_unique_helper()\n}\n",
@@ -5281,7 +5237,7 @@ mod claim_route_result_contract_tests {
                 ),
             ],
         );
-        let mut roots = vec![scratch];
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let isolated = route_over(&roots, &[module_scope(child, false)], &|m| m == child)
             .expect("the isolated child is a collection, not a route refusal");
@@ -5311,7 +5267,7 @@ mod claim_route_result_contract_tests {
     #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
     fn every_spelling_of_a_governed_root_selects_the_same_subtree() {
         let package = format!("zz_claim_route_spelling_{}", std::process::id());
-        let _fixture = GovernedClaimPackage::new(
+        let _fixture = governed_claim_package(
             &package,
             &[
                 (
@@ -5355,20 +5311,23 @@ mod claim_route_result_contract_tests {
         let package = format!("zz_claim_route_dup_{}", std::process::id());
         let child = format!("test.claim.{package}.child");
         let body = format!("module {child}\n\ntest fn zz_child() -> Bool {{\n  true\n}}\n");
-        let _fixture = GovernedClaimPackage::new(&package, &[("child.dag", &body)]);
+        let _fixture = governed_claim_package(&package, &[("child.dag", &body)]);
         let governed_path = format!("dag/test/claim/{package}/child.dag");
-        let custom = scratch_root(
-            &format!("dup_{}", std::process::id()),
-            &[("child.dag", &body)],
-        );
-        let custom_path = format!(
-            "target/gunbc_claim_route_contract_dup_{}/test/claim/child.dag",
-            std::process::id()
-        );
+        let custom = scratch_claim_root(&[("child.dag", &body)]);
+        let custom_path = custom
+            .strip_prefix(cli_run::workspace_root())
+            .unwrap()
+            .join("test/claim/child.dag")
+            .display()
+            .to_string();
         let subtree = format!("test.claim.{package}");
         let prefix = format!("{subtree}.");
         let selected = |m: &str| m.starts_with(&prefix);
-        let both_roots = vec!["dag".to_string(), "src/v2".to_string(), custom.clone()];
+        let both_roots = vec![
+            "dag".to_string(),
+            "src/v2".to_string(),
+            custom.display().to_string(),
+        ];
         for (spelling, scope) in [
             ("subtree", module_scope(&subtree, true)),
             (":all", module_scope(&child, false)),
@@ -5385,7 +5344,6 @@ mod claim_route_result_contract_tests {
                 "{spelling} must name both files: {cause}"
             );
         }
-        let _ = std::fs::remove_dir_all(&custom);
         let governed_only = vec!["dag".to_string(), "src/v2".to_string()];
         let members = route_over(
             &governed_only,
@@ -5526,7 +5484,7 @@ mod binary_freshness_tests {
     use cli_run::build_slice_identity::{
         build_slice_files, build_slice_identity, build_slice_roots,
     };
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     fn observed(carried: &str, checkout: &str) -> BinaryProvenanceObservation {
         BinaryProvenanceObservation::ProvenanceObserved {
@@ -5545,8 +5503,9 @@ mod binary_freshness_tests {
     /// A workspace shaped like this one: the seed build inputs (`rust-toolchain` absent, as here),
     /// the executable's package with its projection, one linked partition crate, and non-members
     /// beside them.
-    fn fixture(root: &Path) {
-        let _ = std::fs::remove_dir_all(root);
+    fn fixture() -> cli_run::PrivateProbeRoot {
+        let dir = cli_run::test_directory();
+        let root = dir.path();
         for f in [
             "Cargo.toml",
             "Cargo.lock",
@@ -5568,10 +5527,7 @@ mod binary_freshness_tests {
         write(root, "src/v1/part/src/lib.rs", "");
         write(root, "src/v1/stage0/tests/integration.rs", "");
         write(root, "dag/std/types.dag", "module std.types");
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("build-slice-{}-{name}", std::process::id()))
+        dir
     }
 
     /// THE RELATION, OVER REAL FILES. The identity is the same for the same bytes at another path
@@ -5579,10 +5535,8 @@ mod binary_freshness_tests {
     /// with a dag/ edit or a test-only file outside the linked sources.
     #[test]
     fn the_build_slice_identity_is_content_over_the_members_only() {
-        let a = scratch("a");
-        let b = scratch("b");
-        fixture(&a);
-        fixture(&b);
+        let a = fixture();
+        let b = fixture();
         let base = build_slice_identity(&a).unwrap();
         assert!(
             base.starts_with("sha256:") && base.len() == 7 + 64,
@@ -5608,7 +5562,7 @@ mod binary_freshness_tests {
             "src/v1/stage0/build.rs",
             ".cargo/config.toml",
         ] {
-            fixture(&b);
+            let b = fixture();
             write(&b, member, "edited");
             assert_ne!(
                 build_slice_identity(&b).unwrap(),
@@ -5617,7 +5571,7 @@ mod binary_freshness_tests {
             );
         }
         // A FILE MOVED BETWEEN TWO MEMBERS IS A DIFFERENT SLICE: the path is in the preimage.
-        fixture(&b);
+        let b = fixture();
         std::fs::rename(
             b.join("src/v1/stage0/src/cli_run/deep.rs"),
             b.join("src/v1/stage0/src/deep.rs"),
@@ -5631,27 +5585,25 @@ mod binary_freshness_tests {
             "src/v1/part/build.rs",
             ".cargo/extra.toml",
         ] {
-            fixture(&b);
+            let b = fixture();
             write(&b, added, "added");
             assert_ne!(build_slice_identity(&b).unwrap(), base, "{added} added");
         }
         // AN ABSENT SEED-INPUT FILE is a different slice, not a refusal: its path left the preimage.
-        fixture(&b);
+        let b = fixture();
         std::fs::remove_file(b.join("rust-toolchain.toml")).unwrap();
         assert_ne!(build_slice_identity(&b).unwrap(), base);
         // A REQUIRED MEMBER ABSENT, A NON-FILE AT A FILE INPUT, OR A PROJECTED CRATE WITH NO src
         // REFUSES, never a smaller slice.
-        fixture(&b);
+        let b = fixture();
         std::fs::remove_dir_all(b.join(".cargo")).unwrap();
         assert!(build_slice_identity(&b).is_err());
-        fixture(&b);
+        let b = fixture();
         std::fs::create_dir_all(b.join("rust-toolchain")).unwrap();
         assert!(build_slice_identity(&b).is_err());
-        fixture(&b);
+        let b = fixture();
         std::fs::remove_dir_all(b.join("src/v1/part/src")).unwrap();
         assert!(build_slice_identity(&b).is_err());
-        let _ = std::fs::remove_dir_all(&a);
-        let _ = std::fs::remove_dir_all(&b);
     }
 
     /// WATCHED EQUALS HASHED (the build script's `rerun-if-changed` list is `build_slice_roots`):
@@ -5711,8 +5663,7 @@ mod binary_freshness_tests {
     /// and an edit to a member moves the checkout line only.
     #[test]
     fn the_build_slice_identity_report_derives_the_checkout_line_from_the_named_tree() {
-        let root = scratch("report");
-        fixture(&root);
+        let root = fixture();
         let derived = build_slice_identity(&root).unwrap();
         assert_ne!(
             derived, CARRIED_BUILD_SLICE_IDENTITY,
@@ -5730,17 +5681,14 @@ mod binary_freshness_tests {
             edited,
             format!("checkout {moved}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n")
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A tree with no build slice refuses; the verb never prints a checkout line it did not derive.
     #[test]
     fn the_build_slice_identity_report_refuses_a_tree_with_no_slice() {
-        let empty = scratch("report-empty");
-        std::fs::create_dir_all(&empty).unwrap();
+        let empty = cli_run::test_directory();
         let refused = build_slice_identity_report(&empty).expect_err("no slice, no identity");
         assert!(refused.contains("cannot be derived"), "{refused}");
-        let _ = std::fs::remove_dir_all(&empty);
     }
 
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
@@ -6278,12 +6226,10 @@ mod test_batch_admission_controls {
     /// A lookup failure leaves the exact label undecided and carries the located source error.
     #[test]
     fn a_failed_module_lookup_leaves_the_subject_unreached() {
-        let root = scratch_claim_root(
-            "unindexable_exact_label",
-            &[("headerless.dag", "fn not_a_module() -> Bool { true }\n")],
-        );
+        let root =
+            scratch_claim_root(&[("headerless.dag", "fn not_a_module() -> Bool { true }\n")]);
         let mut options = request(&[CANARY]);
-        options.source_roots = vec![root];
+        options.source_roots = vec![root.display().to_string()];
         let out = test_verb(&options);
         assert_eq!(
             out.termination,
@@ -6502,8 +6448,7 @@ mod test_batch_admission_controls {
         let defaults = cli_run::witness_layer_roots();
         // A root the walk could read: walkability is refused, so the control has to hand over a real
         // directory -- and only ONE, which is the point of the assertion below it.
-        let given_root = std::env::temp_dir().join("keen-fox-230-given-root");
-        std::fs::create_dir_all(&given_root).expect("a readable root for the control");
+        let given_root = cli_run::test_directory();
         let given = TestInvocationOptions {
             source_roots: vec![given_root.to_string_lossy().into_owned()],
             ..request(&["//test/claim/x:y"])
@@ -6532,8 +6477,9 @@ mod test_batch_admission_controls {
     /// discovered claim" about a subject it never read -- which is how a typo becomes a passing run.
     #[test]
     fn an_unreadable_source_root_refuses_with_its_reason() {
+        let dir = cli_run::test_directory();
         let missing = TestInvocationOptions {
-            source_roots: vec!["/tmp/keen-fox-230-no-such-root".to_string()],
+            source_roots: vec![dir.join("absent").display().to_string()],
             ..request(&["//test/claim/x:y"])
         };
         let reason = missing
@@ -6544,7 +6490,7 @@ mod test_batch_admission_controls {
             "{reason}"
         );
 
-        let file = std::env::temp_dir().join("keen-fox-230-not-a-root");
+        let file = dir.join("file");
         std::fs::write(&file, "not a directory").expect("a file to name as a root");
         let not_a_dir = TestInvocationOptions {
             source_roots: vec![file.to_string_lossy().into_owned()],
@@ -6832,14 +6778,11 @@ mod test_batch_admission_controls {
     #[test]
     fn a_held_claim_cannot_hide_an_operand_that_selected_nothing() {
         std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        let scratch = scratch_claim_root(
-            "unmatched_operand",
-            &[(
-                "zz_unmatched.dag",
-                "module test.claim.zz_unmatched_scratch\n\ntest fn zz_held() -> Bool {\n  true\n}\n",
-            )],
-        );
-        let mut roots = vec![scratch];
+        let scratch = scratch_claim_root(&[(
+            "zz_unmatched.dag",
+            "module test.claim.zz_unmatched_scratch\n\ntest fn zz_held() -> Bool {\n  true\n}\n",
+        )]);
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let held = "//test/claim/zz_unmatched_scratch:zz_held";
         let missing = "//test/claim/zz_unmatched_scratch:zz_no_such_claim";
@@ -6898,9 +6841,7 @@ mod test_batch_admission_controls {
     #[test]
     fn one_process_runs_the_named_claims_once_each_and_keys_them_by_label() {
         std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        let scratch = scratch_claim_root(
-            "batch",
-            &[
+        let scratch = scratch_claim_root(&[
                 (
                     "zz_scratch_a.dag",
                     "module test.claim.zz_batch_scratch.a\n\ntest fn zz_a1() -> Bool {\n  true\n}\n\ntest fn zz_a2() -> Bool {\n  true\n}\n",
@@ -6911,7 +6852,7 @@ mod test_batch_admission_controls {
                 ),
             ],
         );
-        let mut roots = vec![scratch];
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let (native_universe, claim_universe) = universes();
         let operands = vec![

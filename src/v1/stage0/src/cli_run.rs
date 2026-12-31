@@ -4238,17 +4238,20 @@ mod closure_edge_demand_tests {
         fn index(&self) -> MultiEntryIndex {
             build_multi_entry_index(&[self.0.to_string_lossy().into_owned()])
         }
+    }
 
-        fn resolve(&self, entry: &str) -> Result<Rc<v1_compiler_compile::ResolvedGraph>, String> {
-            resolve_entry_with_index(&self.index(), &self.0.join(entry).to_string_lossy())
-                .map(|(graph, _)| graph)
-        }
+    fn resolve_fixture(
+        fixture: &Fixture,
+        entry: &str,
+    ) -> Result<Rc<v1_compiler_compile::ResolvedGraph>, String> {
+        resolve_entry_with_index(&fixture.index(), &fixture.0.join(entry).to_string_lossy())
+            .map(|(graph, _)| graph)
+    }
 
-        fn refusal(&self, entry: &str) -> String {
-            match self.resolve(entry) {
-                Err(cause) => cause,
-                Ok(graph) => blocking_diagnostics(&graph).join("\n"),
-            }
+    fn fixture_refusal(fixture: &Fixture, entry: &str) -> String {
+        match resolve_fixture(fixture, entry) {
+            Err(cause) => cause,
+            Ok(graph) => blocking_diagnostics(&graph).join("\n"),
         }
     }
 
@@ -4497,8 +4500,7 @@ mod closure_edge_demand_tests {
                 "module unrelated\nfn unused() -> Int { 1 }\n",
             ),
         ]);
-        let graph = fixture
-            .resolve("entry.dag")
+        let graph = resolve_fixture(&fixture, "entry.dag")
             .expect("qualified provider is on the reference-closure fixpoint");
         let blocking = blocking_diagnostics(&graph);
         assert!(
@@ -4534,9 +4536,8 @@ mod closure_edge_demand_tests {
                 "module gunbc.auth.provider\nfn run_attempt() -> Int { 7 }\n",
             ),
         ]);
-        let graph = fixture
-            .resolve("entry.dag")
-            .expect("qualified provider must resolve");
+        let graph =
+            resolve_fixture(&fixture, "entry.dag").expect("qualified provider must resolve");
         let all_diags: Vec<String> = graph
             .diagnostics
             .iter()
@@ -4565,7 +4566,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module dotted_entry\nimport ghost.provider { one }\nfn main() -> Int { ghost.provider.one() }\n",
         )]);
-        let err = fixture.refusal("entry.dag");
+        let err = fixture_refusal(&fixture, "entry.dag");
         assert!(
             err.contains("ghost.provider"),
             "missing qualified provider must refuse naming ghost.provider, not a generic failure: {err}"
@@ -4581,7 +4582,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module dotted_entry\nfn main() -> Int { ghost.provider.one() }\n",
         )]);
-        let err = fixture.refusal("entry.dag");
+        let err = fixture_refusal(&fixture, "entry.dag");
         assert!(
             !err.is_empty(),
             "unimported ghost.provider.one() must refuse"
@@ -4612,7 +4613,7 @@ mod closure_edge_demand_tests {
                 "module fx.ambient\nimport fx.helper { unused_import }\nfn main() -> Int { secret() }\n",
             ),
         ]);
-        let err = fixture.refusal("ambient.dag");
+        let err = fixture_refusal(&fixture, "ambient.dag");
         // #15247 cut the global bare-name fallback: an unimported bare `secret` no longer
         // resolves to fx.hidden.secret, so it refuses at resolution, located at the call
         // site, before any admit_callers check. Admission on a RESOLVABLE sealed name is
@@ -4648,8 +4649,7 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport fx.helper { unused_import }\nfn main() -> Optional<Int> { get([1, 2], 0) }\n",
             ),
         ]);
-        let graph = fixture
-            .resolve("entry.dag")
+        let graph = resolve_fixture(&fixture, "entry.dag")
             .expect("builtin get must not fail host resolve because a census get exists");
         let blocking = blocking_diagnostics(&graph);
         assert!(
@@ -4680,7 +4680,7 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport fx.sealed { empty_map }\nfn main() -> Int { empty_map() }\n",
             ),
         ]);
-        let err = fixture.refusal("entry.dag");
+        let err = fixture_refusal(&fixture, "entry.dag");
         assert!(
             err.contains("fx.sealed") && err.contains("empty_map"),
             "imported sealed empty_map must still refuse unpermitted callers: {err}"
@@ -4701,7 +4701,7 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport v2.std.collection { secret }\nfn main() -> Int { secret() }\n",
             ),
         ]);
-        let err = fixture.refusal("entry.dag");
+        let err = fixture_refusal(&fixture, "entry.dag");
         assert!(
             err.contains("v2.std.collection") && err.contains("secret"),
             "declared collection-owner sealed constructor must still refuse: {err}"
@@ -4728,7 +4728,7 @@ mod closure_edge_demand_tests {
                 "module fx.entry\nimport fx.helper { unused_import }\nfn main() -> Int { if map_contains_key(empty_map(), \"k\") { 1 } else { 0 } }\n",
             ),
         ]);
-        let graph = fixture.resolve("entry.dag").expect(
+        let graph = resolve_fixture(&fixture, "entry.dag").expect(
             "kernel empty_map must not fail host resolve because a census empty_map exists",
         );
         let blocking = blocking_diagnostics(&graph);
@@ -4754,8 +4754,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module fx.entry\ntype NamedMap = Map<String, Int>\nfn main() -> NamedMap { empty_map() }\n",
         )]);
-        let graph = fixture
-            .resolve("entry.dag")
+        let graph = resolve_fixture(&fixture, "entry.dag")
             .expect("kernel empty_map must inhabit a Map type alias");
         let blocking = blocking_diagnostics(&graph);
         assert!(
@@ -4774,7 +4773,7 @@ mod closure_edge_demand_tests {
             "entry.dag",
             "module fx.entry\nfn main() -> Int { empty_map() }\n",
         )]);
-        let err = fixture.refusal("entry.dag");
+        let err = fixture_refusal(&fixture, "entry.dag");
         assert!(
             err.contains("expected type is not a keyed collection"),
             "empty_map against Int must refuse as a keyed-collection mismatch: {err}"
@@ -13027,7 +13026,7 @@ pub use emitted_closure_compile_host::{
 
 #[cfg(test)]
 pub(crate) use emitted_closure_compile_host::{
-    assert_fixture_compiles, assert_fixture_refused, test_directory,
+    assert_fixture_compiles, assert_fixture_refused, create_exclusive_probe_root, test_directory,
 };
 
 /// The authority's own declared module path, for consumers outside this module.
