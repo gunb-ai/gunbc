@@ -43,7 +43,10 @@ test fn w_nested_variant_pattern_covering_every_inner_arm_is_clean() -> gunbc.in
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_complete\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: P { v: v } } => v\n    A { i: Q } => false\n    B => false\n  }\n}\n")),
     emitted_file: "src/exhaust_nested_complete.rs",
-    includes: ["Inner::P { v: __val, .. } => __val.clone()", "Inner::Q => panic!(\"no v on unit variant\")"],
+    includes: ["crate::exhaust_nested_complete::Outer::A { i: ref __rc_i, .. } => { match __rc_i.as_ref() {
+    crate::exhaust_nested_complete::Inner::P { v: v, .. } => v.clone(),
+    crate::exhaust_nested_complete::Inner::Q => false,
+} }", "crate::exhaust_nested_complete::Outer::B => false"],
     excludes: []
   )
 }
@@ -52,7 +55,7 @@ test fn w_wildcard_field_binding_still_covers_its_variant() -> gunbc.instruments
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_wildcard\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: _ } => true\n    B => false\n  }\n}\n")),
     emitted_file: "src/exhaust_nested_wildcard.rs",
-    includes: ["Inner::P { v: __val, .. } => __val.clone()", "Inner::Q => panic!(\"no v on unit variant\")"],
+    includes: ["crate::exhaust_nested_wildcard::Outer::A { i: _, .. } => true", "crate::exhaust_nested_wildcard::Outer::B => false"],
     excludes: []
   )
 }
@@ -61,7 +64,7 @@ test fn w_named_field_binding_still_covers_its_variant() -> gunbc.instruments.mu
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_bare\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: i } => true\n    B => false\n  }\n}\n")),
     emitted_file: "src/exhaust_nested_bare.rs",
-    includes: ["Inner::P { v: __val, .. } => __val.clone()", "Inner::Q => panic!(\"no v on unit variant\")"],
+    includes: ["crate::exhaust_nested_bare::Outer::A { i: i, .. } => true", "crate::exhaust_nested_bare::Outer::B => false"],
     excludes: []
   )
 }
@@ -70,7 +73,7 @@ test fn w_two_nested_columns_covered_pairwise_are_clean() -> gunbc.instruments.m
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_pair_complete\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: P } => true\n    A { x: P, y: Q } => true\n    A { x: Q, y: P } => false\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n")),
     emitted_file: "src/exhaust_nested_pair_complete.rs",
-    includes: ["Outer::A { x: __val, .. } => __val.clone()", "Outer::B => panic!(\"no x on unit variant\")"],
+    includes: ["crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::P, y: crate::exhaust_nested_pair_complete::Inner::P, .. } => true", "crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::P, y: crate::exhaust_nested_pair_complete::Inner::Q, .. } => true", "crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::Q, y: crate::exhaust_nested_pair_complete::Inner::P, .. } => false", "crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::Q, y: crate::exhaust_nested_pair_complete::Inner::Q, .. } => false", "crate::exhaust_nested_pair_complete::Outer::B => false"],
     excludes: []
   )
 }
@@ -79,7 +82,7 @@ test fn w_overlapping_wildcard_columns_are_not_over_refused() -> gunbc.instrumen
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_overlapping\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: _ } => true\n    A { x: _, y: P } => true\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n")),
     emitted_file: "src/exhaust_nested_overlapping.rs",
-    includes: ["Outer::A { x: __val, .. } => __val.clone()", "Outer::B => panic!(\"no x on unit variant\")"],
+    includes: ["crate::exhaust_nested_overlapping::Outer::A { x: crate::exhaust_nested_overlapping::Inner::P, .. } => true", "crate::exhaust_nested_overlapping::Outer::A { y: crate::exhaust_nested_overlapping::Inner::P, .. } => true", "crate::exhaust_nested_overlapping::Outer::A { x: crate::exhaust_nested_overlapping::Inner::Q, y: crate::exhaust_nested_overlapping::Inner::Q, .. } => false", "crate::exhaust_nested_overlapping::Outer::B => false"],
     excludes: []
   )
 }
@@ -88,7 +91,7 @@ test fn w_optional_nested_covering_every_inner_variant_is_clean() -> gunbc.instr
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_optional_nested_complete\ntype Kind = KA { n: Bool } | KB { n: Bool } | KC\nfn f(v: Kind?) -> Bool {\n  match v {\n    Absent => false\n    Present { value: KA { n: n } } => n\n    Present { value: KB { n: n } } => n\n    Present { value: KC } => true\n  }\n}\n")),
     emitted_file: "src/exhaust_optional_nested_complete.rs",
-    includes: ["Kind::KA { n: __val, .. } => __val.clone()", "Kind::KB { n: __val, .. } => __val.clone()", "Kind::KC => panic!(\"no n on unit variant\")"],
+    includes: ["std::option::Option::None => false", "Some(crate::exhaust_optional_nested_complete::Kind::KA { n: n, .. }) => n.clone()", "Some(crate::exhaust_optional_nested_complete::Kind::KB { n: n, .. }) => n.clone()", "Some(crate::exhaust_optional_nested_complete::Kind::KC) => true"],
     excludes: []
   )
 }
@@ -97,7 +100,7 @@ test fn w_variant_type_position_covering_the_parent_roster_is_clean() -> gunbc.i
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_variant_type_position_covered\ntype Obs = VPresent | VAbsent { tool: Bool }\nfn producer() -> VAbsent? { none }\nfn f() -> Bool {\n  match producer() {\n    Present { value: VAbsent { tool: t } } => t\n    Present { value: VPresent } => false\n    Absent => false\n  }\n}\n")),
     emitted_file: "src/exhaust_variant_type_position_covered.rs",
-    includes: ["Obs::VPresent => panic!(\"no tool on unit variant\")", "Obs::VAbsent { tool: __val, .. } => __val.clone()"],
+    includes: ["Some(crate::exhaust_variant_type_position_covered::Obs::VAbsent { tool: t, .. }) => t.clone()", "Some(crate::exhaust_variant_type_position_covered::Obs::VPresent) => false", "std::option::Option::None => false"],
     excludes: []
   )
 }
