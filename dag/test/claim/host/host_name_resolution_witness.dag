@@ -214,10 +214,10 @@ data forge_zone_hole_source: String = "module probe_forge_zone\nimport gunbc.hos
 
 fn resolver_cardinality_probe_source(servers: String) -> String {
   "module probe_resolver_server_cardinality\n"
-    + "import extdeps.dns.resolver { resolver_admit }\n"
+    + "import extdeps.dns.resolver { Resolver, resolver_admit }\n"
     + "import std.algebra { non_empty_singleton }\n"
     + "import extdeps.network.ipv4 { ipv4_address }\n"
-    + "data probed_resolver = resolver_admit(servers: "
+    + "data probed_resolver: Resolver = resolver_admit(servers: "
     + servers
     + ")\n"
 }
@@ -274,7 +274,10 @@ test fn a_resolver_with_no_servers_is_not_a_type_at_all() -> gunbc.instruments.m
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_empty_resolver_hole_source)),
       "src/probe_forge_empty_resolver.rs",
-      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "Resolver")],
+      [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "Resolver"),
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cardinality_refusal_class, subject: cardinality_refusal_subject),
+      ],
     ),
   ])
 }
