@@ -344,10 +344,7 @@ fn project_declarations(selection: ModuleSelection, items: List<v1.std.core.Node
 fn named_roots(scope: v1.compiler.infer.DeclarationScope) -> List<SourceDemand> {
   match scope {
     v1.compiler.infer.EveryDeclaration => []
-    v1.compiler.infer.ReachableFrom { requested: requested } =>
-      let roots = requested |> map(name => declaration_demand(
-        owner: v1.compiler.infer_env.qualified_all_but_last(name: name), member: v1.std.core.qualified_last_segment(name: name)))
-      if requested |> any(name => starts_with(name, ".") || ends_with(name, ".") || contains(name, "..") || !contains(name, ".")) { [] } else { roots }
+    v1.compiler.infer.ReachableFrom { requested: requested } => requested |> map(declaration => declared_demand(declaration: declaration))
   }
 }
 

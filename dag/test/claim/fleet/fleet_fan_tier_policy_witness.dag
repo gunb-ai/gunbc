@@ -121,7 +121,7 @@ test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> B
     std.optional.Absent => false
     std.optional.Present { value: p } =>
       match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 47  _ => false }
-        && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupInterimDuty { interim: gunbc.fleet.fleet_fan_tier_policy.InterimFanDuty { duty: gunbc.fleet.fleet_fan_tier_policy.InterimDutyIsTheOperatorsHold { holds: h }, rests_on: _, ends: _ } } => (h.decl_name as String) == "operator_interim_fan_duty_holds"  _ => false }
+        && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupInterimDuty { interim: gunbc.fleet.fleet_fan_tier_policy.InterimFanDuty { holds: h, rests_on: _, ends: _ } } => (h.decl_name as String) == "operator_interim_fan_duty_holds"  _ => false }
         && match p.clock_cap {
           gunbc.fleet.fleet_fan_tier_policy.CpuClockCapRefused { cause: gunbc.fleet.fleet_fan_tier_policy.CapCoolerLawGap { gap: gunbc.fleet.fleet_cpu_heat_rejection.CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
           _ => false
@@ -129,12 +129,12 @@ test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> B
   }
 }
 
-test fn w_butch_runs_its_interim_case_fan_duty_with_a_program_and_a_1600_megahertz_cap() -> Bool {
+test fn w_butch_runs_a_derived_case_fan_duty_with_a_program_and_a_1600_megahertz_cap() -> Bool {
   match gunbc.fleet.fleet_fan_tier_policy.host_fan_tier_policy(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
     std.optional.Absent => false
     std.optional.Present { value: p } =>
-      match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupInterimDuty { interim: gunbc.fleet.fleet_fan_tier_policy.InterimFanDuty { duty: gunbc.fleet.fleet_fan_tier_policy.InterimDutyStated { duty: d }, rests_on: _, ends: _ } } => std.measure.percent_count(p: d) == 79  _ => false }
-        && match p.host_level { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+      match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 46  _ => false }
+        && match p.host_level { std.optional.Absent => false  std.optional.Present { value: _ } => true }
         && match p.clock_cap {
           gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: _, cooler: _, selected: x, bound_evidence: b } =>
             match b { gunbc.fleet.fleet_fan_tier_policy.TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => std.measure.watt_count(w: w) == 86  _ => false }
@@ -142,7 +142,7 @@ test fn w_butch_runs_its_interim_case_fan_duty_with_a_program_and_a_1600_megaher
           _ => false
         }
   } && match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79")  std.optional.Absent => false }
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { std.optional.Present { value: json } => json.contains("\"setpoint\": 46") && !json.contains("\"setpoint\": 79")  std.optional.Absent => false }
 }
 
 fn chassis_duty_under(host: product.host_identity.HostIdentity, hold: std.measure.Percent?) -> std.types.List<std.nat.Nat> {
@@ -156,11 +156,11 @@ fn chassis_duty_under(host: product.host_identity.HostIdentity, hold: std.measur
   }
 }
 
-test fn w_an_interim_duty_can_be_held_higher_but_not_lower_and_srv1s_is_the_operators_hold() -> Bool {
+test fn w_a_duty_can_be_held_higher_but_not_lower_and_srv1s_is_the_operators_hold() -> Bool {
   let srv1 = gunbc.fleet.fleet_host_identity.operator_host_dc8318
   let hosts = [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_021171]
   let unknown = gunbc.fleet.fleet_fan_tier_policy.fleet_fan_shapes.filter(s => match s.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupModelUnknown { fan_count: _, still_assumed: _, seen_at: _, interim: _, read_obligation: _ } => true  _ => false })
-  map(unknown, s => s.host as String) == map(concat([srv1], hosts), h => h as String)
+  map(unknown, s => s.host as String) == [srv1 as String]
     && unknown.all(s => match s.chassis {
       gunbc.fleet.fleet_fan_tier_policy.FanGroupModelUnknown { fan_count: _, still_assumed: _, seen_at: r, interim: i, read_obligation: _ } =>
         (r.decl_name as String) == "fleet_fan_headers"
@@ -168,9 +168,9 @@ test fn w_an_interim_duty_can_be_held_higher_but_not_lower_and_srv1s_is_the_oper
           && match i.ends { std.dissolution.UnboundDissolution { description: d } => std.algebra.string_contains(s: d as String, pattern: "fans are named")  _ => false }
       _ => false
     })
-    && hosts.all(h => chassis_duty_under(host: h, hold: std.optional.Absent) == [79]
+    && hosts.all(h => chassis_duty_under(host: h, hold: std.optional.Absent) == [46]
       && chassis_duty_under(host: h, hold: std.optional.Present { value: std.measure.percent(count: 100) }) == [100]
-      && chassis_duty_under(host: h, hold: std.optional.Present { value: std.measure.percent(count: 78) }).length() == 0)
+      && chassis_duty_under(host: h, hold: std.optional.Present { value: std.measure.percent(count: 45) }).length() == 0)
     && chassis_duty_under(host: srv1, hold: std.optional.Present { value: std.measure.percent(count: 100) }) == [100]
     && chassis_duty_under(host: srv1, hold: std.optional.Absent).length() == 0
 }
@@ -222,7 +222,6 @@ test fn w_dan_under_the_a50_selects_the_2000_megahertz_base_clock() -> Bool {
     std.optional.Present { value: p } =>
       match p.cpu { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 20  _ => false }
         && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 43  _ => false }
-        && match p.accelerators { gunbc.fleet.fleet_fan_tier_policy.PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
         && match p.clock_cap {
           gunbc.fleet.fleet_fan_tier_policy.CpuClockCapDerived { duty: _, carried: c, cooler: _, selected: x, bound_evidence: b } =>
             std.measure.watt_count(w: c) == 230
@@ -258,22 +257,28 @@ test fn w_an_undecided_cooler_is_answered_by_its_worse_candidate() -> Bool {
   }
 }
 
-test fn w_srv3_program_runs_its_held_duties_with_a_tm1_backstop_and_no_dimm_backstop() -> Bool {
-  match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.bmc.altrad8ud_fan_program.srv3_fan_host) { gunbc.bmc.altrad8ud_fan_program.SocBackstopAtThrottle { at: t } => std.measure.celsius_count(t) == 105  _ => false }
-    && match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { gunbc.bmc.altrad8ud_fan_program.SocBackstopOperatorThreshold { at: t, read_obligation: _ } => std.measure.celsius_count(t) == 100  _ => false }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.srv3_fan_host) {
-      std.optional.Absent => false
-      std.optional.Present { value: json } =>
-        json.contains("\"minThermalOutput\": 22")
-          && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 100")
-          && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
-          && json.contains("\"name\": \"TEMP_DIMM_A1\"")
-          && !json.contains("\"name\": \"TEMP_DIMM\"")
-    }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) {
-      std.optional.Absent => false
-      std.optional.Present { value: json } => json.contains("\"name\": \"TEMP_DIMM\"")
-    }
+test fn w_srv3s_case_fans_stay_at_the_operators_full_speed() -> Bool {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Absent => false
+    std.optional.Present { value: json } =>
+      json.contains("\"minThermalOutput\": 22")
+        && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 100")
+        && !json.contains("\"setpoint\": 46")
+        && !json.contains("\"name\": \"CPU_TEMP_DIMM\"")
+  }
+}
+
+test fn w_butchs_case_fans_start_quiet_and_follow_the_memory_the_processor_the_regulators_and_the_network_chip() -> Bool {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Absent => false
+    std.optional.Present { value: json } =>
+      json.contains("\"inputs\": [\"FAN2\", \"FAN3\", \"FAN4\"], \"setpoint\": 46")
+        && json.contains("\"name\": \"CHASSIS_TEMP_DIMM\"")
+        && json.contains("\"name\": \"CHASSIS_TEMP_SOC\"")
+        && json.contains("\"name\": \"CHASSIS_TEMP_VRD\"")
+        && json.contains("\"name\": \"CHASSIS_TEMP_NETWORK\"")
+        && !json.contains("\"name\": \"CPU_TEMP_DIMM\"")
+  }
 }
 
 fn duties_are(d: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties?, cpu: std.nat.Nat, chassis: std.nat.Nat) -> Bool {
@@ -288,7 +293,7 @@ test fn w_a_hold_raises_one_group_above_its_ceiling_and_a_lower_hold_refuses() -
     std.optional.Absent => false
     std.optional.Present { value: p } =>
       duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: []), cpu: 22, chassis: 46)
-        && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds), cpu: 22, chassis: 100)
+        && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: [(gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: std.optional.Absent, chassis: (std.optional.Present { value: std.measure.percent(count: 100) }) })]), cpu: 22, chassis: 100)
         && match p.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyCeiling { duty: d, level: _, budget: _ } => std.measure.percent_count(p: d) == 46  _ => false }
         && match gunbc.fleet.fleet_fan_tier_policy.fan_group_duties_under(p: p, holds: [(gunbc.fleet.fleet_fan_tier_policy.FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: (std.optional.Present { value: std.measure.percent(count: 10) }), chassis: std.optional.Absent })]) {
           std.optional.Absent => true
@@ -303,7 +308,7 @@ fn policy_when_srv2_has(chassis: gunbc.fleet.fleet_fan_tier_policy.FanGroupMembe
     std.optional.Present { value: s } => match gunbc.fleet.fleet_fan_tier_policy.group_budget_for(calibration: s.calibration) {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: b } => std.optional.Present { value: gunbc.fleet.fleet_fan_tier_policy.fan_tier_policy_for(
-        shape: (gunbc.fleet.fleet_fan_tier_policy.HostFanShape { host: s.host, cpu_headers: s.cpu_headers, chassis_headers: s.chassis_headers, chassis: chassis, accelerators: s.accelerators, calibration: s.calibration }),
+        shape: (gunbc.fleet.fleet_fan_tier_policy.HostFanShape { host: s.host, cpu_headers: s.cpu_headers, chassis_headers: s.chassis_headers, chassis: chassis, calibration: s.calibration }),
         budget: b,
       ) }
     }
@@ -366,25 +371,25 @@ test fn w_a_hold_on_a_group_without_fans_refuses() -> Bool {
   }
 }
 
-test fn w_srv2s_program_drives_its_cooler_alone_and_both_backstops_raise_it() -> Bool {
-  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.srv2_fan_host) {
+test fn w_srv2s_program_drives_its_cooler_alone_which_follows_every_part() -> Bool {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     std.optional.Absent => false
     std.optional.Present { value: json } =>
       json.contains("\"minThermalOutput\": 47")
         && json.contains("\"inputs\": [\"FAN1\"], \"setpoint\": 47")
-        && json.contains("\"name\": \"TEMP_SOC\", \"type\": \"stepwise\"")
-        && json.contains("\"name\": \"TEMP_DIMM\", \"type\": \"stepwise\"")
+        && json.contains("\"name\": \"CPU_TEMP_SOC\", \"type\": \"stepwise\"")
+        && json.contains("\"name\": \"CPU_TEMP_DIMM\", \"type\": \"stepwise\"")
         && !json.contains("\"name\": \"CHASSIS\"")
   }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) {
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       std.optional.Absent => false
       std.optional.Present { value: json } => json.contains("\"name\": \"CHASSIS\"")
     }
 }
 
-fn a_program_for_srv2_with(cpu_headers: std.types.List<std.types.NonEmptyStr>) -> String? {
+fn a_program_for_srv2_with(cpu_headers: std.types.List<std.types.NonEmptyStr>) -> extdeps.languages.json.emit.JsonValue? {
   gunbc.bmc.altrad8ud_fan_program.fan_program_under(
-    host: gunbc.bmc.altrad8ud_fan_program.srv2_fan_host,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     duties: (gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: cpu_headers, cpu: std.measure.percent(count: 47), chassis_headers: [], chassis: std.optional.Absent }),
   )
 }
@@ -399,9 +404,14 @@ test fn w_no_program_is_written_that_would_drive_no_fan() -> Bool {
   }
 }
 
-test fn w_srv1_and_srv4_run_their_held_duties() -> Bool {
+test fn w_srv1_srv3_and_srv4_run_the_operators_hold_and_no_other_machine_has_one() -> Bool {
   duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), cpu: 100, chassis: 100)
     && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), cpu: 22, chassis: 100)
+    && map(gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds, h => h.host as String) == [
+      gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
+      gunbc.fleet.fleet_host_identity.operator_host_74c35a as String,
+      gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
+    ]
 }
 
 data witness_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
@@ -441,6 +451,9 @@ test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceHeaderUnattributed { header: _ } => true
     _ => false
   } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", duty: 40)) {
+    gunbc.fleet.fleet_fan_tier_policy.ResidenceAgainstGroupCeiling { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, verdict: product.fan_policy_standing.FanDutyWithinCeiling { duty: _, ceiling: c } } => std.measure.percent_count(p: c) == 46
+    _ => false
+  } && match gunbc.fleet.fleet_fan_tier_policy.residence_duty_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, header: "FAN2", standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, header: "FAN2", duty: 40)) {
     gunbc.fleet.fleet_fan_tier_policy.ResidenceGroupCeilingUnresolved { group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans } => true
     _ => false
   } && match gunbc.fleet.fleet_fan_tier_policy.residence_against(group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, ceiling: (gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersNotRead { read_obligation: "supplied" }), standing: witness_standing_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, header: "FAN3", duty: 40)) {

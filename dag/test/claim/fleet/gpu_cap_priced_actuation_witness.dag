@@ -33,6 +33,7 @@ fn ports_always_succeeds(held_watts: std.nat.Nat) -> gunbc.fleet.gpu_power_cap_c
     observe: fn(p) { gunbc.fleet.gpu_power_cap_converge.GpuCapRead { limit: std.measure.milliwatt(count: held_watts * 1000), persistence: extdeps.nvidia.system_management_interface.PersistenceEnabled } },
     set_persistence: fn(u) { no_error },
     set_limit: fn(t) { no_error },
+    against_a_raise: fn() { [] as std.types.List<String> },
   }
 }
 
@@ -223,6 +224,22 @@ test fn srv1_actuates_under_a_warrant_not_a_pass() -> Bool {
     _ => false
   } && admitted(a) && !gunbc.fleet.gpu_cap_priced_actuation.under_demonstrated_constraint(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     && gunbc.fleet.gpu_cap_priced_actuation.demonstrated_constraints_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).length() == 1
+}
+
+test fn a_host_on_no_recorded_circuit_is_refused_by_name() -> Bool {
+  let srv1 = srv1_request(w: 300)
+  let a = gunbc.fleet.gpu_cap_priced_actuation.price_the_actuation(
+    request: gunbc.fleet.gpu_cap_priced_actuation.ActuationRequest {
+      host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA),
+      board: srv1.board, gpu_uuid: srv1.gpu_uuid, cap: srv1.cap, ceiling: srv1.ceiling,
+    },
+    candidate: std.optional.Absent,
+    ask: std.optional.Absent,
+  )
+  match a {
+    gunbc.fleet.gpu_cap_priced_actuation.HostCircuitUnreadRefused { request: _, read_obligation: o } => contains(o as String, "fixture-host-a")
+    _ => false
+  } && !admitted(a)
 }
 
 test fn reading_a_bound_extends_the_obligation_to_srv1() -> Bool {

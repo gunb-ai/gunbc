@@ -29,20 +29,35 @@ fn seeded_image_publication_refused(reason: String) -> SeededImagePublication {
   SeededImagePublicationRefused { reason: reason, work: gunbc.host_command_binding.CreationNotRequested }
 }
 
+fn seeded_image_resolution_of(measurement: gunbc.machine_intake.boot_image_fetch.BootImageMeasurement, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, recorded: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SeededImageResolution {
+  match measurement {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
+      SeededImageUnobservable { reason: concat(concat(concat("whether ", path as String), " yields its digest is unread: "), r) }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure { exit_code: c, stderr: s } =>
+      SeededImageUnobservable { reason: concat(concat(concat("the digest of ", path as String), " answered with failure exit="), concat(to_string(c), concat(": ", std.algebra.trim(s: s)))) }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } =>
+      SeededImageUnobservable { reason: concat("the image at ", p as String, " exists but its digest could not be measured from the tool output") }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: d } =>
+      if (d.path as String) != (path as String) {
+        SeededImageUnobservable { reason: concat(concat("the digest at hand was measured at ", d.path as String), concat(", not at ", concat(path as String, "; the image there is unobservable"))) }
+      } else if (d.hex as String) == (recorded as String) {
+        SeededImageResolved { built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: d), path: path }
+      } else {
+        SeededImageRecordDiverged { path: path, recorded: recorded, observed: d.hex }
+      }
+  }
+}
+
 fn resolve_seeded_image_named(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, recorded: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SeededImageResolution {
   match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: path as String)) {
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => SeededImageRecordedImageAbsent { path: path, recorded: recorded }
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-      match gunbc.machine_intake.boot_image_fetch.boot_image_measured_digest_on(host: host, path: path) {
-        std.optional.Absent =>
-          SeededImageUnobservable { reason: concat("the image at ", path as String, " exists but its digest could not be measured from the tool output") }
-        std.optional.Present { value: d } =>
-          if (d.hex as String) == (recorded as String) {
-            SeededImageResolved { built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: d), path: path }
-          } else {
-            SeededImageRecordDiverged { path: path, recorded: recorded, observed: d.hex }
-          }
-      }
+      seeded_image_resolution_of(
+        measurement: gunbc.machine_intake.boot_image_fetch.boot_image_measured_digest_on(host: host, path: path),
+        input: input,
+        recorded: recorded,
+        path: path,
+      )
     other => SeededImageUnobservable { reason: concat("whether ", path as String, " exists is unread: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
   }
 }
@@ -185,6 +200,7 @@ fn build_and_publish_seeded_image(host: gunbc.host_command_binding.CommandHost, 
       input: input,
       stock_path: stock_path,
       staging_path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: dir, input: input),
+      scratch_parent: std.optional.Absent,
     ),
   )
 }

@@ -1,0 +1,17 @@
+What dan's two Radeon AI PRO R9700 drew, by the time over which each reading averages. Read only, in normal work: no load was started. The power limit was 210 W on both cards, which is also the lowest that they accept; performance level auto, no clock limit.
+
+What the sensor reports
+  amdgpu's hwmon file power1_average gives the average since the last time anything read the card's metrics; reading the temperatures counts too. Tried at 2026-12-28 03:49:50Z (window-test.csv): the first read about 1 s after the one before never exceeded 209 W on either card. Read again 3 ms later, the same cards gave up to 532 W and 521 W, above 300 W in 4 % and 8 % of the readings, with the same mean.
+  So the limit of 210 W does hold the average over a second, and a reading means something only with its averaging time.
+  Peaks shorter than 3 ms were not seen.
+
+window-test.csv and window-pair.csv, 03:49:50Z to 03:53Z
+  Bursts of reads 3 to 4 ms apart. In window-test.csv a line is one burst of one card: the card, then milliseconds:watts. In window-pair.csv a line is one burst of both cards, one right after the other: milliseconds:watts of 83:00.0:watts of c3:00.0. The first reading of a line averages over the pause before it.
+  Highest of both cards together 756 W over 3 ms, and 557 W over 20 ms.
+
+highest-by-averaging-time.csv, read by gunbc.fleet.card_peak_recordings
+  For each card (gpu-board-02 is 83:00.0, gpu-board-03 is c3:00.0) the highest mean over any stretch of at least the given length. 3 to 20 ms come from the bursts above, 24 s of readings in all; the 12 ms are there because a supply built to Intel's guide gives less for anything longer than 10 ms; 100 ms and more from two recordings at ten readings a second, 01:54:26Z to 02:14Z and 02:15Z to 02:40Z, without the eight minutes of the trial.
+  Those two recordings are 5.6 MB and are not in the repository: long.csv, sha256 0780e07d62e590272018b2ae8507b63ccbb38641f62e019b13b3f597e7490437, and aba.csv, sha256 2ce1f8e4e3a65bcf3dff7ff2c3e516737068392de6edf42e1025143a9403d184.
+
+NVIDIA cards
+  nvidia-smi does not print over what time a reading averages. For the cards of ken, john, srv1, srv3, srv4 and lionel nothing shorter than the seconds of ../part-heat-2026-12-28/ is known, and john's V100 was read at 250 W with a limit of 150 W (../card-peaks-2026-12-27/). Their short peaks are an estimate in the plan (gunbc.fleet.power_rule_figures short_peak_recordings).

@@ -1,0 +1,178 @@
+module product.equipment_dock
+
+
+type SlotModule {
+  width: std.measure.Micrometer
+  depth: std.measure.Micrometer
+  height: std.measure.Micrometer
+  carries: std.measure.Gram
+  outlet: std.measure.Watt
+  flow: std.measure.MillilitrePerSecond
+}
+
+type DockUnit {
+  label: std.types.NonEmptyStr
+  thickness: std.measure.Micrometer
+  depth: std.measure.Micrometer
+  height: std.measure.Micrometer
+  mass: std.measure.Gram
+  peak: std.measure.Watt
+  cords: std.nat.Nat
+}
+
+type SlotBound
+  = BoundByThickness
+  | BoundByWeight
+  | BoundByCords
+  | BoundByAir
+
+type SlotRefusal
+  = UnitTooDeep { over: std.measure.Micrometer }
+  | UnitTooTall { over: std.measure.Micrometer }
+  | UnitHasNoCord
+  | CordOverOutlet { over: std.measure.Watt }
+  | UnitWarmsAirByNothing
+  | ModuleOffersNothing
+
+type SlotAdmission
+  = SlotTakes { modules: std.nat.Nat, bound: SlotBound, flow: std.measure.MillilitrePerSecond }
+  | SlotRefused { cause: SlotRefusal }
+
+type SlotNeed { modules: std.nat.Nat, bound: SlotBound }
+
+fn wider(a: SlotNeed, b: SlotNeed) -> SlotNeed { if b.modules > a.modules { b } else { a } }
+
+fn need(demand: std.nat.Nat, each: std.nat.Nat, bound: SlotBound) -> SlotNeed {
+  SlotNeed { modules: product.site_envelope.ceil_div(a: demand, b: each), bound: bound }
+}
+
+fn module_offers(module: SlotModule) -> Bool {
+  std.measure.micrometer_count(m: module.width) > 0 && std.measure.gram_count(g: module.carries) > 0
+    && std.measure.watt_count(w: module.outlet) > 0 && std.measure.millilitre_per_second_count(f: module.flow) > 0
+}
+
+fn over(size: std.measure.Micrometer, limit: std.measure.Micrometer) -> std.measure.Micrometer? {
+  let excess = std.nat.nat_saturating_sub(a: std.measure.micrometer_count(m: size), b: std.measure.micrometer_count(m: limit))
+  if excess == 0 { none } else { std.optional.Present { value: std.measure.micrometer(count: excess) } }
+}
+
+fn cord_refusal(module: SlotModule, unit: DockUnit) -> SlotRefusal? {
+  if unit.cords == 0 { std.optional.Present { value: UnitHasNoCord } } else {
+    let excess = std.nat.nat_saturating_sub(a: product.site_envelope.ceil_div(a: std.measure.watt_count(w: unit.peak), b: unit.cords), b: std.measure.watt_count(w: module.outlet))
+    if excess == 0 { none } else { std.optional.Present { value: CordOverOutlet { over: std.measure.watt(count: excess) } } }
+  }
+}
+
+fn admit_unit(module: SlotModule, unit: DockUnit, rise: std.measure.CelsiusDelta) -> SlotAdmission {
+  match over(size: unit.depth, limit: module.depth) {
+    std.optional.Present { value: o } => SlotRefused { cause: UnitTooDeep { over: o } }
+    std.optional.Absent => match over(size: unit.height, limit: module.height) {
+      std.optional.Present { value: o } => SlotRefused { cause: UnitTooTall { over: o } }
+      std.optional.Absent => match product.printed_chassis.card_cooling_route.required_flow(heat: unit.peak, rise: rise) {
+        std.optional.Absent => SlotRefused { cause: UnitWarmsAirByNothing }
+        std.optional.Present { value: flow } =>
+          if !module_offers(module: module) {
+            SlotRefused { cause: ModuleOffersNothing }
+          } else { match cord_refusal(module: module, unit: unit) {
+            std.optional.Present { value: c } => SlotRefused { cause: c }
+            std.optional.Absent => {
+            let n = wider(
+              a: wider(
+                a: wider(
+                  a: SlotNeed { modules: 1, bound: BoundByThickness },
+                  b: need(demand: std.measure.micrometer_count(m: unit.thickness), each: std.measure.micrometer_count(m: module.width), bound: BoundByThickness),
+                ),
+                b: need(demand: std.measure.gram_count(g: unit.mass), each: std.measure.gram_count(g: module.carries), bound: BoundByWeight),
+              ),
+              b: wider(
+                a: SlotNeed { modules: unit.cords, bound: BoundByCords },
+                b: need(demand: std.measure.millilitre_per_second_count(f: flow), each: std.measure.millilitre_per_second_count(f: module.flow), bound: BoundByAir),
+              ),
+            )
+            SlotTakes { modules: n.modules, bound: n.bound, flow: flow }
+            }
+          } }
+      }
+    }
+  }
+}
+
+type FleetPart { unit: DockUnit, count: std.nat.Nat }
+
+type BayLimit { modules: std.nat.Nat, power: std.measure.Watt }
+
+type WholeUnit { label: std.types.NonEmptyStr, modules: std.nat.Nat, peak: std.measure.Watt }
+
+type BayFill { units: std.types.List<std.types.NonEmptyStr>, modules: std.nat.Nat, peak: std.measure.Watt }
+
+type FleetUnitRefusal { unit: DockUnit, cause: SlotRefusal }
+
+type FleetPlacement
+  = FleetPlaced { bays: std.types.List<BayFill> }
+  | FleetUnitsRefused { units: std.types.List<FleetUnitRefusal> }
+  | FleetUnitsOverBay { units: std.types.List<std.types.NonEmptyStr> }
+
+fn bay_takes(limit: BayLimit, fill: BayFill, unit: WholeUnit) -> Bool {
+  fill.modules + unit.modules <= limit.modules
+    && std.measure.measure_le(std.measure.measure_add(fill.peak, unit.peak), limit.power)
+}
+
+fn with_unit(fill: BayFill, unit: WholeUnit) -> BayFill {
+  BayFill { units: concat(fill.units, [unit.label]), modules: fill.modules + unit.modules, peak: std.measure.measure_add(fill.peak, unit.peak) }
+}
+
+data empty_bay: BayFill = BayFill { units: [], modules: 0, peak: std.measure.watt(count: 0) }
+
+type FirstFit { bays: std.types.List<BayFill>, placed: Bool }
+
+fn put_unit(limit: BayLimit, bays: std.types.List<BayFill>, unit: WholeUnit) -> std.types.List<BayFill> {
+  let tried = fold(bays, init: FirstFit { bays: [], placed: false }, f: (acc, b) =>
+    if !acc.placed && bay_takes(limit: limit, fill: b, unit: unit) {
+      FirstFit { bays: concat(acc.bays, [with_unit(fill: b, unit: unit)]), placed: true }
+    } else {
+      FirstFit { bays: concat(acc.bays, [b]), placed: acc.placed }
+    })
+  if tried.placed { tried.bays } else { concat(tried.bays, [with_unit(fill: empty_bay, unit: unit)]) }
+}
+
+fn larger(a: WholeUnit, b: WholeUnit) -> Bool {
+  a.modules > b.modules || (a.modules == b.modules && std.measure.watt_count(w: a.peak) > std.measure.watt_count(w: b.peak))
+}
+
+fn largest_first(units: std.types.List<WholeUnit>) -> std.types.List<WholeUnit> {
+  fold(units, init: [], f: (acc, u) => concat(filter(acc, x => !larger(a: u, b: x)), concat([u], filter(acc, x => larger(a: u, b: x)))))
+}
+
+fn pack_whole_units(limit: BayLimit, units: std.types.List<WholeUnit>) -> FleetPlacement {
+  let over = filter(units, u => !bay_takes(limit: limit, fill: empty_bay, unit: u))
+  if std.algebra.length(over) > 0 {
+    FleetUnitsOverBay { units: map(over, u => u.label) }
+  } else {
+    FleetPlaced { bays: fold(largest_first(units: units), init: [], f: (acc, u) => put_unit(limit: limit, bays: acc, unit: u)) }
+  }
+}
+
+fn whole_units(part: FleetPart, modules: std.nat.Nat) -> std.types.List<WholeUnit> {
+  map(std.nat.nat_range_inclusive(lo: 1, hi: part.count), _ => WholeUnit { label: part.unit.label, modules: modules, peak: part.unit.peak })
+}
+
+fn refused_units(module: SlotModule, rise: std.measure.CelsiusDelta, fleet: std.types.List<FleetPart>) -> std.types.List<FleetUnitRefusal> {
+  flat_map(fleet, p => match admit_unit(module: module, unit: p.unit, rise: rise) {
+    SlotTakes { modules: _, bound: _, flow: _ } => []
+    SlotRefused { cause: c } => [FleetUnitRefusal { unit: p.unit, cause: c }]
+  })
+}
+
+fn place_fleet(module: SlotModule, limit: BayLimit, rise: std.measure.CelsiusDelta, fleet: std.types.List<FleetPart>) -> FleetPlacement {
+  let refused = refused_units(module: module, rise: rise, fleet: fleet)
+  if std.algebra.length(refused) > 0 { FleetUnitsRefused { units: refused } } else {
+    pack_whole_units(limit: limit, units: flat_map(fleet, p => match admit_unit(module: module, unit: p.unit, rise: rise) {
+      SlotTakes { modules: m, bound: _, flow: _ } => whole_units(part: p, modules: m)
+      SlotRefused { cause: _ } => []
+    }))
+  }
+}
+
+fn fleet_peak(fleet: std.types.List<FleetPart>) -> std.measure.Watt {
+  fold(fleet, init: std.measure.watt(count: 0), f: (acc, p) => std.measure.measure_add(acc, std.measure.watt(count: std.measure.watt_count(w: p.unit.peak) * p.count)))
+}

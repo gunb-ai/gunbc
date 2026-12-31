@@ -1,0 +1,169 @@
+module v2.test.claim.demand_engine.demand_walk
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type WCall { name: String, takes: Int }
+
+type WHandle { name: String, done_at: Int }
+
+fn w_id(name: String) -> std.judgment_contract.DemandIdentity {
+  std.judgment_contract.DemandIdentity {
+    kind: std.cache_identity.parse_source_artifact_kind,
+    subject: std.judgment_contract.identity_structural_component(digest: std.content_hash.Fnv1a64Structural { digest: name }),
+    declared_inputs: []
+  }
+}
+
+data w_a: String = "000000000000000a"
+data w_b: String = "000000000000000b"
+data w_c: String = "000000000000000c"
+
+fn w_engine() -> v2.std.demand_engine.DemandEngine<String> {
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  v2.std.demand_engine.demand_engine_seal(e: fold([w_a, w_b, w_c], init: empty, f: (e, n) => v2.std.demand_engine.demand_engine_request(e: e, id: w_id(name: n), nature: std.materialization_ladder.PureComputation)))
+}
+
+fn w_until(now: std.types.EpochSecs?, wait: Int) -> std.types.EpochSecs {
+  match now { std.optional.Present { value: at } => at + wait  std.optional.Absent => 0 }
+}
+
+fn w_again(name: String, first: String, wake: v2.std.demand_walk.WalkWake) -> v2.std.demand_walk.Walk<WCall, String, String> {
+  match wake {
+    v2.std.demand_walk.WakeFailed => v2.std.demand_walk.WalkDone { result: "wake failed", now: none }
+    v2.std.demand_walk.WakeUnclocked => v2.std.demand_walk.WalkDone { result: "unclocked", now: none }
+    v2.std.demand_walk.WokeAt { now: _ } =>
+      v2.std.demand_walk.WalkCalls { call: WCall { name: concat(name, "-again"), takes: 5 }, resume: (second, at) => v2.std.demand_walk.WalkDone { result: join([first, second], "+"), now: at } }
+  }
+}
+
+fn w_waits(name: String) -> v2.std.demand_walk.Walk<WCall, String, String> {
+  v2.std.demand_walk.WalkCalls { call: WCall { name: concat(name, "-first"), takes: 10 }, resume: (first, now) =>
+    v2.std.demand_walk.WalkPaused { until: w_until(now: now, wait: 100), resume: wake => w_again(name: name, first: first, wake: wake) } }
+}
+
+fn w_direct(name: String) -> v2.std.demand_walk.Walk<WCall, String, String> {
+  v2.std.demand_walk.WalkCalls { call: WCall { name: concat(name, "-only"), takes: 20 }, resume: (answer, now) => v2.std.demand_walk.WalkDone { result: answer, now: now } }
+}
+
+fn w_fresh(id: std.judgment_contract.DemandIdentity) -> v2.std.demand_walk.Walk<WCall, String, String> {
+  if v2.std.demand_engine.demand_identity_eq(a: id, b: w_id(name: w_c)) { w_direct(name: w_c) } else if v2.std.demand_engine.demand_identity_eq(a: id, b: w_id(name: w_b)) { w_waits(name: w_b) } else { w_waits(name: w_a) }
+}
+
+fn w_start(call: WCall, now: std.types.EpochSecs?, _: std.nat.Nat) -> v2.std.demand_walk.WalkStart<WHandle, String> {
+  v2.std.demand_walk.CallStarted { handle: WHandle { name: call.name, done_at: w_until(now: now, wait: call.takes) } }
+}
+
+fn w_poll(handle: WHandle, now: std.types.EpochSecs?) -> String? {
+  match now {
+    std.optional.Present { value: at } => if handle.done_at <= at { std.optional.Present { value: handle.name } } else { none }
+    std.optional.Absent => none
+  }
+}
+
+fn w_value(engine: v2.std.demand_engine.DemandEngine<String>, name: String) -> String {
+  match v2.std.demand_engine.demand_engine_entry(e: engine, id: w_id(name: name)) {
+    std.optional.Present { value: entry } => match entry.state { v2.std.demand_engine.DemandAvailable { value } => value  _ => "unsettled" }
+    std.optional.Absent => "unknown"
+  }
+}
+
+fn w_round(flow: v2.std.demand_walk.WalkFlow<WCall, String, String, WHandle>, at: Int, seats: Int) -> v2.std.demand_walk.WalkFlow<WCall, String, String, WHandle> {
+  v2.std.demand_walk.walk_flow_round(flow: flow, seats: seats, now: std.optional.Present { value: at }, fresh: (id, _, _) => std.optional.Present { value: w_fresh(id: id) }, start: w_start, poll: w_poll)
+}
+
+fn w_flow() -> v2.std.demand_walk.WalkFlow<WCall, String, String, WHandle> {
+  v2.std.demand_walk.walk_flow(engine: w_engine())
+}
+
+test fn a_paused_walk_leaves_its_seat_to_another_demand_holds() -> Bool {
+  let opened = w_round(flow: w_flow(), at: 0, seats: 2)
+  let paused = w_round(flow: opened, at: 10, seats: 2)
+  let peer_done = w_round(flow: paused, at: 30, seats: 2)
+  let woken = w_round(flow: peer_done, at: 110, seats: 2)
+  let finished = w_round(flow: woken, at: 115, seats: 2)
+  count(opened.running) == 2 && finished.started == 5
+    && count(paused.parked) == 2 && count(paused.running) == 1
+    && w_value(engine: peer_done.engine, name: w_c) == concat(w_c, "-only")
+    && w_kept(v2.std.demand_walk.walk_flow_waited(flow: peer_done, now: std.optional.Present { value: 30 }, nap: seconds => seconds == 80))
+    && w_kept(v2.std.demand_walk.walk_flow_waited(flow: opened, now: std.optional.Present { value: 30 }, nap: seconds => seconds == 1))
+    && count(woken.running) == 2 && count(woken.parked) == 0
+    && w_value(engine: finished.engine, name: w_a) == join([w_a, "-first+", w_a, "-again"], "")
+    && w_value(engine: finished.engine, name: w_b) == join([w_b, "-first+", w_b, "-again"], "")
+}
+
+test fn a_refused_wait_hands_every_paused_walk_its_failure_holds() -> Bool {
+  let paused = w_round(flow: w_round(flow: w_flow(), at: 0, seats: 3), at: 10, seats: 3)
+  let failed = v2.std.demand_walk.walk_flow_wake(flow: paused, now: std.optional.Present { value: 10 }, wait: v2.std.demand_walk.WaitRefused)
+  let settled = w_round(flow: failed, at: 11, seats: 3)
+  w_value(engine: settled.engine, name: w_a) == "wake failed" && w_value(engine: settled.engine, name: w_b) == "wake failed" && w_value(engine: settled.engine, name: w_c) == "unsettled"
+}
+
+test fn the_same_walk_settles_alone_with_a_clock_that_only_a_nap_moves_holds() -> Bool {
+  let kept = v2.std.demand_walk.walk_settled(walk: w_waits(name: "x"), clock: _ => std.optional.Present { value: 7 }, nap: seconds => seconds == 100, perform: call => call.name)
+  let refused = v2.std.demand_walk.walk_settled(walk: w_waits(name: "x"), clock: _ => std.optional.Present { value: 7 }, nap: _ => false, perform: call => call.name)
+  kept == "x-first+x-again" && refused == "wake failed"
+}
+
+fn w_unclocked_round(flow: v2.std.demand_walk.WalkFlow<WCall, String, String, WHandle>) -> v2.std.demand_walk.WalkFlow<WCall, String, String, WHandle> {
+  v2.std.demand_walk.walk_flow_round(flow: flow, seats: 2, now: none, fresh: (id, _, _) => std.optional.Present { value: w_fresh(id: id) }, start: w_start, poll: w_poll)
+}
+
+test fn a_clock_that_cannot_be_read_wakes_no_paused_walk_holds() -> Bool {
+  let paused = w_round(flow: w_round(flow: w_flow(), at: 0, seats: 2), at: 10, seats: 2)
+  let unread = w_unclocked_round(flow: paused)
+  let woken_then_unread = v2.std.demand_walk.walk_flow_admit(
+    flow: v2.std.demand_walk.walk_flow_wake(flow: paused, now: std.optional.Present { value: 110 }, wait: v2.std.demand_walk.WaitKept),
+    seats: 3, now: none, fresh: (_, _, _) => none, start: w_start,
+  )
+  let resumed = w_round(flow: woken_then_unread, at: 110, seats: 3)
+  let peer_done = w_round(flow: paused, at: 30, seats: 2)
+  count(unread.parked) == 2 && unread.started == paused.started
+    && count(woken_then_unread.parked) == 2 && count(woken_then_unread.woken) == 0 && woken_then_unread.started == paused.started
+    && resumed.started == paused.started + 2
+    && !w_kept(v2.std.demand_walk.walk_flow_waited(flow: peer_done, now: none, nap: _ => true))
+}
+
+test fn a_clock_that_never_reads_ends_the_walk_with_its_failure_holds() -> Bool {
+  let alone = v2.std.demand_walk.walk_settled(walk: w_waits(name: "x"), clock: _ => none, nap: _ => true, perform: call => call.name)
+  let driven = v2.std.demand_walk.walk_flow_drive(
+    flow: w_flow(), seats: 3, clock: _ => none, nap: _ => true, fresh: (id, _, _) => std.optional.Present { value: w_fresh(id: id) },
+    start: (call, _, _) => w_answered(call: call), poll: w_poll,
+  )
+  alone == "unclocked"
+    && w_value(engine: driven, name: w_a) == "unclocked" && w_value(engine: driven, name: w_b) == "unclocked"
+    && w_value(engine: driven, name: w_c) == concat(w_c, "-only")
+}
+
+fn w_kept(wait: v2.std.demand_walk.WalkWait) -> Bool {
+  v2.std.demand_walk.walk_wait_kept(wait: wait)
+}
+
+fn w_wake_word(wait: v2.std.demand_walk.WalkWait, now: std.types.EpochSecs?) -> String {
+  match v2.std.demand_walk.walk_wake(wait: wait, now: now) {
+    v2.std.demand_walk.WakeFailed => "failed"
+    v2.std.demand_walk.WakeUnclocked => "unclocked"
+    v2.std.demand_walk.WokeAt { now } => if now == 7 { "woke" } else { "wrong instant" }
+  }
+}
+
+test fn a_wake_needs_a_clock_reading_after_the_wait_and_tells_that_apart_from_a_refused_wait_holds() -> Bool {
+  let seven = std.optional.Present { value: 7 }
+  w_wake_word(wait: v2.std.demand_walk.WaitKept, now: seven) == "woke"
+    && w_wake_word(wait: v2.std.demand_walk.WaitKept, now: none) == "unclocked"
+    && w_wake_word(wait: v2.std.demand_walk.WaitUnclocked, now: seven) == "unclocked"
+    && w_wake_word(wait: v2.std.demand_walk.WaitRefused, now: seven) == "failed"
+}
+
+fn w_answered(call: WCall) -> v2.std.demand_walk.WalkStart<WHandle, String> {
+  v2.std.demand_walk.CallAnswered { answer: call.name }
+}
+
+test fn a_walk_that_paused_is_counted_as_one_production_and_one_completion_holds() -> Bool {
+  let finished = w_round(flow: w_round(flow: w_round(flow: w_round(flow: w_round(flow: w_flow(), at: 0, seats: 2), at: 10, seats: 2), at: 30, seats: 2), at: 110, seats: 2), at: 115, seats: 2)
+  count(finished.engine.completion_order) == 3
+    && all([w_a, w_b, w_c], name => match v2.std.demand_engine.demand_engine_entry(e: finished.engine, id: w_id(name: name)) {
+      std.optional.Present { value: entry } => entry.productions == 1
+      std.optional.Absent => false
+    })
+}

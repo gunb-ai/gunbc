@@ -1,17 +1,16 @@
 module gunbc.planning.piece.megarac_fan_actuation
 
 
-data megarac_fan_actuation_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.machine_intake.megarac_fan_actuation_witness")
-
 data megarac_fan_actuation: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
   id: gunbc.planning.piece.pid(s: "megarac-fan-actuation"),
   identity: gunbc.planning.piece.minted(s: "rn_5HAYFCYJ822CVQFMB73WMMTP0G"),
   owner: gunbc.planning.piece.FleetOwner,
   name: "MegaRAC fan manager state is written to Mt. Collins with a read back",
-  produces: [gunbc.planning.piece.changes(module_path: "extdeps.bmc.megarac", decl_name: "megarac_op_fan_set_fan_speed"), gunbc.planning.piece.changes(module_path: "gunbc.machine_intake.megarac_fan_thermal_guard", decl_name: "megarac_fan_phase_write_plan"), gunbc.planning.piece.creates(module_path: megarac_fan_actuation_witness_module)],
+  produces: [],
   delivers: [],
   needs: [],
   checks: [
-    gunbc.planning.piece.owed_tests(module_path: megarac_fan_actuation_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness", anchor: "w_a_machine_whose_fan_route_is_not_bound_is_not_started"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness", anchor: "w_a_loud_controller_is_set_and_read_back_before_the_start_is_admitted"),
   ],
 }

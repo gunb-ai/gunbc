@@ -42,6 +42,15 @@ test fn run_power_adds_four_lines_and_standby_keeps_its_bus_work() -> Bool {
     && count(extdeps.nvidia.gracebmc_ranger.ranger_declared_eeproms) == 5
     && all(extdeps.nvidia.gracebmc_ranger.ranger_declared_eeproms, e => e.address >= 78 && e.address <= 83)
     && !extdeps.nvidia.gracebmc_ranger.ranger_bus_work_necessity_tested
+    && !extdeps.nvidia.gracebmc_ranger.ranger_bus_work_result_checked
+    && count(extdeps.nvidia.gracebmc_ranger.ranger_threshold_write_pairs) == 4
+    && all(extdeps.nvidia.gracebmc_ranger.ranger_threshold_write_pairs, p => p.data.register == 93 && p.command.register == 92 && count(p.data.payload) == 5 && count(p.command.payload) == 5)
+    && count(filter(extdeps.nvidia.gracebmc_ranger.ranger_threshold_write_pairs, p => any(p.command.payload, b => b == 227))) == 1
+    && extdeps.nvidia.gracebmc_ranger.ranger_controller_pcie_reset.bit == 18
+    && count(filter(extdeps.nvidia.gracebmc_ranger.ranger_signal_bindings, b => extdeps.nvidia.gracebmc_ranger.is_kept(s: b.signal))) == 3
+    && count(filter(extdeps.nvidia.gracebmc_ranger.ranger_signal_bindings, b => extdeps.nvidia.gracebmc_ranger.is_let_go(s: b.signal))) == 10
+    && all(filter(extdeps.nvidia.gracebmc_ranger.ranger_signal_bindings, b => !extdeps.nvidia.gracebmc_ranger.is_driven(s: b.signal)), b => match extdeps.nvidia.gracebmc_ranger.output_hold(s: b.signal) { extdeps.nvidia.gracebmc_ranger.NotDrivenByController => true, _ => false })
+    && count(filter(extdeps.nvidia.gracebmc_ranger.script_controller_boot.actions, a => extdeps.nvidia.gracebmc_ranger.is_bus_work(a: a))) == 1
     && count(extdeps.nvidia.gracebmc_ranger.ranger_script_files) == 7
     && count(filter(extdeps.nvidia.gracebmc_ranger.script_run_power.actions, a => extdeps.nvidia.gracebmc_ranger.is_bus_work(a: a))) == 0
     && count(extdeps.nvidia.gracebmc_ranger.script_forced_off.actions) == 8
@@ -53,7 +62,7 @@ test fn the_tray_keeps_its_corroboration_and_its_gaps() -> Bool {
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.BaseboardContactMap)
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.SignallingVoltage)
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.WholeTrayInputCurrent)
-    && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.I2cRegistersAndBytes)
+    && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.PadPullSettings)
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.WhetherBusWorkIsNeeded)
 }
 

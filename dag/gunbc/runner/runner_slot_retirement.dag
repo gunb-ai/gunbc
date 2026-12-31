@@ -213,6 +213,22 @@ data srv4_width_cut_2026_12_17_interruption_authorization: InterruptionAuthoriza
   drain_first: srv4_width_cut_2026_12_17_retirees,
 }
 
+data srv4_width_cut_2026_12_28_retirees: std.types.List<std.types.NonEmptyStr> = [
+  "actions-runner@srv4-11.service" as std.types.NonEmptyStr,
+]
+
+data srv4_slots_that_finish_their_job_first_2026_12_28: std.types.List<std.types.NonEmptyStr> = concat(srv4_width_cut_2026_12_28_retirees, [
+  "actions-runner@srv4-13.service" as std.types.NonEmptyStr,
+  "actions-runner@srv4-14.service" as std.types.NonEmptyStr,
+  "actions-runner@srv4-15.service" as std.types.NonEmptyStr,
+])
+
+data srv4_width_cut_2026_12_28_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
+  scope: srv4_width_cut_2026_12_28_retirees,
+  operator_reason: "operator decision of 2026-12-28 (gunbc.design_ruling srv4_ci_width_ten_then_eight_if_its_memory_stays_above_80_c_operator_adopted_2026_12_28): srv4's CI width is 10, so slot 11 is a retiree that srv4_width_cut_2026_12_17_interruption_authorization (slot 12) and srv4_transition_interruption_authorization (slots 13-21) do not name. Slots 13 to 15 are named by the transition row, which allows an interruption; this decision asks for a graceful drain, so they finish their job first, as slots 11 and 12 do. The decision does not extend to srv4's committed slots, its three remote-build seats, its sessions or its serving engine" as std.types.NonEmptyStr,
+  drain_first: srv4_slots_that_finish_their_job_first_2026_12_28,
+}
+
 fn host_drain_unit_scope(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
   match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
@@ -287,7 +303,7 @@ fn host_width_interruption_authorization(host: product.host_identity.HostIdentit
   } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) {
     WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization, srv3_width_cut_2026_12_23_interruption_authorization] }
   } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String) {
-    WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization, srv4_width_cut_2026_12_17_interruption_authorization] }
+    WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization, srv4_width_cut_2026_12_17_interruption_authorization, srv4_width_cut_2026_12_28_interruption_authorization] }
   } else {
     WidthDecisionUnnamed
   }

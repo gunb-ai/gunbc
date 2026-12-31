@@ -1,0 +1,139 @@
+module test.claim.fleet.circuit_power_overload_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn planned(parts: gunbc.fleet.power_rule_parts.MachineParts) -> String {
+  match gunbc.fleet.circuit_power_plan.planned_machine(parts: parts, recorded: [], higher: gunbc.fleet.circuit_power_plan.HigherLimitsAllowed) {
+    gunbc.fleet.circuit_power_plan.MachinePlanned { machine: m } => join(["planned at ", std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: m.processor.clock) / 1000000), " MHz"], "")
+    gunbc.fleet.circuit_power_plan.MachineNotPlanned { host: _, name: n, cause: c } => gunbc.fleet.circuit_power_plan.why_text(name: n, cause: c)
+  }
+}
+
+fn without_cards(supply: std.nat.Nat, cooler: std.nat.Nat) -> gunbc.fleet.power_rule_parts.MachineParts {
+  test.fixture.power_machine.a_machine_with(
+    host: test.fixture.power_machine.host_a(), cards: [],
+    supply: std.optional.Present { value: test.fixture.power_machine.a_supply(output: supply, conditions: []) },
+    processor: test.fixture.power_machine.a_processor(rated: 100, cooler: cooler, design_power: test.fixture.power_machine.a_cited_design_power()),
+  )
+}
+
+test fn a_supply_smaller_than_the_processor_and_the_rest_is_refused_by_name_even_without_cards() -> Bool {
+  planned(parts: without_cards(supply: 180, cooler: 250)) == "planned at 2000 MHz"
+    && planned(parts: without_cards(supply: 179, cooler: 250)) == "a machine: SUPPLY OVERLOADED: its processor at full load, its other parts and the lowest limits of its cards need 180 W, and its supply gives 179 W"
+}
+
+test fn a_machine_whose_supply_nobody_rated_or_estimated_is_not_planned() -> Bool {
+  contains(planned(parts: test.fixture.power_machine.a_machine_with(host: test.fixture.power_machine.host_a(), cards: [], supply: std.optional.Absent, processor: test.fixture.power_machine.a_processor(rated: 100, cooler: 250, design_power: test.fixture.power_machine.a_cited_design_power()))), "neither a rating on record nor a ruled estimate")
+}
+
+test fn a_cooler_that_sheds_less_than_the_processor_draws_at_its_lowest_is_refused_by_name() -> Bool {
+  planned(parts: without_cards(supply: 1000, cooler: 70)) == "planned at 562 MHz"
+    && planned(parts: without_cards(supply: 1000, cooler: 50)) == "a machine: COOLER OVERLOADED: processor draws 55 W at rest, and its cooler sheds 40 W"
+}
+
+test fn a_card_that_can_shed_nothing_is_refused_by_name() -> Bool {
+  let machine = test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card_with(name: "red", today: 200, hottest: 35)], supply: 1000)
+  planned(parts: machine) == "a machine: COOLER OVERLOADED: red draws 20 W at rest, and its cooler sheds 0 W"
+}
+
+fn two_machines(rated: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.FleetPlan {
+  gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card(name: "one", reading: test.fixture.power_machine.cool())], supply: 1000),
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_b(), cards: [test.fixture.power_machine.a_card(name: "two", reading: test.fixture.power_machine.cool())], supply: 1000),
+  ], circuits: [the_circuit(rated: rated)])
+}
+
+fn the_circuit(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  test.fixture.power_machine.a_circuit(name: "a circuit", rated: rated, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()])
+}
+
+fn left_for_builds(rated: std.nat.Nat) -> String {
+  match gunbc.fleet.circuit_power_plan.watts_left_in(fleet: two_machines(rated: rated), circuit: the_circuit(rated: rated)) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: _ } => "derived"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftAllocated { circuit: _, in_force: _, until: _, available: _, forecast: _, assumes: _ } => "allocated"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation: _ } => "unread"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: c } => c as String
+  }
+}
+
+fn card_limits(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.types.List<std.nat.Nat> {
+  flat_map(fleet.machines, m => map(m.cards, c => std.measure.milliwatt_count(w: c.work.limit) / 1000))
+}
+
+test fn an_overloaded_circuit_is_named_leaves_nothing_for_builds_and_keeps_the_limits_in_force() -> Bool {
+  left_for_builds(rated: 400) == "a circuit: CIRCUIT OVERLOADED: even with every card at rest its machines draw 384 VA without builds, for a goal of 320 VA, or 494 VA with everything busy, for a rating of 400 VA; limits in force stay, nothing higher, and nothing is left for builds"
+    && card_limits(fleet: two_machines(rated: 400)) == [200, 200]
+    && left_for_builds(rated: 1200) == "derived"
+}
+
+test fn cards_that_would_rest_leave_nothing_for_builds() -> Bool {
+  left_for_builds(rated: 700) == "a circuit: nothing is left for builds: with every card at its full limit its machines draw 828 VA without builds, for a goal of 560 VA"
+}
+
+test fn a_circuit_whose_rating_does_not_carry_everything_busy_is_overloaded_though_its_goal_holds_without_builds() -> Bool {
+  contains(left_for_builds(rated: 485), "384 VA without builds, for a goal of 388 VA, or 494 VA with everything busy, for a rating of 485 VA")
+}
+
+fn asked_to_go_higher(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<std.nat.Nat> {
+  card_limits(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card_with(name: "red", today: 100, hottest: 85)], supply: 1000),
+  ], circuits: circuits))
+}
+
+test fn a_higher_limit_waits_until_every_circuit_above_the_machine_holds_its_goal_with_everything_busy() -> Bool {
+  let breaker = test.fixture.power_machine.a_circuit(name: "a breaker", rated: 2400, members: [test.fixture.power_machine.host_a()])
+  let strip = test.fixture.power_machine.a_circuit(name: "a strip", rated: 550, members: [test.fixture.power_machine.host_a()])
+  asked_to_go_higher(circuits: [breaker]) == [200]
+    && asked_to_go_higher(circuits: [breaker, strip]) == [100]
+    && asked_to_go_higher(circuits: []) == [100]
+}
+
+fn quiet_and_busy(parts: gunbc.fleet.power_rule_parts.MachineParts) -> std.types.List<std.nat.Nat> {
+  match gunbc.fleet.circuit_power_plan.planned_machine(parts: parts, recorded: [], higher: gunbc.fleet.circuit_power_plan.HigherLimitsAllowed) {
+    gunbc.fleet.circuit_power_plan.MachineNotPlanned { host: _, name: _, cause: _ } => [] as std.types.List<std.nat.Nat>
+    gunbc.fleet.circuit_power_plan.MachinePlanned { machine: m } => map(
+      [gunbc.fleet.circuit_power_plan.output_at(m: m, load: gunbc.fleet.circuit_power_plan.LoadWithoutBuilds), gunbc.fleet.circuit_power_plan.output_at(m: m, load: gunbc.fleet.circuit_power_plan.LoadWithEverythingBusy)],
+      w => std.measure.milliwatt_count(w: w) / 1000,
+    )
+  }
+}
+
+test fn everything_busy_contains_the_full_load_of_the_processor() -> Bool {
+  quiet_and_busy(parts: test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card(name: "red", reading: test.fixture.power_machine.cool())], supply: 1000)) == [335, 380]
+    && quiet_and_busy(parts: without_cards(supply: 1000, cooler: 250)) == [135, 180]
+}
+
+fn seats_fit_the_full_load(m: gunbc.fleet.circuit_power_plan.PlannedMachine, seats: std.nat.Nat, seat_threads: std.nat.Nat) -> Bool {
+  let moving = std.nat.nat_saturating_sub(a: std.measure.milliwatt_count(w: m.processor.dense), b: std.measure.milliwatt_count(w: m.processor.quiet))
+  let at_the_wall = product.power_supply_input.supply_input(basis: gunbc.fleet.machine_supply.untested_supply, output: std.measure.milliwatt(count: moving)).real
+  seats * std.measure.watt_count(w: gunbc.fleet.circuit_power_plan.seat_watts_of(m: m, seat_threads: seat_threads)) * 1000 <= std.measure.milliwatt_count(w: at_the_wall)
+}
+
+fn seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_on(circuits: [circuit], strips: [])
+  fleet.machines.length() == circuit.members.length()
+    && all(fleet.machines, m => match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: m.parts.host) {
+      std.optional.Absent => gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: m.parts.host) == 0
+      std.optional.Present { value: l } => seats_fit_the_full_load(m: m, seats: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: m.parts.host), seat_threads: std.measure.hardware_thread_count_value(l.cpu))
+    })
+}
+
+test fn the_build_seats_on_breaker_a_stay_within_the_full_load_that_everything_busy_counts() -> Bool { seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) }
+
+test fn the_build_seats_on_breaker_b_stay_within_the_full_load_that_everything_busy_counts() -> Bool { seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.breaker_b_circuit) }
+
+test fn the_build_seats_at_the_remote_location_stay_within_the_full_load_that_everything_busy_counts() -> Bool { seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit) }
+
+test fn every_machine_with_build_seats_hangs_on_one_of_these_breakers() -> Bool {
+  let breakers = [gunbc.fleet.fleet_power_circuit.breaker_a_circuit, gunbc.fleet.fleet_power_circuit.breaker_b_circuit, gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit]
+  gunbc.fleet.fleet_power_circuit.fleet_power_circuits().length() == breakers.length()
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: r.host) == 0 || any(breakers, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: r.host)))
+}
+
+test fn more_seats_than_the_processor_has_threads_would_not_fit_its_full_load() -> Bool {
+  match gunbc.fleet.circuit_power_plan.planned_machine(parts: without_cards(supply: 1000, cooler: 250), recorded: [], higher: gunbc.fleet.circuit_power_plan.HigherLimitsAllowed) {
+    gunbc.fleet.circuit_power_plan.MachineNotPlanned { host: _, name: _, cause: _ } => false
+    gunbc.fleet.circuit_power_plan.MachinePlanned { machine: m } => seats_fit_the_full_load(m: m, seats: 3, seat_threads: 8) && !seats_fit_the_full_load(m: m, seats: 5, seat_threads: 8)
+  }
+}

@@ -11,6 +11,7 @@ type FanObserveHost sole_constructor {
 type FanObserveRefusal
   = FanHostNotManaged { host: std.types.NonEmptyStr }
   | FanHostFamilyUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | FanHostBoardWithoutFanControl { host: product.host_identity.HostIdentity }
   | FanHostNotSecured { cause: gunbc.machine_intake.bmc_secure.BmcSecureRefusalCause }
   | FanHostEndpointMismatch { observed: extdeps.bmc.endpoint.BmcControllerEndpoint, secured: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
@@ -23,15 +24,18 @@ fn fan_observe_from_standing(host: gunbc.host.managed_host.ManagedHost, standing
     gunbc.host.bmc_control_binding.BmcControlBound { route: r } =>
       match gunbc.host.bmc_control_binding.bmc_control_route_account(route: r) {
         std.optional.Absent => FanObserveRefused { cause: FanHostNotSecured { cause: gunbc.machine_intake.bmc_secure.ManagedCredentialUnestablished { detail: "the bound control route names no managed account" } } }
-        std.optional.Present { value: account } =>
-          FanObserveAdmitted {
-            host: FanObserveHost {
-              host: host.host,
-              observation: r.observation,
-              account: account,
-              authority: gunbc.fleet.fleet_fan_converge_routes.fan_observation_authority_for_family(family: r.observation.identity.firmware.family),
-            },
-          }
+        std.optional.Present { value: account } => match gunbc.fleet.fleet_fan_converge_routes.host_fan_control(host: host.host) {
+          std.optional.Absent => FanObserveRefused { cause: FanHostBoardWithoutFanControl { host: host.host } }
+          std.optional.Present { value: control } =>
+            FanObserveAdmitted {
+              host: FanObserveHost {
+                host: host.host,
+                observation: r.observation,
+                account: account,
+                authority: product.fan_policy_standing.converge_route_authority(route: control.route),
+              },
+            }
+        }
       }
     gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } => FanObserveRefused { cause: FanHostFamilyUnobserved { endpoint: e } }
     gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } => FanObserveRefused { cause: FanHostNotSecured { cause: c } }
@@ -52,6 +56,7 @@ fn fan_observe_refusal_text(cause: FanObserveRefusal) -> std.types.NonEmptyStr {
   let why = match cause {
     FanHostNotManaged { host: h } => join(["'", h as String, "' is not a managed host (gunbc.host.managed_host managed_hosts has no row for it)"], "")
     FanHostFamilyUnobserved { endpoint: e } => join(["the controller at ", e.host as String, " was never observed, so its BMC family -- and so the fan policy its series is read against -- is unread"], "")
+    FanHostBoardWithoutFanControl { host: h } => join(["'", h as String, "' has a board that gunbc.fleet.fleet_fan_converge_routes board_fan_controls does not name"], "")
     FanHostNotSecured { cause: _ } => "the controller is not BmcSecured, so this run holds no account to read sensors with"
     FanHostEndpointMismatch { observed: o, secured: sec } => join(["the observed controller ", o.host as String, " is not the secured one ", sec.host as String], "")
   }

@@ -168,13 +168,13 @@ pub fn emit_simple_expr(
                         Some(svc_name) => {
                             crate::v1_compiler_emit_core_support::service_var_name(svc_name.clone())
                         }
-                        std::option::Option::None => v1_rt::concat(
-                            v1_rt::concat(
-                                emit_simple_expr(b.clone(), target.clone(), source_indices.clone()),
-                                ".".to_string(),
-                            ),
-                            emit_ident(f.clone(), target.clone()),
-                        ),
+                        std::option::Option::None => [
+                            (emit_simple_expr(b.clone(), target.clone(), source_indices.clone()))
+                                .as_str(),
+                            ".",
+                            (emit_ident(f.clone(), target.clone())).as_str(),
+                        ]
+                        .concat(),
                     }
                 } else {
                     {
@@ -195,21 +195,23 @@ pub fn emit_simple_expr(
                         let base_str =
                             emit_simple_expr(b.clone(), target.clone(), source_indices.clone());
                         let base_call = if base_is_fn.clone() {
-                            v1_rt::concat(base_str.clone(), "()".to_string())
+                            [(base_str).as_str(), "()"].concat()
                         } else {
                             base_str.clone()
                         };
-                        let field_str = v1_rt::concat(
-                            v1_rt::concat(base_call.clone(), ".".to_string()),
-                            emit_ident(f.clone(), target.clone()),
-                        );
+                        let field_str = [
+                            (base_call).as_str(),
+                            ".",
+                            (emit_ident(f.clone(), target.clone())).as_str(),
+                        ]
+                        .concat();
                         let needs_clone = (base_is_fn.clone()
                             && match target.clone() {
                                 crate::v1_compiler_artifact::RenderTarget::Rust => true,
                                 _ => false,
                             });
                         if needs_clone.clone() {
-                            v1_rt::concat(field_str.clone(), ".clone()".to_string())
+                            [(field_str).as_str(), ".clone()"].concat()
                         } else {
                             field_str.clone()
                         }
@@ -264,33 +266,32 @@ pub fn emit_simple_expr(
                         }
                         __result
                     });
-                    v1_rt::concat(
-                        v1_rt::concat("[".to_string(), el_strs.clone().join(&", ".to_string())),
-                        "]".to_string(),
-                    )
+                    ["[", (el_strs.clone().join(&", ".to_string())).as_str(), "]"].concat()
                 }
             },
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => match target
-                .clone()
-            {
-                crate::v1_compiler_artifact::RenderTarget::Go => emit_error_expr(
-                    "record literal in simple expr not yet supported for Go".to_string(),
-                    target.clone(),
-                ),
-                _ => {
-                    let field_strs = Rc::new({
-                        let mut __result = Vec::new();
-                        for f in expr.children.clone().iter().cloned() {
-                            __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat("\"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone()))), "\": ".to_string()), emit_simple_expr(crate::v1_std_core::field_init_node_value(f.clone()), target.clone(), source_indices.clone())));
-                        }
-                        __result
-                    });
-                    v1_rt::concat(
-                        v1_rt::concat("{".to_string(), field_strs.clone().join(&", ".to_string())),
-                        "}".to_string(),
-                    )
+            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                match target.clone() {
+                    crate::v1_compiler_artifact::RenderTarget::Go => emit_error_expr(
+                        "record literal in simple expr not yet supported for Go".to_string(),
+                        target.clone(),
+                    ),
+                    _ => {
+                        let field_strs = Rc::new({
+                            let mut __result = Vec::new();
+                            for f in expr.children.clone().iter().cloned() {
+                                __result.push(["\"", (crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone()))).as_str(), "\": ", (emit_simple_expr(crate::v1_std_core::field_init_node_value(f.clone()), target.clone(), source_indices.clone())).as_str()].concat());
+                            }
+                            __result
+                        });
+                        [
+                            "{",
+                            (field_strs.clone().join(&", ".to_string())).as_str(),
+                            "}",
+                        ]
+                        .concat()
+                    }
                 }
-            },
+            }
             _ => emit_error_expr(
                 "unsupported simple expr in test/mock binding".to_string(),
                 target.clone(),
@@ -358,15 +359,14 @@ Rc::new(InterpPart {
                 .join(&"".to_string());
                 let args = Rc::new({
                     let mut __result = Vec::new();
-                    for a in Rc::new({
-                        let mut __result = Vec::new();
+                    for a in {
+                        let mut __result = std::vec::Vec::new();
                         for p in fmt_parts.iter().cloned() {
                             __result.push(p.arg_expr.clone());
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         if (a.clone() != "".to_string()) {
                             __result.push(a);
@@ -403,7 +403,7 @@ if has_interpolations.clone() {
                     base.clone()
                 }
 },
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => v1_rt::concat(v1_rt::concat("{".to_string(), emit_simple_expr(e.clone(), target.clone(), source_indices.clone())), "}".to_string()),
+    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => ["{", (emit_simple_expr(e.clone(), target.clone(), source_indices.clone())).as_str(), "}"].concat(),
 });
                     }
                     __result
@@ -821,7 +821,7 @@ pub fn accumulate_json_fragment(
             }
             crate::v1_compiler_emit::EmitterOutcome::Emitted { json: j, .. } => {
                 Rc::new(JsonFragmentsAccum::FragmentsAccumulated {
-                    pieces: v1_rt::concat(ps.clone(), Rc::new(vec![j.clone()])),
+                    pieces: v1_rt::rc_list_push(ps.clone(), j.clone()),
                 })
             }
         },
@@ -845,18 +845,16 @@ pub fn accumulate_json_field(
             }
             crate::v1_compiler_emit::EmitterOutcome::Emitted { json: j, .. } => {
                 Rc::new(JsonFragmentsAccum::FragmentsAccumulated {
-                    pieces: v1_rt::concat(
+                    pieces: v1_rt::rc_list_push(
                         ps.clone(),
-                        Rc::new(vec![v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "\"".to_string(),
-                                    crate::v1_compiler_emit_core_support::escape_json_string(name),
-                                ),
-                                "\": ".to_string(),
-                            ),
-                            j.clone(),
-                        )]),
+                        [
+                            "\"",
+                            (crate::v1_compiler_emit_core_support::escape_json_string(name))
+                                .as_str(),
+                            "\": ",
+                            (j).as_str(),
+                        ]
+                        .concat(),
                     ),
                 })
             }
@@ -917,7 +915,7 @@ pub fn emit_declared_optional_row_json(
                     == crate::v1_std_core::qualified_last_segment(inner_type_name.clone()))
                 {
                     Rc::new(EmitterOutcome::Refused {
-    reason: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("a data row declared ".to_string(), inner_type_name.clone()), "? is initialized with a bare ".to_string()), inner_type_name.clone()), " literal: no declared coercion lifts T into T? (gunbc.design_argument::closed_grounded_substrate, 2026-09-26), so spell it Present { value: .. } or none".to_string()),
+    reason: ["a data row declared ", (inner_type_name).as_str(), "? is initialized with a bare ", (inner_type_name).as_str(), " literal: no declared coercion lifts T into T? (gunbc.design_argument::closed_grounded_substrate, 2026-09-26), so spell it Present { value: .. } or none"].concat(),
 })
                 } else {
                     match value.children.clone().first().cloned() {
@@ -935,7 +933,7 @@ pub fn emit_declared_optional_row_json(
                                 )
                             } else {
                                 Rc::new(EmitterOutcome::Refused {
-    reason: v1_rt::concat(v1_rt::concat("an optional row's present literal carries ".to_string(), crate::v1_compiler_emit_core_support::to_string((value.children.clone().len() as i64))), " fields; the option's present arm carries exactly its payload".to_string()),
+    reason: ["an optional row's present literal carries ", (crate::v1_compiler_emit_core_support::to_string((value.children.clone().len() as i64))).as_str(), " fields; the option's present arm carries exactly its payload"].concat(),
 })
                             }
                         }
@@ -961,28 +959,28 @@ pub fn emit_data_value_json(
                 match (*v.clone()).clone() {
                     crate::std_syntax::LiteralValue::LitStr { value: s, .. } => {
                         Rc::new(EmitterOutcome::Emitted {
-                            json: v1_rt::concat(
-                                v1_rt::concat(
-                                    "\"".to_string(),
-                                    crate::v1_compiler_emit_core_support::escape_json_string(
-                                        s.clone(),
-                                    ),
-                                ),
-                                "\"".to_string(),
-                            ),
+                            json: [
+                                "\"",
+                                (crate::v1_compiler_emit_core_support::escape_json_string(
+                                    s.clone(),
+                                ))
+                                .as_str(),
+                                "\"",
+                            ]
+                            .concat(),
                         })
                     }
                     crate::std_syntax::LiteralValue::LitSymbol { value: s, .. } => {
                         Rc::new(EmitterOutcome::Emitted {
-                            json: v1_rt::concat(
-                                v1_rt::concat(
-                                    "\"".to_string(),
-                                    crate::v1_compiler_emit_core_support::escape_json_string(
-                                        s.clone(),
-                                    ),
-                                ),
-                                "\"".to_string(),
-                            ),
+                            json: [
+                                "\"",
+                                (crate::v1_compiler_emit_core_support::escape_json_string(
+                                    s.clone(),
+                                ))
+                                .as_str(),
+                                "\"",
+                            ]
+                            .concat(),
                         })
                     }
                     crate::std_syntax::LiteralValue::LitInt { value: i, .. } => {
@@ -1032,10 +1030,7 @@ pub fn emit_data_value_json(
                         pieces: ps,
                         ..
                     } => Rc::new(EmitterOutcome::Emitted {
-                        json: v1_rt::concat(
-                            v1_rt::concat("[".to_string(), ps.clone().join(&", ".to_string())),
-                            "]".to_string(),
-                        ),
+                        json: ["[", (ps.clone().join(&", ".to_string())).as_str(), "]"].concat(),
                     }),
                 }
             }
@@ -1048,48 +1043,48 @@ pub fn emit_data_value_json(
                         source_indices.clone(),
                     ) {
                         std::option::Option::None => Rc::new(EmitterOutcome::Refused {
-                            reason: v1_rt::concat(
-                                v1_rt::concat(
-                                    "variant record literal with parent coproduct ".to_string(),
-                                    parent.clone(),
-                                ),
-                                " carries no authored head name to key the wire-spelling index"
-                                    .to_string(),
-                            ),
+                            reason: [
+                                "variant record literal with parent coproduct ",
+                                (parent).as_str(),
+                                " carries no authored head name to key the wire-spelling index",
+                            ]
+                            .concat(),
                         }),
                         Some(head) => {
-                            let key = v1_rt::concat(
-                                v1_rt::concat(parent.clone(), ".".to_string()),
-                                crate::v1_std_core::qualified_last_segment(head.clone()),
-                            );
+                            let key = [
+                                (parent).as_str(),
+                                ".",
+                                (crate::v1_std_core::qualified_last_segment(head.clone())).as_str(),
+                            ]
+                            .concat();
                             match v1_rt::map_get(&variant_wire, key.clone()) {
     std::option::Option::None => Rc::new(EmitterOutcome::Refused {
-    reason: v1_rt::concat(v1_rt::concat("no wire spelling indexed for ".to_string(), key.clone()), ": the index covers every coproduct declared in the emission closure it was built from, so this parent is outside that closure".to_string()),
+    reason: ["no wire spelling indexed for ", (key).as_str(), ": the index covers every coproduct declared in the emission closure it was built from, so this parent is outside that closure"].concat(),
 }),
     Some(spelling) => match (*spelling.clone()).clone() {
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: r, .. } => Rc::new(EmitterOutcome::Refused {
     reason: r.clone(),
 }),
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => Rc::new(EmitterOutcome::Refused {
-    reason: v1_rt::concat(v1_rt::concat("a data row holds ".to_string(), key.clone()), " in its untagged wire form, which does not say which arm it is; build the value in a function".to_string()),
+    reason: ["a data row holds ", (key).as_str(), " in its untagged wire form, which does not say which arm it is; build the value in a function"].concat(),
 }),
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: t, .. } => if ((value.children.clone().len() as i64) == 0) {
                 Rc::new(EmitterOutcome::Emitted {
-    json: v1_rt::concat(v1_rt::concat("\"".to_string(), crate::v1_compiler_emit_core_support::escape_json_string(t.clone())), "\"".to_string()),
+    json: ["\"", (crate::v1_compiler_emit_core_support::escape_json_string(t.clone())).as_str(), "\""].concat(),
 })
             } else {
                 Rc::new(EmitterOutcome::Refused {
-    reason: v1_rt::concat(v1_rt::concat("variant ".to_string(), key.clone()), " carries fields under a StringVariant wire policy, which is nullary-only; the type-side emission of the parent coproduct refuses it too".to_string()),
+    reason: ["variant ", (key).as_str(), " carries fields under a StringVariant wire policy, which is nullary-only; the type-side emission of the parent coproduct refuses it too"].concat(),
 })
             },
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantInternalTagged { tag_field: tf, tag: t, .. } => {
-                let tag_piece = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\"".to_string(), crate::v1_compiler_emit_core_support::escape_json_string(tf.clone())), "\": \"".to_string()), crate::v1_compiler_emit_core_support::escape_json_string(t.clone())), "\"".to_string());
+                let tag_piece = ["\"", (crate::v1_compiler_emit_core_support::escape_json_string(tf.clone())).as_str(), "\": \"", (crate::v1_compiler_emit_core_support::escape_json_string(t.clone())).as_str(), "\""].concat();
 match (*emit_data_fields_json(value.clone(), source_indices.clone(), variant_wire.clone())).clone() {
     crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsRefused { reason: r, .. } => Rc::new(EmitterOutcome::Refused {
     reason: r.clone(),
 }),
     crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsAccumulated { pieces: ps, .. } => Rc::new(EmitterOutcome::Emitted {
-    json: v1_rt::concat(v1_rt::concat("{".to_string(), v1_rt::concat(Rc::new(vec![tag_piece.clone()]), ps.clone()).join(&", ".to_string())), "}".to_string()),
+    json: ["{", (v1_rt::concat(Rc::new(vec![tag_piece.clone()]), ps.clone()).join(&", ".to_string())).as_str(), "}"].concat(),
 }),
 }
 },
@@ -1108,7 +1103,7 @@ match (*emit_data_fields_json(value.clone(), source_indices.clone(), variant_wir
     reason: r.clone(),
 }),
     crate::v1_compiler_emit::JsonFragmentsAccum::FragmentsAccumulated { pieces: ps, .. } => Rc::new(EmitterOutcome::Emitted {
-    json: v1_rt::concat(v1_rt::concat("{".to_string(), ps.clone().join(&", ".to_string())), "}".to_string()),
+    json: ["{", (ps.clone().join(&", ".to_string())).as_str(), "}"].concat(),
 }),
 }
                         }
@@ -1118,18 +1113,15 @@ match (*emit_data_fields_json(value.clone(), source_indices.clone(), variant_wir
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => Rc::new(EmitterOutcome::Emitted {
-                json: v1_rt::concat(
-                    v1_rt::concat(
-                        "\"".to_string(),
-                        crate::v1_compiler_emit_core_support::escape_json_string(
-                            crate::v1_std_core::expr_var_name_at(
-                                value.clone(),
-                                source_indices.clone(),
-                            ),
-                        ),
-                    ),
-                    "\"".to_string(),
-                ),
+                json: [
+                    "\"",
+                    (crate::v1_compiler_emit_core_support::escape_json_string(
+                        crate::v1_std_core::expr_var_name_at(value.clone(), source_indices.clone()),
+                    ))
+                    .as_str(),
+                    "\"",
+                ]
+                .concat(),
             }),
             crate::v1_std_core::ExprData::ExprUnaryOp {
                 op: crate::v1_std_core::UnaryOpKind::Neg,
@@ -1143,7 +1135,7 @@ match (*emit_data_fields_json(value.clone(), source_indices.clone(), variant_wir
             {
                 crate::v1_compiler_emit::EmitterOutcome::Emitted { json: j, .. } => {
                     Rc::new(EmitterOutcome::Emitted {
-                        json: v1_rt::concat("-".to_string(), j.clone()),
+                        json: ["-", (j).as_str()].concat(),
                     })
                 }
                 crate::v1_compiler_emit::EmitterOutcome::Refused { reason: r, .. } => {
@@ -1175,8 +1167,8 @@ pub fn to_camel(name: String) -> String {
                 };
                 let rest_parts = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new({
-                        let mut __result = Vec::new();
+                    for pair in {
+                        let mut __result = std::vec::Vec::new();
                         for pair in Rc::new(
                             parts
                                 .clone()
@@ -1194,9 +1186,8 @@ pub fn to_camel(name: String) -> String {
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(crate::v1_compiler_emit_core_support::capitalize_first(
                             pair.1.clone(),
@@ -1204,7 +1195,11 @@ pub fn to_camel(name: String) -> String {
                     }
                     __result
                 });
-                v1_rt::concat(first_part.clone(), rest_parts.clone().join(&"".to_string()))
+                [
+                    (first_part).as_str(),
+                    (rest_parts.clone().join(&"".to_string())).as_str(),
+                ]
+                .concat()
             }
         }
     }
@@ -1246,19 +1241,18 @@ pub fn test_file_path(module_name: String, target: RenderTarget) -> String {
             std::option::Option::None => "".to_string(),
         };
         let filename = crate::gunbc_rust_emitted_edge::module_to_filename(module_name);
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(file_dir.clone(), conventions.file_prefix.clone()),
-                    filename.clone(),
-                ),
-                conventions.file_suffix.clone(),
-            ),
-            crate::v1_compiler_emit_core_support::language_spec(target.clone())
+        [
+            (file_dir).as_str(),
+            (conventions.file_prefix.clone()).as_str(),
+            (filename).as_str(),
+            (conventions.file_suffix.clone()).as_str(),
+            (crate::v1_compiler_emit_core_support::language_spec(target.clone())
                 .scaffold
                 .source_file_extension
-                .clone(),
-        )
+                .clone())
+            .as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -1270,16 +1264,13 @@ pub fn escape_rust_interp_text(s: String) -> String {
 }
 
 pub fn emit_string_literal(s: String, suffix: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                "\"".to_string(),
-                crate::v1_compiler_emit_core_support::escape_string_literal_body(s),
-            ),
-            "\"".to_string(),
-        ),
-        suffix.clone(),
-    )
+    [
+        "\"",
+        (crate::v1_compiler_emit_core_support::escape_string_literal_body(s)).as_str(),
+        "\"",
+        (suffix).as_str(),
+    ]
+    .concat()
 }
 
 pub fn is_null_coalesce(op: BinOp) -> bool {
@@ -1411,13 +1402,13 @@ pub fn emit_container(name: String, inner: String, target: RenderTarget) -> Stri
                 ),
                 std::option::Option::None => {
                     let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(name.clone(), spec.type_arg_open.clone()),
-                            inner.clone(),
-                        ),
-                        spec.type_arg_close.clone(),
-                    )
+                    [
+                        (name).as_str(),
+                        (spec.type_arg_open.clone()).as_str(),
+                        (inner).as_str(),
+                        (spec.type_arg_close.clone()).as_str(),
+                    ]
+                    .concat()
                 }
             }
         }
@@ -1449,19 +1440,15 @@ pub fn emit_keyed_container_type(
         ),
         std::option::Option::None => {
             let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(fallback_base.clone(), spec.type_arg_open.clone()),
-                            key_type.clone(),
-                        ),
-                        ", ".to_string(),
-                    ),
-                    val_type.clone(),
-                ),
-                spec.type_arg_close.clone(),
-            )
+            [
+                (fallback_base).as_str(),
+                (spec.type_arg_open.clone()).as_str(),
+                (key_type).as_str(),
+                ", ",
+                (val_type).as_str(),
+                (spec.type_arg_close.clone()).as_str(),
+            ]
+            .concat()
         }
     }
 }
@@ -1594,13 +1581,13 @@ pub fn render_named_type_arguments(
         } else {
             {
                 let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(base.clone(), spec.type_arg_open.clone()),
-                        param_names.clone().join(&", ".to_string()),
-                    ),
-                    spec.type_arg_close.clone(),
-                )
+                [
+                    (base).as_str(),
+                    (spec.type_arg_open.clone()).as_str(),
+                    (param_names.clone().join(&", ".to_string())).as_str(),
+                    (spec.type_arg_close.clone()).as_str(),
+                ]
+                .concat()
             }
         }
     }
@@ -1656,7 +1643,7 @@ pub fn render_node_type(
                 let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
                 let err_str = crate::v1_compiler_emit_core_support::apply_type_template1(
                     spec.error_type_template.clone(),
-                    v1_rt::concat("UNRESOLVED_".to_string(), label.clone()),
+                    ["UNRESOLVED_", (label).as_str()].concat(),
                 );
                 return err_str;
             }
@@ -1703,10 +1690,7 @@ pub fn render_node_type(
                             {
                                 let void_template = v1_rt::replace(
                                     repr.template.clone(),
-                                    v1_rt::concat(
-                                        repr.return_separator.clone(),
-                                        "{return}".to_string(),
-                                    ),
+                                    [(repr.return_separator.clone()).as_str(), "{return}"].concat(),
                                     "".to_string(),
                                 );
                                 v1_rt::replace(
@@ -1964,7 +1948,21 @@ pub fn render_node_type(
                                     let spec = crate::v1_compiler_emit_core_support::language_spec(
                                         target.clone(),
                                     );
-                                    v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_coercion::coerce_primitive_type(crate::v1_compiler_coercion::type_reference_realization(n.clone(), tn.clone(), target.clone()), tn.clone()), spec.type_arg_open.clone()), param_strs.clone().join(&", ".to_string())), spec.type_arg_close.clone())
+                                    [
+                                        (crate::v1_compiler_coercion::coerce_primitive_type(
+                                            crate::v1_compiler_coercion::type_reference_realization(
+                                                n.clone(),
+                                                tn.clone(),
+                                                target.clone(),
+                                            ),
+                                            tn.clone(),
+                                        ))
+                                        .as_str(),
+                                        (spec.type_arg_open.clone()).as_str(),
+                                        (param_strs.clone().join(&", ".to_string())).as_str(),
+                                        (spec.type_arg_close.clone()).as_str(),
+                                    ]
+                                    .concat()
                                 }
                             } else {
                                 if (tn.clone() == crate::v1_std_core::tuple_type_name()) {
@@ -2066,13 +2064,13 @@ pub fn render_node_type(
                         );
                         let spec =
                             crate::v1_compiler_emit_core_support::language_spec(target.clone());
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(type_base.clone(), spec.type_arg_open.clone()),
-                                child_str.clone(),
-                            ),
-                            spec.type_arg_close.clone(),
-                        )
+                        [
+                            (type_base).as_str(),
+                            (spec.type_arg_open.clone()).as_str(),
+                            (child_str).as_str(),
+                            (spec.type_arg_close.clone()).as_str(),
+                        ]
+                        .concat()
                     }
                 };
                 let single_str = if shared.clone() {
@@ -2111,13 +2109,13 @@ pub fn render_node_type(
         );
         let args_joined = child_strs.clone().join(&", ".to_string());
         let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-        let base = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(type_base.clone(), spec.type_arg_open.clone()),
-                args_joined.clone(),
-            ),
-            spec.type_arg_close.clone(),
-        );
+        let base = [
+            (type_base).as_str(),
+            (spec.type_arg_open.clone()).as_str(),
+            (args_joined).as_str(),
+            (spec.type_arg_close.clone()).as_str(),
+        ]
+        .concat();
         if shared.clone() {
             crate::v1_compiler_languages::wrap_shared_type(target.clone(), base.clone())
         } else {
@@ -2393,22 +2391,22 @@ pub fn service_field_decls(fs: ServiceFieldSet, t: Rc<ServiceFieldTemplates>) ->
     {
         let result = Rc::new(vec![]);
         let result = if fs.has_rest.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.rest_decl.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.rest_decl.clone())
         } else {
             result.clone()
         };
         let result = if fs.has_auth.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.auth_decl.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.auth_decl.clone())
         } else {
             result.clone()
         };
         let result = if fs.has_shell.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.shell_decl.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.shell_decl.clone())
         } else {
             result.clone()
         };
         let result = if fs.has_file.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.file_decl.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.file_decl.clone())
         } else {
             result.clone()
         };
@@ -2420,22 +2418,22 @@ pub fn service_field_ctors(fs: ServiceFieldSet, t: Rc<ServiceFieldTemplates>) ->
     {
         let result = Rc::new(vec![]);
         let result = if fs.has_rest.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.rest_ctor.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.rest_ctor.clone())
         } else {
             result.clone()
         };
         let result = if fs.has_auth.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.auth_ctor.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.auth_ctor.clone())
         } else {
             result.clone()
         };
         let result = if fs.has_shell.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.shell_ctor.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.shell_ctor.clone())
         } else {
             result.clone()
         };
         let result = if fs.has_file.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.file_ctor.clone()]))
+            v1_rt::rc_list_push(result.clone(), t.file_ctor.clone())
         } else {
             result.clone()
         };
@@ -2826,10 +2824,10 @@ pub fn target_renders_shell_transport(target: RenderTarget) -> bool {
 
 pub fn shell_emission_refusal_fact(refusal: Rc<ShellEmissionRefusal>) -> String {
     match (*refusal.clone()).clone() {
-    crate::v1_compiler_emit::ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("shell transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran and wall_deadline_seconds".to_string()),
-    crate::v1_compiler_emit::ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: k, target_name: tn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a modeled channel that target ".to_string()), tn.clone()), " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured".to_string()),
-    crate::v1_compiler_emit::ShellEmissionRefusal::ShellArgvExpressionUnrealized { target_name: tn, .. } => v1_rt::concat(v1_rt::concat("target ".to_string(), tn.clone()), " cannot evaluate expressions in the declared shell argv".to_string()),
-    crate::v1_compiler_emit::ShellEmissionRefusal::ShellCapturePolicyInputAbsent { key: k, .. } => v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared".to_string()),
+    crate::v1_compiler_emit::ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => ["shell transport output key '", (k).as_str(), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran and wall_deadline_seconds"].concat(),
+    crate::v1_compiler_emit::ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: k, target_name: tn, .. } => ["shell output channel '", (k).as_str(), "' is a modeled channel that target ", (tn).as_str(), " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured"].concat(),
+    crate::v1_compiler_emit::ShellEmissionRefusal::ShellArgvExpressionUnrealized { target_name: tn, .. } => ["target ", (tn).as_str(), " cannot evaluate expressions in the declared shell argv"].concat(),
+    crate::v1_compiler_emit::ShellEmissionRefusal::ShellCapturePolicyInputAbsent { key: k, .. } => ["shell output channel '", (k).as_str(), "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared"].concat(),
 }
 }
 
@@ -3231,7 +3229,7 @@ pub fn native_transport_kinds_insert(
     } {
         kinds.clone()
     } else {
-        v1_rt::concat(kinds.clone(), Rc::new(vec![kind.clone()]))
+        v1_rt::rc_list_push(kinds.clone(), kind.clone())
     }
 }
 
@@ -3441,10 +3439,11 @@ pub fn admit_native_resource_effect(
 }
 
 pub fn native_declaration_label(d: Rc<DeclarationRef>) -> String {
-    v1_rt::concat(
-        d.module_path.clone(),
-        v1_rt::concat(" ".to_string(), d.decl_name.clone()),
-    )
+    [
+        (d.module_path.clone()).as_str(),
+        ([" ", (d.decl_name.clone()).as_str()].concat()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn native_effect_contract_label(c: Rc<NativeEffectContract>) -> String {
@@ -3452,21 +3451,21 @@ pub fn native_effect_contract_label(c: Rc<NativeEffectContract>) -> String {
         crate::v1_compiler_emit::NativeEffectContract::NativeServiceEffect {
             declaration: d,
             ..
-        } => v1_rt::concat("service ".to_string(), native_declaration_label(d.clone())),
+        } => ["service ", (native_declaration_label(d.clone())).as_str()].concat(),
         crate::v1_compiler_emit::NativeEffectContract::NativeResourceEffect {
             binding: b,
             declaration: d,
             ..
-        } => v1_rt::concat(
-            "resource ".to_string(),
-            v1_rt::concat(
-                native_declaration_label(d.clone()),
-                v1_rt::concat(
-                    " (uses ".to_string(),
-                    v1_rt::concat(b.clone(), ")".to_string()),
-                ),
-            ),
-        ),
+        } => [
+            "resource ",
+            ([
+                (native_declaration_label(d.clone())).as_str(),
+                ([" (uses ", ([(b).as_str(), ")"].concat()).as_str()].concat()).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat(),
     }
 }
 
@@ -3487,17 +3486,17 @@ pub fn native_route_label(route: NativeEffectRoute) -> String {
 pub fn native_effect_admission_refusal(a: Rc<NativeEffectRealizationAdmission>) -> Option<String> {
     match (*a.clone()).clone() {
     crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectHandlerBound { .. } => std::option::Option::None,
-    crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectOutsideProductionDenominator { effect_contract: c, denominator: d, .. } => Some(v1_rt::concat(native_effect_contract_label(c.clone()), v1_rt::concat(" is outside the ".to_string(), v1_rt::concat(native_route_label(d.route.clone()), v1_rt::concat(" denominator (ruling: ".to_string(), v1_rt::concat(native_declaration_label(d.ruling.clone()), ")".to_string())))))),
-    crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectRealizationUnavailable { effect_contract: c, cause: cz, .. } => Some(v1_rt::concat(native_effect_contract_label(c.clone()), v1_rt::concat(" has no native realization: ".to_string(), native_effect_unavailable_fact(cz.clone())))),
+    crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectOutsideProductionDenominator { effect_contract: c, denominator: d, .. } => Some([(native_effect_contract_label(c.clone())).as_str(), ([" is outside the ", ([(native_route_label(d.route.clone())).as_str(), ([" denominator (ruling: ", ([(native_declaration_label(d.ruling.clone())).as_str(), ")"].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat()),
+    crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectRealizationUnavailable { effect_contract: c, cause: cz, .. } => Some([(native_effect_contract_label(c.clone())).as_str(), ([" has no native realization: ", (native_effect_unavailable_fact(cz.clone())).as_str()].concat()).as_str()].concat()),
 }
 }
 
 pub fn native_effect_unavailable_fact(cause: Rc<NativeEffectUnavailableCause>) -> String {
     match (*cause.clone()).clone() {
-    crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeOperationBindingRefused { operation: op, refusal: r, .. } => v1_rt::concat("operation '".to_string(), v1_rt::concat(op.clone(), v1_rt::concat("' binds no transport: ".to_string(), transport_binding_refusal_fact(r.clone())))),
-    crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeResourceTraitHasNoImplementor { capability_count: n, .. } => v1_rt::concat("it is a resource trait with ".to_string(), v1_rt::concat(crate::v1_compiler_emit_core_support::to_string(n.clone()), " capabilities and no native implementor".to_string())),
+    crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeOperationBindingRefused { operation: op, refusal: r, .. } => ["operation '", ([(op).as_str(), (["' binds no transport: ", (transport_binding_refusal_fact(r.clone())).as_str()].concat()).as_str()].concat()).as_str()].concat(),
+    crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeResourceTraitHasNoImplementor { capability_count: n, .. } => ["it is a resource trait with ", ([(crate::v1_compiler_emit_core_support::to_string(n.clone())).as_str(), " capabilities and no native implementor"].concat()).as_str()].concat(),
     crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeEffectDeclarationAbsent => "its declaration is not in the emitted closure".to_string(),
-    crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeEffectDeclarationAmbiguous { candidates: n, .. } => v1_rt::concat(crate::v1_compiler_emit_core_support::to_string(n.clone()), " declarations in the closure carry its name, so which one it demands is not decided".to_string()),
+    crate::v1_compiler_emit::NativeEffectUnavailableCause::NativeEffectDeclarationAmbiguous { candidates: n, .. } => [(crate::v1_compiler_emit_core_support::to_string(n.clone())).as_str(), " declarations in the closure carry its name, so which one it demands is not decided"].concat(),
 }
 }
 
@@ -3538,16 +3537,13 @@ pub fn emit_unified_transport_dispatch(
         } => emit_unmodeled_file_transport_refusal(op_name.clone(), target.clone()),
         crate::v1_compiler_emit::BoundOperation::BindingRefused { cause: cz, .. } => {
             emit_error_expr(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "transport binding refused for operation '".to_string(),
-                            op_name.clone(),
-                        ),
-                        "': ".to_string(),
-                    ),
-                    transport_binding_refusal_fact(cz.clone()),
-                ),
+                [
+                    "transport binding refused for operation '",
+                    (op_name).as_str(),
+                    "': ",
+                    (transport_binding_refusal_fact(cz.clone())).as_str(),
+                ]
+                .concat(),
                 target.clone(),
             )
         }
@@ -3576,10 +3572,7 @@ pub fn emit_unified_operation_method(
             if (params_str.clone() == "".to_string()) {
                 sp.clone()
             } else {
-                v1_rt::concat(
-                    v1_rt::concat(sp.clone(), ", ".to_string()),
-                    params_str.clone(),
-                )
+                [(sp).as_str(), ", ", (params_str).as_str()].concat()
             }
         };
         let receiver_str =
@@ -3605,56 +3598,40 @@ pub fn emit_unified_operation_method(
             si.clone(),
             v1_rt::int_add(method_depth.clone(), 1),
         );
-        let sig = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        spec.items.async_prefix.clone(),
-                                        spec.items.func_keyword.clone(),
-                                    ),
-                                    " ".to_string(),
-                                ),
-                                receiver_str.clone(),
-                            ),
-                            method_name.clone(),
-                        ),
-                        "(".to_string(),
-                    ),
-                    all_params.clone(),
-                ),
-                ")".to_string(),
-            ),
-            ret_str.clone(),
-        );
+        let sig = [
+            (spec.items.async_prefix.clone()).as_str(),
+            (spec.items.func_keyword.clone()).as_str(),
+            " ",
+            (receiver_str).as_str(),
+            (method_name).as_str(),
+            "(",
+            (all_params).as_str(),
+            ")",
+            (ret_str).as_str(),
+        ]
+        .concat();
         if spec.block_syntax.significant_whitespace.clone() {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(sig.clone(), spec.block_syntax.block_open.clone()),
-                    crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
-                        method_depth.clone(),
-                        1,
-                    )),
-                ),
-                body.clone(),
-            )
+            [
+                (sig).as_str(),
+                (spec.block_syntax.block_open.clone()).as_str(),
+                (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                    method_depth.clone(),
+                    1,
+                )))
+                .as_str(),
+                (body).as_str(),
+            ]
+            .concat()
         } else {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(sig.clone(), spec.block_syntax.block_open.clone()),
-                            body.clone(),
-                        ),
-                        "\n".to_string(),
-                    ),
-                    crate::v1_compiler_emit_core_support::make_indent(method_depth.clone()),
-                ),
-                spec.block_syntax.block_close.clone(),
-            )
+            [
+                (sig).as_str(),
+                (spec.block_syntax.block_open.clone()).as_str(),
+                (body).as_str(),
+                "\n",
+                (crate::v1_compiler_emit_core_support::make_indent(method_depth.clone())).as_str(),
+                (spec.block_syntax.block_close.clone()).as_str(),
+            ]
+            .concat()
         }
     }
 }
@@ -3699,36 +3676,20 @@ pub fn emit_unified_service_def(
         });
         let methods_str = methods.clone().join(&"\n\n".to_string());
         if crate::v1_compiler_languages::service_methods_inside_class(spec.clone()) {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            spec.items.struct_keyword.clone(),
-                                            " ".to_string(),
-                                        ),
-                                        safe_name.clone(),
-                                    ),
-                                    ":\n".to_string(),
-                                ),
-                                crate::v1_compiler_emit_core_support::make_indent(1),
-                            ),
-                            fields_str.clone(),
-                        ),
-                        "\n\n".to_string(),
-                    ),
-                    crate::v1_compiler_emit_core_support::make_indent(1),
-                ),
-                methods_str.clone(),
-            )
+            [
+                (spec.items.struct_keyword.clone()).as_str(),
+                " ",
+                (safe_name).as_str(),
+                ":\n",
+                (crate::v1_compiler_emit_core_support::make_indent(1)).as_str(),
+                (fields_str).as_str(),
+                "\n\n",
+                (crate::v1_compiler_emit_core_support::make_indent(1)).as_str(),
+                (methods_str).as_str(),
+            ]
+            .concat()
         } else {
-            v1_rt::concat(
-                v1_rt::concat(fields_str.clone(), "\n\n".to_string()),
-                methods_str.clone(),
-            )
+            [(fields_str).as_str(), "\n\n", (methods_str).as_str()].concat()
         }
     }
 }
@@ -3868,7 +3829,7 @@ pub fn is_self_recursive(
 }
 
 pub fn tco_loop_slot_name(param_name: String) -> String {
-    v1_rt::concat("__tco_loop_".to_string(), param_name.clone())
+    ["__tco_loop_", (param_name).as_str()].concat()
 }
 
 pub fn tco_loop_iteration_lets(
@@ -3883,32 +3844,17 @@ pub fn tco_loop_iteration_lets(
                 let n = crate::v1_std_core::param_node_name_at(p.clone(), source_indices.clone());
                 let authored = emit_ident(n.clone(), RenderTarget::Rust);
                 let slot = emit_ident(tco_loop_slot_name(n.clone()), RenderTarget::Rust);
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            crate::v1_compiler_emit_core_support::make_indent(
-                                                depth.clone(),
-                                            ),
-                                            "#[allow(unused_mut)]\n".to_string(),
-                                        ),
-                                        crate::v1_compiler_emit_core_support::make_indent(
-                                            depth.clone(),
-                                        ),
-                                    ),
-                                    "let mut ".to_string(),
-                                ),
-                                authored.clone(),
-                            ),
-                            " = ".to_string(),
-                        ),
-                        slot.clone(),
-                    ),
-                    ";\n".to_string(),
-                )
+                [
+                    (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                    "#[allow(unused_mut)]\n",
+                    (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                    "let mut ",
+                    (authored).as_str(),
+                    " = ",
+                    (slot).as_str(),
+                    ";\n",
+                ]
+                .concat()
             });
         }
         __result
@@ -3941,22 +3887,18 @@ pub fn tco_reassign_core(
             .iter()
             .cloned()
             {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(line_prefix.clone(), temp_decl_prefix.clone()),
-                                    temp_var_prefix.clone(),
-                                ),
-                                crate::v1_compiler_emit_core_support::to_string(pair.0.clone()),
-                            ),
-                            temp_assign_op.clone(),
-                        ),
-                        pair.1.clone(),
-                    ),
-                    stmt_terminator.clone(),
-                ));
+                __result.push(
+                    [
+                        (line_prefix).as_str(),
+                        (temp_decl_prefix).as_str(),
+                        (temp_var_prefix).as_str(),
+                        (crate::v1_compiler_emit_core_support::to_string(pair.0.clone())).as_str(),
+                        (temp_assign_op).as_str(),
+                        (pair.1.clone()).as_str(),
+                        (stmt_terminator).as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         });
@@ -3974,28 +3916,23 @@ pub fn tco_reassign_core(
             .iter()
             .cloned()
             {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(line_prefix.clone(), pair.1.clone()),
-                                " = ".to_string(),
-                            ),
-                            temp_var_prefix.clone(),
-                        ),
-                        crate::v1_compiler_emit_core_support::to_string(pair.0.clone()),
-                    ),
-                    stmt_terminator.clone(),
-                ));
+                __result.push(
+                    [
+                        (line_prefix).as_str(),
+                        (pair.1.clone()).as_str(),
+                        " = ",
+                        (temp_var_prefix).as_str(),
+                        (crate::v1_compiler_emit_core_support::to_string(pair.0.clone())).as_str(),
+                        (stmt_terminator).as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         });
-        v1_rt::concat(
+        v1_rt::rc_list_push(
             v1_rt::concat(temp_lets.clone(), assigns.clone()),
-            Rc::new(vec![v1_rt::concat(
-                line_prefix.clone(),
-                continue_str.clone(),
-            )]),
+            [(line_prefix).as_str(), (continue_str).as_str()].concat(),
         )
     }
 }
@@ -4099,33 +4036,31 @@ pub fn shared_tco_body(inner: String, depth: i64, spec: Rc<LanguageSpec>) -> Str
         let syntax = spec.block_syntax.clone();
         let tco = spec.tco.clone();
         if syntax.significant_whitespace.clone() {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(tco.loop_keyword.clone(), syntax.block_open.clone()),
-                    crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
-                        depth.clone(),
-                        1,
-                    )),
-                ),
-                inner.clone(),
-            )
+            [
+                (tco.loop_keyword.clone()).as_str(),
+                (syntax.block_open.clone()).as_str(),
+                (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                    depth.clone(),
+                    1,
+                )))
+                .as_str(),
+                (inner).as_str(),
+            ]
+            .concat()
         } else {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(tco.loop_keyword.clone(), syntax.block_open.clone()),
-                            crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
-                                depth.clone(),
-                                1,
-                            )),
-                        ),
-                        inner.clone(),
-                    ),
-                    "\n".to_string(),
-                ),
-                syntax.block_close.clone(),
-            )
+            [
+                (tco.loop_keyword.clone()).as_str(),
+                (syntax.block_open.clone()).as_str(),
+                (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                    depth.clone(),
+                    1,
+                )))
+                .as_str(),
+                (inner).as_str(),
+                "\n",
+                (syntax.block_close.clone()).as_str(),
+            ]
+            .concat()
         }
     }
 }
@@ -4137,10 +4072,12 @@ pub fn shared_tco_default_return(
 ) -> String {
     {
         let val_str = recurse_expr(frame.expr.clone(), frame.scope.clone(), frame.depth.clone());
-        v1_rt::concat(
-            v1_rt::concat(spec.tco.break_return.clone(), " ".to_string()),
-            val_str.clone(),
-        )
+        [
+            (spec.tco.break_return.clone()).as_str(),
+            " ",
+            (val_str).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -4162,10 +4099,12 @@ pub fn shared_tco_non_self_call(
                 frame.scope.clone(),
                 frame.depth.clone(),
             );
-            v1_rt::concat(
-                v1_rt::concat(spec.tco.break_return.clone(), " ".to_string()),
-                call_str.clone(),
-            )
+            [
+                (spec.tco.break_return.clone()).as_str(),
+                " ",
+                (call_str).as_str(),
+            ]
+            .concat()
         }
         _ => emit_error_expr(
             "shared_tco_non_self_call expected ExprCall".to_string(),
@@ -4209,44 +4148,75 @@ pub fn shared_tco_if(
                             v1_rt::int_add(frame.depth.clone(), 1),
                         );
                         if syntax.significant_whitespace.clone() {
-                            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("if ".to_string(), cond_str.clone()), syntax.block_open.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(frame.depth.clone(), 1))), then_str.clone()), "\n".to_string()), else_prefix.clone()), syntax.else_clause.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(frame.depth.clone(), 1))), else_str.clone())
+                            [
+                                "if ",
+                                (cond_str).as_str(),
+                                (syntax.block_open.clone()).as_str(),
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    v1_rt::int_add(frame.depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                (then_str).as_str(),
+                                "\n",
+                                (else_prefix).as_str(),
+                                (syntax.else_clause.clone()).as_str(),
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    v1_rt::int_add(frame.depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                (else_str).as_str(),
+                            ]
+                            .concat()
                         } else {
-                            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("if ".to_string(), cond_str.clone()), syntax.block_open.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(frame.depth.clone(), 1))), then_str.clone()), "\n".to_string()), syntax.else_clause.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(frame.depth.clone(), 1))), else_str.clone()), "\n".to_string()), syntax.block_close.clone())
+                            [
+                                "if ",
+                                (cond_str).as_str(),
+                                (syntax.block_open.clone()).as_str(),
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    v1_rt::int_add(frame.depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                (then_str).as_str(),
+                                "\n",
+                                (syntax.else_clause.clone()).as_str(),
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    v1_rt::int_add(frame.depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                (else_str).as_str(),
+                                "\n",
+                                (syntax.block_close.clone()).as_str(),
+                            ]
+                            .concat()
                         }
                     }
                     std::option::Option::None => {
                         if syntax.significant_whitespace.clone() {
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat("if ".to_string(), cond_str.clone()),
-                                        syntax.block_open.clone(),
-                                    ),
-                                    crate::v1_compiler_emit_core_support::make_indent(
-                                        v1_rt::int_add(frame.depth.clone(), 1),
-                                    ),
-                                ),
-                                then_str.clone(),
-                            )
+                            [
+                                "if ",
+                                (cond_str).as_str(),
+                                (syntax.block_open.clone()).as_str(),
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    v1_rt::int_add(frame.depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                (then_str).as_str(),
+                            ]
+                            .concat()
                         } else {
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat("if ".to_string(), cond_str.clone()),
-                                                syntax.block_open.clone(),
-                                            ),
-                                            crate::v1_compiler_emit_core_support::make_indent(
-                                                v1_rt::int_add(frame.depth.clone(), 1),
-                                            ),
-                                        ),
-                                        then_str.clone(),
-                                    ),
-                                    "\n".to_string(),
-                                ),
-                                syntax.block_close.clone(),
-                            )
+                            [
+                                "if ",
+                                (cond_str).as_str(),
+                                (syntax.block_open.clone()).as_str(),
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    v1_rt::int_add(frame.depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                (then_str).as_str(),
+                                "\n",
+                                (syntax.block_close.clone()).as_str(),
+                            ]
+                            .concat()
                         }
                     }
                 }
@@ -4281,10 +4251,12 @@ pub fn shared_tco_let(
                 Rc::new(SubValueRelation::SubValueUnknown),
             );
             match bd.clone() {
-                Some(b) => v1_rt::concat(
-                    v1_rt::concat(let_line.clone(), "\n".to_string()),
-                    recurse_tco(b.clone(), next_scope, frame.depth.clone()),
-                ),
+                Some(b) => [
+                    (let_line).as_str(),
+                    "\n",
+                    (recurse_tco(b.clone(), next_scope, frame.depth.clone())).as_str(),
+                ]
+                .concat(),
                 std::option::Option::None => let_line.clone(),
             }
         }
@@ -4324,13 +4296,12 @@ pub fn shared_tco_block(
                     if ((init_state.text.clone().len() as i64) == 0) {
                         last_str.clone()
                     } else {
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                init_state.text.clone().join(&"\n".to_string()),
-                                "\n".to_string(),
-                            ),
-                            last_str.clone(),
-                        )
+                        [
+                            (init_state.text.clone().join(&"\n".to_string())).as_str(),
+                            "\n",
+                            (last_str).as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
@@ -4646,7 +4617,7 @@ pub fn emit_tco_match_go(
                         RenderTarget::Go,
                         case_depth.clone(),
                         body_depth.clone(),
-                        v1_rt::concat(bindings.clone(), body_str.clone()),
+                        [(bindings).as_str(), (body_str).as_str()].concat(),
                         guard_str.clone(),
                         render_pattern.clone(),
                     )
@@ -4654,28 +4625,17 @@ pub fn emit_tco_match_go(
             }
             __result
         });
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "switch __gunbcMatch := ".to_string(),
-                                    scrutinee_str.clone(),
-                                ),
-                                ".(type)".to_string(),
-                            ),
-                            bs.block_open.clone(),
-                        ),
-                        arm_strs.clone().join(&"\n".to_string()),
-                    ),
-                    "\n".to_string(),
-                ),
-                crate::v1_compiler_emit_core_support::make_indent(depth.clone()),
-            ),
-            bs.block_close.clone(),
-        )
+        [
+            "switch __gunbcMatch := ",
+            (scrutinee_str).as_str(),
+            ".(type)",
+            (bs.block_open.clone()).as_str(),
+            (arm_strs.clone().join(&"\n".to_string())).as_str(),
+            "\n",
+            (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+            (bs.block_close.clone()).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -4736,27 +4696,23 @@ pub fn emit_unified_tco_match(
                         .block_syntax
                         .clone();
                     if (bs.block_close.clone() == "".to_string()) {
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(bs.match_keyword.clone(), scrut_str.clone()),
-                                bs.block_open.clone(),
-                            ),
-                            arms_str.clone(),
-                        )
+                        [
+                            (bs.match_keyword.clone()).as_str(),
+                            (scrut_str).as_str(),
+                            (bs.block_open.clone()).as_str(),
+                            (arms_str).as_str(),
+                        ]
+                        .concat()
                     } else {
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(bs.match_keyword.clone(), scrut_str.clone()),
-                                        bs.block_open.clone(),
-                                    ),
-                                    arms_str.clone(),
-                                ),
-                                "\n".to_string(),
-                            ),
-                            bs.block_close.clone(),
-                        )
+                        [
+                            (bs.match_keyword.clone()).as_str(),
+                            (scrut_str).as_str(),
+                            (bs.block_open.clone()).as_str(),
+                            (arms_str).as_str(),
+                            "\n",
+                            (bs.block_close.clone()).as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
@@ -4948,10 +4904,11 @@ pub fn emit_unified_typed_func_body(
                     1024,
                     |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
                 );
-                let let_line = v1_rt::concat(
-                    prefix.clone(),
-                    emit_let_binding(n.clone(), val_str, target.clone()),
-                );
+                let let_line = [
+                    (prefix).as_str(),
+                    (emit_let_binding(n.clone(), val_str, target.clone())).as_str(),
+                ]
+                .concat();
                 let next_scope = crate::v1_compiler_infer::extend_scope(
                     scope.clone(),
                     n.clone(),
@@ -4959,26 +4916,31 @@ pub fn emit_unified_typed_func_body(
                     Rc::new(SubValueRelation::SubValueUnknown),
                 );
                 match inner.clone() {
-                    Some(bd) => v1_rt::concat(
-                        v1_rt::concat(let_line.clone(), "\n".to_string()),
-                        emit_unified_typed_func_body(
+                    Some(bd) => [
+                        (let_line).as_str(),
+                        "\n",
+                        (emit_unified_typed_func_body(
                             bd.clone(),
                             target.clone(),
                             registry.clone(),
                             next_scope,
                             depth.clone(),
-                        ),
-                    ),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat(),
                     std::option::Option::None => let_line.clone(),
                 }
             }
             crate::v1_std_core::ExprData::ExprBlock => {
                 let ss = body.children.clone();
                 if ((ss.clone().len() as i64) == 0) {
-                    v1_rt::concat(
-                        v1_rt::concat(prefix.clone(), "return ".to_string()),
-                        es.empty_return_value.clone(),
-                    )
+                    [
+                        (prefix).as_str(),
+                        "return ",
+                        (es.empty_return_value.clone()).as_str(),
+                    ]
+                    .concat()
                 } else {
                     {
                         let init_state = emit_unified_init_block_stmts(
@@ -4992,36 +4954,38 @@ pub fn emit_unified_typed_func_body(
                         );
                         let last_stmt = ss.clone().last().cloned();
                         let last_str = match last_stmt.clone() {
-                            Some(s) => v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(prefix.clone(), "return ".to_string()),
-                                    emit_unified_typed_expr(
-                                        s.clone(),
-                                        target.clone(),
-                                        registry.clone(),
-                                        init_state.scope.clone(),
-                                        depth.clone(),
-                                        1024,
-                                        |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
-                                    ),
-                                ),
-                                es.return_suffix.clone(),
-                            ),
-                            std::option::Option::None => v1_rt::concat(
-                                v1_rt::concat(prefix.clone(), "return ".to_string()),
-                                es.empty_return_value.clone(),
-                            ),
+                            Some(s) => [
+                                (prefix).as_str(),
+                                "return ",
+                                (emit_unified_typed_expr(
+                                    s.clone(),
+                                    target.clone(),
+                                    registry.clone(),
+                                    init_state.scope.clone(),
+                                    depth.clone(),
+                                    1024,
+                                    |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
+                                ))
+                                .as_str(),
+                                (es.return_suffix.clone()).as_str(),
+                            ]
+                            .concat(),
+                            std::option::Option::None => [
+                                (prefix).as_str(),
+                                "return ",
+                                (es.empty_return_value.clone()).as_str(),
+                            ]
+                            .concat(),
                         };
                         if ((init_state.text.clone().len() as i64) == 0) {
                             last_str.clone()
                         } else {
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    init_state.text.clone().join(&"\n".to_string()),
-                                    "\n".to_string(),
-                                ),
-                                last_str.clone(),
-                            )
+                            [
+                                (init_state.text.clone().join(&"\n".to_string())).as_str(),
+                                "\n",
+                                (last_str).as_str(),
+                            ]
+                            .concat()
                         }
                     }
                 }
@@ -5038,26 +5002,10 @@ pub fn emit_unified_typed_func_body(
                         |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
                     )
                 }
-                crate::v1_compiler_languages::MatchValueForm::MatchExpression => v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(prefix.clone(), "return ".to_string()),
-                        emit_unified_typed_expr(
-                            body.clone(),
-                            target.clone(),
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            1024,
-                            |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
-                        ),
-                    ),
-                    es.return_suffix.clone(),
-                ),
-            },
-            _ => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(prefix.clone(), "return ".to_string()),
-                    emit_unified_typed_expr(
+                crate::v1_compiler_languages::MatchValueForm::MatchExpression => [
+                    (prefix).as_str(),
+                    "return ",
+                    (emit_unified_typed_expr(
                         body.clone(),
                         target.clone(),
                         registry.clone(),
@@ -5065,10 +5013,28 @@ pub fn emit_unified_typed_func_body(
                         depth.clone(),
                         1024,
                         |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
-                    ),
-                ),
-                es.return_suffix.clone(),
-            ),
+                    ))
+                    .as_str(),
+                    (es.return_suffix.clone()).as_str(),
+                ]
+                .concat(),
+            },
+            _ => [
+                (prefix).as_str(),
+                "return ",
+                (emit_unified_typed_expr(
+                    body.clone(),
+                    target.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    1024,
+                    |pat| emit_unified_pattern(pat, target.clone(), si.clone()),
+                ))
+                .as_str(),
+                (es.return_suffix.clone()).as_str(),
+            ]
+            .concat(),
         }
     })
 }
@@ -5235,7 +5201,7 @@ pub fn emit_suffix_escape_ident(
                 keywords.clone(),
             ))
         {
-            v1_rt::concat(converted.clone(), suffix.clone())
+            [(converted).as_str(), (suffix).as_str()].concat()
         } else {
             converted.clone()
         }
@@ -5262,7 +5228,11 @@ pub fn int_to_upper_hex_inner(mut __tco_loop_n: i64, mut __tco_loop_acc: String)
             } else {
                 {
                     let __tco_0 = v1_rt::int_div(n.clone(), 16);
-                    let __tco_1 = v1_rt::concat(hex_digit_char(v1_rt::int_rem(n.clone(), 16)), acc);
+                    let __tco_1 = [
+                        (hex_digit_char(v1_rt::int_rem(n.clone(), 16))).as_str(),
+                        (acc).as_str(),
+                    ]
+                    .concat();
                     __tco_loop_n = __tco_0;
                     __tco_loop_acc = __tco_1;
                     continue;
@@ -5308,15 +5278,15 @@ pub fn escape_emoji_codepoints_inner(
                 let ch_str = v1_rt::char_at(&s, pos.clone());
                 let cp = v1_rt::code_point(ch_str.clone());
                 let next_acc = if v1_rt::is_emoji_ident(cp.clone()) {
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(acc.clone(), prefix.clone()),
-                            int_to_upper_hex(cp.clone()),
-                        ),
-                        suffix.clone(),
-                    )
+                    [
+                        (acc).as_str(),
+                        (prefix).as_str(),
+                        (int_to_upper_hex(cp.clone())).as_str(),
+                        (suffix).as_str(),
+                    ]
+                    .concat()
                 } else {
-                    v1_rt::concat(acc.clone(), ch_str.clone())
+                    [(acc).as_str(), (ch_str).as_str()].concat()
                 };
                 {
                     let __tco_0 = s;
@@ -5390,7 +5360,7 @@ pub fn emit_ident(name: String, target: RenderTarget) -> String {
                 crate::v1_compiler_languages::ReservedWordStrategy::PrefixEscape {
                     prefix: p,
                     ..
-                } => v1_rt::concat(p.clone(), sanitized.clone()),
+                } => [(p).as_str(), (sanitized).as_str()].concat(),
                 crate::v1_compiler_languages::ReservedWordStrategy::SuffixEscape {
                     suffix: s,
                     ..
@@ -5449,7 +5419,7 @@ pub fn emit_export_ident(name: String, target: RenderTarget) -> String {
                         crate::v1_compiler_languages::ReservedWordStrategy::PrefixEscape {
                             prefix: p,
                             ..
-                        } => v1_rt::concat(p.clone(), result.clone()),
+                        } => [(p).as_str(), (result).as_str()].concat(),
                         crate::v1_compiler_languages::ReservedWordStrategy::NoEscape => {
                             result.clone()
                         }
@@ -5514,15 +5484,17 @@ pub fn emit_let_binding_annotated(
 }
 
 pub fn emit_return(value: String, target: RenderTarget) -> String {
-    v1_rt::concat("return ".to_string(), value.clone())
+    ["return ", (value).as_str()].concat()
 }
 
 pub fn emit_unary_op(op: UnaryOpKind, operand_str: String, target: RenderTarget) -> String {
     match op.clone() {
-        crate::v1_std_core::UnaryOpKind::Not => {
-            v1_rt::concat(emit_keyword("not".to_string(), target), operand_str.clone())
-        }
-        crate::v1_std_core::UnaryOpKind::Neg => v1_rt::concat("-".to_string(), operand_str.clone()),
+        crate::v1_std_core::UnaryOpKind::Not => [
+            (emit_keyword("not".to_string(), target)).as_str(),
+            (operand_str).as_str(),
+        ]
+        .concat(),
+        crate::v1_std_core::UnaryOpKind::Neg => ["-", (operand_str).as_str()].concat(),
     }
 }
 
@@ -5614,14 +5586,14 @@ pub enum FileEmissionRefusal {
 
 pub fn file_emission_refusal_fact(refusal: Rc<FileEmissionRefusal>) -> String {
     match (*refusal.clone()).clone() {
-    crate::v1_compiler_emit::FileEmissionRefusal::FileTargetNotModeled { target_name: t, .. } => v1_rt::concat(v1_rt::concat("file transport emission is modeled for the rust target only; target '".to_string(), t.clone()), "' has no file realization handler, so no operation carrying `transport file` is emitted for it".to_string()),
-    crate::v1_compiler_emit::FileEmissionRefusal::FileVerbNotModeled { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' is not a modeled action -- the modeled verbs are delete, list, write_owner_only, write_create_new, write_create_new_with_mode and link_create_new, and an absent verb means write when the operation declares a `content` input and read otherwise".to_string()),
+    crate::v1_compiler_emit::FileEmissionRefusal::FileTargetNotModeled { target_name: t, .. } => ["file transport emission is modeled for the rust target only; target '", (t).as_str(), "' has no file realization handler, so no operation carrying `transport file` is emitted for it"].concat(),
+    crate::v1_compiler_emit::FileEmissionRefusal::FileVerbNotModeled { verb: v, .. } => ["file transport verb '", (v).as_str(), "' is not a modeled action -- the modeled verbs are delete, list, write_owner_only, write_create_new, write_create_new_with_mode and link_create_new, and an absent verb means write when the operation declares a `content` input and read otherwise"].concat(),
     crate::v1_compiler_emit::FileEmissionRefusal::FilePathNotStaticallyRenderable => "the file transport `path:` must be a string literal or a string interpolation over the operation inputs; no other expression shape has a rendering".to_string(),
-    crate::v1_compiler_emit::FileEmissionRefusal::FileWriteMissingContentInput { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' writes a payload, and the operation declares no `content` input to write -- the payload is an input to the operation, never a value the emitter may invent".to_string()),
-    crate::v1_compiler_emit::FileEmissionRefusal::FileWriteMissingModeInput { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' publishes with a declared mode, and the operation declares no `mode` input -- the mode is the caller's modeled fact, never a value the emitter may invent".to_string()),
+    crate::v1_compiler_emit::FileEmissionRefusal::FileWriteMissingContentInput { verb: v, .. } => ["file transport verb '", (v).as_str(), "' writes a payload, and the operation declares no `content` input to write -- the payload is an input to the operation, never a value the emitter may invent"].concat(),
+    crate::v1_compiler_emit::FileEmissionRefusal::FileWriteMissingModeInput { verb: v, .. } => ["file transport verb '", (v).as_str(), "' publishes with a declared mode, and the operation declares no `mode` input -- the mode is the caller's modeled fact, never a value the emitter may invent"].concat(),
     crate::v1_compiler_emit::FileEmissionRefusal::FileStageMissingBounds => "bounded stdin staging requires a byte limit and an absolute host deadline in seconds".to_string(),
-    crate::v1_compiler_emit::FileEmissionRefusal::FileLinkMissingSourceInput { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' links an existing file under a new name, and the operation declares no `source` input -- the file being linked is an input to the operation, never a path the emitter may invent".to_string()),
-    crate::v1_compiler_emit::FileEmissionRefusal::FileOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("file transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are write_success, read_success, delete_success, list_success, success, bytes_written, bytes, byte_count, path, error, content and entries".to_string()),
+    crate::v1_compiler_emit::FileEmissionRefusal::FileLinkMissingSourceInput { verb: v, .. } => ["file transport verb '", (v).as_str(), "' links an existing file under a new name, and the operation declares no `source` input -- the file being linked is an input to the operation, never a path the emitter may invent"].concat(),
+    crate::v1_compiler_emit::FileEmissionRefusal::FileOutputKeyNotModeled { key: k, .. } => ["file transport output key '", (k).as_str(), "' has no modeled channel -- the modeled channels are write_success, read_success, delete_success, list_success, success, bytes_written, bytes, byte_count, path, error, content and entries"].concat(),
     crate::v1_compiler_emit::FileEmissionRefusal::FileOutputShapeNotModeled => "the file transport operation's declared output must be a product of named fields; the emitted realization answers per FIELD, so a return shape with no fields to answer for has no rendering".to_string(),
 }
 }
@@ -6385,7 +6357,7 @@ pub fn target_realizes_rest_result(target: RenderTarget) -> bool {
 }
 
 pub fn rest_result_not_realized_fact(target: RenderTarget) -> String {
-    v1_rt::concat(v1_rt::concat("the ".to_string(), render_target_name(target)), v1_rt::concat(" target has no realization of ".to_string(), v1_rt::concat(crate::v1_compiler_infer::rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer".to_string())))
+    ["the ", (render_target_name(target)).as_str(), ([" target has no realization of ", ([(crate::v1_compiler_infer::rest_result_carrier_qualified_name()).as_str(), ": a rest operation's answered and refused arms are lowered only by the rust renderer"].concat()).as_str()].concat()).as_str()].concat()
 }
 
 pub fn rest_result_module_in_closure(typed: Rc<ResolvedGraph>) -> bool {
@@ -6431,7 +6403,7 @@ pub fn rest_emission_refusal_fact(
         Some(rest_result_not_realized_fact(target.clone()))
     } else {
         if !result_module_in_closure.clone() {
-            Some(v1_rt::concat(crate::v1_compiler_infer::rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module".to_string()))
+            Some([(crate::v1_compiler_infer::rest_result_carrier_qualified_name()).as_str(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module"].concat())
         } else {
             std::option::Option::None
         }
@@ -6483,7 +6455,7 @@ pub fn unmodeled_transport_diagnostics(
                     __result.extend((*{
             let env = tm.type_env.clone();
 let module_name = crate::v1_compiler_infer_env::authored_name(env.clone(), tm.module.clone());
-Rc::new({ let mut __result = Vec::new(); for item in Rc::new({ let mut __result = Vec::new(); for item in tm.items.clone().iter().cloned() { if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) { __result.push(item); } } __result }).iter().cloned() { __result.extend((*{
+Rc::new({ let mut __result = Vec::new(); for item in { let mut __result = std::vec::Vec::new(); for item in tm.items.clone().iter().cloned() { if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) { __result.push(item); } } __result }.into_iter() { __result.extend((*{
                 let service_name = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
 let fallback = service_fallback_transport(item.clone());
 Rc::new({ let mut __result = Vec::new(); for op_node in item.children.clone().iter().cloned() { __result.extend((*{
@@ -6526,17 +6498,16 @@ if ((errors.clone().len() as i64) == 0) {
                     __result.extend(
                         (*Rc::new({
                             let mut __result = Vec::new();
-                            for group in Rc::new({
-                                let mut __result = Vec::new();
+                            for group in {
+                                let mut __result = std::vec::Vec::new();
                                 for group in groups.iter().cloned() {
                                     if (group.kind.clone() == kind.clone()) {
                                         __result.push(group);
                                     }
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 __result.extend((*group.errors.clone()).iter().cloned());
                             }
@@ -6554,16 +6525,13 @@ if ((errors.clone().len() as i64) == 0) {
 
 pub fn emit_unrealized_rest_result_refusal(op_name: String, target: RenderTarget) -> String {
     emit_error_expr(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "rest transport emission is not modeled for operation '".to_string(),
-                    op_name.clone(),
-                ),
-                "' -- ".to_string(),
-            ),
-            rest_result_not_realized_fact(target.clone()),
-        ),
+        [
+            "rest transport emission is not modeled for operation '",
+            (op_name).as_str(),
+            "' -- ",
+            (rest_result_not_realized_fact(target.clone())).as_str(),
+        ]
+        .concat(),
         target.clone(),
     )
 }
@@ -6574,38 +6542,29 @@ pub fn emit_unmodeled_file_transport_refusal_with_cause(
     refusal: Rc<FileEmissionRefusal>,
 ) -> String {
     emit_error_expr(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "file transport emission is not modeled for operation '".to_string(),
-                            op_name.clone(),
-                        ),
-                        "' (target ".to_string(),
-                    ),
-                    render_target_name(target.clone()),
-                ),
-                ") -- ".to_string(),
-            ),
-            file_emission_refusal_fact(refusal),
-        ),
+        [
+            "file transport emission is not modeled for operation '",
+            (op_name).as_str(),
+            "' (target ",
+            (render_target_name(target.clone())).as_str(),
+            ") -- ",
+            (file_emission_refusal_fact(refusal)).as_str(),
+        ]
+        .concat(),
         target.clone(),
     )
 }
 
 pub fn emit_unbound_operation_refusal(op_name: String, target: RenderTarget) -> String {
     emit_error_expr(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("operation '".to_string(), op_name.clone()),
-                    "' has no realization for target ".to_string(),
-                ),
-                render_target_name(target.clone()),
-            ),
-            ": its service declares no transport".to_string(),
-        ),
+        [
+            "operation '",
+            (op_name).as_str(),
+            "' has no realization for target ",
+            (render_target_name(target.clone())).as_str(),
+            ": its service declares no transport",
+        ]
+        .concat(),
         target.clone(),
     )
 }
@@ -6828,7 +6787,10 @@ pub fn representation_carrier(
 })); },
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => { break declared_representation_carrier(n.clone(), d.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: _, .. } => { break std::option::Option::None; },
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => { break unidentified_representation_carrier(n.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { .. } => { match crate::v1_compiler_infer_env::declaration_named_where_authored(n.clone(), env.source_indices.clone(), env.clone()) {
+    Some(d) => { break declared_representation_carrier(n.clone(), d.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
+    std::option::Option::None => { break unidentified_representation_carrier(n.clone(), env.clone(), v1_rt::int_sub(fuel.clone(), 1)); },
+} },
 }
                             }
                         }
@@ -6909,7 +6871,15 @@ pub fn declared_representation_carrier(
 pub fn declaration_edge(n: Rc<Node>, d: Rc<DeclarationRef>, env: Rc<TypeEnv>) -> Option<Rc<Node>> {
     match crate::v1_compiler_infer_env::alias_rhs_of_declaration(d.clone(), env.clone()) {
         Some(rhs) => Some(rhs.clone()),
-        std::option::Option::None => non_alias_declaration_edge(n, d.clone(), env.clone()),
+        std::option::Option::None => {
+            match crate::v1_compiler_infer_env::refinement_rhs_of_declaration(
+                d.clone(),
+                env.clone(),
+            ) {
+                Some(refined) => Some(refined.clone()),
+                std::option::Option::None => non_alias_declaration_edge(n, d.clone(), env.clone()),
+            }
+        }
     }
 }
 
@@ -7133,7 +7103,7 @@ pub fn cast_source_grounded_onto_target_carrier(
 
 pub fn cast_realization_refusal_fact(refusal: Rc<CastRealizationRefusal>) -> String {
     match (*refusal.clone()).clone() {
-    crate::v1_compiler_emit::CastRealizationRefusal::CastRouteUndeclared { source_type: s, target_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no declared conversion route from ".to_string(), s.clone()), " to ".to_string()), t.clone()), ": the two do not reach one carrier, no grounded crossing joins them, and the target's cast syntax has no rule for the pair; name a declared conversion (a checked constructor or a conversion function) instead of `as`".to_string()),
+    crate::v1_compiler_emit::CastRealizationRefusal::CastRouteUndeclared { source_type: s, target_type: t, .. } => ["no declared conversion route from ", (s).as_str(), " to ", (t).as_str(), ": the two do not reach one carrier, no grounded crossing joins them, and the target's cast syntax has no rule for the pair; name a declared conversion (a checked constructor or a conversion function) instead of `as`"].concat(),
 }
 }
 
@@ -7315,50 +7285,32 @@ pub fn emit_typed_for_each_shared(
         let body_indent =
             crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1));
         if bs.significant_whitespace.clone() {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(fes.prefix.clone(), var_str.clone()),
-                                fes.separator.clone(),
-                            ),
-                            coll_str.clone(),
-                        ),
-                        bs.block_open.clone(),
-                    ),
-                    body_indent.clone(),
-                ),
-                body_str.clone(),
-            )
+            [
+                (fes.prefix.clone()).as_str(),
+                (var_str).as_str(),
+                (fes.separator.clone()).as_str(),
+                (coll_str).as_str(),
+                (bs.block_open.clone()).as_str(),
+                (body_indent).as_str(),
+                (body_str).as_str(),
+            ]
+            .concat()
         } else {
             {
                 let close_indent = crate::v1_compiler_emit_core_support::make_indent(depth.clone());
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(fes.prefix.clone(), var_str.clone()),
-                                                fes.separator.clone(),
-                                            ),
-                                            coll_str.clone(),
-                                        ),
-                                        bs.block_open.clone(),
-                                    ),
-                                    body_indent.clone(),
-                                ),
-                                body_str.clone(),
-                            ),
-                            "\n".to_string(),
-                        ),
-                        close_indent.clone(),
-                    ),
-                    bs.block_close.clone(),
-                )
+                [
+                    (fes.prefix.clone()).as_str(),
+                    (var_str).as_str(),
+                    (fes.separator.clone()).as_str(),
+                    (coll_str).as_str(),
+                    (bs.block_open.clone()).as_str(),
+                    (body_indent).as_str(),
+                    (body_str).as_str(),
+                    "\n",
+                    (close_indent).as_str(),
+                    (bs.block_close.clone()).as_str(),
+                ]
+                .concat()
             }
         }
     }
@@ -7526,7 +7478,7 @@ pub fn emit_shared_expr(
                     if go_lambda_emits_statement_body(body.clone()) {
                         raw_body.clone()
                     } else {
-                        v1_rt::concat("return ".to_string(), raw_body.clone())
+                        ["return ", (raw_body).as_str()].concat()
                     }
                 }
                 _ => raw_body.clone(),
@@ -7590,22 +7542,18 @@ pub fn emit_default_bin_op(
             } else {
                 {
                     let op_str = emit_bin_op_symbol(op.clone(), target.clone(), algebra.clone());
-                    wrap_result(v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat("(".to_string(), left_str.clone()),
-                                        " ".to_string(),
-                                    ),
-                                    op_str.clone(),
-                                ),
-                                " ".to_string(),
-                            ),
-                            right_str.clone(),
-                        ),
-                        ")".to_string(),
-                    ))
+                    wrap_result(
+                        [
+                            "(",
+                            (left_str).as_str(),
+                            " ",
+                            (op_str).as_str(),
+                            " ",
+                            (right_str).as_str(),
+                            ")",
+                        ]
+                        .concat(),
+                    )
                 }
             }
         }
@@ -7648,10 +7596,12 @@ pub fn emit_block_stmts_shared(
                 Some(stmt) => {
                     let raw = emit_expr(stmt.clone(), scope.clone(), depth.clone());
                     let line = if prepend_indent.clone() {
-                        v1_rt::concat(
-                            crate::v1_compiler_emit_core_support::make_indent(depth.clone()),
-                            raw.clone(),
-                        )
+                        [
+                            (crate::v1_compiler_emit_core_support::make_indent(depth.clone()))
+                                .as_str(),
+                            (raw).as_str(),
+                        ]
+                        .concat()
                     } else {
                         raw.clone()
                     };
@@ -7718,12 +7668,14 @@ pub fn emit_init_block_stmts_shared(
                         Some(_) => {
                             let raw = emit_expr(stmt.clone(), scope.clone(), depth.clone());
                             let line = if prepend_indent.clone() {
-                                v1_rt::concat(
-                                    crate::v1_compiler_emit_core_support::make_indent(
+                                [
+                                    (crate::v1_compiler_emit_core_support::make_indent(
                                         depth.clone(),
-                                    ),
-                                    raw.clone(),
-                                )
+                                    ))
+                                    .as_str(),
+                                    (raw).as_str(),
+                                ]
+                                .concat()
                             } else {
                                 raw.clone()
                             };
@@ -7770,10 +7722,12 @@ pub fn emit_typed_let_shared(
                     crate::v1_compiler_infer_types::resolved_type(value_node),
                     Rc::new(SubValueRelation::SubValueUnknown),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(let_line.clone(), "\n".to_string()),
-                    recurse(bd.clone(), next_scope),
-                )
+                [
+                    (let_line).as_str(),
+                    "\n",
+                    (recurse(bd.clone(), next_scope)).as_str(),
+                ]
+                .concat()
             }
             std::option::Option::None => let_line.clone(),
         }
@@ -7799,27 +7753,44 @@ pub fn emit_typed_if_shared(
                 crate::v1_compiler_languages::IfValueForm::IfExpression => {
                     let then_str = recurse(then_branch.clone(), v1_rt::int_add(depth.clone(), 1));
                     let else_str = recurse(eb.clone(), v1_rt::int_add(depth.clone(), 1));
-                    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("if ".to_string(), cond_str.clone()), bs.block_open.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1))), then_str.clone()), "\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(depth.clone())), bs.else_clause.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1))), else_str.clone()), "\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(depth.clone())), bs.block_close.clone())
+                    [
+                        "if ",
+                        (cond_str).as_str(),
+                        (bs.block_open.clone()).as_str(),
+                        (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                            depth.clone(),
+                            1,
+                        )))
+                        .as_str(),
+                        (then_str).as_str(),
+                        "\n",
+                        (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                        (bs.else_clause.clone()).as_str(),
+                        (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                            depth.clone(),
+                            1,
+                        )))
+                        .as_str(),
+                        (else_str).as_str(),
+                        "\n",
+                        (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                        (bs.block_close.clone()).as_str(),
+                    ]
+                    .concat()
                 }
                 crate::v1_compiler_languages::IfValueForm::ConditionalTernary => {
                     let then_str = recurse(then_branch.clone(), depth.clone());
                     let else_str = recurse(eb.clone(), depth.clone());
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat("(".to_string(), then_str.clone()),
-                                        ") if (".to_string(),
-                                    ),
-                                    cond_str.clone(),
-                                ),
-                                ") else (".to_string(),
-                            ),
-                            else_str.clone(),
-                        ),
-                        ")".to_string(),
-                    )
+                    [
+                        "(",
+                        (then_str).as_str(),
+                        ") if (",
+                        (cond_str).as_str(),
+                        ") else (",
+                        (else_str).as_str(),
+                        ")",
+                    ]
+                    .concat()
                 }
                 crate::v1_compiler_languages::IfValueForm::IfStatement => {
                     let result_type = match if_result_type.clone() {
@@ -7834,52 +7805,74 @@ pub fn emit_typed_if_shared(
                     };
                     let then_str = recurse(then_branch.clone(), depth.clone());
                     let else_str = recurse(eb.clone(), depth.clone());
-                    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("func() ".to_string(), result_type.clone()), " { if ".to_string()), cond_str.clone()), bs.block_open.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1))), "return ".to_string()), then_str.clone()), "\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(depth.clone())), bs.else_clause.clone()), crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1))), "return ".to_string()), else_str.clone()), "\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(depth.clone())), bs.block_close.clone()), " }()".to_string())
+                    [
+                        "func() ",
+                        (result_type).as_str(),
+                        " { if ",
+                        (cond_str).as_str(),
+                        (bs.block_open.clone()).as_str(),
+                        (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                            depth.clone(),
+                            1,
+                        )))
+                        .as_str(),
+                        "return ",
+                        (then_str).as_str(),
+                        "\n",
+                        (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                        (bs.else_clause.clone()).as_str(),
+                        (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                            depth.clone(),
+                            1,
+                        )))
+                        .as_str(),
+                        "return ",
+                        (else_str).as_str(),
+                        "\n",
+                        (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                        (bs.block_close.clone()).as_str(),
+                        " }()",
+                    ]
+                    .concat()
                 }
             },
             std::option::Option::None => {
                 if bs.significant_whitespace.clone() {
                     {
                         let then_str = recurse(then_branch.clone(), depth.clone());
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat("if ".to_string(), cond_str.clone()),
-                                    bs.block_open.clone(),
-                                ),
-                                crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
-                                    depth.clone(),
-                                    1,
-                                )),
-                            ),
-                            then_str.clone(),
-                        )
+                        [
+                            "if ",
+                            (cond_str).as_str(),
+                            (bs.block_open.clone()).as_str(),
+                            (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                                depth.clone(),
+                                1,
+                            )))
+                            .as_str(),
+                            (then_str).as_str(),
+                        ]
+                        .concat()
                     }
                 } else {
                     {
                         let then_str =
                             recurse(then_branch.clone(), v1_rt::int_add(depth.clone(), 1));
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat("if ".to_string(), cond_str.clone()),
-                                                bs.block_open.clone(),
-                                            ),
-                                            crate::v1_compiler_emit_core_support::make_indent(
-                                                v1_rt::int_add(depth.clone(), 1),
-                                            ),
-                                        ),
-                                        then_str.clone(),
-                                    ),
-                                    "\n".to_string(),
-                                ),
-                                crate::v1_compiler_emit_core_support::make_indent(depth.clone()),
-                            ),
-                            bs.block_close.clone(),
-                        )
+                        [
+                            "if ",
+                            (cond_str).as_str(),
+                            (bs.block_open.clone()).as_str(),
+                            (crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                                depth.clone(),
+                                1,
+                            )))
+                            .as_str(),
+                            (then_str).as_str(),
+                            "\n",
+                            (crate::v1_compiler_emit_core_support::make_indent(depth.clone()))
+                                .as_str(),
+                            (bs.block_close.clone()).as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
@@ -7898,19 +7891,20 @@ pub fn emit_param_shared(
             target.clone(),
             source_indices.clone(),
         );
-        v1_rt::concat(
-            v1_rt::concat(
-                emit_ident(
-                    crate::v1_std_core::param_node_name_at(param.clone(), source_indices.clone()),
-                    target.clone(),
-                ),
-                crate::v1_compiler_emit_core_support::language_spec(target.clone())
-                    .items
-                    .param_type_sep
-                    .clone(),
-            ),
-            ty.clone(),
-        )
+        [
+            (emit_ident(
+                crate::v1_std_core::param_node_name_at(param.clone(), source_indices.clone()),
+                target.clone(),
+            ))
+            .as_str(),
+            (crate::v1_compiler_emit_core_support::language_spec(target.clone())
+                .items
+                .param_type_sep
+                .clone())
+            .as_str(),
+            (ty).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -7953,22 +7947,26 @@ pub fn emit_inferred_shared(
         if crate::v1_compiler_infer_types::is_unit_like(inferred.clone()) {
             "".to_string()
         } else {
-            v1_rt::concat(
-                crate::v1_compiler_emit_core_support::language_spec(target.clone())
+            [
+                (crate::v1_compiler_emit_core_support::language_spec(target.clone())
                     .items
                     .return_arrow
-                    .clone(),
-                emit_node_type(inferred.clone(), target.clone(), source_indices.clone()),
-            )
+                    .clone())
+                .as_str(),
+                (emit_node_type(inferred.clone(), target.clone(), source_indices.clone())).as_str(),
+            ]
+            .concat()
         }
     } else {
-        v1_rt::concat(
-            crate::v1_compiler_emit_core_support::language_spec(target.clone())
+        [
+            (crate::v1_compiler_emit_core_support::language_spec(target.clone())
                 .items
                 .return_arrow
-                .clone(),
-            emit_node_type(inferred.clone(), target.clone(), source_indices.clone()),
-        )
+                .clone())
+            .as_str(),
+            (emit_node_type(inferred.clone(), target.clone(), source_indices.clone())).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -8096,15 +8094,14 @@ Rc::new(InterpPart {
                 .join(&"".to_string());
                 let args = Rc::new({
                     let mut __result = Vec::new();
-                    for a in Rc::new({
-                        let mut __result = Vec::new();
+                    for a in {
+                        let mut __result = std::vec::Vec::new();
                         for p in fmt_parts.iter().cloned() {
                             __result.push(p.arg_expr.clone());
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         if (a.clone() != "".to_string()) {
                             __result.push(a);
@@ -8141,7 +8138,7 @@ if has_interpolations.clone() {
                     base.clone()
                 }
 },
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => v1_rt::concat(v1_rt::concat("{".to_string(), recurse(e.clone())), "}".to_string()),
+    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => ["{", (recurse(e.clone())).as_str(), "}"].concat(),
 });
                     }
                     __result
@@ -8175,53 +8172,58 @@ pub fn emit_typed_record_lit_unified(
                         let field_strs = Rc::new({
                             let mut __result = Vec::new();
                             for f in fields.iter().cloned() {
-                                __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rls.anon_field_indent.clone(), "\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone()))), "\": ".to_string()), recurse(crate::v1_std_core::field_init_node_value(f.clone()))), ",".to_string()));
+                                __result.push([(rls.anon_field_indent.clone()).as_str(), "\"", (crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone()))).as_str(), "\": ", (recurse(crate::v1_std_core::field_init_node_value(f.clone()))).as_str(), ","].concat());
                             }
                             __result
                         });
                         let fields_str = field_strs.clone().join(&"\n".to_string());
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(rls.anon_prefix.clone(), fields_str.clone()),
-                                "\n".to_string(),
-                            ),
-                            rls.anon_suffix.clone(),
-                        )
+                        [
+                            (rls.anon_prefix.clone()).as_str(),
+                            (fields_str).as_str(),
+                            "\n",
+                            (rls.anon_suffix.clone()).as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
             Some(tn) => {
                 if ((fields.clone().len() as i64) == 0) {
-                    v1_rt::concat(tn.clone(), rls.named_empty.clone())
+                    [(tn).as_str(), (rls.named_empty.clone()).as_str()].concat()
                 } else {
                     {
                         let field_strs = Rc::new({
                             let mut __result = Vec::new();
                             for f in fields.iter().cloned() {
-                                __result.push(v1_rt::concat(
-                                    v1_rt::concat(
-                                        emit_export_ident(
+                                __result.push(
+                                    [
+                                        (emit_export_ident(
                                             crate::v1_std_core::field_init_node_name_at(
                                                 f.clone(),
                                                 source_indices.clone(),
                                             ),
                                             target.clone(),
-                                        ),
-                                        rls.named_field_sep.clone(),
-                                    ),
-                                    recurse(crate::v1_std_core::field_init_node_value(f.clone())),
-                                ));
+                                        ))
+                                        .as_str(),
+                                        (rls.named_field_sep.clone()).as_str(),
+                                        (recurse(crate::v1_std_core::field_init_node_value(
+                                            f.clone(),
+                                        )))
+                                        .as_str(),
+                                    ]
+                                    .concat(),
+                                );
                             }
                             __result
                         });
                         let fields_str = field_strs.clone().join(&rls.named_field_join.clone());
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(tn.clone(), rls.named_open.clone()),
-                                fields_str.clone(),
-                            ),
-                            rls.named_close.clone(),
-                        )
+                        [
+                            (tn).as_str(),
+                            (rls.named_open.clone()).as_str(),
+                            (fields_str).as_str(),
+                            (rls.named_close.clone()).as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
@@ -8239,22 +8241,18 @@ pub fn is_go_v2rt_free_function(name: String) -> bool {
 }
 
 pub fn emit_go_v2rt_free_call(func: String, arg_strs: Rc<Vec<String>>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "v2rt.".to_string(),
-                    emit_export_ident(
-                        bridge_method_name_unified(func, RenderTarget::Go),
-                        RenderTarget::Go,
-                    ),
-                ),
-                "(".to_string(),
-            ),
-            arg_strs.clone().join(&", ".to_string()),
-        ),
-        ")".to_string(),
-    )
+    [
+        "v2rt.",
+        (emit_export_ident(
+            bridge_method_name_unified(func, RenderTarget::Go),
+            RenderTarget::Go,
+        ))
+        .as_str(),
+        "(",
+        (arg_strs.clone().join(&", ".to_string())).as_str(),
+        ")",
+    ]
+    .concat()
 }
 
 pub fn emit_typed_call_unified(
@@ -8343,35 +8341,33 @@ pub fn emit_typed_call_unified(
                 if is_go_v2rt_free_function(func.clone()) {
                     emit_go_v2rt_free_call(func.clone(), all_args.clone())
                 } else {
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                emit_export_ident(func.clone(), target.clone()),
-                                "(".to_string(),
-                            ),
-                            args_str.clone(),
-                        ),
-                        ")".to_string(),
-                    )
+                    [
+                        (emit_export_ident(func.clone(), target.clone())).as_str(),
+                        "(",
+                        (args_str).as_str(),
+                        ")",
+                    ]
+                    .concat()
                 }
             }
-            _ => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        emit_export_ident(func.clone(), target.clone()),
-                        "(".to_string(),
-                    ),
-                    args_str.clone(),
-                ),
-                ")".to_string(),
-            ),
+            _ => [
+                (emit_export_ident(func.clone(), target.clone())).as_str(),
+                "(",
+                (args_str).as_str(),
+                ")",
+            ]
+            .concat(),
         };
         match callee.clone() {
             Some(info) => {
                 let has_effects =
                     crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone());
                 if has_effects.clone() {
-                    v1_rt::concat(spec.async_call_prefix.clone(), call_str.clone())
+                    [
+                        (spec.async_call_prefix.clone()).as_str(),
+                        (call_str).as_str(),
+                    ]
+                    .concat()
                 } else {
                     call_str.clone()
                 }
@@ -8418,19 +8414,14 @@ pub fn emit_algebra_method_call_unified(
                     __result
                 });
                 let all_args = v1_rt::concat(Rc::new(vec![recv_str.clone()]), arg_strs.clone());
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                spec.bridge_method_prefix.clone(),
-                                emit_export_ident(function_name, target.clone()),
-                            ),
-                            "(".to_string(),
-                        ),
-                        all_args.clone().join(&", ".to_string()),
-                    ),
-                    ")".to_string(),
-                )
+                [
+                    (spec.bridge_method_prefix.clone()).as_str(),
+                    (emit_export_ident(function_name, target.clone())).as_str(),
+                    "(",
+                    (all_args.clone().join(&", ".to_string())).as_str(),
+                    ")",
+                ]
+                .concat()
             }
         }
     }
@@ -8453,19 +8444,15 @@ pub fn emit_plain_method_call_unified(
             __result
         });
         let args_str = arg_strs.clone().join(&", ".to_string());
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(recv_str.clone(), ".".to_string()),
-                        emit_export_ident(method, target),
-                    ),
-                    "(".to_string(),
-                ),
-                args_str.clone(),
-            ),
-            ")".to_string(),
-        )
+        [
+            (recv_str).as_str(),
+            ".",
+            (emit_export_ident(method, target)).as_str(),
+            "(",
+            (args_str).as_str(),
+            ")",
+        ]
+        .concat()
     }
 }
 
@@ -8499,25 +8486,16 @@ pub fn emit_typed_method_call_unified(
                         __result
                     });
                     let args_str = arg_strs.clone().join(&", ".to_string());
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            spec.async_call_prefix.clone(),
-                                            var_name.clone(),
-                                        ),
-                                        ".".to_string(),
-                                    ),
-                                    emit_export_ident(method.clone(), target.clone()),
-                                ),
-                                "(".to_string(),
-                            ),
-                            args_str.clone(),
-                        ),
-                        ")".to_string(),
-                    )
+                    [
+                        (spec.async_call_prefix.clone()).as_str(),
+                        (var_name).as_str(),
+                        ".",
+                        (emit_export_ident(method.clone(), target.clone())).as_str(),
+                        "(",
+                        (args_str).as_str(),
+                        ")",
+                    ]
+                    .concat()
                 }
                 crate::v1_std_core::MethodSemantics::AlgebraMethodSemantics {
                     method_def, ..
@@ -8568,25 +8546,16 @@ pub fn emit_typed_method_call_unified(
                             __result
                         });
                         let args_str = arg_strs.clone().join(&", ".to_string());
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                spec.async_call_prefix.clone(),
-                                                var_name.clone(),
-                                            ),
-                                            ".".to_string(),
-                                        ),
-                                        emit_export_ident(method.clone(), target.clone()),
-                                    ),
-                                    "(".to_string(),
-                                ),
-                                args_str.clone(),
-                            ),
-                            ")".to_string(),
-                        )
+                        [
+                            (spec.async_call_prefix.clone()).as_str(),
+                            (var_name).as_str(),
+                            ".",
+                            (emit_export_ident(method.clone(), target.clone())).as_str(),
+                            "(",
+                            (args_str).as_str(),
+                            ")",
+                        ]
+                        .concat()
                     }
                     std::option::Option::None => {
                         emit_error_expr("unsupported service receiver".to_string(), target.clone())
@@ -8636,7 +8605,7 @@ pub fn emit_unified_pattern(
 
 pub fn go_variant_case_type(name: String, parent_enum: Option<String>) -> String {
     match parent_enum.clone() {
-        Some(parent) => v1_rt::concat(parent.clone(), name.clone()),
+        Some(parent) => [(parent).as_str(), (name).as_str()].concat(),
         std::option::Option::None => name.clone(),
     }
 }
@@ -8655,7 +8624,7 @@ pub fn emit_unified_variant_pattern(
         match es.variant_pattern.clone() {
             Some(vps) => {
                 if ((field_bindings.clone().len() as i64) == 0) {
-                    v1_rt::concat(name.clone(), vps.empty_suffix.clone())
+                    [(name).as_str(), (vps.empty_suffix.clone()).as_str()].concat()
                 } else {
                     {
                         let binding_strs = Rc::new({
@@ -8667,30 +8636,30 @@ pub fn emit_unified_variant_pattern(
                                         target.clone(),
                                         source_indices.clone(),
                                     );
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            emit_ident(
-                                                crate::v1_std_core::field_binding_name_at(
-                                                    fb.clone(),
-                                                    source_indices.clone(),
-                                                ),
-                                                target.clone(),
+                                    [
+                                        (emit_ident(
+                                            crate::v1_std_core::field_binding_name_at(
+                                                fb.clone(),
+                                                source_indices.clone(),
                                             ),
-                                            vps.binding_sep.clone(),
-                                        ),
-                                        pat_str.clone(),
-                                    )
+                                            target.clone(),
+                                        ))
+                                        .as_str(),
+                                        (vps.binding_sep.clone()).as_str(),
+                                        (pat_str).as_str(),
+                                    ]
+                                    .concat()
                                 });
                             }
                             __result
                         });
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(name.clone(), vps.open.clone()),
-                                binding_strs.clone().join(&", ".to_string()),
-                            ),
-                            vps.close.clone(),
-                        )
+                        [
+                            (name).as_str(),
+                            (vps.open.clone()).as_str(),
+                            (binding_strs.clone().join(&", ".to_string())).as_str(),
+                            (vps.close.clone()).as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
@@ -8717,7 +8686,7 @@ pub fn emit_match_arm_body_stmt(target: RenderTarget, body_str: String) -> Strin
         .clone()
     {
         crate::v1_compiler_languages::MatchValueForm::MatchStatementArmReturn => {
-            v1_rt::concat("return ".to_string(), body_str.clone())
+            ["return ", (body_str).as_str()].concat()
         }
         crate::v1_compiler_languages::MatchValueForm::MatchExpression => body_str.clone(),
     }
@@ -8740,28 +8709,27 @@ pub fn emit_match_arm_line(
         let case_kw = match (*pat.clone()).clone() {
             crate::v1_std_core::MatchPattern::Wildcard => match es.wildcard_case.clone() {
                 Some(wc) => wc.clone(),
-                std::option::Option::None => {
-                    v1_rt::concat(bs.case_keyword.clone(), render_pattern(pat.clone()))
-                }
+                std::option::Option::None => [
+                    (bs.case_keyword.clone()).as_str(),
+                    (render_pattern(pat.clone())).as_str(),
+                ]
+                .concat(),
             },
-            _ => v1_rt::concat(bs.case_keyword.clone(), render_pattern(pat.clone())),
+            _ => [
+                (bs.case_keyword.clone()).as_str(),
+                (render_pattern(pat.clone())).as_str(),
+            ]
+            .concat(),
         };
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit_core_support::make_indent(case_depth),
-                            case_kw.clone(),
-                        ),
-                        guard_str.clone(),
-                    ),
-                    ":\n".to_string(),
-                ),
-                crate::v1_compiler_emit_core_support::make_indent(body_depth),
-            ),
-            body_str.clone(),
-        )
+        [
+            (crate::v1_compiler_emit_core_support::make_indent(case_depth)).as_str(),
+            (case_kw).as_str(),
+            (guard_str).as_str(),
+            ":\n",
+            (crate::v1_compiler_emit_core_support::make_indent(body_depth)).as_str(),
+            (body_str).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -8776,7 +8744,9 @@ pub fn emit_arm_guard(
             .clone();
         match crate::v1_std_core::arm_guard(arm) {
             Some(g) => match es.guard_prefix.clone() {
-                Some(prefix) => v1_rt::concat(prefix.clone(), render_guard_expr(g.clone())),
+                Some(prefix) => {
+                    [(prefix).as_str(), (render_guard_expr(g.clone())).as_str()].concat()
+                }
                 std::option::Option::None => emit_error_expr(
                     "target does not support pattern guards".to_string(),
                     target.clone(),
@@ -8803,33 +8773,33 @@ pub fn emit_go_match_arm_bindings(
                 Rc::new({
                     let mut __result = Vec::new();
                     for fb in fbs.iter().cloned() {
-                        __result.push(v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        crate::v1_compiler_emit_core_support::make_indent(
-                                            indent_level.clone(),
-                                        ),
-                                        emit_ident(
-                                            crate::v1_std_core::field_binding_name_at(
-                                                fb.clone(),
-                                                source_indices.clone(),
-                                            ),
-                                            RenderTarget::Go,
-                                        ),
-                                    ),
-                                    " := __gunbcMatch.".to_string(),
-                                ),
-                                emit_export_ident(
+                        __result.push(
+                            [
+                                (crate::v1_compiler_emit_core_support::make_indent(
+                                    indent_level.clone(),
+                                ))
+                                .as_str(),
+                                (emit_ident(
                                     crate::v1_std_core::field_binding_name_at(
                                         fb.clone(),
                                         source_indices.clone(),
                                     ),
                                     RenderTarget::Go,
-                                ),
-                            ),
-                            "\n".to_string(),
-                        ));
+                                ))
+                                .as_str(),
+                                " := __gunbcMatch.",
+                                (emit_export_ident(
+                                    crate::v1_std_core::field_binding_name_at(
+                                        fb.clone(),
+                                        source_indices.clone(),
+                                    ),
+                                    RenderTarget::Go,
+                                ))
+                                .as_str(),
+                                "\n",
+                            ]
+                            .concat(),
+                        );
                     }
                     __result
                 })
@@ -8878,7 +8848,7 @@ pub fn emit_typed_match_go(
                         RenderTarget::Go,
                         case_depth.clone(),
                         body_depth.clone(),
-                        v1_rt::concat(bindings.clone(), body_str.clone()),
+                        [(bindings).as_str(), (body_str).as_str()].concat(),
                         guard_str.clone(),
                         render_pattern.clone(),
                     )
@@ -8886,28 +8856,17 @@ pub fn emit_typed_match_go(
             }
             __result
         });
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "switch __gunbcMatch := ".to_string(),
-                                    scrutinee_str.clone(),
-                                ),
-                                ".(type)".to_string(),
-                            ),
-                            bs.block_open.clone(),
-                        ),
-                        arm_strs.clone().join(&"\n".to_string()),
-                    ),
-                    "\n".to_string(),
-                ),
-                crate::v1_compiler_emit_core_support::make_indent(depth.clone()),
-            ),
-            bs.block_close.clone(),
-        )
+        [
+            "switch __gunbcMatch := ",
+            (scrutinee_str).as_str(),
+            ".(type)",
+            (bs.block_open.clone()).as_str(),
+            (arm_strs.clone().join(&"\n".to_string())).as_str(),
+            "\n",
+            (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+            (bs.block_close.clone()).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -8968,30 +8927,24 @@ pub fn emit_typed_match_unified(
             });
             let arms_str = arm_strs.clone().join(&"\n".to_string());
             if (bs.block_close.clone() == "".to_string()) {
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(bs.match_keyword.clone(), scrutinee_str.clone()),
-                        bs.block_open.clone(),
-                    ),
-                    arms_str.clone(),
-                )
+                [
+                    (bs.match_keyword.clone()).as_str(),
+                    (scrutinee_str).as_str(),
+                    (bs.block_open.clone()).as_str(),
+                    (arms_str).as_str(),
+                ]
+                .concat()
             } else {
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(bs.match_keyword.clone(), scrutinee_str.clone()),
-                                    bs.block_open.clone(),
-                                ),
-                                arms_str.clone(),
-                            ),
-                            "\n".to_string(),
-                        ),
-                        crate::v1_compiler_emit_core_support::make_indent(depth.clone()),
-                    ),
-                    bs.block_close.clone(),
-                )
+                [
+                    (bs.match_keyword.clone()).as_str(),
+                    (scrutinee_str).as_str(),
+                    (bs.block_open.clone()).as_str(),
+                    (arms_str).as_str(),
+                    "\n",
+                    (crate::v1_compiler_emit_core_support::make_indent(depth.clone())).as_str(),
+                    (bs.block_close.clone()).as_str(),
+                ]
+                .concat()
             }
         }
     }
@@ -9010,20 +8963,24 @@ pub fn emit_field_access_unified(
         match summary.clone() {
             Some(fs) => match fs.access_style.clone() {
                 crate::v1_std_core::FieldAccessStyle::TupleFirst => {
-                    v1_rt::concat(base_str.clone(), ts.first_accessor.clone())
+                    [(base_str).as_str(), (ts.first_accessor.clone()).as_str()].concat()
                 }
                 crate::v1_std_core::FieldAccessStyle::TupleSecond => {
-                    v1_rt::concat(base_str.clone(), ts.second_accessor.clone())
+                    [(base_str).as_str(), (ts.second_accessor.clone()).as_str()].concat()
                 }
-                _ => v1_rt::concat(
-                    v1_rt::concat(base_str.clone(), ".".to_string()),
-                    emit_export_ident(field.clone(), target.clone()),
-                ),
+                _ => [
+                    (base_str).as_str(),
+                    ".",
+                    (emit_export_ident(field.clone(), target.clone())).as_str(),
+                ]
+                .concat(),
             },
-            std::option::Option::None => v1_rt::concat(
-                v1_rt::concat(base_str.clone(), ".".to_string()),
-                emit_export_ident(field.clone(), target.clone()),
-            ),
+            std::option::Option::None => [
+                (base_str).as_str(),
+                ".",
+                (emit_export_ident(field.clone(), target.clone())).as_str(),
+            ]
+            .concat(),
         }
     }
 }

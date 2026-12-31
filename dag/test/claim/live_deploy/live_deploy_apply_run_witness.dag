@@ -353,7 +353,7 @@ test fn the_unit_plan_installs_the_sandbox_grant_before_the_unit_and_restarts_af
   match gunbc.live_deploy.apply_legs.deploy_apply_unit_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), oidc_now: std.optional.Absent) {
     gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } => {
       let slice = step_index(legs: legs, step: "attempt-worker-slice")
-      let grant = step_index(legs: legs, step: "attempt-unit-helper-snapshot")
+      let grant = step_index(legs: legs, step: "attempt-unit-sudoers-check")
       let unit = step_index(legs: legs, step: "serve-unit")
       let restart = step_index(legs: legs, step: "serve-restart")
       slice >= 0 && slice < grant && grant < unit && unit < restart
@@ -370,17 +370,23 @@ test fn an_unreadable_oidc_clock_refuses_the_unit_plan() -> Bool {
   }
 }
 
-test fn a_refused_launcher_grant_stops_the_run_before_the_serve_unit() -> Bool {
+fn drain_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
-  match gunbc.live_deploy.apply_legs.deploy_apply_unit_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), oidc_now: std.optional.Absent) {
-    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
-      match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: ports(command_code: 0, stdin_code: 0)) {
-        gunbc.host.host_effect_realize.ApplyRunFailed { step: s, reason: r, legs_run: n } =>
-          s == "attempt-unit-helper-snapshot" && r == "root-grant-boom" && n == step_index(legs: legs, step: "attempt-unit-helper-snapshot")
-        gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false
-      }
-    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit, path: gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_path(names: spec.names), spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), source_root: "/src") {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } => ls
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
+}
+
+test fn a_refused_helper_snapshot_stops_the_run_before_any_drain_unit() -> Bool {
+  let legs = drain_legs()
+  let snapshot = step_index(legs: legs, step: "attempt-unit-helper-snapshot")
+  let stops = match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: ports(command_code: 0, stdin_code: 0)) {
+    gunbc.host.host_effect_realize.ApplyRunFailed { step: s, reason: r, legs_run: n } =>
+      s == "attempt-unit-helper-snapshot" && r == "root-grant-boom" && n == snapshot
+    gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false
+  }
+  stops && snapshot >= 0 && snapshot < step_index(legs: legs, step: "attempt-unit-drain-service-unit") && snapshot < step_index(legs: legs, step: "attempt-unit-drain-path-unit")
 }
 
 fn publication_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {

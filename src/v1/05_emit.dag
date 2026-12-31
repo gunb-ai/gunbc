@@ -2741,7 +2741,11 @@ fn representation_carrier(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEn
       v1.compiler.infer_env.TypeReferenceIsKernelType { name: k } => Present { value: KernelCarrier { name: v1.std.core.qualified_last_segment(name: k) } }
       v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } => declared_representation_carrier(n: n, d: d, env: env, fuel: fuel - 1)
       v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } => none
-      v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } => unidentified_representation_carrier(n: n, env: env, fuel: fuel - 1)
+      v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } =>
+        match v1.compiler.infer_env.declaration_named_where_authored(n: n, source_indices: env.source_indices, env: env) {
+          Present { value: d } => declared_representation_carrier(n: n, d: d, env: env, fuel: fuel - 1)
+          Absent => unidentified_representation_carrier(n: n, env: env, fuel: fuel - 1)
+        }
     }
   }
 }
@@ -2788,7 +2792,11 @@ fn declared_representation_carrier(n: v1.std.core.Node, d: std.decl_ref.Declarat
 fn declaration_edge(n: v1.std.core.Node, d: std.decl_ref.DeclarationRef, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
   match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: d, env: env) {
     Present { value: rhs } => Present { value: rhs }
-    Absent => non_alias_declaration_edge(n: n, d: d, env: env)
+    Absent =>
+      match v1.compiler.infer_env.refinement_rhs_of_declaration(item_ref: d, env: env) {
+        Present { value: refined } => Present { value: refined }
+        Absent => non_alias_declaration_edge(n: n, d: d, env: env)
+      }
   }
 }
 

@@ -1,0 +1,323 @@
+module gunbc.fleet.fleet_fan_lost_readings
+
+
+type FanSpeedDropouts {
+  host: product.host_identity.HostIdentity
+  header: std.types.NonEmptyStr
+  lost: std.nat.Nat
+  longest: std.measure.Second
+  slowest_on_return: std.measure.RevolutionsPerMinute
+  log: gunbc.machine_intake.held_evidence.HeldEvidence
+}
+
+data bobo_fan_log: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/fan-speed-dropouts-2026-12-30/bobo.txt",
+  sha256: "83a881159c94ca613aef94d8839b07beeebff70a02876eab05e20177b9d9ac70" as std.content_hash.Sha256DigestHex,
+}
+
+data butch_fan_log: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/fan-speed-dropouts-2026-12-30/butch.txt",
+  sha256: "9dc445b37808323e91789133babf10675c34a5e47a97f2b9a88578eb567457b9" as std.content_hash.Sha256DigestHex,
+}
+
+data john_tok_fan_log: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/fan-speed-dropouts-2026-12-30/john-tok.txt",
+  sha256: "fe3f1a92203937f6b23034b09beaed42e8f3b02822a4f0841d007894674c8d72" as std.content_hash.Sha256DigestHex,
+}
+
+data sam_fan_log: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/fan-speed-dropouts-2026-12-30/sam.txt",
+  sha256: "ecf9ed78813fe61f0e4bf17dafa972b8542e993f5b07e1f0a29c72d9497f4465" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_speed_dropouts: std.types.List<FanSpeedDropouts> = [
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_021171, header: "FAN2", lost: 34, longest: std.measure.second(count: 6), slowest_on_return: std.measure.rpm(count: 1600), log: bobo_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_021171, header: "FAN3", lost: 98, longest: std.measure.second(count: 6), slowest_on_return: std.measure.rpm(count: 1400), log: bobo_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_021171, header: "FAN4", lost: 47, longest: std.measure.second(count: 185), slowest_on_return: std.measure.rpm(count: 1200), log: bobo_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN2", lost: 12, longest: std.measure.second(count: 2), slowest_on_return: std.measure.rpm(count: 1600), log: butch_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, header: "FAN4", lost: 79, longest: std.measure.second(count: 2), slowest_on_return: std.measure.rpm(count: 1600), log: butch_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN3", lost: 51, longest: std.measure.second(count: 2), slowest_on_return: std.measure.rpm(count: 1600), log: john_tok_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, header: "FAN4", lost: 4, longest: std.measure.second(count: 8), slowest_on_return: std.measure.rpm(count: 2000), log: john_tok_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN3", lost: 4, longest: std.measure.second(count: 1), slowest_on_return: std.measure.rpm(count: 1600), log: sam_fan_log },
+  FanSpeedDropouts { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN4", lost: 4, longest: std.measure.second(count: 0), slowest_on_return: std.measure.rpm(count: 1800), log: sam_fan_log },
+]
+
+fn dropouts_on(host: product.host_identity.HostIdentity) -> std.types.List<FanSpeedDropouts> {
+  filter(fan_speed_dropouts, d => product.host_identity.host_identity_eq(a: d.host, b: host))
+}
+
+data altrad8ud_temperatures_with_the_host_off: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/srv13-first-contact-2026-10-07/sdr-elist-host-dark.txt",
+  sha256: "66ec2013bbb722e232b1ccb8101a9e4096a46490b360fe7650a8cf24c46e35e0" as std.content_hash.Sha256DigestHex,
+}
+
+type PairFan
+  = FanOfAModel { model: std.types.NonEmptyStr }
+  | FansOfOneMachine { host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole }
+
+type BoardFanPair {
+  policy: std.decl_ref.DeclarationRef
+  board: std.types.NonEmptyStr
+  fan: PairFan
+}
+
+type LostReadingRow {
+  pair: BoardFanPair
+  answers: product.fleet_fan_policy.LostReadingAnswers
+}
+
+fn pair_fan_text(fan: PairFan) -> std.types.NonEmptyStr {
+  match fan {
+    FanOfAModel { model } => model
+    FansOfOneMachine { host, group } => match group {
+      gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans => concat("the cooler fans of ", host as String) as std.types.NonEmptyStr
+      gunbc.fleet.fleet_fan_tier_policy.ChassisFans => concat("the case fans of ", host as String) as std.types.NonEmptyStr
+    }
+  }
+}
+
+fn pair_key(pair: BoardFanPair) -> String {
+  join([std.decl_ref.declaration_ref_display_key(ref: pair.policy), pair.board as String, pair_fan_text(fan: pair.fan) as String], " | ")
+}
+
+fn case_fans_without_a_shape(host: product.host_identity.HostIdentity) -> std.types.List<PairFan> {
+  if product.host_identity.host_identity_eq(a: host, b: gunbc.fleet.fleet_host_identity.operator_host_c33c42) {
+    map(gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_stated_fan_parts.chassis_fans, f => FanOfAModel { model: f.model })
+  } else {
+    [FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }]
+  }
+}
+
+fn member_fan(host: product.host_identity.HostIdentity, member: gunbc.fleet.fleet_fan_tier_policy.FanGroupMember) -> PairFan {
+  match member.curve {
+    gunbc.fleet.fleet_fan_tier_policy.DutySpeedFromCatalog { row } => FanOfAModel { model: row.model }
+    gunbc.fleet.fleet_fan_tier_policy.DutySpeedAssumed { points: _, read_obligation: _ } => FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }
+  }
+}
+
+fn case_fans(host: product.host_identity.HostIdentity) -> std.types.List<PairFan> {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_shape(host: host) {
+    std.optional.Absent => case_fans_without_a_shape(host: host)
+    std.optional.Present { value: shape } => match shape.chassis {
+      gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersDeclared { members } => map(members, m => member_fan(host: host, member: m))
+      gunbc.fleet.fleet_fan_tier_policy.FanGroupWithoutFans { evidence: _ } => []
+      gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersAssumed { members: _, read_obligation: _ } => [FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }]
+      gunbc.fleet.fleet_fan_tier_policy.FanGroupModelUnknown { fan_count: _, still_assumed: _, seen_at: _, interim: _, read_obligation: _ } => [FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }]
+    }
+  }
+}
+
+fn cooler_fans(host: product.host_identity.HostIdentity) -> std.types.List<PairFan> {
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: subject } => match subject.cooler {
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerInstalled { source } => [cooler_fan(source: source)]
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerInferredFromFanSpeed { source: _, fan_readings: _, read_obligation: _ } => [FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }]
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerOneOf { candidates: _, unresolved_because: _, evidence: _ } => [FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }]
+    }
+  }
+}
+
+fn cooler_fan(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -> PairFan {
+  FanOfAModel { model: gunbc.fleet.fleet_fan_tier_policy.cooler_source_fan(source: source).model }
+}
+
+fn pair_on(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, fan: PairFan) -> BoardFanPair {
+  BoardFanPair { policy: control.policy, board: control.board, fan: fan }
+}
+
+fn host_fan_pairs(host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> std.types.List<BoardFanPair> {
+  match gunbc.fleet.fleet_fan_converge_routes.host_fan_control(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: control } => map(
+      match group {
+        gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans => cooler_fans(host: host)
+        gunbc.fleet.fleet_fan_tier_policy.ChassisFans => case_fans(host: host)
+      },
+      f => pair_on(control: control, fan: f),
+    )
+  }
+}
+
+fn fleet_fan_pairs() -> std.types.List<BoardFanPair> {
+  std.list.distinct_by_key(
+    xs: flat_map(gunbc.fleet.machine_board.machine_board_rows, r => concat(
+      host_fan_pairs(host: r.host, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans),
+      host_fan_pairs(host: r.host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans),
+    )),
+    key: p => pair_key(pair: p),
+  )
+}
+
+fn own_duty(because: std.types.NonEmptyStr, ground: std.decl_ref.DeclarationRef) -> product.fleet_fan_policy.LostReadingAnswer {
+  product.fleet_fan_policy.LostReadingAnswered { response: product.fleet_fan_policy.KeepTheFansOwnDuty, because: because, ground: ground }
+}
+
+fn not_defined(ask: std.types.NonEmptyStr) -> product.fleet_fan_policy.LostReadingAnswer {
+  product.fleet_fan_policy.LostReadingNotDefined { read_obligation: ask }
+}
+
+fn total_lost(rows: std.types.List<FanSpeedDropouts>) -> std.nat.Nat {
+  fold(rows, init: 0, f: (acc, d) => acc + d.lost)
+}
+
+fn dropouts_text(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  join([
+    "the event log has ", std.nat.nat_to_decimal_string(value: total_lost(rows: dropouts_on(host: host))),
+    " lost readings of these fans, most of them back within a second at more than 1000 rpm, so a lost reading here is no sign of a stopped fan; if one did stop, the temperatures still raise the others",
+  ], "") as std.types.NonEmptyStr
+}
+
+data floor_ground: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "phosphor_pid_control_output_without_a_reading")
+data dropouts_ground: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_lost_readings", "fan_speed_dropouts")
+
+data altrad8ud_lost_temperature: product.fleet_fan_policy.LostReadingAnswer = product.fleet_fan_policy.LostReadingAnswered {
+  response: product.fleet_fan_policy.FullCoolingAndLessHeat,
+  because: "only the temperatures raise these fans, so without one nothing shows that its part is cool. A machine that is off is not such a case: its board then marks the temperatures of the processor, the memory and most regulators as not available, and the program does not count those as lost; the two it follows on a chip of the board keep reading (gunbc.fleet.fleet_fan_lost_readings altrad8ud_temperatures_with_the_host_off)",
+  ground: std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "phosphor_pid_control_temperature_of_a_machine_that_is_off"),
+}
+
+fn altrad8ud_row(fan: PairFan, fan_speed: product.fleet_fan_policy.LostReadingAnswer) -> LostReadingRow {
+  LostReadingRow {
+    pair: pair_on(control: gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control, fan: fan),
+    answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: fan_speed, temperature: altrad8ud_lost_temperature },
+  }
+}
+
+fn altrad8ud_dropping_row(host: product.host_identity.HostIdentity) -> LostReadingRow {
+  altrad8ud_row(
+    fan: FansOfOneMachine { host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans },
+    fan_speed: own_duty(because: dropouts_text(host: host), ground: dropouts_ground),
+  )
+}
+
+data cooler_never_lost_text: std.types.NonEmptyStr = "the logs of bobo, butch, sam and john-tok hold no lost reading of the cooler fan, so one would be news; the temperatures still raise the fans while it is missing"
+data srv1_never_lost_text: std.types.NonEmptyStr = "the logs of srv1 and srv2 hold no entry about a fan from 2026-10-23 to 2026-12-28, so a lost reading would be news; the temperatures still raise the fans while it is missing"
+
+fn case_fans_at_full_row(fan: PairFan) -> LostReadingRow {
+  let answer = own_duty(because: "these fans run at full speed anyway, because the setting they get follows no temperature", ground: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h11_fan_actuation", "h11_case_fan_duty"))
+  LostReadingRow {
+    pair: pair_on(control: gunbc.fleet.fleet_fan_converge_routes.h11ssl_fan_control, fan: fan),
+    answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: answer, temperature: answer },
+  }
+}
+
+fn undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, fan: PairFan, fan_speed: std.types.NonEmptyStr, temperature: std.types.NonEmptyStr) -> LostReadingRow {
+  LostReadingRow {
+    pair: pair_on(control: control, fan: fan),
+    answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: not_defined(ask: fan_speed), temperature: not_defined(ask: temperature) },
+  }
+}
+
+data h11_cooler_speed_ask: std.types.NonEmptyStr = "this board drives the cooler fan by itself; read what it does when the speed is lost, then decide what it should do"
+data h11_cooler_temperature_ask: std.types.NonEmptyStr = "this board drives the cooler fan from the processor's temperature by itself; read what it does without that temperature, then decide what it should do"
+data h8_speed_ask: std.types.NonEmptyStr = "the fan chip drives this fan from the processor temperatures; read whether a lost speed changes its output, then decide what it should do"
+data h8_temperature_ask: std.types.NonEmptyStr = "the fan chip drives this fan from the processor temperatures; read what it does without them, then decide what it should do"
+data no_fan_control_read_ask: std.types.NonEmptyStr = "nothing is read of how this board drives its fans, and its fans are not on file"
+
+data lost_reading_rows: std.types.List<LostReadingRow> = [
+  altrad8ud_row(fan: cooler_fan(source: gunbc.fleet.fleet_cpu_cooling_subject.nh_d9_amp_4926_law_source), fan_speed: own_duty(because: srv1_never_lost_text, ground: floor_ground)),
+  altrad8ud_row(fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }, fan_speed: own_duty(because: srv1_never_lost_text, ground: floor_ground)),
+  altrad8ud_row(fan: cooler_fan(source: gunbc.fleet.fleet_cpu_cooling_subject.w1_law_source), fan_speed: own_duty(because: cooler_never_lost_text, ground: floor_ground)),
+  altrad8ud_row(fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }, fan_speed: own_duty(because: cooler_never_lost_text, ground: floor_ground)),
+  altrad8ud_row(fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }, fan_speed: own_duty(because: cooler_never_lost_text, ground: floor_ground)),
+  altrad8ud_row(fan: FanOfAModel { model: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog.model }, fan_speed: own_duty(
+    because: "whether these readings drop out is unknown, because srv3 and srv4 do not hand out their event logs; the temperatures still raise the fans while a speed is missing",
+    ground: floor_ground,
+  )),
+  altrad8ud_dropping_row(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
+  altrad8ud_dropping_row(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa),
+  altrad8ud_dropping_row(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b),
+  altrad8ud_dropping_row(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b),
+  case_fans_at_full_row(fan: FanOfAModel { model: extdeps.fans.arctic.arctic_p12_pro_reverse_catalog.model }),
+  case_fans_at_full_row(fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }),
+  case_fans_at_full_row(fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }),
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h11ssl_fan_control, fan: cooler_fan(source: gunbc.fleet.fleet_cpu_cooling_subject.a50_law_source), fan_speed: h11_cooler_speed_ask, temperature: h11_cooler_temperature_ask),
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h11ssl_fan_control, fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }, fan_speed: h11_cooler_speed_ask, temperature: h11_cooler_temperature_ask),
+  LostReadingRow {
+    pair: pair_on(control: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control, fan: FanOfAModel { model: extdeps.fans.noctua.noctua_nf_a12x25_pwm_catalog.model }),
+    answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: h8_front_fan_answer, temperature: h8_front_fan_answer },
+  },
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control, fan: FanOfAModel { model: extdeps.fans.noctua.noctua_nf_a8_pwm_catalog.model }, fan_speed: h8_speed_ask, temperature: h8_temperature_ask),
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control, fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }, fan_speed: h8_speed_ask, temperature: h8_temperature_ask),
+  undefined_row(
+    control: gunbc.fleet.fleet_fan_converge_routes.mt_collins_fan_control,
+    fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans },
+    fan_speed: "how reliable the fan speeds of this board are is unread; read them over a working day, then decide what a lost one should do",
+    temperature: "the fans hold one fixed duty here and nothing but a temperature reading would raise them; decide what they should do while the processors work and that reading is gone",
+  ),
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.mt_jade_fan_control, fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }, fan_speed: no_fan_control_read_ask, temperature: no_fan_control_read_ask),
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.p10dre_fan_control, fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_2de75a, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans }, fan_speed: no_fan_control_read_ask, temperature: no_fan_control_read_ask),
+]
+
+data h8_front_fan_answer: product.fleet_fan_policy.LostReadingAnswer = own_duty(
+  because: "these two are on adapters without a speed wire, so they run at full speed whatever the board reads",
+  ground: std.decl_ref.decl_ref("gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation", "h8dg6_fan_adapter"),
+)
+
+fn rows_of(rows: std.types.List<LostReadingRow>, pair: BoardFanPair) -> std.types.List<LostReadingRow> {
+  filter(rows, r => r.pair == pair)
+}
+
+fn answers_for(rows: std.types.List<LostReadingRow>, pair: BoardFanPair) -> product.fleet_fan_policy.LostReadingAnswers {
+  let found = rows_of(rows: rows, pair: pair)
+  let none_stated = not_defined(ask: join([to_string(count(found)), " rows of gunbc.fleet.fleet_fan_lost_readings lost_reading_rows answer for ", pair_key(pair: pair), " where one must"], "") as std.types.NonEmptyStr)
+  match found.first() {
+    std.optional.Present { value: row } => if count(found) == 1 { row.answers } else { product.fleet_fan_policy.LostReadingAnswers { fan_speed: none_stated, temperature: none_stated } }
+    std.optional.Absent => product.fleet_fan_policy.LostReadingAnswers { fan_speed: none_stated, temperature: none_stated }
+  }
+}
+
+fn both_answers(answers: product.fleet_fan_policy.LostReadingAnswers) -> std.types.List<product.fleet_fan_policy.LostReadingAnswer> {
+  [answers.fan_speed, answers.temperature]
+}
+
+fn answers_with(answer: product.fleet_fan_policy.LostReadingAnswer, response: product.fleet_fan_policy.LostReadingResponse) -> Bool {
+  match answer {
+    product.fleet_fan_policy.LostReadingAnswered { response: r, because: _, ground: _ } => r == response
+    product.fleet_fan_policy.LostReadingNotDefined { read_obligation: _ } => false
+  }
+}
+
+fn open_question(answer: product.fleet_fan_policy.LostReadingAnswer) -> std.types.List<std.types.NonEmptyStr> {
+  match answer {
+    product.fleet_fan_policy.LostReadingAnswered { response: _, because: _, ground: _ } => []
+    product.fleet_fan_policy.LostReadingNotDefined { read_obligation: o } => [o]
+  }
+}
+
+type GroupLostReading
+  = OneAnswerForEachReading { fan_speed: product.fleet_fan_policy.LostReadingResponse, temperature: product.fleet_fan_policy.LostReadingResponse }
+  | NoOneAnswer { cause: std.types.NonEmptyStr }
+
+type SameAnswer
+  = AllAnswer { response: product.fleet_fan_policy.LostReadingResponse }
+  | NotAllAnswerAlike { cause: std.types.NonEmptyStr }
+
+fn same_answer(answers: std.types.List<product.fleet_fan_policy.LostReadingAnswer>) -> SameAnswer {
+  let full = any(answers, a => answers_with(answer: a, response: product.fleet_fan_policy.FullCoolingAndLessHeat))
+  let own = any(answers, a => answers_with(answer: a, response: product.fleet_fan_policy.KeepTheFansOwnDuty))
+  match flat_map(answers, a => open_question(answer: a)).first() {
+    std.optional.Present { value: open } => NotAllAnswerAlike { cause: open }
+    std.optional.Absent => if full && own {
+      NotAllAnswerAlike { cause: "the fans of one group have different answers for the same lost reading" }
+    } else if full {
+      AllAnswer { response: product.fleet_fan_policy.FullCoolingAndLessHeat }
+    } else if own {
+      AllAnswer { response: product.fleet_fan_policy.KeepTheFansOwnDuty }
+    } else {
+      NotAllAnswerAlike { cause: "this machine has no fan in this group" }
+    }
+  }
+}
+
+fn group_lost_reading(rows: std.types.List<LostReadingRow>, host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> GroupLostReading {
+  let answers = map(host_fan_pairs(host: host, group: group), p => answers_for(rows: rows, pair: p))
+  match same_answer(answers: map(answers, a => a.fan_speed)) {
+    NotAllAnswerAlike { cause } => NoOneAnswer { cause: cause }
+    AllAnswer { response: fan_speed } => match same_answer(answers: map(answers, a => a.temperature)) {
+      NotAllAnswerAlike { cause } => NoOneAnswer { cause: cause }
+      AllAnswer { response: temperature } => OneAnswerForEachReading { fan_speed: fan_speed, temperature: temperature }
+    }
+  }
+}

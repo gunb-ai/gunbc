@@ -657,6 +657,11 @@ fn fixture_user_data() -> extdeps.languages.yaml.types.YamlValue {
       extdeps.languages.yaml.types.kv(key: "authorized-keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
       extdeps.languages.yaml.types.kv(key: "allow-pw", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
     ])),
+    extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "direct")), extdeps.languages.yaml.types.kv(key: "match", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "serial", value: extdeps.languages.yaml.types.yaml_string(s: "SN123456789"))]))]))])),
+    extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "ubuntu")),
+      extdeps.languages.yaml.types.kv(key: "ssh_authorized_keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
+    ])]))]) ),
   ]))])
 }
 
@@ -1945,10 +1950,18 @@ fn live_admission_value(canonical: gunbc.fleet.site_pxe_edge_live_evidence.SiteP
 }
 
 test fn the_admission_consults_the_readings_only_when_the_canonical_path_is_established() -> Bool {
-  match live_admission_route(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished) {
+  let both_consulted = match live_admission_route(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished) {
     Absent => false
     Present { value: route } => route == ["Write", "WriteCreateNew"]
   }
+  let build_refusal_reaches_result = match live_admission_value(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished) {
+    Absent => false
+    Present { value: adm } => match adm {
+      gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused { mac: _, reason: r } => string_contains(s: r, pattern: "the build reading was consulted")
+      _ => false
+    }
+  }
+  both_consulted && build_refusal_reaches_result
 }
 
 test fn a_diverged_canonical_refuses_before_either_reading_is_consulted() -> Bool {

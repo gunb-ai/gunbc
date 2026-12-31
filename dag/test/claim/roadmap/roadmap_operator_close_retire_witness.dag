@@ -51,8 +51,7 @@ fn merged_readback(number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.Ope
     number: number,
     state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
     merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
-    head_sha: ("0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr),
-  } ] }
+    head_sha: ("0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr), head_branch: none } ] }
 }
 
 fn ready_standing() -> gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding {
@@ -357,8 +356,7 @@ test fn an_unreadable_github_refuses_the_close_fail_closed() -> Bool {
 test fn an_unmerged_pr_and_an_absent_pr_refuse_carrying_their_facts() -> Bool {
   wet(fn_with: fn(instance) {
     let unmerged = gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [ gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
-      number: 14189, state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewClosed }, merged_at: none, head_sha: none,
-    } ] }
+      number: 14189, state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewClosed }, merged_at: none, head_sha: none, head_branch: none } ] }
     let a = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
       inputs: close_inputs("node-unmerged"), readback: unmerged, standing: ready_standing()) {
@@ -386,7 +384,7 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
   wet(fn_with: fn(instance) {
     match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
-      inputs: close_inputs("node-merged-ok"), readback: merged_readback(14189), standing: ready_standing()) {
+      inputs: close_inputs("node-merged-ok"), readback: merged_readback(14189), standing: ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
       gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => {
         let e1 = claim("the tail holds exactly the one acceptance", close_row_count(instance) == 1)
         let reloaded = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: close_layout(instance))
@@ -404,7 +402,7 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
         let first_line = close_first_line(instance)
         let twin = wet(fn_with: twin_instance => match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
             instance: twin_instance,
-            inputs: close_inputs("node-merged-ok"), readback: merged_readback(14189), standing: ready_standing()) {
+            inputs: close_inputs("node-merged-ok"), readback: merged_readback(14189), standing: ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
           gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => match close_first_line(twin_instance) {
             std.optional.Present { value: twin_line } => match first_line {
               std.optional.Present { value: l } => claim("same inputs give the same durable record", twin_line == l)
@@ -432,15 +430,26 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
   })
 }
 
+test fn a_close_leaves_the_log_unchanged_while_the_acceptor_decides() -> Bool {
+  wet(fn_with: fn(instance) {
+    let refused = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance, inputs: close_inputs("node-merged-ok"), readback: merged_readback(14189), standing: ready_standing(), mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseChainWriteRefused { step, reason: _ } } => claim("the write refuses at the piece authority", (step as String) == "piece-authority")
+      _ => claim("a person's verdict was not refused by the acceptor's authority", false)
+    }
+    refused && claim("the log is unchanged", close_row_count(instance) == 0)
+  })
+}
+
 test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -> Bool {
   wet(fn_with: fn(instance) {
     let first = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
-      inputs: close_inputs("node-keys"), readback: merged_readback(14189), standing: ready_standing())
+      inputs: close_inputs("node-keys"), readback: merged_readback(14189), standing: ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let e1 = match first { gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => claim("the first close wrote", true) _ => claim("the first close refused", false) }
     let replay = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
-      inputs: close_inputs("node-keys"), readback: merged_readback(14189), standing: ready_standing())
+      inputs: close_inputs("node-keys"), readback: merged_readback(14189), standing: ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let e2 = match replay {
       gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: id1 } => match first {
         gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: id0 } => claim("the replay answers the FIRST recording, not a recomputed twin", (id0 as String) == (id1 as String))
@@ -473,11 +482,11 @@ test fn an_unreadable_event_log_refuses_the_close_rather_than_appending_blind() 
     let e0_before = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier directory this row makes unreadable is not there before the call", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(missing_log_root))
     let written = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
-      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-log-ok"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing())
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-log-ok"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let e1 = match written { gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a readable log takes the close", true) _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the readable close refused", false) }
     let blind = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: test.claim.roadmap.roadmap_operator_close_retire_witness.refused_carrier_instance(root: missing_log_root),
-      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-log-blind"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing())
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-log-blind"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let e2 = match blind {
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: r } => match r {
         gunbc.roadmap.roadmap_operator_acceptance.CloseHistoryUnreadable { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the unreadable log refuses the close by name", true)
@@ -536,14 +545,14 @@ fn writer_second_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_insta
       subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
         operation: "op-duplicate-one" as std.types.NonEmptyStr, expected: none }),
       receipt: receipt, evidence: evidence }),
-    recorded_at: "2026-11-04T08:00:00Z") {
+    recorded_at: "2026-11-04T08:00:00Z", mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
     gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: first_id, published_as: _ }, close: _ } =>
       match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
         command: (gunbc.roadmap.roadmap_issue_command.AcceptNode {
           subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
             operation: "op-duplicate-two" as std.types.NonEmptyStr, expected: std.optional.Present { value: first_id } }),
           receipt: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt_again("node-duplicate"), evidence: evidence }),
-        recorded_at: "2026-11-04T08:00:01Z") {
+        recorded_at: "2026-11-04T08:00:01Z", mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: _ }, close: _ } =>
           test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the writer refuses the second live acceptance of the node at its own step", step == "acceptance-names-a-second-live-acceptance")
             && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the log keeps exactly the one acceptance", test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 1)
@@ -600,7 +609,7 @@ test fn a_closed_nodes_lineage_is_terminal_to_the_belt_and_unreadable_fails_clos
     let e0_before = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier directory this row reads unreadable is not there before the call", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(missing_belt_root))
     let a = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
-      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-terminal"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing())
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-terminal"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let e1 = match a { gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close landed", true) _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close refused", false) }
     let verdict = match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read_of(instance: instance, identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: "node-terminal"), history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance))) {
       gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why: _ } => {
@@ -1064,19 +1073,19 @@ test fn an_unknown_node_is_refused_before_anything_is_written() -> Bool {
 
 test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one() -> Bool {
   let receipt = sample_receipt("node-operation")
-  let accept = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let revoke = gunbc.roadmap.roadmap_event_cli.BuildRevokeCommand {
+  let accept = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let revoke = gunbc.roadmap.acceptance_operation.BuildRevokeCommand {
     facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
       receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
       reason: "the receipt did not survive its own witness" as std.types.NonEmptyStr,
       revoked_by: "briansrls" as std.types.NonEmptyStr, revoked_on: "2026-11-04" as std.types.NonEmptyStr,
     },
   }
-  let retry = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let accept_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: accept)
-  let retry_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: retry)
-  let revoke_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: revoke)
-  let other_node_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation-two"), choice: accept)
+  let retry = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let accept_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: accept)
+  let retry_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: retry)
+  let revoke_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: revoke)
+  let other_node_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation-two"), choice: accept)
   claim("the same command is the same operation, so a retry replays", accept_id == retry_id)
     && claim("an acceptance and the revocation of that receipt are distinct operations", accept_id != revoke_id)
     && claim("a receipt is never shared across nodes by an identity", accept_id != other_node_id)
@@ -1088,8 +1097,8 @@ test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operatio
   let n = fixture_identity(node: node)
   let p = opr_principal()
   let receipt = sample_receipt(node)
-  let accept = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let revoke = gunbc.roadmap.roadmap_event_cli.BuildRevokeCommand {
+  let accept = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let revoke = gunbc.roadmap.acceptance_operation.BuildRevokeCommand {
     facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
       receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
       reason: "recorded before the pull request merged" as std.types.NonEmptyStr,
@@ -1112,21 +1121,21 @@ test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operatio
     kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
     recorded_at: "2026-11-05T08:00:00Z" })
   let fresh = [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>
-  let first = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: fresh, identity: n, choice: accept)
-  let first_retried = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: accept)
-  let first_revoke = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: revoke)
-  let first_revoke_retried = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: revoke)
-  let second = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: accept)
-  let second_retried = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: accept)
-  let second_revoke = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: revoke)
+  let first = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: fresh, identity: n, choice: accept)
+  let first_retried = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: accept)
+  let first_revoke = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: revoke)
+  let first_revoke_retried = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: revoke)
+  let second = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: accept)
+  let second_retried = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: accept)
+  let second_revoke = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: revoke)
   claim("a node with no history keeps the key every operation on the branch was written under",
-      first == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: n, choice: accept))
+      first == gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: n, choice: accept))
     && claim("the first acceptance retried after it committed is the same operation", first == first_retried)
     && claim("the first revocation keeps its key, and retried after it committed is the same operation",
-         first_revoke == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: n, choice: revoke) && first_revoke == first_revoke_retried)
+         first_revoke == gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: n, choice: revoke) && first_revoke == first_revoke_retried)
     && claim("the acceptance earned again after the revocation is a NEW operation on the same criteria", second != first)
     && claim("the identity without the history is the collision: it cannot tell the second acceptance from the first",
-         gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: n, choice: accept) == first)
+         gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: n, choice: accept) == first)
     && claim("the second acceptance retried after it committed is the same operation", second == second_retried)
     && claim("revoking the second acceptance is not the first revocation again", second_revoke != first_revoke)
     && claim("no acceptance key is a revocation key", second != second_revoke && second != first_revoke)

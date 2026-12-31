@@ -57,7 +57,7 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
       receipt: issue_wet_receipt(identity: "node-acceptance-retry-driver", day: "2026-11-04"),
       evidence: gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: "https://github.com/gunb-ai/gunbc/pull/16189" as std.types.NonEmptyStr, merged_at: "2026-11-04T07:56:00Z" as std.types.NonEmptyStr, head_sha: "42abd2f5eae8a474de24170df83b5c25e9032d61" as std.types.NonEmptyStr },
     }
-    let created = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: acceptance, recorded_at: "2026-11-04T08:00:00Z")
+    let created = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: acceptance, recorded_at: "2026-11-04T08:00:00Z", mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let first_id = match created.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => id as String  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ } => ""  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => "" }
     let first_head = match created.result { gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => id  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => id  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id, step: _, reason: _ } => id }
     let moved = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: gunbc.roadmap.roadmap_issue_command.CreateComment { subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: accepted_identity, author: author, operation: "op-move-the-head" as std.types.NonEmptyStr, expected: Present { value: first_head } }, body: "an unrelated act that moves the chain head before the retry" }, recorded_at: "2026-11-04T08:00:01Z")
@@ -66,7 +66,7 @@ fn issue_command_acceptance_wet(repo: String, git_program: String = "/usr/bin/gi
         subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: accepted_identity, author: author, operation: "op-acceptance-driver" as std.types.NonEmptyStr, expected: Present { value: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr } },
         receipt: issue_wet_receipt(identity: "node-acceptance-retry-driver", day: "2026-11-04"),
         evidence: gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: "https://github.com/gunb-ai/gunbc/pull/16189" as std.types.NonEmptyStr, merged_at: "2026-11-04T07:56:00Z" as std.types.NonEmptyStr, head_sha: "42abd2f5eae8a474de24170df83b5c25e9032d61" as std.types.NonEmptyStr },
-      }, recorded_at: "2026-11-04T08:00:02Z")
+      }, recorded_at: "2026-11-04T08:00:02Z", mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let retry_id = match retry.result { gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => id as String  gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ } => ""  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: _, reason: _ } => "" }
     let accepted_read = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: accepted_identity)
     let first_retire = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: issue_wet_retirement(identity: "node-retirement-driver", reason: "the row was deleted as an authored row; its work moved", author: author), recorded_at: "2026-11-04T08:00:03Z")

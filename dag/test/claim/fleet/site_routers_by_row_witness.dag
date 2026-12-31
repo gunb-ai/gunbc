@@ -1,0 +1,129 @@
+module test.claim.fleet.site_routers_by_row_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn router(name: String) -> product.placement_supply.PhysicalAssetIdentity {
+  name as product.placement_supply.PhysicalAssetIdentity
+}
+
+fn selected(rows: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite>, router: String) -> String {
+  match gunbc.fleet.site_router_site.select_site_router(rows: rows, router: router) {
+    gunbc.fleet.site_router_site.SiteRouterSelected { site: s } => s.router as String
+    gunbc.fleet.site_router_site.SiteRouterNotNamed { router: _ } => "not named"
+    gunbc.fleet.site_router_site.SiteRouterRosterRefused { repeated: k } => concat("refused: ", k)
+  }
+}
+
+test fn each_router_is_found_by_its_name_and_no_other_name_is() -> Bool {
+  map(gunbc.fleet.site_router_site.site_routers, s => test.claim.fleet.site_routers_by_row_witness.selected(rows: gunbc.fleet.site_router_site.site_router_rows, router: s.router as String)) == ["router-01", "stanley", "brad"]
+    && test.claim.fleet.site_routers_by_row_witness.selected(rows: gunbc.fleet.site_router_site.site_router_rows, router: "nick") == "not named"
+}
+
+test fn two_rows_with_one_name_or_one_lan_are_refused_for_every_reader() -> Bool {
+  let moved = gunbc.fleet.site_router_site.SiteRouterSite { router: gunbc.fleet.site_router_site.site_router_brad.router, factory_password: gunbc.fleet.site_router_site.FactoryPasswordStored, lan: gunbc.fleet.site_router_site.site_router_stanley.lan }
+  let renamed = gunbc.fleet.site_router_site.SiteRouterSite { router: gunbc.fleet.site_router_site.site_router_stanley.router, factory_password: gunbc.fleet.site_router_site.FactoryPasswordStored, lan: gunbc.fleet.site_router_site.site_router_brad.lan }
+  test.claim.fleet.site_routers_by_row_witness.selected(rows: [gunbc.fleet.site_router_site.site_router_stanley, renamed], router: "stanley") == "refused: stanley"
+    && test.claim.fleet.site_routers_by_row_witness.selected(rows: [gunbc.fleet.site_router_site.site_router_stanley, moved], router: "stanley") == "refused: 10.206.133.0/24"
+    && gunbc.fleet.site_router_site.admitted_site_router_rows(rows: [gunbc.fleet.site_router_site.site_router_stanley, renamed]) == []
+}
+
+fn entry_run(entry: fn(Bool) -> std.process.ProcessExit, held: std.types.List<gunbc.filesystem_model.ModeledFile>) -> test.fixture.site_router_entry_frame.RouterEntryRun {
+  test.fixture.site_router_entry_frame.run_entry(initial: test.fixture.site_router_entry_frame.world(files: held, environment: []), entry: entry)
+}
+
+fn acts_on_brad(entry: fn(Bool) -> std.process.ProcessExit) -> Bool {
+  let without = test.claim.fleet.site_routers_by_row_witness.entry_run(entry: entry, held: [])
+  let with = test.claim.fleet.site_routers_by_row_witness.entry_run(entry: entry, held: [test.fixture.site_router_entry_frame.custody(router: "brad", kind: "admin-password", content: "P")])
+  without.inputs == ["/etc/gunbc-site-router/brad-admin-password"]
+    && test.fixture.site_router_entry_frame.reaches(run: without, words: ["failure: ", "/etc/gunbc-site-router/brad-admin-password"])
+    && test.fixture.site_router_entry_frame.reaches(run: with, words: ["refused: ", "routeros.Rest.GetIdentity"])
+}
+
+test fn each_real_entry_acts_on_the_router_it_was_given() -> Bool {
+  test.claim.fleet.site_routers_by_row_witness.acts_on_brad(entry: fn(_scope) { gunbc.fleet.site_router.inspect_named_site_router(router: "brad") })
+    && test.claim.fleet.site_routers_by_row_witness.acts_on_brad(entry: fn(_scope) { gunbc.fleet.site_router.converge_named_site_router(router: "brad") })
+    && test.claim.fleet.site_routers_by_row_witness.acts_on_brad(entry: fn(_scope) { gunbc.fleet.site_router.enable_container_mode_named_site_router(router: "brad") })
+}
+
+test fn an_unknown_router_reads_nothing() -> Bool {
+  let run = test.claim.fleet.site_routers_by_row_witness.entry_run(entry: fn(_scope) { gunbc.fleet.site_router.converge_named_site_router(router: "nick") }, held: [])
+  run.inputs == [] && test.fixture.site_router_entry_frame.reaches(run: run, words: ["no site router is named nick", "router-01, stanley, brad"])
+}
+
+test fn no_two_site_routers_share_a_lan() -> Bool {
+  all(gunbc.fleet.site_router_site.site_routers, s => std.algebra.length(xs: gunbc.fleet.site_router_site.site_router_lan_overlaps(site: s, sites: gunbc.fleet.site_router_site.site_routers)) == 0)
+}
+
+test fn each_router_reads_its_own_stored_password_and_custody_file() -> Bool {
+  let old = gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: test.claim.fleet.site_routers_by_row_witness.router(name: "router-01"))
+  let new = gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: test.claim.fleet.site_routers_by_row_witness.router(name: "stanley"))
+  (old.secret as String) == "router-01-admin-password" && (old.version as String) == "2"
+    && (new.secret as String) == "stanley-admin-password" && (new.version as String) == "2"
+    && (gunbc.fleet.site_router_credential.site_router_custody_path(router: test.claim.fleet.site_routers_by_row_witness.router(name: "brad")) as String) == "/etc/gunbc-site-router/brad-admin-password"
+}
+
+data router_credentials: std.types.List<String> = ["router_01_admin_password", "router_01_tailscale_auth_key", "stanley_admin_password", "stanley_tailscale_auth_key", "brad_admin_password", "brad_tailscale_auth_key", "stanley_factory_password", "brad_factory_password"]
+
+test fn router_credentials_are_known_but_never_offered_to_the_workflow() -> Bool {
+  let known = map(gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster, c => gunbc.fleet.host_credential_custody_converge.host_custody_credential_wire(c: c))
+  let operators = map(filter(gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster, c => gunbc.fleet.host_credential_custody_converge.custody_delivery_route(c: c) == gunbc.fleet.host_credential_custody_converge.CustodyDeliveredByOperator), c => gunbc.fleet.host_credential_custody_converge.host_custody_credential_wire(c: c))
+  all(test.claim.fleet.site_routers_by_row_witness.router_credentials, w => count(filter(known, k => k == w)) == 1 && !any(gunbc.fleet.host_credential_custody_converge.host_custody_credential_options, o => o == w))
+    && count(operators) == count(test.claim.fleet.site_routers_by_row_witness.router_credentials) && all(operators, o => any(test.claim.fleet.site_routers_by_row_witness.router_credentials, w => w == o))
+}
+
+fn environment_with(name: String, value: String) -> gunbc.process_environment_model.ModeledVariable {
+  gunbc.process_environment_model.ModeledVariable { name: name, value: value }
+}
+
+fn world_clock(_w: test.fixture.site_router_entry_frame.RouterEntryWorld) -> gunbc.wall_clock_model.ModeledWallClock {
+  gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] }
+}
+
+fn clocked_run(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, entry: fn(Bool) -> std.process.ProcessExit) -> test.fixture.site_router_entry_frame.RouterEntryRun {
+  test.fixture.site_router_entry_frame.run_entry_beside(initial: initial, more: gunbc.wall_clock_model.wall_clock_bindings(get: test.claim.fleet.site_routers_by_row_witness.world_clock), entry: entry)
+}
+
+test fn the_operator_route_reads_the_store_with_the_operators_token() -> Bool {
+  let deliver = fn(_scope) { gunbc.fleet.host_credential_custody_converge.deliver_operator_custody_credential(credential: "stanley_admin_password") }
+  let token = test.claim.fleet.site_routers_by_row_witness.environment_with(name: "GUNBC_GCP_ACCESS_TOKEN_FILE", value: "/tmp/token")
+  let wrong = test.claim.fleet.site_routers_by_row_witness.environment_with(name: "WIF_ACCESS_TOKEN", value: "W")
+  let without = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [], environment: [wrong]), entry: deliver)
+  let with = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [gunbc.filesystem_model.ModeledFile { path: "/tmp/token", content: "T" }], environment: [token]), entry: deliver)
+  test.fixture.site_router_entry_frame.reaches(run: without, words: ["failure: ", "GUNBC_GCP_ACCESS_TOKEN_FILE"]) && !any(without.inputs, i => i == "WIF_ACCESS_TOKEN")
+    && test.fixture.site_router_entry_frame.reaches(run: with, words: ["refused: ", "gcp.SecretManager.AccessVersion"]) && any(with.inputs, i => i == "/tmp/token") && !any(with.inputs, i => i == "WIF_ACCESS_TOKEN")
+}
+
+test fn the_workflow_refuses_an_operator_only_secret_before_it_reads_a_token() -> Bool {
+  let run = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [], environment: [
+    test.claim.fleet.site_routers_by_row_witness.environment_with(name: gunbc.fleet.host_credential_custody_converge.host_credential_custody_env_name as String, value: "stanley_admin_password"),
+    test.claim.fleet.site_routers_by_row_witness.environment_with(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String, value: "srv3"),
+  ]), entry: fn(_scope) { gunbc.fleet.host_credential_custody_converge.host_credential_custody_converge_ci_wet() })
+  test.fixture.site_router_entry_frame.reaches(run: run, words: ["failure: ", "the operator's own login"]) && !any(run.inputs, i => i == "WIF_ACCESS_TOKEN")
+}
+
+test fn the_operator_route_refuses_what_the_workflow_delivers() -> Bool {
+  let run = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [], environment: []), entry: fn(_scope) { gunbc.fleet.host_credential_custody_converge.deliver_operator_custody_credential(credential: "controller_app_key") })
+  test.fixture.site_router_entry_frame.reaches(run: run, words: ["failure: ", "delivered by the fleet workflow"]) && !any(run.inputs, i => i == "GUNBC_GCP_ACCESS_TOKEN_FILE")
+}
+
+test fn a_selected_credential_belongs_to_the_named_router() -> Bool {
+  match gunbc.fleet.host_credential_custody_converge.select_host_custody_credential(supplied: "brad_admin_password") {
+    gunbc.fleet.host_credential_custody_converge.HostCustodyCredentialSelected { credential: c } =>
+      (gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: c).path as String) == "/etc/gunbc-site-router/brad-admin-password"
+    gunbc.fleet.host_credential_custody_converge.HostCustodyCredentialUnrostered { supplied: _ } => false
+  }
+}
+
+test fn each_router_writes_its_own_receipt() -> Bool {
+  gunbc.fleet.site_router.site_router_receipt_path(router: test.claim.fleet.site_routers_by_row_witness.router(name: "stanley")) == "target/site-router-stanley-receipt.txt"
+}
+
+test fn a_router_takes_its_row_name_and_lan_as_its_goal() -> Bool {
+  let goal = gunbc.fleet.site_router.site_router_intent(site: gunbc.fleet.site_router_site.site_router_stanley)
+  (goal.identity as String) == "stanley" && (goal.lan.address as String) == "10.206.133.1/24" && (goal.tailnet.hostname as String) == "stanley"
+}
+
+test fn the_deployed_router_keeps_its_name_and_lan() -> Bool {
+  let goal = gunbc.fleet.site_router.site_router_intent(site: gunbc.fleet.site_router_site.site_router_01)
+  (goal.identity as String) == "router-01" && (goal.lan.address as String) == "10.57.165.1/24" && (goal.tailnet.hostname as String) == "router-01"
+}

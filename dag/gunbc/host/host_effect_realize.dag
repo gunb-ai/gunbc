@@ -4636,6 +4636,15 @@ fn live_deploy_apply_provisioned_fact_on_host(fact: gunbc.live_deploy.provisione
             gunbc.live_deploy.provisioned_host_fact.HostOwnedDirectoryHolds { target: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostProvisionConsequence { what: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: _ } =>
+              match gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_serve_status_command(fact: fact) {
+                Absent => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+                Present { value: command } =>
+                  match run_argv_over_host_effect_transport(command: command, transport: transport) {
+                    RunArgvTransportRefused { reason: r } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: r }
+                    RunArgvTransportObserved { observed: o } => gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_serve_status(fact: fact, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+                  }
+              }
           }
       }
   }
@@ -6330,8 +6339,15 @@ type WorkerHelperRetention
   = WorkerHelperRetained
   | WorkerHelperReclaimable
 
-fn worker_helper_users_command() -> extdeps.exec.command.ArgvCommand {
-  let names = gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+fn worker_helper_names(locus: gunbc.live_deploy.release_locus.HelperLocus) -> gunbc.live_deploy.spec.DeploymentNames? {
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  if locus.base == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: lab).base { Present { value: gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: lab) } }
+  else if locus.base == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: live).base { Present { value: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: live) } }
+  else { Absent }
+}
+
+fn worker_helper_users_command(names: gunbc.live_deploy.spec.DeploymentNames) -> extdeps.exec.command.ArgvCommand {
   extdeps.systemd.systemctl.systemctl_list_busy_service_units_command(patterns: [
     "gunbc-attempt-*.service", gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_name(names: names) as String,
   ])
@@ -6346,10 +6362,9 @@ fn worker_helper_retention_of(users: RunArgvTransportOutcome) -> WorkerHelperRet
 }
 
 fn worker_helper_retention(locus: gunbc.live_deploy.release_locus.HelperLocus, transport: gunbc.host.host_effect.HostEffectTransport) -> WorkerHelperRetention {
-  if locus.base == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()).base {
-    worker_helper_retention_of(users: run_argv_over_host_effect_transport(command: worker_helper_users_command(), transport: transport))
-  } else {
-    WorkerHelperReclaimable
+  match worker_helper_names(locus: locus) {
+    Present { value: names } => worker_helper_retention_of(users: run_argv_over_host_effect_transport(command: worker_helper_users_command(names: names), transport: transport))
+    Absent => WorkerHelperReclaimable
   }
 }
 

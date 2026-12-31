@@ -1,6 +1,28 @@
 module gunbc.fleet.fleet_fan_wire_read
 
 
+type MegaRacFanSlotRow {
+  pwm: Int
+  speed: Int
+}
+
+fn megarac_int_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match gunbc.machine_intake.megarac_media_attach.json_number_member(doc: doc, key: key) {
+    std.optional.Present { value: w } => parse_int(s: w)
+    std.optional.Absent => none
+  }
+}
+
+fn megarac_fan_slot_row(row: extdeps.languages.json.emit.JsonValue) -> MegaRacFanSlotRow? {
+  match megarac_int_member(doc: row, key: "fan_pwm") {
+    std.optional.Absent => none
+    std.optional.Present { value: pwm } => match megarac_int_member(doc: row, key: "fan_speed") {
+      std.optional.Absent => none
+      std.optional.Present { value: speed } => std.optional.Present { value: MegaRacFanSlotRow { pwm: pwm, speed: speed } }
+    }
+  }
+}
+
 fn megarac_fan_pwm_rows(fan_info_body: String) -> std.algebra.FreeSemigroup<Int>? {
   match extdeps.languages.json.parse.parse_json_document(s: fan_info_body) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
@@ -8,14 +30,12 @@ fn megarac_fan_pwm_rows(fan_info_body: String) -> std.algebra.FreeSemigroup<Int>
       match gunbc.machine_intake.megarac_media_attach.images_array_elements(doc: v) {
         std.optional.Absent => none
         std.optional.Present { value: rows } => {
-          let pwms = rows |> flat_map(r => match gunbc.machine_intake.megarac_media_attach.json_number_member(doc: r, key: "fan_pwm") {
-            std.optional.Present { value: w } => match parse_int(s: w) { std.optional.Present { value: n } => [n]  std.optional.Absent => [] }
-            std.optional.Absent => []
-          })
-          if (pwms |> count) < (rows |> count) {
+          let slots = rows |> flat_map(r => match megarac_fan_slot_row(row: r) { std.optional.Present { value: slot } => [slot]  std.optional.Absent => [] })
+          if (slots |> count) < (rows |> count) {
             none
           } else {
-            match pwms {
+            let driven = slots |> filter(s => s.pwm != 0 || s.speed != 0) |> map(s => s.pwm)
+            match driven {
               std.algebra.Empty => none
               std.algebra.Cons { head: h, tail: t } => std.optional.Present { value: std.algebra.FreeSemigroup { head: h, tail: t } }
             }
@@ -28,11 +48,7 @@ fn megarac_fan_pwm_rows(fan_info_body: String) -> std.algebra.FreeSemigroup<Int>
 fn megarac_manager_wire(manager_body: String) -> Int? {
   match extdeps.languages.json.parse.parse_json_document(s: manager_body) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
-    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
-      match gunbc.machine_intake.megarac_media_attach.json_number_member(doc: v, key: "manager_disabled") {
-        std.optional.Absent => none
-        std.optional.Present { value: w } => parse_int(s: w)
-      }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => megarac_int_member(doc: v, key: "manager_disabled")
   }
 }
 
@@ -56,7 +72,7 @@ fn megarac_manager_read(manager_body: String) -> MegaRacManagerRead {
 
 fn megarac_manual_duty_reading(fan_info_body: String) -> gunbc.fleet.fleet_fan_converge.FleetFanReading {
   match megarac_fan_pwm_rows(fan_info_body: fan_info_body) {
-    std.optional.Absent => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "get_fan_info is not a nonempty list of rows with integer fan_pwm" as std.types.NonEmptyStr }
+    std.optional.Absent => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "get_fan_info names no slot that carries a fan with an integer fan_pwm and fan_speed" as std.types.NonEmptyStr }
     std.optional.Present { value: pwms } => {
       let lead = pwms.head
       if (std.algebra.non_empty_to_list(xs: pwms) |> filter(p => p != lead) |> count) > 0 {
@@ -66,7 +82,7 @@ fn megarac_manual_duty_reading(fan_info_body: String) -> gunbc.fleet.fleet_fan_c
           std.optional.Absent => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "fan_pwm is negative" as std.types.NonEmptyStr }
           std.optional.Present { value: n } =>
             if lead > 100 {
-              gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "fan_pwm exceeds 100, the percentage the UI labels it as (megarac_fan_policy contract_note)" as std.types.NonEmptyStr }
+              gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "fan_pwm exceeds 100, the percentage the UI labels it as (extdeps.bmc.megarac megarac_op_fan_get_fan_info)" as std.types.NonEmptyStr }
             } else {
               gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(n) } }
             }

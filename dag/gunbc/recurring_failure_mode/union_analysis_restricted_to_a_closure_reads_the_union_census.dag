@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.union_analysis_restricted_to_a_closure_reads_the_union_census
+
+
+data union_analysis_restricted_to_a_closure_reads_the_union_census: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "union_analysis_restricted_to_a_closure_reads_the_union_census" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyImpossible,
+      blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingDeclared { reference: std.decl_ref.DeclarationRef { module_path: "gunbc.planning.piece.names_bind_to_the_unique_declaration", decl_name: "names_bind_to_the_unique_declaration", field: std.decl_ref.WholeDeclaration } } },
+      trigger_capability: "a declaration reference binds only by full path, so no typecheck or emission decision reads a compile-set-wide census by bare name (roadmap piece names-bind-to-the-unique-declaration, under gunbc.design_ruling::declaration_references_are_fully_qualified); only then may one typecheck over several entries' union be restricted to each entry's closure and answer what that entry compiled alone answers",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: one typecheck is run over the union of several entries' closures and its result is restricted to one entry's closure by filtering modules, registry and diagnostics, while each retained module still carries a type environment built from the union. v1's symbol census (v1.compiler.infer_env SymbolIndex) is a whole-compile-set fact read by name: the typecheck reads it when a bare name misses locally (v1.compiler.infer_env lookup_binding_after_global_bare, nearest-ancestor over every census candidate under the production policy, a tie answering Absent), and emission reads it to decide whether a bare type reference is qualified (v1.compiler.emit_rust rust_qualified_type_reference_spelling). A declaration contributed only by another entry can therefore change what this entry's bare name resolves to, turn a miss this entry would refuse alone into a hit, or change this entry's emitted spelling.",
+
+    "HARM: the restricted result looks like the entry's own compile and is not. Where the union resolves a name the entry alone would refuse, the shared route accepts a program the solo route refuses -- fail-open. Where it only changes spelling, the byte-identical solo contract breaks silently. A real-corpus differential that comes back equal establishes only that the measured entries did not collide, not that they cannot.",
+
+    "FOUND 2026-12-27, by Codex review of gunb-ai/gunbc#18939 (inline finding on v1.compiler.compile reconciled_restricted_to: an entry importing and referring to bare Label emits Label alone but crate::fx_names::Label through the shared route when another entry contributes a different Label), before landing. Re-deriving the chain from the census showed the typecheck reads the same census, so the defect is the restriction premise and not the emission site. By operator ruling the shared front end (roadmap piece ci-compiler-entries-share-one-front-end) was taken out of that change and now needs names-bind-to-the-unique-declaration; no shared restriction route exists on main, so the class is recorded with no live population.",
+
+    "WHY NOT A GUARD NOW: refusing a restriction whenever an identifier in the entry's sources is declared outside its closure is sound and decidable, but it over-approximates every name-keyed census lookup, and its real-corpus refusal rate was unmeasured at the ruling. Retiring bare-name binding removes the census read itself, which is the construction the guard would only validate.",
+
+    "RECOGNITION RULE: before reusing one analysis for several subjects by restriction, list every fact the analysis reads whose population is the whole input set -- a census, a global index, an ambiguity map, a nearest-candidate policy. Each one is a channel by which an out-of-subject input changes an in-subject answer. Restriction is sound only when no such fact exists or each is rebuilt from the subject alone before anything reads it.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "v1.compiler.infer_env", decl_name: "lookup_binding_after_global_bare"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_qualified_type_reference_spelling"),
+  ],
+}

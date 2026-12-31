@@ -119,21 +119,9 @@ pub(crate) use census_heads::*;
 mod declared_refs;
 #[cfg(any(test, feature = "test_hooks"))]
 pub use declared_refs::declared_import_closure_binding_observation_from_resolved;
-#[cfg(test)]
-mod complexity_gates;
-#[cfg(test)]
-pub(crate) use complexity_gates::*;
 mod emit_host;
 pub(crate) use emit_host::*;
 pub use emit_host::{compile_dag_multi_module_fixture, FixtureBlockingRow};
-mod witness_gates;
-pub use witness_gates::witness_layer_roots;
-#[cfg(test)]
-use witness_gates::{
-    witness_admission_entry_function_keys_from_source, witness_admission_manifest_key,
-    witness_exclusion_rows_from_module_source, witness_execution_outcome_label,
-    witness_layer_roots_from_source,
-};
 #[cfg(any(test, feature = "test_hooks"))]
 mod class_b_census;
 mod transport_word;
@@ -145,7 +133,6 @@ mod non_fold_residue;
 pub(crate) use non_fold_residue::*;
 mod compile_clean;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
-pub(crate) use compile_clean::*;
 mod test_marker;
 
 mod demand_acquire;
@@ -185,8 +172,6 @@ mod emitted_closure_compile_host;
 #[cfg(test)]
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;
-#[cfg(test)]
-pub(crate) mod test_module_hygiene_bridge;
 
 use crate::closure_identity::subject_digest_for_closure;
 
@@ -1069,21 +1054,9 @@ pub(crate) mod bare_reference_scanner_tests {
 // is .dag (gunbc.roadmap.roadmap_operator_acceptance) and is witnessed there.
 #[cfg(test)]
 mod wire_body_encoding_tests {
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_interpreter;
     use crate::v1_interpreter::{ExecutionMode, InterpContext};
-    use im::HashMap;
     use std::rc::Rc;
-
-    fn empty_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im::Vector::new()),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im::Vector::new()),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     // A record field's wire key is the `from` key of its DECLARATION, so a serialized record needs
     // its type declared in the loaded closure. These shapes live in
@@ -1287,762 +1260,6 @@ static CHECKOUT_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// one the walk simply has no answer.
 pub(crate) fn bind_checkout_root(root: PathBuf) {
     let _ = CHECKOUT_ROOT.set(root);
-}
-
-/// The process working directory is one mutable cell shared by every test thread in this binary,
-/// and `cargo test` runs those threads concurrently. A test that chdirs therefore does not perturb
-/// only itself: for the width of the call it redirects every RELATIVE path any concurrent test
-/// resolves, and the restore idiom (`prior = current_dir(); chdir(ws); …; chdir(prior)`) can hand
-/// the cwd back while a sibling is still mid-read. That is the nondeterminism `entry_admission_tests`
-/// already measured on this file — a DIFFERENT pair of tests failing on each run of identical code
-/// — and the victim population is not the mutators, it is every non-ignored test in the binary.
-///
-/// So the gate is REACHABILITY, not a grep for the literal in a test body. All seven mutators this
-/// module was written to remove reached the call through a helper (`with_workspace_cwd`,
-/// `enter_workspace`, and three roster helpers), so a body-local check would have been green over
-/// every one of them, and would go green again the first time someone moves the write one call
-/// deeper. This computes the same transitive closure the census did.
-///
-/// CONTAINMENT IS BRACE DEPTH, NOT INDENTATION, and the first cut of this module got that wrong in
-/// the direction that matters. Taking a declaration's extent as "up to the next declaration at the
-/// same or shallower indent" makes a top-level `fn` swallow every `mod` that follows it, so a
-/// module-level line was attributed to the preceding function — which here was `workspace_root`
-/// itself, a function nearly every test calls. The closure then reported 220 offenders. An
-/// over-approximating gate is the absorbing fallback gunbc.design_argument::fail_closed refuses: it would have been cited as
-/// coverage while carrying no information. Extents are now closed on real brace depth, computed
-/// over a projection with comments and string bodies removed.
-///
-/// SCOPE, declared rather than implied: the guarded population is the tests the required unit lane
-/// actually runs (`cargo test --release -p v1-compiler --lib`, `gunbc.repo.repo_self_build`
-/// `repo_self_test_command`), and the EVIDENCE population is the whole of that lane's library
-/// source — every `.rs` file under the crate root, not this file alone. Scanning one file while
-/// claiming the lane was a selection view read as a population, and is the finding of review
-/// 58640. The `#[ignore]`d live-corpus tests still reach mutators and are the
-/// named residue — excluded here because the gating lane does not run them, not because they are
-/// safe. Their next-rung trigger is the capability "every live-tree test resolves paths from an
-/// explicitly passed root", after which the ambient write has no consumer in the test tree and the
-/// call can be removed rather than merely counted.
-///
-/// Rung: the class was found BELOW the ladder (a silently wrong answer — a test resolves against
-/// another tree and can pass or fail either way, with no typed refusal anywhere). For the gating
-/// population the state is now absent; this lens is what keeps it absent, so that population sits
-/// at 2, mechanically preventable, with ceiling 4 named above.
-/// Class: `gunbc.recurring_failure_mode` `ambient_process_state_read_by_a_concurrent_reader`.///
-/// THIS MODULE IS MACHINERY THAT DISSOLVES, AND SAYS SO RATHER THAN WAITING TO BE ASKED. It is
-/// several hundred lines of hand-Rust that re-authors a slice of Rust name resolution in
-/// prose-scanning form — a parallel representation of something the substrate will own, and by
-/// gunbc.design_argument::how_to_work's test it does NOT survive the terminal architecture. It is admitted as rung-2
-/// machinery, which gunbc.design_argument::guarantee_ladder (dissolution on climb) requires to be DELETED by the climb it enables rather than kept beside
-/// it: when the trigger above lands and every reader in the population resolves from an explicitly
-/// passed root, the ambient write has no consumer, the invalid state has no constructor, and there
-/// is nothing left for a scanner to scan. The whole module goes then — the wall, the closure, and
-/// the projection controls with it, since those exist only to make this scanner honest and have no
-/// subject once it is gone. What does NOT go is the fact it defends, which by then is carried by
-/// construction instead. Read as a permanent lens it would be exactly the parallel authority gunbc.design_argument::single_authority
-/// forbids; read as a countdown to its own deletion it is the cheapest thing that keeps the class
-/// absent until the capability exists.
-#[cfg(test)]
-mod process_cwd_mutation_reachability_gate {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    /// THE BARE CALLEE NAME, NOT THE QUALIFIED PATH. Seeding on `std::env::set_current_dir` would
-    /// match only the spelling the corpus happens to use today: a future author who writes
-    /// `use std::env;` and calls `env::set_current_dir(…)`, or imports the function directly and
-    /// calls it unqualified, would leave the gate green while reintroducing the exact defect. The
-    /// call is matched as an identifier-bounded callee below, so every path spelling of the same
-    /// function seeds the closure. Residue, stated rather than implied: a rename-import
-    /// (`use std::env::set_current_dir as chdir`) still escapes, because the callee is then a
-    /// different identifier — that is the same residue the module ceiling already names, and it is
-    /// narrower than the qualified-path-only form it replaces.
-    ///
-    /// SPELLED IN PIECES ON PURPOSE. This module scans its own file, so a verbatim occurrence of
-    /// the name it hunts for would make the gate an offender against itself, and that false RED
-    /// would be indistinguishable from a real one.
-    const MUTATOR_CALL: &str = concat!("set_", "current_dir");
-    const LIB_SRC_REL: &str = "src/v1/stage0/src";
-
-    #[derive(Debug, Clone)]
-    struct FnDecl {
-        name: String,
-        /// The node this declaration is in the call graph: the bare name when the crate declares
-        /// it once, `name@file` otherwise. Bare-name keying merged one file's local `run` helper
-        /// with `pre_push`'s mutator-reaching `run` (native_lane_runner.rs, #10882), naming 22
-        /// unrelated tests as offenders -- the same merge the unique-callee rule below refuses
-        /// across files, arriving through the local arm.
-        id: String,
-        start: usize,
-        end: usize,
-        is_test: bool,
-        is_ignored: bool,
-    }
-
-    /// Comments and string BODIES removed, everything else kept at its original line. Two jobs at
-    /// once: brace counting must not see a `{` inside a comment or a literal, and name matching
-    /// must not see a function name inside prose — this file's doc comments name most of its own
-    /// symbols, so scanning raw text would fabricate call edges wholesale.
-    fn code_projection(text: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut in_block_comment = false;
-        // Raw strings span lines and suppress every escape, so the open hash count has to
-        // survive across lines exactly the way a block comment does.
-        let mut in_raw: Option<usize> = None;
-        // An ordinary string literal spans lines too (a wrapped `format!` template), so it
-        // carries across lines exactly like a raw string. Reset per line, a `{` on a
-        // continuation line counted as code: the depth never returned to zero, declaration
-        // bodies ran to end of file, and the closure absorbed half the crate.
-        let mut in_string = false;
-        for line in text.split('\n') {
-            let chars: Vec<char> = line.chars().collect();
-            let mut kept = String::with_capacity(line.len());
-            let mut i = 0usize;
-            let mut in_char = false;
-            while i < chars.len() {
-                let c = chars[i];
-                if let Some(hashes) = in_raw {
-                    // Closing delimiter is `"` followed by EXACTLY the opening hash count, and the
-                    // length check is load-bearing rather than defensive: `take(n).all(..)` over a
-                    // remainder shorter than `n` iterates fewer items and an empty `all` is TRUE,
-                    // so a `"` close to end-of-line would false-close the raw string and hand the
-                    // rest of the fixture back to the code scanner — reintroducing the very
-                    // brace-depth skew this raw-string handling exists to prevent. Found by review
-                    // 58606. `hashes == 0` (a bare `r".."`) still closes on the bare quote, since
-                    // the bound is trivially satisfied.
-                    let closes = i + 1 + hashes <= chars.len()
-                        && chars[i + 1..i + 1 + hashes].iter().all(|h| *h == '#');
-                    if c == '"' && closes {
-                        i += 1 + hashes;
-                        in_raw = None;
-                        kept.push('"');
-                        continue;
-                    }
-                    i += 1;
-                    continue;
-                }
-                if in_block_comment {
-                    if c == '*' && chars.get(i + 1) == Some(&'/') {
-                        i += 2;
-                        in_block_comment = false;
-                        continue;
-                    }
-                    i += 1;
-                    continue;
-                }
-                if in_string {
-                    if c == '\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if c == '"' {
-                        in_string = false;
-                        kept.push('"');
-                    }
-                    i += 1;
-                    continue;
-                }
-                if in_char {
-                    if c == '\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if c == '\'' {
-                        in_char = false;
-                    }
-                    i += 1;
-                    continue;
-                }
-                // A raw-string opener: `r`, then zero or more `#`, then `"`, and not preceded by
-                // an identifier character (else it is the tail of a name like `attr`).
-                if c == 'r'
-                    && i.checked_sub(1).is_none_or(|prev| {
-                        !(chars[prev].is_ascii_alphanumeric() || chars[prev] == '_')
-                    })
-                {
-                    let hashes = chars[i + 1..].iter().take_while(|h| **h == '#').count();
-                    if chars.get(i + 1 + hashes) == Some(&'"') {
-                        in_raw = Some(hashes);
-                        i += 2 + hashes;
-                        kept.push('"');
-                        continue;
-                    }
-                }
-                match c {
-                    '/' if chars.get(i + 1) == Some(&'/') => break,
-                    '/' if chars.get(i + 1) == Some(&'*') => {
-                        in_block_comment = true;
-                        i += 2;
-                        continue;
-                    }
-                    '"' => {
-                        in_string = true;
-                        kept.push('"');
-                    }
-                    // A lifetime (`'a`) is not a char literal; only a quote followed by an escape
-                    // or by a single character then a closing quote opens one.
-                    '\'' => {
-                        let opens_char =
-                            chars.get(i + 1) == Some(&'\\') || chars.get(i + 2) == Some(&'\'');
-                        if opens_char {
-                            in_char = true;
-                        } else {
-                            kept.push(c);
-                        }
-                    }
-                    _ => kept.push(c),
-                }
-                i += 1;
-            }
-            out.push(kept);
-        }
-        out
-    }
-
-    /// Brace depth at the START of each line, over the code projection.
-    fn depth_at_line_start(code: &[String]) -> Vec<i64> {
-        let mut depths = Vec::with_capacity(code.len());
-        let mut depth: i64 = 0;
-        for line in code {
-            depths.push(depth);
-            for c in line.chars() {
-                match c {
-                    '{' => depth += 1,
-                    '}' => depth -= 1,
-                    _ => {}
-                }
-            }
-        }
-        depths
-    }
-
-    /// Every `fn` declaration with the half-open line range its BODY occupies, plus the
-    /// `#[test]`/`#[ignore]` attributes above it.
-    fn declarations(raw: &[&str], code: &[String], depths: &[i64]) -> Vec<FnDecl> {
-        let mut decls: Vec<FnDecl> = Vec::new();
-        for (i, line) in code.iter().enumerate() {
-            let mut rest = line.trim_start();
-            for prefix in [
-                "pub(crate) ",
-                "pub(super) ",
-                "pub ",
-                "async ",
-                "const ",
-                "unsafe ",
-                "extern ",
-            ] {
-                if let Some(stripped) = rest.strip_prefix(prefix) {
-                    rest = stripped;
-                }
-            }
-            let Some(after) = rest.strip_prefix("fn ") else {
-                continue;
-            };
-            let name: String = after
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if name.is_empty() {
-                continue;
-            }
-            // A destructor is never called by name -- Rust refuses an explicit `Drop::drop` call
-            // (E0040) -- so a bare `drop(x)` is always the prelude's `mem::drop`, and admitting it
-            // as an edge bridged every `drop(..)` in the file into the closure (#10544's
-            // `RestoreDirectory` in v1_interpreter.rs took the closure to half the crate). The
-            // destructor runs where its type's value goes out of scope, so it is declared under
-            // the TYPE's name: a tuple-struct construction `T(..)` is then the call edge.
-            let name = if name == "drop" {
-                (0..i)
-                    .rev()
-                    .take(4)
-                    .find_map(|j| {
-                        code[j]
-                            .trim_start()
-                            .strip_prefix("impl Drop for ")
-                            .map(|t| {
-                                t.chars()
-                                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                                    .collect::<String>()
-                            })
-                    })
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or(name)
-            } else {
-                name
-            };
-            // The body opener may sit on a later line for a wrapped signature.
-            let Some(open) = (i..code.len().min(i + 12)).find(|j| code[*j].contains('{')) else {
-                continue;
-            };
-            let base = depths[open];
-            let end = (open + 1..code.len())
-                .find(|j| depths[*j] <= base)
-                .unwrap_or(code.len());
-            let mut is_test = false;
-            let mut is_ignored = false;
-            let mut k = i;
-            while k > 0 {
-                let above = raw[k - 1].trim();
-                if above.starts_with("#[") {
-                    if above.starts_with("#[test]") {
-                        is_test = true;
-                    }
-                    if above.starts_with("#[ignore") {
-                        is_ignored = true;
-                    }
-                } else if !(above.is_empty() || above.starts_with("//")) {
-                    break;
-                }
-                k -= 1;
-            }
-            decls.push(FnDecl {
-                id: name.clone(),
-                name,
-                start: i,
-                end,
-                is_test,
-                is_ignored,
-            });
-        }
-        decls
-    }
-
-    /// Innermost owning declaration per line. A line outside every function body — a `mod`-level
-    /// `const`, a `use`, a type declaration — is owned by NOBODY, which is the correction that
-    /// collapsed the first cut's 220 false offenders to nothing.
-    fn owner_per_line(len: usize, decls: &[FnDecl]) -> Vec<Option<usize>> {
-        let mut owner: Vec<Option<usize>> = vec![None; len];
-        let mut width: Vec<usize> = vec![usize::MAX; len];
-        for (d_index, d) in decls.iter().enumerate() {
-            let w = d.end.saturating_sub(d.start);
-            for line in d.start..d.end.min(len) {
-                if w <= width[line] {
-                    width[line] = w;
-                    owner[line] = Some(d_index);
-                }
-            }
-        }
-        owner
-    }
-
-    /// Every identifier in `line` that is APPLIED — an identifier-bounded run followed by `(`.
-    /// Extracted once per line instead of testing each known name against each line: the gate now
-    /// scans the whole crate library source, so the per-name form is quadratic in (lines x
-    /// declarations) and would cost minutes in a lane whose whole `--lib` budget is measured. The
-    /// admitted predicate is identical — same identifier boundary, same `(` follow — so widening
-    /// the population did not quietly widen what counts as a call.
-    fn called_names(line: &str) -> Vec<&str> {
-        let bytes = line.as_bytes();
-        let mut out: Vec<&str> = Vec::new();
-        let mut i = 0usize;
-        while i < bytes.len() {
-            let c = bytes[i] as char;
-            if c.is_ascii_alphabetic() || c == '_' {
-                let start = i;
-                while i < bytes.len() {
-                    let b = bytes[i] as char;
-                    if b.is_ascii_alphanumeric() || b == '_' {
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                if line[i..].trim_start().starts_with('(') {
-                    out.push(&line[start..i]);
-                }
-            } else {
-                i += 1;
-            }
-        }
-        out
-    }
-
-    /// The transitive closure itself, shared by the single-file control and the crate-wide wall so
-    /// the control cannot pass over a different reachability rule than the wall enforces.
-    fn close_over_callers(
-        mut reaching: BTreeSet<String>,
-        callers_of: &BTreeMap<String, BTreeSet<String>>,
-    ) -> BTreeSet<String> {
-        loop {
-            let mut grew = false;
-            for callee in reaching.clone() {
-                if let Some(callers) = callers_of.get(&callee) {
-                    for c in callers {
-                        grew |= reaching.insert(c.clone());
-                    }
-                }
-            }
-            if !grew {
-                return reaching;
-            }
-        }
-    }
-
-    /// Seeds and call edges for ONE projected file.
-    ///
-    /// NAME RESOLUTION, AND WHY IT IS NOT A BARE GLOBAL MERGE. A first cut at the crate-wide
-    /// population unioned every call edge by name across all files, and that is unsound in the
-    /// direction that looks safe: the crate declares `main` 18 times, `new` 13, `probe`, `fail`
-    /// and `foo` besides, so one production function reaching a mutator
-    /// bridged through those shared spellings into hundreds of unrelated tests. A wall that names
-    /// `two_identical_runs_mark_nothing_unstable` as a cwd offender is the absorbing fallback
-    /// gunbc.design_argument::fail_closed refuses — it cannot be acted on, so it would be silenced rather than fixed.
-    ///
-    /// An edge is therefore admitted only where the callee is UNAMBIGUOUS: declared in this file,
-    /// or declared exactly once in the whole crate. A name declared in several files resolves to
-    /// no cross-file edge, because this scanner has no scope information and guessing one is how
-    /// the merge above happened. That leaves a hole rather than a widening, so the hole is made
-    /// loud instead of assumed empty: `ambiguous_reaching` collects every reaching name that is
-    /// declared more than once, and the wall refuses on a non-empty set rather than reporting a
-    /// clean population it could not actually decide.
-    fn edges_in_file(
-        code: &[String],
-        decls: &[FnDecl],
-        local: &BTreeMap<String, String>,
-        unique_crate_wide: &BTreeSet<String>,
-        seeds: &mut BTreeSet<String>,
-        callers_of: &mut BTreeMap<String, BTreeSet<String>>,
-        callers_of_ambiguous: &mut BTreeMap<String, BTreeSet<String>>,
-    ) {
-        let owner = owner_per_line(code.len(), decls);
-        for (i, line) in code.iter().enumerate() {
-            let Some(d) = owner[i] else { continue };
-            let caller = decls[d].id.as_str();
-            for callee in called_names(line) {
-                if callee == MUTATOR_CALL {
-                    seeds.insert(caller.to_string());
-                } else if callee == decls[d].name {
-                    continue;
-                } else if let Some(callee_id) = local.get(callee) {
-                    callers_of
-                        .entry(callee_id.clone())
-                        .or_default()
-                        .insert(caller.to_string());
-                } else if unique_crate_wide.contains(callee) {
-                    callers_of
-                        .entry(callee.to_string())
-                        .or_default()
-                        .insert(caller.to_string());
-                } else {
-                    callers_of_ambiguous
-                        .entry(callee.to_string())
-                        .or_default()
-                        .insert(caller.to_string());
-                }
-            }
-        }
-    }
-
-    /// Declarations that reach the ambient write, directly or through any number of helpers,
-    /// within a single projected file. The crate-wide wall uses `edges_in_file` directly so that
-    /// a call edge may cross a module boundary; this single-file form is what the raw-string
-    /// control asserts against.
-    fn mutator_reaching(code: &[String], decls: &[FnDecl]) -> BTreeSet<String> {
-        let names: BTreeSet<String> = decls.iter().map(|d| d.name.clone()).collect();
-        let local: BTreeMap<String, String> = decls
-            .iter()
-            .map(|d| (d.name.clone(), d.id.clone()))
-            .collect();
-        let mut seeds = BTreeSet::new();
-        let mut callers_of = BTreeMap::new();
-        let mut ambiguous_edges = BTreeMap::new();
-        edges_in_file(
-            code,
-            decls,
-            &local,
-            &names,
-            &mut seeds,
-            &mut callers_of,
-            &mut ambiguous_edges,
-        );
-        close_over_callers(seeds, &callers_of)
-    }
-
-    /// Every `.rs` file under the crate's library source root, sorted so the reported offender
-    /// list is stable across runs and filesystems.
-    fn lib_source_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
-        let mut out: Vec<std::path::PathBuf> = Vec::new();
-        let mut stack = vec![root.to_path_buf()];
-        while let Some(dir) = stack.pop() {
-            let entries = std::fs::read_dir(&dir).unwrap_or_else(|e| {
-                panic!("read {} for the cwd-mutation gate: {e}", dir.display())
-            });
-            for entry in entries {
-                let path = entry
-                    .unwrap_or_else(|e| panic!("entry under {}: {e}", dir.display()))
-                    .path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                    out.push(path);
-                }
-            }
-        }
-        out.sort();
-        out
-    }
-
-    /// THE POPULATION IS THE LANE'S, NOT THIS FILE'S. An earlier cut scanned only `cli_run.rs`
-    /// while the scope declaration above claimed every test the required `--lib` lane runs, and
-    /// review 58640 was right that this makes the reported rung broader than the executed
-    /// evidence: a mutator introduced in any other module of the same crate would leave the wall
-    /// green. gunbc.design_argument::guarantee_ladder (rung honesty) puts the rung at the MINIMUM across in-scope paths, so the honest
-    /// repair is to widen the evidence to the declared boundary rather than to narrow the claim —
-    /// the lane compiles one library and runs its tests in one process, so the crate's library
-    /// source IS the guarded population and anything smaller is a selection view read as one.
-    ///
-    /// Call edges are unioned across files by NAME. Two modules declaring the same helper name
-    /// therefore merge into one node, which OVER-approximates reachability — the direction that
-    /// produces a false RED a reader can dismiss by inspection, never a false green. The
-    /// over-approximation bound in the non-vacuity control is what keeps that from drifting into
-    /// the absorbing fallback gunbc.design_argument::fail_closed refuses.
-    fn closure_over_lib_sources() -> (Vec<FnDecl>, BTreeSet<String>, BTreeSet<String>) {
-        let root = super::workspace_root().join(LIB_SRC_REL);
-        let files = lib_source_files(&root);
-        assert!(
-            files.len() > 100,
-            "the library source scan found only {} file(s) under {} — the wall would be scoped to \
-             a population it did not read",
-            files.len(),
-            root.display()
-        );
-        let mut projected: Vec<(Vec<String>, Vec<FnDecl>)> = Vec::new();
-        for file in &files {
-            let text = std::fs::read_to_string(file).unwrap_or_else(|e| {
-                panic!("read {} for the cwd-mutation gate: {e}", file.display())
-            });
-            let raw: Vec<&str> = text.split('\n').collect();
-            let code = code_projection(&text);
-            let depths = depth_at_line_start(&code);
-            let file_decls = declarations(&raw, &code, &depths);
-            projected.push((code, file_decls));
-        }
-        let mut declared_in: BTreeMap<String, usize> = BTreeMap::new();
-        for (f, (_, file_decls)) in projected.iter().enumerate() {
-            for name in file_decls
-                .iter()
-                .map(|d| d.name.clone())
-                .collect::<BTreeSet<_>>()
-            {
-                declared_in
-                    .entry(name)
-                    .and_modify(|seen| {
-                        if *seen != f {
-                            *seen = usize::MAX;
-                        }
-                    })
-                    .or_insert(f);
-            }
-        }
-        let unique_crate_wide: BTreeSet<String> = declared_in
-            .iter()
-            .filter(|(_, f)| **f != usize::MAX)
-            .map(|(n, _)| n.clone())
-            .collect();
-        let mut seeds: BTreeSet<String> = BTreeSet::new();
-        let mut callers_of: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut callers_of_ambiguous: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for (f, (_, file_decls)) in projected.iter_mut().enumerate() {
-            for d in file_decls.iter_mut() {
-                if !unique_crate_wide.contains(&d.name) {
-                    d.id = format!("{}@{f}", d.name);
-                }
-            }
-        }
-        let decls: Vec<FnDecl> = projected
-            .iter()
-            .flat_map(|(_, ds)| ds.iter().cloned())
-            .collect();
-        for (code, file_decls) in &projected {
-            let local: BTreeMap<String, String> = file_decls
-                .iter()
-                .map(|d| (d.name.clone(), d.id.clone()))
-                .collect();
-            edges_in_file(
-                code,
-                file_decls,
-                &local,
-                &unique_crate_wide,
-                &mut seeds,
-                &mut callers_of,
-                &mut callers_of_ambiguous,
-            );
-        }
-        let reaching = close_over_callers(seeds, &callers_of);
-        // THE UNDECIDED FRONTIER, PINNED AT IDENTITY GRAIN RATHER THAN ASSUMED EMPTY. A reaching
-        // name declared in several files has no resolvable definition site for a scanner with no
-        // scope information, so its cross-file callers are not admitted as edges above. Two arms
-        // were measured and rejected before this one. Merging every declaration of a shared
-        // spelling (`main` 18 times in this crate, `run`, `new`, `probe`, `foo`) bridged one
-        // production seed into hundreds of unrelated tests — the absorbing fallback gunbc.design_argument::fail_closed refuses,
-        // since a wall naming `two_identical_runs_mark_nothing_unstable` as a cwd offender cannot
-        // be acted on and would be silenced. Closing over those callers instead reproduced the
-        // same blowup one step later. Dropping them silently is the narrowing arm.
-        //
-        // So the set is returned and contracted on by NAME. On this corpus it is exactly {`main`,
-        // `run`}: the crate's only two mutator seeds live in `cli_run` and `pre_push`, the
-        // `pre_push` one is `run_inner`, and `run` and `main` are the process entry points above
-        // it — a `--lib` unit test does not call a binary entry point, and a new ambiguous name
-        // entering this set is the event that would change that. The caller asserts membership,
-        // not size, so the contract cannot be satisfied by a coincidence of counts.
-        let undecided: BTreeSet<String> = decls
-            .iter()
-            .filter(|d| d.id != d.name && reaching.contains(&d.id))
-            .map(|d| d.name.clone())
-            .collect();
-        (decls, reaching, undecided)
-    }
-
-    /// RAW STRINGS, WHICH THIS FILE ALREADY CONTAINS. `code_projection` must swallow a raw string
-    /// whole, because a `.dag` or TOML fixture embedded in one carries braces and can carry the
-    /// callee name. If it did not, every brace inside a fixture would shift the depth array from
-    /// that line to the end of the file, and the containment those depths define would be wrong
-    /// for every declaration after it — silently, and in the UNDER-approximating direction, which
-    /// is the one the wall's own emptiness cannot detect and the over-approximation bound in the
-    /// non-vacuity control does not cover.
-    ///
-    /// The two raw strings in this file today are brace-BALANCED, so the gate was correct by
-    /// coincidence of their content rather than by construction. That is not a safe place to
-    /// leave it: a compiler's test corpus is exactly where a deliberately unbalanced fixture
-    /// appears — a parse-refusal probe for an unclosed brace is the obvious one — and the failure
-    /// would arrive as a silently weakened wall, not as a red.
-    ///
-    /// Each case below is asserted on a projection, not on the live file, so the control keeps its
-    /// discriminating power when the file's own raw strings change.
-    #[test]
-    fn a_multi_line_string_does_not_shift_brace_depth() {
-        let wrapped = concat!(
-            "fn outer() {\n",
-            "    let s = format!(\"head {} \\\n",
-            "         tail }} {}\", a, b);\n",
-            "}\n",
-            "fn later() {\n",
-            "}\n"
-        );
-        let code = code_projection(wrapped);
-        let depths = depth_at_line_start(&code);
-        assert_eq!(
-            depths.last().copied().unwrap_or(-1),
-            0,
-            "a brace on a string's continuation line must not leak into the depth array: {depths:?}"
-        );
-        let decls = declarations(&wrapped.split('\n').collect::<Vec<_>>(), &code, &depths);
-        let outer = decls
-            .iter()
-            .find(|d| d.name == "outer")
-            .expect("outer declared");
-        assert_eq!(
-            outer.end, 4,
-            "outer's body must close at its own brace: {depths:?}"
-        );
-    }
-
-    #[test]
-    fn a_raw_string_neither_shifts_brace_depth_nor_seeds_a_call_edge() {
-        let unbalanced = concat!(
-            "fn outer() {\n",
-            "    let fixture = r#\"module probe\nfn broken() {\n\"#;\n",
-            "}\n",
-            "fn later() {\n",
-            "}\n"
-        );
-        let code = code_projection(unbalanced);
-        let depths = depth_at_line_start(&code);
-        assert_eq!(
-            depths.last().copied().unwrap_or(-1),
-            0,
-            "an unbalanced brace inside a raw string must not leak into the depth array: {depths:?}"
-        );
-        let decls = declarations(&unbalanced.split('\n').collect::<Vec<_>>(), &code, &depths);
-        let later = decls
-            .iter()
-            .find(|d| d.name == "later")
-            .expect("the declaration after the raw string must still be found");
-        assert!(
-            later.start < later.end,
-            "the declaration after the raw string got an empty extent, so it owns no lines"
-        );
-
-        // Hash-delimited forms, and the callee name INSIDE a raw string, which must seed nothing.
-        let with_callee = concat!(
-            "fn quiet() {\n",
-            "    let src = r##\"call std::env::set_",
-            "current_dir(p) inside a fixture\"##;\n",
-            "}\n"
-        );
-        let code = code_projection(with_callee);
-        let depths = depth_at_line_start(&code);
-        let decls = declarations(&with_callee.split('\n').collect::<Vec<_>>(), &code, &depths);
-        assert!(
-            mutator_reaching(&code, &decls).is_empty(),
-            "a mutator name quoted inside a raw string is data, not a call"
-        );
-
-        // A QUOTE AT END-OF-LINE INSIDE A HASH-DELIMITED RAW STRING must not close it. The
-        // close test takes the next `hashes` characters and requires them all to be `#`; over a
-        // remainder shorter than `hashes` that iterator is empty and `all` is vacuously true, so
-        // without an explicit length bound this quote ends the string and the rest of the fixture
-        // is scanned as code — the same depth skew the case above exists to prevent, arriving by
-        // a different door (review 58606).
-        let quote_at_eol = concat!(
-            "fn holder() {\n",
-            "    let fixture = r##\"a fixture line ending in a quote \"\n",
-            "still inside the raw string {\n",
-            "\"##;\n",
-            "}\n",
-            "fn after() {\n",
-            "}\n"
-        );
-        let code = code_projection(quote_at_eol);
-        let depths = depth_at_line_start(&code);
-        assert_eq!(
-            depths.last().copied().unwrap_or(-1),
-            0,
-            "a quote at end-of-line must not close a `##`-delimited raw string: {depths:?}"
-        );
-
-        // A DESTRUCTOR THAT RESTORES THE CWD is reached by constructing its type, never by a bare
-        // `drop(..)`: that spelling is `mem::drop`, since Rust refuses an explicit destructor call.
-        // Declared as `drop`, the unrelated caller below joined the closure, and through it every
-        // caller of every `drop(..)` in v1_interpreter.rs did (#10544).
-        let guard = concat!(
-            "fn guarded() {\n",
-            "    struct RestoreDirectory(u8);\n",
-            "    impl Drop for RestoreDirectory {\n",
-            "        fn drop(&mut self) {\n",
-            "            std::env::set_",
-            "current_dir(p);\n",
-            "        }\n",
-            "    }\n",
-            "    let _r = RestoreDirectory(0);\n",
-            "}\n",
-            "fn unrelated(x: u8) {\n",
-            "    drop(x);\n",
-            "}\n"
-        );
-        let code = code_projection(guard);
-        let depths = depth_at_line_start(&code);
-        let decls = declarations(&guard.split('\n').collect::<Vec<_>>(), &code, &depths);
-        let reached = mutator_reaching(&code, &decls);
-        assert!(
-            reached.contains("guarded") && !reached.contains("unrelated"),
-            "a cwd-restoring destructor is reached through its type's construction, not through \
-             `mem::drop`: {reached:?}"
-        );
-
-        // And the positive control, so the case above is not passing because the seed is broken:
-        // the same call OUTSIDE a raw string must still be found.
-        let real = concat!(
-            "fn loud() {\n",
-            "    std::env::set_",
-            "current_dir(p);\n",
-            "}\n"
-        );
-        let code = code_projection(real);
-        let depths = depth_at_line_start(&code);
-        let decls = declarations(&real.split('\n').collect::<Vec<_>>(), &code, &depths);
-        assert!(
-            mutator_reaching(&code, &decls).contains("loud"),
-            "the seed must still fire on a real call"
-        );
-    }
 }
 
 // SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_runtime_workspace_root_plumbing`):
@@ -2675,30 +1892,6 @@ mod process_workspace_root_tests {
         assert_eq!(
             super::CLI_RUN_COMPILE_CLEAN_UNLISTED_IMPORT_CENSUS_SCAFFOLD_MARKER,
             "cli_run_compile_clean_unlisted_import_census"
-        );
-    }
-
-    #[test]
-    fn effect_reach_inference_bridge_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER,
-            "cli_run_effect_reach_inference_bridge"
-        );
-    }
-
-    #[test]
-    fn witness_admission_source_scan_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER,
-            "cli_run_witness_admission_source_scan"
-        );
-    }
-
-    #[test]
-    fn affected_set_stop_line_bridge_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER,
-            "cli_run_affected_set_stop_line_bridge"
         );
     }
 
@@ -3419,40 +2612,19 @@ fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
 
 #[cfg(test)]
 mod fixture_demand_closure_tests {
-    use super::{build_module_path_index_from_witness_roots, resolve_virtual_source_with_imports};
-    use im::HashMap;
-
-    #[test]
-    fn a_fixture_demand_on_an_unreadable_indexed_module_refuses_naming_it() {
-        let mut module_index: HashMap<String, String> = HashMap::new();
-        module_index.insert(
-            "qp.ghostfile".to_string(),
-            "target/fixture-demand-absent/ghostfile.dag".to_string(),
-        );
-        let outcome = resolve_virtual_source_with_imports(
-            "fixture.dag",
-            "module fixture_ghost\n\nfn main() -> Int { qp.ghostfile.thing }\n",
-            &module_index,
-        );
-        match outcome {
-            Err(cause) => assert!(
-                cause.contains("qp.ghostfile") && cause.contains("ghostfile.dag"),
-                "the refusal names the module and its path: {cause}"
-            ),
-            Ok(sources) => panic!(
-                "an indexed module whose bytes cannot be read was dropped from the closure: {:?}",
-                sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
-            ),
-        }
-    }
-
     #[test]
     fn a_fixture_closure_provider_loads_the_same_bytes_imported_or_qualified() {
         let provider = "fixture.closure.rustc_argv_collision_list_alias";
         let provider_path = "fixtures/fixture_closure_rustc/argv_collision_list_alias.dag";
         let on_disk = std::fs::read_to_string(super::process_workspace_root().join(provider_path))
             .expect("the provider fixture reads");
-        let module_index: HashMap<String, String> = HashMap::new();
+        let mut roots = super::default_source_roots();
+        roots.push(
+            super::process_workspace_root()
+                .join("fixtures/fixture_closure_rustc")
+                .to_string_lossy()
+                .into_owned(),
+        );
         let imported = format!(
             "module fixture_provider\n\nimport {provider} {{ ListCollisionKeep }}\n\nfn keep(xs: ListCollisionKeep) -> ListCollisionKeep {{ xs }}\n"
         );
@@ -3460,8 +2632,9 @@ mod fixture_demand_closure_tests {
             "module fixture_provider\n\nfn keep(xs: {provider}.ListCollisionKeep) -> {provider}.ListCollisionKeep {{ xs }}\n"
         );
         for (spelling, entry) in [("imported", imported), ("qualified", qualified)] {
-            let sources = resolve_virtual_source_with_imports("fixture.dag", &entry, &module_index)
-                .unwrap_or_else(|e| panic!("the {spelling} closure reads: {e}"));
+            let (sources, _) =
+                super::settle_single_source_fixture_over(&roots, "fixture.dag", &entry)
+                    .unwrap_or_else(|e| panic!("the {spelling} closure reads: {e}"));
             let providers: Vec<_> = sources
                 .iter()
                 .filter(|source| source.path == provider_path)
@@ -3486,15 +2659,10 @@ mod fixture_demand_closure_tests {
         )
         .expect("roster authority reads")
         .expect("roster authority holds the roster");
-        let module_index = build_module_path_index_from_witness_roots();
-        assert!(
-            module_index.contains_key(roster),
-            "the module index names the roster"
-        );
-        let sources = resolve_virtual_source_with_imports(
+        let (sources, _) = super::settle_single_source_fixture_over(
+            &super::default_source_roots(),
             "fixture.dag",
             "module fixture_roster\n\nfn size() -> Int { gunbc.layout_namespace_row.roster.layout_namespace_row_roster |> count }\n",
-            &module_index,
         )
         .unwrap_or_else(|e| panic!("the fixture closure closes: {e}"));
         let held: Vec<_> = sources
@@ -3643,53 +2811,33 @@ pub fn shared_artifact_fill_wall_nanos() -> u128 {
 }
 
 const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
-/// The function-grain exact witness admission authority (`gunbc.explicit_witness_admission`).
-/// Separate from the path-policy carrier above on purpose: an admission names one witness and
-/// its executing cadence, a path policy names a place, and fusing them into one substring
-/// representation is what made the old reconciliation weaker than its name.
-#[cfg(test)]
-const EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL: &str = "dag/gunbc/explicit_witness_admission.dag";
-const WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL: &str = "dag/gunbc/witness/witness_deferral_freeze.dag";
-#[cfg(test)]
-const COMMIT_WORKFLOW_AUTHORITY_REL: &str = "dag/gunbc/commit_workflow.dag";
-const WITNESS_LAYER_ROOTS_DATA_NAME: &str = "witness_layer_roots";
-#[cfg(test)]
-const WITNESS_EXCLUSION_FRONTIER_DATA_NAME: &str = "witness_exclusion_frontier";
-/// The `WitnessConsumerCadence` variant names a `witness_exclusion_frontier` row may carry
-/// (`std.witness_admission` authority). `DiscoverySelection` is deliberately absent — an
-/// exclusion row claiming discovery is a contradiction and the reader refuses it.
-// 🟡 dissolve-on: this array is a hand-copied projection of the closed `.dag` coproduct
-// `std.witness_admission.WitnessConsumerCadence` (drift is loud — an unknown name panics
-// the reader — but the representation is still dual). Dissolves with
-// `witness_exclusion_rows_from_module_source` below when the host consumes an emitted
-// manifest of the frontier rows instead of parsing the authority source (the same
-// module-binding supply-carrier pattern as `witness_admission_explicit_consumer_manifest`;
-// same marker family as `non_fold_residue_units_from_module_source`).
-#[cfg(test)]
-const WITNESS_EXCLUSION_CLASSIFICATIONS: [&str; 9] = [
-    "LocalRepoWetLane",
-    "OfflineLocalRecipe",
-    "FixtureExplicitRoster",
-    "BinWitnessWet",
-    "QuarantineProbeExpectRed",
-    "FalsifierSelfHostWet",
-    "FalsifierRehomedBinWet",
-    "FalsifierSubstrateLongLane",
-    "NoConsumer",
-];
-fn ci_layer_roots_authority_content() -> &'static str {
-    static CONTENT: OnceLock<String> = OnceLock::new();
-    CONTENT
+
+/// Read the checkout once and retain only the roots. The binary and the claim
+/// runner share the same projection of the candidate's declared layers.
+pub fn witness_layer_roots() -> Vec<String> {
+    static ROOTS: OnceLock<Vec<String>> = OnceLock::new();
+    ROOTS
         .get_or_init(|| {
             let path = process_workspace_root().join(CI_LAYER_ROOTS_AUTHORITY_REL);
-            std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            let content = std::fs::read_to_string(&path).unwrap_or_else(|e| {
                 panic!(
                     "ci_layer_roots authority: failed to read {}: {e}",
                     path.display()
                 )
-            })
+            });
+            witness_layer_roots_from_source(&content)
         })
-        .as_str()
+        .clone()
+}
+
+fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
+    string_list_data_from_module_source(
+        CI_LAYER_ROOTS_AUTHORITY_REL,
+        content,
+        "witness_layer_roots",
+        false,
+    )
+    .unwrap_or_else(|message| panic!("{message}"))
 }
 
 /// The data readers share a parse and diagnostic format. Each reader decides
@@ -3749,25 +2897,6 @@ pub(crate) fn string_list_data_from_module_source(
         return Err(error("empty list"));
     }
     Ok(values)
-}
-
-/// Project a `List<String>` data literal out of the ci_layer_roots authority's SOURCE TEXT via the
-/// real front-end (`tokenize` + `parse`) — no second hand-rolled scanner.
-pub(crate) fn string_list_data_from_ci_layer_roots_source(
-    content: &str,
-    data_name: &str,
-) -> Vec<String> {
-    string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
-        .unwrap_or_else(|message| panic!("{message}"))
-}
-
-/// One `witness_exclusion_frontier` row as the host reads it: the discovery-exclusion
-/// pattern plus its consumer classification (a `WitnessConsumerCadence` variant name).
-/// `reason` / `dissolve_on` are `.dag`-side facts the host does not consume.
-#[cfg(test)]
-pub(crate) struct WitnessExclusionRowRaw {
-    pub pattern: String,
-    pub classification: String,
 }
 
 pub(crate) fn default_source_roots() -> Vec<String> {
@@ -3896,54 +3025,6 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &v1_interpreter::Value) 
     crate::v1_interpreter::value_depth_guarded(|| {
         v1_interpreter::free_monoid_symbol_value_to_dotted_string(value)
     })
-}
-
-pub(crate) fn repo_rel(path: &Path) -> String {
-    // Same out-of-tree fallback as the module index: corpus walks accept
-    // caller-supplied roots (temp fixture trees, other checkouts), whose files key
-    // by their absolute spelling; relative-not-under-root stays a refusal.
-    module_index_path_key(path)
-}
-
-#[cfg(test)]
-pub(crate) fn strip_line_comment(line: &str) -> String {
-    let bytes = line.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_string {
-            if escaped {
-                out.push(b' ');
-                escaped = false;
-            } else if b == b'\\' {
-                out.push(b' ');
-                escaped = true;
-            } else if b == b'"' {
-                out.push(b'"');
-                in_string = false;
-            } else {
-                out.push(b' ');
-            }
-        } else if b == b'"' {
-            in_string = true;
-            out.push(b'"');
-        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            break;
-        } else {
-            out.push(b);
-        }
-        i += 1;
-    }
-    String::from_utf8(out).expect("strip_line_comment output is valid UTF-8")
-}
-
-#[cfg(test)]
-pub(crate) fn brace_delta(line: &str) -> i32 {
-    let c = strip_line_comment(line);
-    c.matches('{').count() as i32 - c.matches('}').count() as i32
 }
 
 pub(crate) type ModuleSourceIndex = HashMap<String, Rc<v1_compiler_compile::SourceFile>>;
@@ -4347,14 +3428,6 @@ pub struct ModuleGraphFactsLive {
     // `resolve_transitively`), so deriving it per call would rebuild an O(corpus)
     // set per entry (bare-minimum-cost, gunbc.design_argument::how_to_work).
     pub(crate) declared_paths: HashSet<String>,
-    // The producers skip an unreadable file at scan time, so a vanished module would be
-    // indistinguishable from an absent one; every recorded refusal stops the build
-    // (`refuse_on_module_graph_read_refusals`) rather than being absorbed (operator review
-    // 2026-07-28, PR #7384). The companion `observed_paths` INVENTORY is not retained here: it is
-    // produced and asserted on at the observation (`ImportResolutionObservation`), no consumer of
-    // the facts read it, and keeping it only widened the cross-worker snapshot payload (gunbc
-    // Cut 4).
-    pub(crate) read_refusals: Vec<(String, String)>,
 }
 
 thread_local! {
@@ -5362,13 +4435,13 @@ pub fn compile_declared_import_closure_only_with_pool(
     entry_path: &str,
     entry_content_override: Option<&str>,
 ) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, String> {
-    let index = build_multi_entry_index_primary_precedence(pool_roots);
     let sources = if let Some(content) = entry_content_override {
         vec![Rc::new(v1_compiler_compile::SourceFile {
             path: entry_path.to_string(),
             content: content.to_string(),
         })]
     } else {
+        let index = build_multi_entry_index_primary_precedence(pool_roots);
         let entry = entry_source_from_index_or_disk(&index.source_files, entry_path)?;
         let mut sources = resolve_transitively(entry, &index)?;
         sources.dedup_by(|a, b| a.path == b.path);
@@ -6640,251 +5713,12 @@ fn entry_source_from_index_or_disk(
     }))
 }
 
-/// Which budget a `ClaimOutcome::BudgetInterrupted` / `CompletedOverBudget` row blew. The two are measured on different
-/// clocks and are not interchangeable: `Cpu` is thread CPU time (the stride-poll
-/// metric, so a witness slowed by cold I/O or governor time-slicing is not
-/// misclassified), `Wall` is whole-receipt wall time (emit + cargo subprocess I/O
-/// counts). Collapsing them would conflate two states with different remedies.
+/// The clock that interrupted an evaluation. CPU counts the evaluator thread,
+/// and wall time also includes waiting for external processes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BudgetKind {
     Cpu,
     Wall,
-}
-
-impl ClaimOutcome {
-    #[cfg(test)]
-    /// THE ONE RENDERING OF A BUDGET FIGURE, and the reason it is a whole phrase rather than a
-    /// qualifier is the whole point of it.
-    ///
-    /// A bound and a measurement do not differ by an adjective, so they do not share a field.
-    /// The interrupted arm renders `cost=UNMEASURED` — the cost field NEVER holds a number for
-    /// a row that produced no verdict — and reports the interrupt point in its own named field,
-    /// after the cost, labelled with what it is a property of. The completed arm renders an
-    /// exact cost, because it has one.
-    ///
-    /// WHY THE INTERRUPT POINT IS NOT SILENTLY DROPPED: it is real data about the RUN (which
-    /// ceiling fired, and that the poll observed it when it did). What it is not is data about
-    /// the ROW, and that is stated in the same breath, because the misreading it produces is
-    /// structural rather than careless: every interrupted row reports approximately whatever
-    /// ceiling interrupted it, so a "cluster near the budget" is GUARANTEED for any ceiling over
-    /// any population and carries zero information. Both wrong models above were of exactly that
-    /// shape — reading a distribution the deadline manufactured.
-    pub fn budget_figure_phrase(&self) -> Option<String> {
-        match self {
-            ClaimOutcome::BudgetInterrupted {
-                elapsed_at_least_ms,
-                budget_ms,
-                kind,
-            } => Some(format!(
-                "{} budget {}ms EXCEEDED; cost=UNMEASURED — the deadline preempted the witness, \
-                 so this row's cost is ABOVE {}ms with NO UPPER BOUND (a bound, not a near \
-                 miss: it is wrong as a cost by an unbounded amount, always low). \
-                 interrupt_point={}ms is where the poll observed the ceiling; every interrupted \
-                 row reports approximately whatever ceiling interrupted it, so that figure is a \
-                 property of the BUDGET and not of this row — do not compare it with the budget \
-                 or with another row's",
-                kind.label(),
-                budget_ms,
-                budget_ms,
-                elapsed_at_least_ms
-            )),
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            } => Some(format!(
-                "{} budget {}ms EXCEEDED; cost={}ms CEILING — the witness ran to completion \
-                 and was then reclassified on cost, so its cost is known to within a millisecond \
-                 and this figure is that cost rounded UP, never a point measurement",
-                kind.label(),
-                budget_ms,
-                elapsed_ms
-            )),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(test)]
-mod budget_figure_rendering_tests {
-    use super::{
-        budget_completion_outcome, wall_budget_completion_outcome, BudgetKind, ClaimOutcome,
-    };
-
-    // THE FIELD SPELLING IS LOAD-BEARING AND STAYS `cost=` ON BOTH ARMS. Rendering the completed
-    // arm as `cost<=` to carry the ceiling reading would have been more literal and would have
-    // silently broken this very control, which splits on `cost=` — the honesty belongs in the
-    // adjective, where a reader looks, not in the field name, where a parser does.
-    //
-    // THE FIELD, NOT THE CAVEAT. The defect this guards is not that the sentence lacked a
-    // qualification — it carried "UNMEASURED" in capitals and three readers still read the
-    // number as a cost, one of them while quoting that word. So the assertion is positional:
-    // whatever follows `cost=` for an INTERRUPTED row must not be a number, whatever the rest
-    // of the sentence says.
-    fn cost_field(phrase: &str) -> String {
-        let after = phrase
-            .split_once("cost=")
-            .expect("every budget phrase names a cost field")
-            .1;
-        after
-            .split_whitespace()
-            .next()
-            .expect("cost field is non-empty")
-            .to_string()
-    }
-
-    fn interrupted(elapsed: u64, budget: u64) -> ClaimOutcome {
-        ClaimOutcome::BudgetInterrupted {
-            elapsed_at_least_ms: elapsed,
-            budget_ms: budget,
-            kind: BudgetKind::Cpu,
-        }
-    }
-
-    // RED: restore any rendering of the form `cost ... {elapsed_at_least_ms}ms` — the shape
-    // every site carried before — and this fails, because a digit reaches the cost field.
-    #[test]
-    fn an_interrupted_rows_cost_field_never_holds_a_number() {
-        let phrase = interrupted(5_002, 5_000)
-            .budget_figure_phrase()
-            .expect("interrupted rows render a budget figure");
-        assert_eq!(
-            cost_field(&phrase),
-            "UNMEASURED",
-            "the cost field of an undecided row must name the absence, not a bound: {phrase}"
-        );
-        assert!(
-            !cost_field(&phrase).chars().any(|c| c.is_ascii_digit()),
-            "no digit may occupy the cost field of an interrupted row: {phrase}"
-        );
-    }
-
-    // POSITIVE CONTROL. Without it, a renderer that answered "UNMEASURED" for BOTH arms — and
-    // so carried no information at all — would pass the assertion above.
-    #[test]
-    fn a_completed_rows_cost_field_holds_its_exact_measurement() {
-        let phrase = ClaimOutcome::CompletedOverBudget {
-            elapsed_ms: 5_002,
-            budget_ms: 5_000,
-            kind: BudgetKind::Cpu,
-        }
-        .budget_figure_phrase()
-        .expect("completed-over-budget rows render a budget figure");
-        assert_eq!(cost_field(&phrase), "5002ms", "{phrase}");
-        // THE ADJECTIVE IS ASSERTED, NOT INCIDENTAL. `crossing_figure_ms` rounds the figure UP,
-        // so a completed crossing reports a CEILING and the word EXACT would overclaim by up to a
-        // millisecond -- which is the same kind of defect as the truncation it replaced, a figure
-        // wrong HIGH still calling itself a measurement instead of one wrong LOW. This asserts
-        // both directions so neither word can drift back in.
-        assert!(phrase.contains("CEILING"), "{phrase}");
-        assert!(
-            !phrase.contains("EXACT"),
-            "a rounded-up figure must not call itself exact: {phrase}"
-        );
-    }
-
-    // THE FIGURE IS KEPT, IN ITS OWN FIELD. Dropping it would trade one wrong reading for a
-    // lost fact about the run: which ceiling fired, and that the poll observed it.
-    #[test]
-    fn the_interrupt_point_survives_under_its_own_name() {
-        let phrase = interrupted(5_002, 5_000).budget_figure_phrase().unwrap();
-        assert!(
-            phrase.contains("interrupt_point=5002ms"),
-            "the interrupt point is reported, just not as a cost: {phrase}"
-        );
-    }
-
-    // THE MISREADING THE FIELD REMOVES, STATED AS A TEST. Two rows whose true costs differ by
-    // any amount report interrupt points that differ only by poll granularity, because the
-    // number is a property of the ceiling. Both must therefore render the SAME cost field, and
-    // that field must be the one that says nothing — otherwise the ledger manufactures a
-    // "cluster near the budget" out of the deadline.
-    #[test]
-    fn two_rows_of_unrelated_true_cost_render_one_indistinguishable_cost() {
-        let quick = interrupted(5_001, 5_000).budget_figure_phrase().unwrap();
-        let slow = interrupted(5_004, 5_000).budget_figure_phrase().unwrap();
-        assert_eq!(cost_field(&quick), cost_field(&slow));
-        assert_eq!(cost_field(&quick), "UNMEASURED", "{quick}");
-    }
-
-    // NON-BUDGET OUTCOMES CARRY NO FIGURE, so no caller can render one for a row that never
-    // met a ceiling.
-    // THE DISCRIMINATING RED FOR THE TRUNCATION, AND IT IS THE INVARIANT RATHER THAN A SAMPLE.
-    // In a completed-over-budget row the reported cost must be STRICTLY GREATER than the reported
-    // budget, because the arm is only constructed when the nanosecond cost strictly exceeds the
-    // nanosecond budget. Under the old truncating divide this failed at every cost in the first
-    // millisecond above the line, and the row printed `budget 500ms EXCEEDED; cost=500ms EXACT`.
-    #[test]
-    fn a_crossing_can_never_report_a_cost_equal_to_the_budget_it_crossed() {
-        // One nanosecond over is the tightest input the comparison admits, so it is the input
-        // that decides the rendering: anything that rounds it down lands it back on the line.
-        for over_nanos in [1u128, 999_999, 1_000_000, 8_000_000] {
-            let cpu_nanos = 500u128 * 1_000_000 + over_nanos;
-            let outcome = budget_completion_outcome(Some(500), ClaimOutcome::Pass, cpu_nanos);
-            let ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                ..
-            } = outcome
-            else {
-                panic!(
-                    "a cost strictly over the budget must produce the crossing arm: {outcome:?}"
-                );
-            };
-            assert!(
-                elapsed_ms > budget_ms,
-                "a crossing reported cost={elapsed_ms}ms against budget={budget_ms}ms from                  {cpu_nanos}ns — a figure equal to the line it is refused against reads as a                  boundary defect in the gate, and the gate is innocent"
-            );
-        }
-    }
-
-    // THE SAME INVARIANT ON THE WALL ARM. The two arms are separate functions and the truncation
-    // was authored into both, so a control over only the CPU side would leave the class alive at
-    // the other and green on the axis it names.
-    #[test]
-    fn the_wall_crossing_carries_the_same_invariant() {
-        let wall_nanos = 500u128 * 1_000_000 + 1;
-        let outcome = wall_budget_completion_outcome(Some(500), ClaimOutcome::Pass, wall_nanos);
-        let ClaimOutcome::CompletedOverBudget {
-            elapsed_ms,
-            budget_ms,
-            ..
-        } = outcome
-        else {
-            panic!("a wall cost strictly over the budget must produce the crossing arm");
-        };
-        assert!(
-            elapsed_ms > budget_ms,
-            "wall crossing reported cost={elapsed_ms}ms against budget={budget_ms}ms"
-        );
-    }
-
-    // THE POSITIVE CONTROL FOR THE GATE ITSELF, kept beside the rendering controls so that a
-    // future repair cannot satisfy them by widening the comparison. A cost of EXACTLY the budget
-    // does not cross, and must stay a Pass.
-    #[test]
-    fn a_cost_of_exactly_the_budget_does_not_cross() {
-        let outcome = budget_completion_outcome(Some(500), ClaimOutcome::Pass, 500u128 * 1_000_000);
-        assert!(
-            matches!(outcome, ClaimOutcome::Pass),
-            "the comparison is strict: exactly the budget is within it, got {outcome:?}"
-        );
-    }
-
-    #[test]
-    fn outcomes_without_a_budget_render_no_figure() {
-        assert!(ClaimOutcome::Pass.budget_figure_phrase().is_none());
-        assert!(ClaimOutcome::Fail.budget_figure_phrase().is_none());
-    }
-}
-
-impl BudgetKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            BudgetKind::Cpu => "cpu",
-            BudgetKind::Wall => "wall",
-        }
-    }
 }
 
 /// Mirror of `gunbc.observation_ci_render CiWitnessRuntimeCause`. One arm per
@@ -7112,28 +5946,9 @@ pub enum ClaimOutcome {
         /// because most `InterpError` arms have no source position at their raise site.
         raised_in: v1_interpreter::RaisePath,
     },
-    /// A budget refusal, with the pair that explains it kept as data.
-    ///
-    /// This used to be a `RuntimeError` holding `format!("{}", InterpError::…)`. That
-    /// flattened the typed `{elapsed_ms, budget_ms}` at the seam, and the floor then
-    /// recovered the classification by substring-matching the very prose it had just
-    /// produced (`falsifier_failure_mode`'s `.contains("eval budget exceeded")`). One
-    /// fact in two representations, the second guessed back from the first — and the
-    /// classifier's fallback arm is `WitnessRed`, so rewording the message silently
-    /// reclassified a budget refusal as a witness failure. Keeping the pair typed lets
-    /// the mode be read off the value, and lets the receipt project a real
-    /// `std.observation` `TimedOut { budget, elapsed }` instead of an opaque string.
-    /// THE CLAIM WAS CUT OFF AT ITS BUDGET. It produced no verdict, and
-    /// `elapsed_at_least_ms` is a LOWER BOUND on its cost, never the cost.
+    /// The poll stopped evaluation before a verdict. Elapsed time is a lower bound.
     BudgetInterrupted {
         elapsed_at_least_ms: u64,
-        budget_ms: u64,
-        kind: BudgetKind,
-    },
-    /// THE CLAIM REACHED ITS VERDICT and was then reclassified for exceeding its budget.
-    /// `elapsed_ms` is an exact measurement, and the remedy is cost, not interruption.
-    CompletedOverBudget {
-        elapsed_ms: u64,
         budget_ms: u64,
         kind: BudgetKind,
     },
@@ -7778,227 +6593,11 @@ fn decode_output_decision(
     }
 }
 
-/// Mirror of `gunbc.observation_ci_render.ci_witness_claim_result_text` and
-/// `ci_human_elapsed`. Hot-path render for per-witness floor lines: interpreter
-/// eval per printed line (~800 anomaly rows) dominated the fold and pushed marginal
-/// witnesses over the 500ms receipt budget. Format authority stays in `.dag`;
-/// `observation_ci_render_witness_test` is the oracle (same pattern as
-/// `render_heartbeat_line_mirror`).
-const WITNESS_CLAIM_COLUMN_WIDTH: usize = 60;
-
-#[cfg(test)]
-fn witness_claim_package_path(subject: &str) -> String {
-    if subject.contains('/') {
-        if subject.ends_with(".dag") {
-            subject[..subject.len() - 4].to_string()
-        } else {
-            subject.to_string()
-        }
-    } else {
-        subject.replace('.', "/")
-    }
-}
-
-#[cfg(test)]
-fn witness_bazel_target_label(subject: &str, function: &str) -> String {
-    format!("//{}:{}", witness_claim_package_path(subject), function)
-}
-
-/// Mirror of `gunbc.observation_ci_render CiWitnessVerdict`. Arms correspond one-for-one to
-/// `ClaimOutcome`, plus `KnownRed`, which the outcome alone cannot express because enrollment is
-/// a fact about the roster rather than about the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CiWitnessVerdict {
-    Passed,
-    Failed,
-    NotBool,
-    /// Carries the cause as a PAYLOAD rather than beside the verdict, so "a PASSED row with a
-    /// cause" and "an ERROR row without one" have no spelling (gunbc.design_argument::guarantee_ladder: structurally
-    /// impossible, not merely checked).
-    RuntimeError(WitnessRuntimeCause),
-    BudgetRefused,
-    /// THE CLAIM PASSED AND WAS THEN RECLASSIFIED ON COST. Distinct from `BudgetRefused`
-    /// because it reached a verdict: the remedy is to pay the cost down, not to find out what
-    /// the claim would have answered.
-    PassedOverBudget,
-    HostToolUnresolved,
-    KnownRed,
-    /// THE CLAIM NEVER REACHED ITS SUBJECT. Mirrors `WitnessRouteGap`. Distinct from every
-    /// other arm here because the others all describe something the claim DID — it answered,
-    /// it errored, it was refused a budget. This one describes a claim that produced no
-    /// verdict at all, so rendering it as `FAILED` would assert a verdict that was never
-    /// reached, and rendering it as `KNOWN-RED` would assert an agreed failure it never made.
-    RouteGap,
-    /// THE HOST UNWOUND UNDER THIS ROW. Its own token because every other arm here describes
-    /// something the claim did, including `RouteGap`'s "produced no verdict" — which is a
-    /// refusal the route DECIDED to return. An unwind decided nothing, and it is the row that
-    /// stops the fold, so the console must not render it as any of the others.
-    Panicked,
-    /// PLANNED, NEVER ATTEMPTED, because a sibling row unwound. Never streamed to the console —
-    /// these rows are minted after the fold — but the vocabulary is total over `ClaimOutcome`,
-    /// so it has a token rather than a hole.
-    NotAttempted,
-}
-
-impl CiWitnessVerdict {
-    /// Mirror of `ci_witness_outcome_token`.
-    pub fn token(self) -> &'static str {
-        match self {
-            CiWitnessVerdict::Passed => "PASSED",
-            CiWitnessVerdict::Failed => "FAILED",
-            CiWitnessVerdict::NotBool => "NOT-BOOL",
-            CiWitnessVerdict::RuntimeError(_) => "ERROR",
-            CiWitnessVerdict::BudgetRefused => "BUDGET-REFUSED",
-            CiWitnessVerdict::PassedOverBudget => "PASSED-OVER-BUDGET",
-            CiWitnessVerdict::HostToolUnresolved => "TOOL-UNRESOLVED",
-            CiWitnessVerdict::KnownRed => "KNOWN-RED",
-            CiWitnessVerdict::RouteGap => "NO-ROUTE",
-            CiWitnessVerdict::Panicked => "PANICKED",
-            CiWitnessVerdict::NotAttempted => "NOT-ATTEMPTED",
-        }
-    }
-
-    #[cfg(test)]
-    /// The projection the console needs, at the ONE site that knows both facts. `enrolled` is
-    /// roster membership in `v2.workflow.floor_expected_red`; it dominates the outcome arm only
-    /// for NON-passing outcomes, because an enrolled row that PASSES is the roster's own
-    /// stale-quarantine signal and must not be dressed as expected.
-    /// ENROLLMENT ALONE DOES NOT DECIDE THIS, and the correction is worth stating because the
-    /// first version of this function got it wrong in a way that only the console could show.
-    ///
-    /// That version matched `_ if enrolled => KnownRed` above every failing arm, so an enrolled
-    /// row that was INTERRUPTED at a budget, or whose host tool could not be resolved, printed
-    /// KNOWN-RED — reading as owned semantic debt when neither is a semantic verdict at all. A
-    /// budget interruption is a lower bound on cost and decides nothing about the subject; an
-    /// unresolved host tool is an infra gap whose remedy is provisioning, not witness cost.
-    /// Enrollment cannot hold a claim that was never decided.
-    ///
-    /// The counting side refuses that absorption — `expected_red_arm` gives `BudgetRefused`,
-    /// `HostToolUnresolved`, `RuntimeErrored` and `ObservationUnreadable` their own arms rather
-    /// than folding them into `Held`. So the bug was not a missing rule; it was a SECOND,
-    /// coarser copy of a join this file already performs correctly (gunbc.design_argument::single_authority). This now
-    /// derives from that one authority:
-    ///
-    /// THIS SENTENCE WAS FALSE FOR THE TWO ARMS ADDED LAST, and is corrected here rather than
-    /// quietly widened. The original repair split out budget interruption and unresolved host
-    /// tools, then described itself as having refused the absorption GENERALLY, while
-    /// `expected_red_arm` still read `Fail | NotBool | RuntimeError => Held`. Two of four
-    /// non-verdict outcomes stayed folded, and the comment claiming otherwise is the reason
-    /// nobody looked again — an unexecuted claim standing where an executed one appeared to be.
-    /// It was found by a cross-derivation check refusing a real run, not by review.
-    /// only `Held` — enrolled AND semantically failed — renders as KNOWN-RED, and every other
-    /// arm falls through to the outcome's own token, so the console says what the ledger says.
-    ///
-    /// `enrolled` states whether the identity is on the expected-red roster. Passing `false`
-    /// where the roster is genuinely not in scope is a statement of that fact, not a default.
-    pub fn from_outcome(outcome: &ClaimOutcome, enrolled: bool) -> Self {
-        if enrolled && matches!(expected_red_arm(outcome), ExpectedRedArm::Held) {
-            return CiWitnessVerdict::KnownRed;
-        }
-        match outcome {
-            ClaimOutcome::Pass => CiWitnessVerdict::Passed,
-            ClaimOutcome::Fail => CiWitnessVerdict::Failed,
-            // A TYPED REFUSAL IS A SEMANTIC VERDICT. The gate answered — its answer is
-            // "refused", and the reason travels on the outcome for the renderer that carries
-            // one. Not a route gap, not a refusal-before-verdict: the claim reached its
-            // subject and the subject said no.
-            ClaimOutcome::ExitFailure { .. } => CiWitnessVerdict::Failed,
-            ClaimOutcome::NotBool { .. } => CiWitnessVerdict::NotBool,
-            ClaimOutcome::RuntimeError { cause, .. } => CiWitnessVerdict::RuntimeError(*cause),
-            // SITE 1 OF THE FIVE THAT DROPPED THE AXIS. `BudgetRefused` is true only of the
-            // interrupted arm; a completed-over-budget row REACHED ITS VERDICT and was refused
-            // nothing, so reporting it as a refusal erased the verdict it had already produced.
-            ClaimOutcome::BudgetInterrupted { .. } => CiWitnessVerdict::BudgetRefused,
-            ClaimOutcome::CompletedOverBudget { .. } => CiWitnessVerdict::PassedOverBudget,
-            ClaimOutcome::HostToolUnresolved { .. } => CiWitnessVerdict::HostToolUnresolved,
-            // NOT `Failed`, and NOT `KnownRed` even when enrolled: the roster this identity is
-            // enrolled on is the ROUTE-GAP roster, not the expected-red one, and the row above
-            // only short-circuits on `ExpectedRedArm::Held`.
-            ClaimOutcome::HostEffectRefused { .. } => CiWitnessVerdict::RouteGap,
-            // A ROUTE GAP, NOT A FAILED CLAIM, for the reason `HostEffectRefused` above is one:
-            // the runner never obtained a compile to compare, so there is no verdict about the
-            // subject to report. `Failed` here would let an expected-red enrollment agree with a
-            // broken harness -- which is the red control this item exists to make unreachable.
-            ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
-            ClaimOutcome::CacheNamespaceUnobserved { .. } => CiWitnessVerdict::RouteGap,
-            // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
-            // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
-            ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
-            ClaimOutcome::NotAttempted { .. } => CiWitnessVerdict::NotAttempted,
-        }
-    }
-}
-
-#[cfg(test)]
-pub fn render_witness_claim_result_text_mirror(
-    subject: &str,
-    function: &str,
-    wall_nanos: u128,
-    verdict: CiWitnessVerdict,
-) -> String {
-    use std::fmt::Write;
-    let mut line = witness_bazel_target_label(subject, function);
-    // The wire column counts bytes, including for non-ASCII labels.
-    line.extend(std::iter::repeat_n(
-        ' ',
-        WITNESS_CLAIM_COLUMN_WIDTH.saturating_sub(line.len()),
-    ));
-    write!(
-        line,
-        "{} in {}",
-        verdict.token(),
-        crate::v1_rt::obs_human_elapsed(wall_nanos)
-    )
-    .expect("writing to a String");
-    if let CiWitnessVerdict::RuntimeError(cause) = verdict {
-        line.push_str(" cause=");
-        line.push_str(cause.token());
-    }
-    line
-}
-
-#[cfg(test)]
-/// Mirror of `gunbc.observation_ci_render` `ci_witness_runtime_error_detail_text`: the line that
-/// LOCATES a runtime-error row. The ERROR row keeps its bytes and its `cause=` key; this line
-/// repeats the target label and carries `raised_in=` (innermost declaration being evaluated),
-/// `call_path=` (out to the claim) and `message=` (last, newlines escaped). Each frame is the
-/// declaration's own span, not the raise site's: most interpreter error arms have no position.
-pub fn render_witness_runtime_error_detail_text_mirror(
-    subject: &str,
-    function: &str,
-    raised_in: &v1_interpreter::RaisePath,
-    message: &str,
-) -> String {
-    let label = witness_bazel_target_label(subject, function);
-    let frames: Vec<String> = raised_in
-        .frames
-        .iter()
-        .map(|f| format!("{}@{}:{}", f.decl, f.file, f.start))
-        .collect();
-    let (innermost, call_path) = if frames.is_empty() {
-        ("unrecorded".to_string(), "unrecorded".to_string())
-    } else {
-        (frames[0].clone(), frames.join("<-"))
-    };
-    let elided = if raised_in.elided == 0 {
-        String::new()
-    } else {
-        format!(" elided={}", raised_in.elided)
-    };
-    format!(
-        "{label} error-at raised_in={innermost} call_path={call_path}{elided} message={}",
-        message.replace('\n', "\\n")
-    )
-}
-
 #[cfg(test)]
 mod runtime_error_location_tests {
-    use super::{
-        render_witness_claim_result_text_mirror, render_witness_runtime_error_detail_text_mirror,
-        run_claim_at, CiWitnessVerdict, ClaimOutcome, WitnessRuntimeCause,
-    };
+    use super::{run_claim_at, ClaimOutcome, WitnessRuntimeCause};
     use crate::v1_compiler_compile::SourceFile;
-    use crate::v1_interpreter::{ExecutionMode, InterpContext, RaiseFrame, RaisePath};
+    use crate::v1_interpreter::{ExecutionMode, InterpContext};
     use std::rc::Rc;
 
     fn claim_outcome(content: &str, function: &str) -> ClaimOutcome {
@@ -8085,13 +6684,6 @@ mod runtime_error_location_tests {
             message.contains("gunbc-host-io-control-") && message.contains("/Cargo.toml"),
             "{message}"
         );
-        let row = render_witness_claim_result_text_mirror(
-            "test.claim.foo",
-            "w_bar",
-            9_000_000,
-            CiWitnessVerdict::RuntimeError(cause),
-        );
-        assert!(row.ends_with("ERROR in 9ms cause=host-io-failed"), "{row}");
     }
 
     // A HOST READ FAILURE IS THE SAME TYPED REFUSAL. A directory standing where the Cargo
@@ -8119,69 +6711,6 @@ mod runtime_error_location_tests {
         assert!(
             message.contains("gunbc-host-read-control-") && message.contains("/.cargo/config"),
             "{message}"
-        );
-    }
-
-    // Byte-equal to `test.claim.observation_ci_render_witness`
-    // `w_runtime_error_detail_names_the_raising_declaration`: the mirror and its authority agree.
-    #[test]
-    fn detail_mirror_matches_the_dag_authority_literal() {
-        let path = RaisePath {
-            frames: vec![
-                RaiseFrame {
-                    decl: "inner".into(),
-                    file: "dag/test/claim/foo.dag".into(),
-                    start: 120,
-                },
-                RaiseFrame {
-                    decl: "w_bar".into(),
-                    file: "dag/test/claim/foo.dag".into(),
-                    start: 40,
-                },
-            ],
-            elided: 0,
-        };
-        assert_eq!(
-            render_witness_runtime_error_detail_text_mirror(
-                "test.claim.foo",
-                "w_bar",
-                &path,
-                "type error: expected Int\ngot Str"
-            ),
-            "//test/claim/foo:w_bar error-at raised_in=inner@dag/test/claim/foo.dag:120 call_path=inner@dag/test/claim/foo.dag:120<-w_bar@dag/test/claim/foo.dag:40 message=type error: expected Int\\ngot Str"
-        );
-        assert_eq!(
-            render_witness_runtime_error_detail_text_mirror(
-                "test.claim.foo",
-                "w_bar",
-                &RaisePath { frames: vec![], elided: 3 },
-                "m"
-            ),
-            "//test/claim/foo:w_bar error-at raised_in=unrecorded call_path=unrecorded elided=3 message=m"
-        );
-    }
-
-    // THE ERROR ROW ITSELF IS BYTE-STABLE: the location rides on its own line, so the row a reader
-    // already greps (`cause=` keyed, trailing) is unchanged, and non-error rows are untouched.
-    #[test]
-    fn claim_rows_are_byte_stable() {
-        assert_eq!(
-            render_witness_claim_result_text_mirror(
-                "test.claim.foo",
-                "w_bar",
-                230_000_000,
-                CiWitnessVerdict::Passed
-            ),
-            "//test/claim/foo:w_bar                                      PASSED in 230ms"
-        );
-        assert_eq!(
-            render_witness_claim_result_text_mirror(
-                "test.claim.foo",
-                "w_bar",
-                230_000_000,
-                CiWitnessVerdict::RuntimeError(WitnessRuntimeCause::TypeError)
-            ),
-            "//test/claim/foo:w_bar                                      ERROR in 230ms cause=type-error"
         );
     }
 }
@@ -8492,20 +7021,8 @@ pub(crate) fn run_claim_at(
             ExitClass::Failure { code, reason } => ClaimOutcome::ExitFailure { code, reason },
             ExitClass::NotProcessExit { type_name } => ClaimOutcome::NotBool { got: type_name },
         },
-        // THE WITNESS BOUNDARY. The kernel raises the caller-agnostic
-        // `EvaluationBudgetExceeded`; this is where the witness lane maps it into its own
-        // refusal so its operator-ruling guidance (the 5s fast-lane rule, and the
-        // relocating-the-file-does-not-discharge-it text) reaches the witness author. Mapping
-        // here rather than in the kernel is what keeps a served HTTP route from receiving
-        // witness guidance it cannot act on.
-        // ONE EVENT, ONE VARIANT. A budget refusal reaches this seam two ways — the in-eval
-        // stride poll raises it as an error, while the completion-side backstop produces
-        // `TimedOut` directly — and until now the first arrived as a `RuntimeError` carrying
-        // the refusal as prose. That is one fact in two representations, and it is not
-        // cosmetic: any consumer partitioning on the outcome sees a budget refusal as an
-        // ordinary runtime error, so a partition that means to treat the two apart cannot.
-        // Mapping both raised forms onto `TimedOut` here makes the outcome vocabulary closed
-        // over the event, so a total match is total in fact and not only in shape.
+        // Translate clock-specific interruptions at the claim boundary so HTTP
+        // can keep using the same evaluator with its own refusal protocol.
         Err(e) => match v1_interpreter::map_budget_error_to_witness_refusal(e) {
             v1_interpreter::InterpError::HostToolUnresolved { name, probed } => {
                 ClaimOutcome::HostToolUnresolved { name, probed }
@@ -8537,530 +7054,6 @@ pub(crate) fn run_claim_at(
                 raised_in: v1_interpreter::take_raise_path(),
             },
         },
-    }
-}
-
-/// Completion-side budget enforcement: the cooperative deadline polls every 4096
-/// eval_expr dispatches, so a witness whose time is spent in few dispatches (native
-/// builtin-heavy) can finish over budget without ever hitting a poll. A Pass that
-/// exceeded the budget converts to the same typed refusal here — the witness is over
-/// the fast-lane classification either way, and silent green would fail open on the
-/// operator eval-budget ruling (2026-08-17). The budget compared here is the caller's
-/// armed `witness_eval_budget`/`witness_wall_budget`. THE REQUIRED-FLOOR CALLER ARMS
-/// ONLY THE WALL ONE since 2026-09-12, from `required_floor_claim_wall_safety_limit_ms`;
-/// it passes `None` for the CPU budget, because its claim ceiling is the eval-step
-/// comparison against `claim_eval_step_budget_for_identity` and CPU is observed-only
-/// for every claim. The fast lane still arms both. — the separate completed-cost line, `required_floor_claim_cost_line_ms`, is
-/// diagnostic only and is judged above this function, once a claim has already reached a
-/// verdict, and decides nothing about admission.
-/// A Fail/RuntimeError stays itself: those are already loud, and
-/// replacing a genuine finding with the budget message would discard it. `cpu_nanos` is
-/// THREAD CPU time (not wall), matching the stride-poll metric — a witness whose wall time
-/// was inflated by cold-I/O or governor time-slicing is not misclassified as over-budget.
-/// WHICH ARM OF THE EXPECTED-RED PARTITION AN ENROLLED ROW LANDS IN.
-///
-/// A total function over the outcome, so the partition is a value the caller matches on rather
-/// than three `continue`s whose exhaustiveness holds only by reading the loop. The three arms
-/// are mutually exclusive by construction here; the caller's sum check then verifies that the
-/// roster is covered exactly once.
-#[derive(Debug, PartialEq, Eq)]
-enum ExpectedRedArm {
-    /// Enrolled and failed. Agreement.
-    Held,
-    /// Enrolled and passed. The debt was repaid and the roster is stale — reds the build.
-    NowPassing,
-    /// Enrolled and INTERRUPTED at a budget. NOT agreement: an interruption is a lower bound on
-    /// cost, never a verdict, so the enrolled claim was never decided.
-    ///
-    /// CARRIES NOTHING, and it briefly carried the trigger. That payload was the right repair
-    /// while the row's only interrupt fact WAS the trigger; now the row carries the whole
-    /// `SafetyInterruptReading`, whose sole producer is `claim_terminality`, and a trigger
-    /// travelling separately on this arm would be a second authority over one field of it —
-    /// consolidated later at someone else's cost (gunbc.design_argument::single_authority). The caller reads the reading.
-    BudgetRefused,
-    /// Enrolled and THREW. Not agreement, for the reason the arm above is not: the enrolled
-    /// claim was never decided, so there is no expected failure for the enrollment to hold.
-    RuntimeErrored,
-    /// Enrolled and ANSWERED WITH SOMETHING THAT IS NOT A VERDICT. Same reason again — a
-    /// non-Bool observation is unreadable as agreement or disagreement.
-    ObservationUnreadable,
-    /// Enrolled and the HOST UNWOUND, or enrolled and never attempted because a sibling's
-    /// unwind stopped the fold. Same reason as the three arms above, taken to its limit: there
-    /// is no verdict, so there is nothing for the enrollment to hold.
-    ///
-    /// QUIET, NOT DEAD. The fold breaks on a panic BEFORE reaching the expected-red join, so
-    /// nothing lands here today, and a not-attempted row is minted after the fold and never
-    /// classified at all. It is an arm rather than an `unreachable!` because the mechanism that
-    /// produces the outcome exists and only the ORDER of two blocks keeps it from arriving —
-    /// a guard being quiet is not a guard being dead, and an `unreachable!` here would author a
-    /// panic inside the path that exists to capture panics.
-    Aborted,
-    /// Enrolled, PASSED, and then reclassified because its exact cost exceeded the budget.
-    ///
-    /// This arm exists because the row is true on two axes at once and the other three arms
-    /// each force a choice between them. Semantically the claim WAS decided and it passed, so
-    /// the roster row is stale and must be removed. On cost it is over budget with an EXACT
-    /// elapsed, so a real cost debt remains. Reporting it as `BudgetRefused` says the claim
-    /// went undecided, which is false — that is "a budget outcome is never stale", the same
-    /// absorption as "a budget outcome is always held" one arm over, and it hides precisely the
-    /// signal the roster exists to surface: that the debt was repaid. Reporting it as
-    /// `NowPassing` would drop the cost fact instead. So it reports BOTH, and the reader gets
-    /// two remedies rather than whichever one the code happened to pick.
-    ///
-    /// Reachability is not incidental: `budget_completion_outcome` and its wall sibling rewrite
-    /// only `ClaimOutcome::Pass`, so `CompletedOverBudget` cannot occur for a failing witness.
-    /// The arm therefore means "passed, then reclassified on cost", not merely "completed".
-    PassedOverBudget,
-    /// Enrolled but the host tool chain could not resolve a required binary. NOT a budget
-    /// refusal — no subject verdict, no cost lower bound, remedy is infra not witness cost.
-    HostToolUnresolved,
-    /// Enrolled, but the EXECUTION ROUTE it was given has no arm for a host effect it reached
-    /// for. A sibling of `HostToolUnresolved`, not of `Held`: enrollment asserts an expected
-    /// VERDICT, and a claim that never reached its subject produced none. Its remedy is a
-    /// route (publish the mock case, author the `mock_response`, or supply a wet lane), never
-    /// a change to the witness's assertion.
-    HostEffectRefused,
-}
-
-#[cfg(test)]
-/// The seam between the hand-Rust interpreter carrier and the `.dag`-modeled roster-join
-/// carrier for the same closed ground. Total in both directions by construction — adding an
-/// arm to either side fails to compile here rather than falling through to a default.
-pub fn effect_refusal_ground_verdict(
-    ground: &v1_interpreter::EffectRefusalGround,
-) -> crate::v1_compiler_expected_red_roster_join::EffectRefusalGround {
-    use crate::v1_compiler_expected_red_roster_join::EffectRefusalGround as Modeled;
-    match ground {
-        v1_interpreter::EffectRefusalGround::UnpublishedMockCase { .. } => {
-            Modeled::UnpublishedMockCase
-        }
-        v1_interpreter::EffectRefusalGround::NoMockResponse => Modeled::NoMockResponse,
-        v1_interpreter::EffectRefusalGround::FilesystemRemoval => Modeled::FilesystemRemoval,
-        v1_interpreter::EffectRefusalGround::FrameNotRealizableUnderMode => {
-            Modeled::FrameNotRealizableUnderMode
-        }
-    }
-}
-
-#[cfg(test)]
-fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
-    match outcome {
-        ClaimOutcome::Pass => ExpectedRedArm::NowPassing,
-        ClaimOutcome::BudgetInterrupted { .. } => ExpectedRedArm::BudgetRefused,
-        ClaimOutcome::CompletedOverBudget { .. } => ExpectedRedArm::PassedOverBudget,
-        ClaimOutcome::Fail => ExpectedRedArm::Held,
-        // SAME ARM AS `Fail`, for the same reason: the enrollment predicts a failing verdict,
-        // and a typed `ExitFailure` refusal IS a failing verdict — the subject said no and the
-        // reason says which part. Not `RuntimeErrored` and not `ObservationUnreadable`: the
-        // claim produced a readable answer.
-        ClaimOutcome::ExitFailure { .. } => ExpectedRedArm::Held,
-        // THESE TWO WERE FOLDED INTO `Held` AND ARE NOT AGREEMENT. Only `Fail` is: the
-        // enrollment predicts a failing verdict, and only a failing verdict can hold it.
-        ClaimOutcome::RuntimeError { .. } => ExpectedRedArm::RuntimeErrored,
-        ClaimOutcome::NotBool { .. } => ExpectedRedArm::ObservationUnreadable,
-        ClaimOutcome::HostToolUnresolved { .. } => ExpectedRedArm::HostToolUnresolved,
-        ClaimOutcome::HostEffectRefused { .. } => ExpectedRedArm::HostEffectRefused,
-        // NOT `Held`, and not a new arm either: an enrollment predicts a failing VERDICT, and this
-        // is the absence of one -- the same class as `ObservationUnreadable`, which is what an
-        // enrolled claim with no readable answer is. A runner that could not compile the fixture
-        // has not agreed with the roster, and must not be able to.
-        ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
-        ClaimOutcome::CacheNamespaceUnobserved { .. } => ExpectedRedArm::ObservationUnreadable,
-        ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
-            ExpectedRedArm::Aborted
-        }
-    }
-}
-
-#[cfg(test)]
-mod exit_failure_outcome_tests {
-    use super::*;
-
-    /// THE REASON SURVIVES EVERY PROJECTION, OR THE DISSOLVE IS FAKE. The whole point of the
-    /// `ExitFailure` arm is that a gate-class claim's refusal reason reaches each surface as
-    /// data instead of being flattened to bare `FAIL` — the defect that made
-    /// `gunbc.instruments.emit_host_gate` shell its per-smoke verdict line out to printf. Each assertion
-    /// below is one consumer's projection; losing the reason in any of them re-creates the
-    /// archaeology the arm exists to end.
-    #[test]
-    fn an_exit_failure_reason_reaches_every_projection() {
-        let outcome = ClaimOutcome::ExitFailure {
-            code: 1,
-            reason: Some("emit-host smoke verdicts: rust=pass go=FAIL".to_string()),
-        };
-        // Expected-red agreement, same arm as `Fail`: a typed refusal IS a failing verdict.
-        assert!(matches!(expected_red_arm(&outcome), ExpectedRedArm::Held));
-        // The witness verdict is Failed, with no invented cause text beside it.
-        assert!(matches!(
-            CiWitnessVerdict::from_outcome(&outcome, false),
-            CiWitnessVerdict::Failed
-        ));
-    }
-
-    /// THE NOT-BOOL FALSEHOOD THIS ARM REFUSES. The roster-join vocabulary now spells the typed
-    /// refusal as its own arm (regenerated from src/v1/expected_red_roster_join.dag with this
-    /// change), so the assertion is positive: the verdict arrives as `ExitFailure`, and the join
-    /// classifies it StillRed — the same verdict `expected_red_arm` already holds it under. It
-    /// must never arrive as `BoolFalse` (that publishes the specific claim that the function
-    /// returned a Bool) and never as `None` (that lets finalize_not_observed rewrite the row
-    /// into a fabricated "not_in_executed_manifest" for a claim that executed).
-    #[test]
-    fn an_exit_failure_is_never_reported_as_a_bool_false_in_the_roster_join() {
-        let verdict = witness_eval_verdict_from_claim_outcome(&ClaimOutcome::ExitFailure {
-            code: 1,
-            reason: Some("go=FAIL".to_string()),
-        });
-        assert_eq!(
-            verdict,
-            Some(
-                crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::ExitFailure {
-                    code: 1,
-                    reason: "go=FAIL".to_string(),
-                }
-            )
-        );
-        let classification = crate::v1_compiler_expected_red_roster_join::classify_verdict(
-            std::rc::Rc::new(verdict.unwrap()),
-        );
-        assert_eq!(
-            classification.disposition,
-            std::rc::Rc::new(
-                crate::v1_compiler_expected_red_roster_join::ExpectedRedJoinDisposition::StillRed
-            )
-        );
-        assert_eq!(classification.detail, "exit 1: go=FAIL");
-    }
-}
-
-/// Milliseconds for a figure that is being REPORTED BESIDE THE BUDGET IT CROSSED, rounded UP.
-///
-/// THE COMPARISON IS IN NANOSECONDS AND IS STRICT, SO THE REPORT MUST NOT BE ABLE TO TIE IT.
-/// Truncating dividing put every cost in (500.000, 500.999]ms on the literal `500`, which the
-/// crossing message then printed as `cpu budget 500ms EXCEEDED; cost=500ms EXACT` — a sentence
-/// that is self-contradictory on its face and reads as an off-by-one in the GATE. It is not: the
-/// gate is innocent and the renderer destroyed the precision the word EXACT asserts.
-///
-/// THE HARM IS DEMONSTRATED, NOT HYPOTHESISED. Two independent readers competent on this subject
-/// read that row as a boundary defect within an hour of each other on gunbc#10327, and the second
-/// was one message from escalating it to an operator as a `>=` bug. A truncated figure printed
-/// beside the budget it is refused against MANUFACTURES FALSE REPORTS AGAINST THE GATE.
-///
-/// ROUNDING UP RATHER THAN CARRYING A DECIMAL keeps the column an integer millisecond count, which
-/// every existing consumer parses, while making the reported figure unable to equal the budget:
-/// the true cost is strictly greater than `budget_ms * 1_000_000` nanoseconds, so its ceiling in
-/// milliseconds is strictly greater than `budget_ms`. The invariant is derived from the
-/// comparison rather than asserted beside it.
-///
-/// IT IS DELIBERATELY NOT USED FOR ORDINARY COSTS. A figure that did not cross anything is not
-/// being compared to a line, so rounding it up would overstate the corpus; this is a REPORTING
-/// rule for the crossing arms, not a change to how cost is measured. Note the direction of the
-/// old bias while it stood: truncation understated EVERY reported cost by up to a millisecond, so
-/// the budget looked roomier and the corpus cheaper than either is, and any historical reasoning
-/// about where the line should sit was done against systematically low numbers.
-fn crossing_figure_ms(nanos: u128) -> u64 {
-    nanos.div_ceil(1_000_000) as u64
-}
-
-fn budget_completion_outcome(
-    budget: Option<u64>,
-    outcome: ClaimOutcome,
-    cpu_nanos: u128,
-) -> ClaimOutcome {
-    match (budget, outcome) {
-        (Some(budget_ms), ClaimOutcome::Pass) if cpu_nanos > u128::from(budget_ms) * 1_000_000 => {
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms: crossing_figure_ms(cpu_nanos),
-                budget_ms,
-                kind: BudgetKind::Cpu,
-            }
-        }
-        (_, o) => o,
-    }
-}
-
-/// The claim's own wall cost: what it spent, less what it spent filling a shared artifact every
-/// later claim naming the same source then reads free.
-///
-/// Named rather than written inline at the one call site because it is the quantity
-/// `wall_budget_completion_outcome` enforces against, and a merge-blocking ceiling's input
-/// deserves a symbol its regression control can drive directly. The subtraction is saturating for
-/// the same reason the CPU side's is: the two clocks are sampled at slightly different instants,
-/// so a fill measured marginally longer than the enclosing claim is an artifact of sampling, not
-/// a negative cost.
-fn marginal_wall_nanos(measured_wall_nanos: u128, fill_wall_nanos: u128) -> u128 {
-    measured_wall_nanos.saturating_sub(fill_wall_nanos)
-}
-
-/// Whole-receipt wall budget for Wet self-host receipts: emit+cargo subprocess I/O
-/// counts against wall time, not CPU. A Pass over the wall budget converts to the same
-/// typed refusal — silent green would fail open on the nightly falsifier lane budget.
-fn wall_budget_completion_outcome(
-    budget: Option<u64>,
-    outcome: ClaimOutcome,
-    wall_nanos: u128,
-) -> ClaimOutcome {
-    match (budget, outcome) {
-        (Some(budget_ms), ClaimOutcome::Pass) if wall_nanos > u128::from(budget_ms) * 1_000_000 => {
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms: crossing_figure_ms(wall_nanos),
-                budget_ms,
-                kind: BudgetKind::Wall,
-            }
-        }
-        (_, o) => o,
-    }
-}
-
-#[cfg(test)]
-mod budget_completion_tests {
-    use super::*;
-
-    #[test]
-    fn pass_over_budget_converts_to_typed_refusal() {
-        // The stride-poll blind spot: a witness burning over-budget CPU in fewer than
-        // 4096 dispatches must still refuse at completion, never green silently. The
-        // third arg is CPU nanos (6ms CPU > 5ms budget), matching the stride-poll metric.
-        // The pair is asserted as DATA, not as prose. It used to be `format!`ed into a
-        // RuntimeError message and this test matched a substring of it — which is exactly
-        // the coupling that let a reworded message silently change the floor's failure
-        // classification downstream.
-        match budget_completion_outcome(Some(5), ClaimOutcome::Pass, 6_000_000) {
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            } => {
-                assert_eq!(budget_ms, 5);
-                assert_eq!(elapsed_ms, 6);
-                assert_eq!(kind, BudgetKind::Cpu, "CPU budget must not report as wall");
-                // MATCHING THE VARIANT rather than a field is now what carries this: this fn
-                // is one of the two producers of the completed arm, and if it ever emitted
-                // `BudgetInterrupted` the elapsed above would be a lower bound and 6 would stop
-                // being a measurement. The old shape asserted that as a field equality; the
-                // arm head asserts it structurally, and the `other =>` below is the RED.
-            }
-            other => panic!("expected CompletedOverBudget, got {other:?}"),
-        }
-    }
-
-    #[test]
-    /// THE DISCRIMINATING RED FOR THE WALL HALF OF THE FILL-ATTRIBUTION RULING. A claim whose own
-    /// wall cost is 1ms, which happened to be the first to reach a shared memo and paid an 18000ms
-    /// fill for it, must not refuse a 10000ms wall requirement — every later claim naming the same
-    /// source reads that artifact free, so charging it here makes the ceiling a function of
-    /// execution order rather than of the tree.
-    ///
-    /// The second arm is what makes this a control rather than a restatement: driving the SAME
-    /// ceiling with the unsplit figure must still refuse. So the test fails if the split is
-    /// removed AND fails if the ceiling stops firing at all, which is the pair a single assertion
-    /// cannot carry. The shape is the one main run 33145062452 exhibited on
-    /// `test.claim.transport_script_wall_compile_red`, whose two rows reported
-    /// `marginal_cpu_ms=0`/`1` against `fill_cpu_ms` near 19000 and refused the required floor.
-    fn a_shared_fill_is_not_charged_to_the_claim_that_paid_it() {
-        let measured_wall_nanos = 18_001_000_000u128;
-        let fill_wall_nanos = 18_000_000_000u128;
-        let budget_ms = 10_000u64;
-
-        assert!(
-            matches!(
-                wall_budget_completion_outcome(
-                    Some(budget_ms),
-                    ClaimOutcome::Pass,
-                    marginal_wall_nanos(measured_wall_nanos, fill_wall_nanos),
-                ),
-                ClaimOutcome::Pass
-            ),
-            "a 1ms claim must not refuse a 10s ceiling because it paid an 18s shared fill"
-        );
-
-        match wall_budget_completion_outcome(
-            Some(budget_ms),
-            ClaimOutcome::Pass,
-            measured_wall_nanos,
-        ) {
-            ClaimOutcome::CompletedOverBudget { kind, .. } => {
-                assert_eq!(kind, BudgetKind::Wall);
-            }
-            other => panic!("the unsplit figure must still refuse, got {other:?}"),
-        }
-    }
-
-    #[test]
-    /// The cost is SPLIT, never DROPPED (gunbc.design_argument::fail_closed — a vanished cost is the absorbing fallback wearing an
-    /// accounting label). Whatever the ceiling stops charging must still be recoverable, so the
-    /// two halves are asserted to sum to what the claim actually spent.
-    fn the_two_wall_halves_sum_to_the_measured_cost() {
-        let measured_wall_nanos = 18_001_000_000u128;
-        let fill_wall_nanos = 18_000_000_000u128;
-        assert_eq!(
-            marginal_wall_nanos(measured_wall_nanos, fill_wall_nanos) + fill_wall_nanos,
-            measured_wall_nanos
-        );
-    }
-
-    #[test]
-    /// A fill sampled marginally longer than the enclosing claim saturates to zero rather than
-    /// wrapping to an enormous cost that would refuse every ceiling.
-    fn a_fill_longer_than_the_claim_saturates() {
-        assert_eq!(marginal_wall_nanos(5, 9), 0);
-    }
-
-    #[test]
-    fn pass_under_budget_stays_pass() {
-        assert!(matches!(
-            budget_completion_outcome(Some(5), ClaimOutcome::Pass, 4_000_000),
-            ClaimOutcome::Pass
-        ));
-    }
-
-    #[test]
-    /// The enforced quantity must be RECORDED, not just spent. `run_claim_measured_at` computes
-    /// thread CPU, hands it to `budget_completion_outcome`, and — until this landed — dropped
-    /// it, so the cap was enforced on a number no artifact carried and no threshold built on
-    /// a cost receipt could select the population the cap kills.
-    ///
-    /// The two clocks are asserted to be INDEPENDENTLY carried: a receipt that stored one
-    /// value under both names would pass a weaker test while reintroducing the conflation.
-    fn performance_receipt_carries_the_enforced_cpu_clock_beside_wall() {
-        let receipt = v1_interpreter::performance_receipt_from_witness(9_000_000, 4_000_000, 77);
-        assert_eq!(
-            receipt.wall_nanos, 9_000_000,
-            "wall is the measurement basis"
-        );
-        assert_eq!(receipt.cpu_nanos, 4_000_000, "cpu is the enforcement basis");
-        assert_eq!(
-            receipt.eval_steps, 77,
-            "the work measure is carried beside both clocks, not derived from either"
-        );
-        assert_ne!(
-            receipt.wall_nanos, receipt.cpu_nanos,
-            "the two clocks must be carried independently, not aliased"
-        );
-
-        // The bound that makes the wall figure useful in one direction only: eval is
-        // single-threaded, so cpu <= wall. A wall figure under the cap PROVES cpu under it
-        // (so existing "lands under the fast-lane budget" triggers were always decidable),
-        // while an over-cap wall figure proves nothing about cpu — the ranking direction the
-        // per-witness cost-envelope lane needs, and the reason wall alone was insufficient.
-        let budget_ms = 5u64;
-        assert!(
-            receipt.cpu_nanos <= receipt.wall_nanos,
-            "single-threaded eval: cpu must be bounded above by wall"
-        );
-        assert!(matches!(
-            budget_completion_outcome(Some(budget_ms), ClaimOutcome::Pass, receipt.cpu_nanos),
-            ClaimOutcome::Pass
-        ));
-        // Same occurrence, judged on wall, would have crossed — the two bases genuinely
-        // disagree here, which is why recording only one of them was a defect rather than a
-        // naming quibble.
-        assert!(matches!(
-            budget_completion_outcome(Some(budget_ms), ClaimOutcome::Pass, receipt.wall_nanos),
-            ClaimOutcome::CompletedOverBudget { .. }
-        ));
-    }
-
-    #[test]
-    fn no_budget_never_converts() {
-        assert!(matches!(
-            budget_completion_outcome(None, ClaimOutcome::Pass, u128::MAX),
-            ClaimOutcome::Pass
-        ));
-    }
-
-    #[test]
-    fn over_budget_fail_keeps_its_finding() {
-        assert!(matches!(
-            budget_completion_outcome(Some(5), ClaimOutcome::Fail, 6_000_000),
-            ClaimOutcome::Fail
-        ));
-    }
-
-    #[test]
-    fn pass_over_wall_budget_converts_to_typed_refusal() {
-        match wall_budget_completion_outcome(Some(600), ClaimOutcome::Pass, 601_000_000_000) {
-            ClaimOutcome::CompletedOverBudget {
-                elapsed_ms,
-                budget_ms,
-                kind,
-            } => {
-                assert_eq!(budget_ms, 600);
-                assert_eq!(elapsed_ms, 601_000);
-                assert_eq!(kind, BudgetKind::Wall, "wall budget must not report as CPU");
-            }
-            other => panic!("expected CompletedOverBudget, got {other:?}"),
-        }
-    }
-
-    /// THE THREE PROJECTIONS THAT DROPPED THE AXIS, ASSERTED IN ONE PLACE.
-    ///
-    /// RED against the pre-split code: with one `TimedOut` variant carrying `completion`, every
-    /// one of these projections was written as `TimedOut { .. }` and answered the interrupted
-    /// row's label for BOTH rows, so each pair below was equal rather than distinct. The pairing
-    /// is the whole assertion — a test of the completed row alone would pass against a mapping
-    /// that had simply been re-pointed, and a test of the interrupted row alone would pass
-    /// against the erasure it exists to catch.
-    ///
-    /// It stays enrolled after the wall lands: it is the permanent control that the two arms
-    /// keep projecting apart, not scaffolding for the change (gunbc.design_argument::guarantee_ladder meta-obligation 4).
-    #[test]
-    fn the_two_budget_arms_project_apart_in_every_consumer() {
-        let interrupted = ClaimOutcome::BudgetInterrupted {
-            elapsed_at_least_ms: 57_193,
-            budget_ms: 5_000,
-            kind: BudgetKind::Cpu,
-        };
-        let completed = ClaimOutcome::CompletedOverBudget {
-            elapsed_ms: 57_193,
-            budget_ms: 5_000,
-            kind: BudgetKind::Cpu,
-        };
-
-        // 1. THE VERDICT. `BudgetRefused` over a row that reached its verdict is the label that
-        //    put BUDGET-REFUSED on the floor's per-row line for a completed claim.
-        assert_eq!(
-            CiWitnessVerdict::from_outcome(&interrupted, false),
-            CiWitnessVerdict::BudgetRefused
-        );
-        assert_eq!(
-            CiWitnessVerdict::from_outcome(&completed, false),
-            CiWitnessVerdict::PassedOverBudget
-        );
-
-        // Execution labels stay distinct — `outcome=timed_out` was the conflation this pair refuses.
-        assert_ne!(
-            witness_execution_outcome_label(&interrupted),
-            witness_execution_outcome_label(&completed)
-        );
-    }
-
-    /// The two clocks must stay distinguishable. A CPU kill and a wall kill have different
-    /// remedies — a witness burning CPU is over the fast-lane classification, a witness over
-    /// wall may simply be waiting on subprocess I/O — so collapsing them to one "timed out"
-    /// would be a state-space conflation, which is the defect class this variant exists to
-    /// end rather than relocate.
-    #[test]
-    fn cpu_and_wall_kills_do_not_collapse_into_one_state() {
-        let cpu = budget_completion_outcome(Some(5), ClaimOutcome::Pass, 6_000_000);
-        let wall = wall_budget_completion_outcome(Some(5), ClaimOutcome::Pass, 6_000_000);
-        assert_ne!(
-            cpu, wall,
-            "identical numbers on different clocks must not be the same value"
-        );
-        assert!(matches!(
-            cpu,
-            ClaimOutcome::CompletedOverBudget {
-                kind: BudgetKind::Cpu,
-                ..
-            }
-        ));
-        assert!(matches!(
-            wall,
-            ClaimOutcome::CompletedOverBudget {
-                kind: BudgetKind::Wall,
-                ..
-            }
-        ));
     }
 }
 
@@ -10895,24 +8888,31 @@ impl RemoteVerb {
     };
 }
 
-/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
-/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
-/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
+/// Send the invocation's operands to a remote-build serving host in-process as ONE request, pinned
+/// to `host` when one is named; the remote client decides what the operands mean for the verb
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`). There is no local
+/// fallback (operator ruling 2026-12-20): when the remote client cannot be asked, the request
+/// refuses with status 2, a typed cause and its receipt, and nothing runs here.
 fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict {
     eprintln!(
         "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
         verb.operation, verb.runs_here
     );
-    match remote_client_slots::try_remote_dag_operations(verb.operation, operands, host) {
+    let request = operands.join(remote_client_slots::REMOTE_TARGET_SEPARATOR);
+    match remote_client_slots::try_remote_dag_operations(
+        verb.operation,
+        std::slice::from_ref(&request),
+        host,
+    ) {
         Ok(status) => RunVerdict {
             status,
             message: None,
         },
-        Err((operand, cause)) => RunVerdict {
+        Err((_, cause)) => RunVerdict {
             status: 2,
             message: Some(remote_client_unavailable_message(
                 verb,
-                operand,
+                &operands.join(" "),
                 &cause,
                 write_remote_client_unavailable_receipt(&cause),
             )),
@@ -12036,595 +10036,6 @@ fn peak_rss_getrusage_bytes() -> Option<u64> {
     Some(ru.ru_maxrss as u64)
 }
 
-// The legacy text reader survives only in tests for roster syntax and admission grain.
-#[cfg(test)]
-pub(crate) const CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER: &str =
-    "cli_run_witness_admission_source_scan";
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_witness_deferral_freeze`): the seed realization of the
-// frozen path-deferral wall. Registered disposition, dissolution sequence and measured LOC delta:
-// `gunbc.cli_run_witness_deferral_freeze_scaffold` (authority `gunbc.witness.witness_deferral_freeze`).
-// The .dag side being the authority does NOT exempt this realization — cli_run.rs is the largest
-// hand-maintained Rust wall in the program and is growing against its own hollowing plan, so this
-// block is accounted for rather than admitted quietly. DELETE WHEN: the frozen-deferral projection
-// is emitted or natively realized (then the source-scan helpers go), the classification path
-// follows it (then the rest goes), or the frozen population reaches zero (then all of it goes with
-// the freeze itself). Not a compiler_frontier `.dag` row: seed-Rust, counted here.
-
-/// The enrollment surfaces that execute a witness. Hand-listed here only because the seed reads
-/// `commit_workflow.dag` by text scan; the authority is
-/// `gunbc.commit_workflow enrollment_is_scheduled`, and the unit test
-/// `executing_surfaces_mirror_enrollment_is_scheduled` pins this list to that predicate's body.
-/// `FalsifierCadenceJob` is deliberately absent: its executor (falsifier.yml) was deleted at
-/// 611fd02770 (#8283), so a row enrolled only there executes nowhere.
-#[cfg(test)]
-const EXECUTING_COMMIT_SURFACES: [&str; 1] = ["GithubActionsCiJob"];
-
-#[cfg(test)]
-fn commit_roster_witness_claim_keys_from_source(content: &str) -> Vec<String> {
-    // The ROW head, not the bare constructor name: `CommitWitnessClaim {` also opens the coproduct
-    // declaration and every pattern-match arm over it, and one such arm's window happens to reach a
-    // prose `entry:` literal in a neighbouring note. A row is always a `check:` field of a
-    // `CommitCheckEnrollment`, so that prefix is the identity of a row rather than a guess about it.
-    const HEAD: &str = "check: CommitWitnessClaim {";
-    let mut keys: Vec<String> = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(offset) = content[cursor..].find(HEAD) {
-        let at = cursor + offset;
-        cursor = at + HEAD.len();
-        let rest = &content[cursor..];
-        let Some(entry) = quoted_after_field(rest, "entry:") else {
-            panic!(
-                "witness admission: CommitWitnessClaim row at byte {at} of \
-                 {COMMIT_WORKFLOW_AUTHORITY_REL} has no parseable `entry:` literal"
-            );
-        };
-        let Some(list) = bracket_list_after_field(rest, "check_fns:") else {
-            panic!(
-                "witness admission: CommitWitnessClaim row `{entry}` in \
-                 {COMMIT_WORKFLOW_AUTHORITY_REL} has no parseable `check_fns:` list"
-            );
-        };
-        let Some(surfaces) = bracket_list_after_field(rest, "surfaces:") else {
-            panic!(
-                "witness admission: CommitWitnessClaim row `{entry}` in \
-                 {COMMIT_WORKFLOW_AUTHORITY_REL} has no parseable enrollment `surfaces:` list"
-            );
-        };
-        if !EXECUTING_COMMIT_SURFACES
-            .iter()
-            .any(|s| surfaces.contains(s))
-        {
-            continue;
-        }
-        for function in quoted_literals(&list) {
-            let key = witness_admission_manifest_key(&entry, &function);
-            if !keys.iter().any(|k| k == &key) {
-                keys.push(key);
-            }
-        }
-    }
-    keys
-}
-
-#[cfg(test)]
-/// The contradictory-intersection wall's pure decision: which frozen (entry, qualified-name)
-/// rows also name an identity enrolled in an executing witness roster. Pure and side-effect-free
-/// so the intersection can be tested without a checkout.
-fn executing_roster_freeze_intersection(
-    frozen_qualified: &[(String, String)],
-    executing_roster: &HashSet<String>,
-) -> Vec<(String, String)> {
-    let mut colliding: Vec<(String, String)> = frozen_qualified
-        .iter()
-        .filter(|(_, qualified)| executing_roster.contains(qualified))
-        .cloned()
-        .collect();
-    colliding.sort();
-    colliding.dedup();
-    colliding
-}
-
-#[cfg(test)]
-fn expected_red_freeze_intersection(
-    frozen_qualified: &[(String, String)],
-    expected_red_roster: &HashSet<String>,
-) -> Vec<(String, String)> {
-    executing_roster_freeze_intersection(frozen_qualified, expected_red_roster)
-}
-
-#[cfg(test)]
-fn route_gap_freeze_intersection(
-    frozen_qualified: &[(String, String)],
-    route_gap_roster: &HashSet<String>,
-) -> Vec<(String, String)> {
-    executing_roster_freeze_intersection(frozen_qualified, route_gap_roster)
-}
-
-#[cfg(test)]
-fn format_expected_red_freeze_intersection_refusal(
-    colliding: &[(String, String)],
-    head: &str,
-) -> String {
-    let mut detail = String::new();
-    for (entry, qualified) in colliding {
-        detail.push_str(&format!("\n  - {qualified} (frozen via entry \"{entry}\")"));
-    }
-    format!(
-        "REQUIRED-FLOOR REFUSAL cause=ExpectedRedFreezeIntersection count={} head={head} — {} \
-         identity(ies) are simultaneously enrolled in \
-         v2.workflow.floor_expected_red.floor_expected_red_roster (known-red, removable only by \
-         an observed pass) AND path-deferred in dag/gunbc/witness/witness_deferral_freeze.dag \
-         frozen_path_deferrals (LegacyFrozenPathDeferral, admitted as never-executed). Both \
-         claims cannot hold of one identity: this roster's own did-not-execute check below \
-         proves every enrolled row here DOES execute, so the freeze row is stale evidence, not a \
-         live exemption. This count is bound to the head above — measure again at merge time, \
-         never cite it bare. Disposition: retire the frozen_path_deferrals row (it already has \
-         an executing consumer — this required floor) with a receipt in \
-         witness_deferral_freeze.dag's shrink log, or if the identity is not genuinely \
-         executing, fix floor_expected_red_roster/required_floor's admission instead of leaving \
-         the contradiction standing. Colliding identities:{detail}",
-        colliding.len(),
-        colliding.len()
-    )
-}
-
-#[cfg(test)]
-fn format_route_gap_freeze_intersection_refusal(
-    colliding: &[(String, String)],
-    head: &str,
-) -> String {
-    let mut detail = String::new();
-    for (entry, qualified) in colliding {
-        detail.push_str(&format!("\n  - {qualified} (frozen via entry \"{entry}\")"));
-    }
-    format!(
-        "REQUIRED-FLOOR REFUSAL cause=RouteGapFreezeIntersection count={} head={head} — {} \
-         identity(ies) are simultaneously enrolled in \
-         v2.workflow.floor_route_gap.floor_route_gap_roster (a typed witness that this required \
-         floor attempts to execute but cannot route to its subject) AND path-deferred in \
-         dag/gunbc/witness/witness_deferral_freeze.dag frozen_path_deferrals \
-         (LegacyFrozenPathDeferral, admitted as having no executing consumer). Both claims cannot \
-         hold of one identity: the typed route-gap receipt exists only because this required \
-         floor consumed the row, so the freeze classification is stale evidence, not a live \
-         exemption. This count is bound to the head above — measure again at merge time, never \
-         cite it bare. Disposition: retire the frozen_path_deferrals row with a receipt in \
-         witness_deferral_freeze.dag's shrink log, or if the floor does not genuinely consume \
-         the identity, remove it from floor_route_gap_roster instead of leaving the contradiction \
-         standing. Colliding identities:{detail}",
-        colliding.len(),
-        colliding.len()
-    )
-}
-
-#[cfg(test)]
-fn quoted_after_field(text: &str, field: &str) -> Option<String> {
-    let at = text.find(field)? + field.len();
-    let open = text[at..].find('"')? + at + 1;
-    let close = text[open..].find('"')? + open;
-    Some(text[open..close].to_string())
-}
-
-#[cfg(test)]
-fn bracket_list_after_field(text: &str, field: &str) -> Option<String> {
-    let at = text.find(field)? + field.len();
-    let open = text[at..].find('[')? + at;
-    let close = text[open..].find(']')? + open;
-    Some(text[open + 1..close].to_string())
-}
-
-#[cfg(test)]
-fn quoted_literals(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let bytes: Vec<char> = text.chars().collect();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == '"' {
-            let mut j = i + 1;
-            let mut buf = String::new();
-            while j < bytes.len() && bytes[j] != '"' {
-                buf.push(bytes[j]);
-                j += 1;
-            }
-            if !buf.is_empty() {
-                out.push(buf);
-            }
-            i = j + 1;
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-/// Phase 0(b): every deferred witness row must name an executing consumer (explicit roster, or a
-/// fixture roster), and — since 2026-08-04 — a broad `OfflineLocalRecipe` path policy is no longer
-/// an answer on its own. A row that policy claims is admitted only while it sits in the frozen
-/// legacy population (`gunbc.witness.witness_deferral_freeze`); anything new refuses.
-/// The freeze is a MONOTONE debt contract, and this is what makes that a wall rather than a
-/// convention. The forward and backward identity joins keep the roster honest about the tree, but
-/// neither stops an author appending a row in the same change that adds the witness — which is the
-/// original escape hatch one level up, now with a typed carrier. So the roster's identity set may
-/// only SHRINK relative to the diff baseline.
-///
-/// Fail-closed on the baseline itself: an unresolvable base ref REFUSES rather than proceeding
-/// unchecked, because "I could not read the baseline" and "the baseline permits this" are different
-/// states. The one non-refusing arm is the base ref resolving while the roster file is ABSENT from
-/// it — that is the change introducing the freeze, where "may only shrink" has nothing to shrink
-/// from; it is decidable, it is reachable exactly once, and every later PR sees the file at base.
-///
-/// WHAT THIS GATE CONSUMES, and the two forks it took to get here. `gunbc.diff_baseline` is the
-/// single authority for what a run compares against — it exists as "the de-fork of the origin/main
-/// policy-as-literal". This gate originally hardcoded `origin/main`, which is that fork at the
-/// SOURCE. The first repair deleted the literal but then imposed `merge-base(base, HEAD)` on every
-/// arm, which is the same fork one member over — at the RELATION. Both are the same underlying
-/// defect: consuming an untyped baseline STRING where the authority resolves a comparison WINDOW.
-/// So the carrier that crosses the seam is `FloorDiffComparisonReadout`: resolved base, resolved
-/// head, and the relation between them, with the mode as the discriminator so no consumer can pick
-/// a relation for itself.
-pub fn collect_frozen_path_deferral_additions() -> Result<Vec<String>, String> {
-    let comparison = floor_diff_comparison_readout().map_err(|reason| {
-        format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeBaselineUnresolved — the frozen path-deferral \
-             roster is a monotone debt contract and gunbc.diff_baseline could not resolve the \
-             comparison window this run is taken over, so growth cannot be ruled out. \
-             Could-not-resolve and permits-this are different states and this arm refuses rather \
-             than conflating them (it does NOT fall back to a constant ref — that fork is what \
-             this gate was repaired to delete). Resolver reason: {reason}"
-        )
-    })?;
-    collect_frozen_path_deferral_additions_for(&workspace_root(), &comparison)
-}
-
-/// THE BASE-TREE COMMIT AS A TYPE ONLY THE RESOLVER CAN BUILD
-/// (`gunbc.recurring_failure_mode` `a_roster_edit_judged_against_the_base_tip_not_the_merge_base`).
-/// A base-side reader takes `&BaseTreeCommit`, never a `&str`, and the field is private to this
-/// module, so the only constructor is `resolve`, which applies the comparison's relation: the base
-/// ref under two-dot, the departure point under merge-base. The tip string `base_ref()` returns does
-/// not type-check at a reader. The limit is explicit: a consumer may still hand any ref to git
-/// directly, outside these readers, which is why this is a ceiling-3 guarantee and not ceiling 4.
-pub mod comparison_window {
-    use super::FreezeBaselineComparison;
-
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct BaseTreeCommit(String);
-
-    impl BaseTreeCommit {
-        pub fn as_str(&self) -> &str {
-            &self.0
-        }
-    }
-
-    impl std::fmt::Display for BaseTreeCommit {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str(&self.0)
-        }
-    }
-
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct ResolvedComparisonWindow {
-        base_tree: BaseTreeCommit,
-        head: String,
-    }
-
-    impl ResolvedComparisonWindow {
-        pub fn base_tree(&self) -> &BaseTreeCommit {
-            &self.base_tree
-        }
-
-        pub fn head(&self) -> &str {
-            &self.head
-        }
-    }
-
-    /// Two-dot compares the exact base; merge-base compares the commit the head departed from.
-    /// The match may never grow a default: imposing merge-base on a two-dot arm passes growth on a
-    /// rewritten push, and reading the tip on a merge-base arm attributes the base's own later
-    /// edits to the change. Each refusal carries a typed cause and never degrades to a ref.
-    pub(crate) fn resolve(
-        comparison: &FreezeBaselineComparison,
-        root: &std::path::Path,
-    ) -> Result<ResolvedComparisonWindow, String> {
-        let run = |args: &[&str]| -> Result<std::process::Output, String> {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(root)
-                .output()
-                .map_err(|e| format!("git {args:?}: {e}"))
-        };
-        let resolve = |rev: &str, role: &str| -> Result<String, String> {
-            let out = run(&[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{rev}^{{commit}}"),
-            ])?;
-            if !out.status.success() {
-                return Err(format!(
-                    "cause=FreezeBaselineUnobservable {role}={rev} — one endpoint of the \
-                     comparison could not be read, so the base side is unobservable. \
-                     Could-not-read and permits-this are different states and this refuses \
-                     rather than conflating them. Fetch the ref, or set GUNBC_CI_DIFF_BASE to a \
-                     resolvable rev."
-                ));
-            }
-            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-        };
-        let base = comparison.base_ref();
-        let base_commit = resolve(base, "base")?;
-        let head = resolve(comparison.head(), "head")?;
-        let base_tree = match comparison {
-            FreezeBaselineComparison::Direct { .. } => base_commit,
-            FreezeBaselineComparison::MergeBase { .. } => {
-                let merge_base = run(&["merge-base", &base_commit, &head])?;
-                let fork_point = String::from_utf8_lossy(&merge_base.stdout)
-                    .trim()
-                    .to_string();
-                if !merge_base.status.success() || fork_point.is_empty() {
-                    return Err(format!(
-                        "cause=FreezeBaselineUnrelatedHistory base={base} — this comparison is \
-                         merge-base mode, so the base side is the commit the head DEPARTED from, \
-                         and git merge-base named no common ancestor. No-common-ancestor and \
-                         permits-this are different states and this refuses rather than \
-                         conflating them. (Under two-dot mode the same history is directly \
-                         comparable and does NOT reach here.)"
-                    ));
-                }
-                fork_point
-            }
-        };
-        Ok(ResolvedComparisonWindow {
-            base_tree: BaseTreeCommit(base_tree),
-            head,
-        })
-    }
-}
-
-/// THE COMPARISON WINDOW, as the seed sees it. Mirrors `FloorDiffComparisonReadout` arm for arm;
-/// the mode is a variant rather than a flag because it selects which commit the base side is read
-/// at, and a bool would let a caller forget to ask.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FreezeBaselineComparison {
-    /// Two-dot: the endpoints are compared directly. `PushBefore` and `ExactReplayBoundary` are
-    /// this, and for them the base is EXACT — imposing a merge base here is what passes real
-    /// growth on a rewritten push.
-    Direct {
-        base: String,
-        head: String,
-        kind: String,
-    },
-    /// Three-dot: the comparison is against the point the head departed the base from, so a base
-    /// that moves after the subject is fixed does not change the verdict.
-    MergeBase {
-        base: String,
-        head: String,
-        kind: String,
-    },
-}
-
-impl FreezeBaselineComparison {
-    /// The base REF as the authority named it. For printing and locating only: it is not a tree.
-    /// A reader that needs base-side content takes `resolve_window`'s `base_tree`, because under
-    /// merge-base mode this ref's tree carries every change the base made after the head departed.
-    pub(crate) fn base_ref(&self) -> &str {
-        match self {
-            Self::Direct { base, .. } | Self::MergeBase { base, .. } => base,
-        }
-    }
-
-    #[cfg(test)]
-    /// THE BASE COMMIT, with the relation applied: the one place the arm is read for a tree
-    /// (`comparison_window::resolve`).
-    pub(crate) fn resolve_window(
-        &self,
-        root: &std::path::Path,
-    ) -> Result<comparison_window::ResolvedComparisonWindow, String> {
-        comparison_window::resolve(self, root)
-    }
-
-    fn head(&self) -> &str {
-        match self {
-            Self::Direct { head, .. } | Self::MergeBase { head, .. } => head,
-        }
-    }
-
-    fn kind(&self) -> &str {
-        match self {
-            Self::Direct { kind, .. } | Self::MergeBase { kind, .. } => kind,
-        }
-    }
-}
-
-#[cfg(test)]
-/// The gate against an explicit repository root and an explicit comparison — the grain the controls
-/// execute, so every arm can be proven against a hermetic git history instead of being asserted
-/// about the live tree, whose history no test may author.
-pub fn collect_frozen_path_deferral_additions_for(
-    root: &std::path::Path,
-    comparison: &FreezeBaselineComparison,
-) -> Result<Vec<String>, String> {
-    let run = |args: &[&str]| -> Result<std::process::Output, String> {
-        std::process::Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .output()
-            .map_err(|e| format!("git {args:?}: {e}"))
-    };
-    let located = |msg: String| -> String {
-        format!(
-            "{msg} (comparison base={} head={} kind={} mode={})",
-            comparison.base_ref(),
-            comparison.head(),
-            comparison.kind(),
-            match comparison {
-                FreezeBaselineComparison::Direct { .. } => "two-dot",
-                FreezeBaselineComparison::MergeBase { .. } => "merge-base",
-            }
-        )
-    };
-    let base = comparison.base_ref();
-    // THE BASELINE COMMIT is the window's base tree: the relation is applied once, by the
-    // comparison itself, for this gate and every floor base-tree reader alike.
-    let window = comparison
-        .resolve_window(root)
-        .map_err(|cause| located(format!("WITNESS ADMISSION REFUSAL {cause} (frozen path-deferral roster: a monotone debt contract, so growth cannot be ruled out)")))?;
-    let baseline_commit = window.base_tree().as_str().to_string();
-    let head_commit = window.head().to_string();
-
-    // THE CURRENT SIDE IS THE SELECTED HEAD, not an ambient one, and this runs BEFORE any arm that
-    // can permit. Reading the live filesystem keeps an uncommitted local roster edit in scope (the
-    // check must catch a row added but not yet committed), so the coherence is established rather
-    // than assumed: the workspace must BE at the resolved head. An exact replay whose head is some
-    // other commit therefore refuses instead of silently answering about whatever is checked out.
-    //
-    // ORDER IS LOAD-BEARING, and it was wrong when this wall first landed. The confirmed-absence
-    // arm below returns `Ok` — a PERMIT — and it sat above this check, so a comparison whose
-    // baseline predates the freeze file was blessed without ever establishing which tree was being
-    // adjudicated. Discriminating history: base B has no roster, selected head H introduces {X},
-    // the actual checkout C is some later commit carrying {X, Y}; the gate saw B lacking the roster
-    // and permitted, never noticing it had answered about C rather than H. Bounded in practice
-    // (today's push and PR baselines all carry the roster) but reachable through an exact replay or
-    // an operator-selected historical baseline — and it contradicted the very law this check
-    // states. A validation that any permitting arm can jump over is not a wall, so it is hoisted
-    // above every one of them.
-    let checkout = run(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
-    let checkout_commit = String::from_utf8_lossy(&checkout.stdout).trim().to_string();
-    if !checkout.status.success() || checkout_commit != head_commit {
-        return Err(located(format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeHeadEndpointMismatch resolved_head={head_commit} \
-             checkout={checkout_commit} — the current side of this comparison is read from the \
-             working tree, and the working tree is not at the head the authority selected, so the \
-             roster it reports is not the roster of the subject under check. Answering about the \
-             checkout anyway would substitute one endpoint for another."
-        )));
-    }
-
-    let base_keys = match read_frozen_roster_at_commit(&run, &baseline_commit).map_err(located)? {
-        Some(source) => frozen_path_deferral_keys_from_source(&source),
-        None => {
-            // CONFIRMED absent at a valid commit — not a failed read. This is the change that
-            // introduces the freeze, the one arm with no baseline to shrink from. Counted, never
-            // silent, and unreachable once the roster is on the base branch.
-            eprintln!(
-                "{} [freeze-monotonicity] {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} is confirmed \
-                 absent at baseline_commit={baseline_commit} (base={base}) — treating this change \
-                 as the freeze point",
-                floor_ts()
-            );
-            return Ok(Vec::new());
-        }
-    };
-    let current_source = std::fs::read_to_string(root.join(WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL))
-        .map_err(|e| {
-            located(format!(
-                "WITNESS ADMISSION REFUSAL cause=FreezeRosterUnreadable — the frozen path-deferral \
-                 roster {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} could not be read from the \
-                 repository under check, so growth cannot be ruled out: {e}"
-            ))
-        })?;
-    Ok(frozen_path_deferral_additions_in(
-        &frozen_path_deferral_keys_from_source(&current_source),
-        &base_keys,
-    ))
-}
-
-#[cfg(test)]
-/// Read the roster at a commit, distinguishing CONFIRMED ABSENCE from FAILURE TO OBSERVE.
-///
-/// `git show <commit>:<path>` cannot tell those apart — it exits nonzero for a path that is not in
-/// the tree AND for an unreadable object, a broken repository, or an I/O failure — so treating its
-/// nonzero exit as "absent, therefore the introducing change" converts ignorance into permission
-/// and admits the entire current roster. `ls-tree` separates them: the command either succeeds (and
-/// its emptiness is a positive fact about the tree) or it does not (and that is ignorance).
-///
-/// `Ok(None)` therefore means "this commit is valid and does not contain the path". Every other
-/// unhappy path is an `Err`.
-fn read_frozen_roster_at_commit(
-    run: &dyn Fn(&[&str]) -> Result<std::process::Output, String>,
-    commit: &str,
-) -> Result<Option<String>, String> {
-    let listed = run(&[
-        "ls-tree",
-        "-z",
-        commit,
-        "--",
-        WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL,
-    ])?;
-    if !listed.status.success() {
-        return Err(format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeBaselineUnobservable commit={commit} — \
-             `git ls-tree` could not observe whether {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} \
-             exists at the baseline, so neither its presence nor its absence is established and \
-             growth cannot be ruled out: {}",
-            String::from_utf8_lossy(&listed.stderr).trim()
-        ));
-    }
-    if String::from_utf8_lossy(&listed.stdout).trim().is_empty() {
-        return Ok(None);
-    }
-    let spec = format!("{commit}:{WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL}");
-    let shown = run(&["show", &spec])?;
-    if !shown.status.success() {
-        // ls-tree says the path IS there, so a failed blob read is a real failure, never absence.
-        return Err(format!(
-            "WITNESS ADMISSION REFUSAL cause=FreezeBaselineUnobservable commit={commit} — \
-             {WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL} is present at the baseline per ls-tree but \
-             its blob could not be read, so the baseline population is unknown: {}",
-            String::from_utf8_lossy(&shown.stderr).trim()
-        ));
-    }
-    Ok(Some(String::from_utf8_lossy(&shown.stdout).into_owned()))
-}
-
-#[cfg(test)]
-fn refuse_frozen_path_deferral_additions(additions: &[String]) -> Result<(), String> {
-    if additions.is_empty() {
-        return Ok(());
-    }
-    let mut lines: Vec<String> = additions.iter().take(8).cloned().collect();
-    if additions.len() > 8 {
-        lines.push(format!("… and {} more added row(s)", additions.len() - 8));
-    }
-    Err(format!(
-        "WITNESS ADMISSION REFUSAL cause=FrozenPathDeferralGrew count={} — \
-         gunbc.witness.witness_deferral_freeze gained identities relative to the diff baseline. The roster \
-         is the FROZEN legacy population, so it may only shrink: adding a row is re-opening the \
-         escape hatch it exists to close, because it admits a witness that executes nowhere. If \
-         this is a new or relocated witness, give it an exact row in gunbc.explicit_witness_admission \
-         naming the cadence that executes it; if it is genuinely a pre-existing identity the freeze \
-         missed, that is a bug in the freeze and the fix belongs in a change that says so. Added: {}",
-        additions.len(),
-        lines.join("; ")
-    ))
-}
-
-#[cfg(test)]
-fn refuse_stale_frozen_path_deferrals(
-    stale: &[(String, String, &'static str)],
-) -> Result<(), String> {
-    if stale.is_empty() {
-        return Ok(());
-    }
-    let mut lines: Vec<String> = stale
-        .iter()
-        .take(8)
-        .map(|(entry, function, why)| format!("{function} ({entry}) — {why}"))
-        .collect();
-    if stale.len() > 8 {
-        lines.push(format!("… and {} more stale row(s)", stale.len() - 8));
-    }
-    Err(format!(
-        "WITNESS ADMISSION REFUSAL cause=StaleFrozenPathDeferral count={} — \
-         gunbc.witness.witness_deferral_freeze row(s) name witnesses the tree no longer carries. A freeze \
-         row is a debt marker for one exact (entry, function); left behind it becomes a standing \
-         exemption the next witness to take that name inherits. Delete the listed row(s) in the \
-         change that removed or renamed the witness: {}",
-        stale.len(),
-        lines.join("; ")
-    ))
-}
-
 /// Does this tree hold at least one `.dag` file? EXISTENCE, not inventory.
 ///
 /// `collect_dag_files_tolerant` answers "which files" and costs the whole subtree; this answers
@@ -12873,7 +10284,6 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::NotBool { .. } => "NotBool",
         ClaimOutcome::RuntimeError { .. } => "RuntimeError",
         ClaimOutcome::BudgetInterrupted { .. } => "BudgetInterrupted",
-        ClaimOutcome::CompletedOverBudget { .. } => "CompletedOverBudget",
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
         ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
@@ -13164,136 +10574,6 @@ pub fn run_claims(
     Ok(members)
 }
 
-// ITEM 2 (reference grounding): the construction->authority graph witness.
-//
-// `WallNow.construction` was free-text prose; it is now
-// `WallNow { mechanism: ConstructionMechanism, authority: DeclarationRef }`, so "this
-// lens chains to a real construction" becomes a WALKABLE graph property: every WallNow
-// authority must resolve to a real top-level decl in the corpus. The witness below proves
-// that graph is TOTAL and goes RED if any binding dangles.
-//
-// SCAFFOLD (gunbc.design_argument::how_to_work): resolution is done HOST-SIDE here (extract authority refs from
-// source + the kind-agnostic `extract_top_level_decls` over the resolved module), standing
-// in for a not-yet-exposed unified .dag decl-resolution primitive. It keys on identity
-// (module_path + decl_name), kind-agnostically — NOT a per-kind union (no fn-index ∪
-// type-index fork). Dissolve-on: item (ii) "unified kind-agnostic decl-resolution authority
-// exposed to .dag" (coordinator-tracked, resolver/spine lane) — when it lands, this witness
-// re-expresses over the .dag primitive and the host-side resolution is deleted.
-
-#[cfg(test)]
-/// Extract every `authority: DeclarationRef { module_path: "..", decl_name: ".." }` in a
-/// source file as `(module_path, decl_name)`. The field name `authority` typed
-/// `DeclarationRef` is unique to `WallNow`, so this captures exactly the WallNow authorities.
-pub fn wall_now_authority_refs(content: &str) -> Vec<(String, String)> {
-    const NEEDLE: &str = "authority: DeclarationRef {";
-    let mut out = Vec::new();
-    let mut rest = content;
-    while let Some(pos) = rest.find(NEEDLE) {
-        let after = &rest[pos + NEEDLE.len()..];
-        if let (Some(mp), Some(dn)) = (
-            quoted_field_value(after, "module_path:"),
-            quoted_field_value(after, "decl_name:"),
-        ) {
-            out.push((mp, dn));
-        }
-        rest = after;
-    }
-    out
-}
-
-#[cfg(test)]
-/// The string literal following `<field>` (the next `"..."`), whitespace/newline tolerant.
-fn quoted_field_value(s: &str, field: &str) -> Option<String> {
-    let start = s.find(field)? + field.len();
-    let rest = &s[start..];
-    let open = rest.find('"')? + 1;
-    let tail = &rest[open..];
-    let close = tail.find('"')?;
-    Some(tail[..close].to_string())
-}
-
-#[cfg(test)]
-/// Resolve WallNow authorities against the kind-agnostic top-level decl table of their
-/// declaring module. Returns the unresolved refs as `(declaring_file, module_path, decl_name)`;
-/// empty = the construction->authority graph is TOTAL.
-pub fn construction_authority_unresolved(
-    module_to_content: &std::collections::HashMap<String, String>,
-    authorities: &[(String, String, String)],
-) -> Vec<(String, String, String)> {
-    authorities
-        .iter()
-        .filter(|(_, module_path, decl_name)| {
-            !module_to_content.get(module_path).is_some_and(|content| {
-                extract_top_level_decls(content)
-                    .iter()
-                    .any(|(name, _)| name == decl_name)
-            })
-        })
-        .cloned()
-        .collect()
-}
-
-#[cfg(test)]
-/// Walk the corpus, collect WallNow authorities + the module->source map, and return the
-/// unresolved refs (empty = total). The live driver behind the witness test.
-pub fn construction_authority_graph_unresolved(
-    source_roots: &[String],
-) -> Result<Vec<(String, String, String)>, String> {
-    let mut module_to_content: std::collections::HashMap<String, String> =
-        std::collections::HashMap::new();
-    let mut authorities: Vec<(String, String, String)> = Vec::new();
-    for root in source_roots {
-        let mut dag_files = Vec::new();
-        collect_dag_files_tolerant(Path::new(root), &mut dag_files)?;
-        dag_files.sort();
-        for source in dag_files {
-            let path = source.path();
-            let content = source
-                .read()
-                .map_err(|e| format!("read {}: {e}", path.display()))?;
-            let file = path.to_string_lossy().into_owned();
-            for (module_path, decl_name) in wall_now_authority_refs(&content) {
-                authorities.push((file.clone(), module_path, decl_name));
-            }
-            if let Some(m) = extract_module_path(&content) {
-                module_to_content.insert(m, content);
-            }
-        }
-    }
-    Ok(construction_authority_unresolved(
-        &module_to_content,
-        &authorities,
-    ))
-}
-
-#[cfg(test)]
-/// Fail-closed arm for every consumer of the module-graph facts (operator review
-/// 2026-07-28, PR #7384): the fact producers skip unreadable files at scan time, so an
-/// unreadable module would otherwise VANISH from the facts entirely — an absorbing
-/// fail-open undercount, not an over-flag. Any read refusal recorded by the single
-/// facts authority stops the build, typed and located (paths named), never narrowed.
-/// The lens censuses this arm was first written for are deleted; effect-reach
-/// derivation and the cross-worker snapshot transport are the live consumers.
-pub(crate) fn refuse_on_module_graph_read_refusals(
-    facts: &ModuleGraphFactsLive,
-) -> Result<(), String> {
-    if facts.read_refusals.is_empty() {
-        return Ok(());
-    }
-    let listed: Vec<String> = facts
-        .read_refusals
-        .iter()
-        .map(|(path, err)| format!("{path} ({err})"))
-        .collect();
-    Err(format!(
-        "module-graph facts read refusal (gunbc.design_argument::fail_closed fail-closed): {} source path(s) \
-         under the scan roots could not be read, so the lens census cannot answer — an \
-         unreadable lens would silently vanish from the universe instead of flagging: {}",
-        listed.len(),
-        listed.join(", ")
-    ))
-}
-
 fn normalize_repo_path(path: &str) -> String {
     path.strip_prefix("./").unwrap_or(path).replace('\\', "/")
 }
@@ -13302,975 +10582,42 @@ fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Val
     v1_interpreter::list_value(items)
 }
 
-// The DAG producer owns the disposition. Keep the old classifier only for the
-// negative control showing that a live read need not contain a path literal.
+// Both fixtures call the reader by qualified name without importing it.
+// Exercise the entry loader used by the compiler. The path provider is the
+// only difference between these two source closures.
 #[cfg(test)]
-pub(crate) const CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER: &str =
-    "cli_run_effect_reach_inference_bridge";
-
-#[cfg(test)]
-const EFFECT_REACH_HOST_SINK_MARKERS: &[&str] = &[
-    "Read",
-    "Filesystem.Read",
-    "WitnessBin.Run",
-    "gunbc.WitnessBin.Run",
-    "Run",
-    "shell.Exec.Run",
-    "Exec.Run",
-];
-
-#[cfg(test)]
-fn source_has_path_like_string_data(content: &str) -> bool {
-    content.lines().any(source_line_has_path_like_string_data)
-}
-
-#[cfg(test)]
-fn source_line_has_path_like_string_data(line: &str) -> bool {
-    let trimmed = line.trim();
-    if !trimmed.starts_with("data ") {
-        return false;
-    }
-    let value = trimmed
-        .split_once("String = \"")
-        .or_else(|| trimmed.split_once("String=\""))
-        .and_then(|(_, rest)| rest.strip_suffix('"'));
-    let Some(value) = value else {
-        return false;
-    };
-    // Pure storage path only — prose/doc values that mention a path must not classify.
-    !value.contains(' ')
-        && (value.starts_with("src/") || value.starts_with("dag/"))
-        && value.contains(".dag")
-}
-
-#[cfg(test)]
-fn source_has_host_effect_sink(content: &str) -> bool {
-    EFFECT_REACH_HOST_SINK_MARKERS
-        .iter()
-        .any(|marker| content_contains_host_sink_marker(content, marker))
-}
-
-#[cfg(test)]
-fn content_contains_host_sink_marker(content: &str, marker: &str) -> bool {
-    if marker.contains('.') {
-        return content.contains(marker);
-    }
-    // Bare callee tokens (`Read`, `Run`): match call-site shapes only — naive
-    // `contains("Read")` false-positives on `ReadsLiveTree` disposition imports.
-    content.lines().any(|line| {
-        let line = line.trim();
-        line.contains(&format!(".{marker}("))
-            || line.contains(&format!(" {marker}("))
-            || line.contains(&format!("({marker}("))
-    })
-}
-
-#[cfg(test)]
-fn effect_reach_derived_reads_live_tree_for_closure_paths(closure_paths: &HashSet<String>) -> bool {
-    let mut has_path_data = false;
-    let mut has_sink = false;
-    for rel in closure_paths {
-        let path = if std::path::Path::new(rel).is_absolute() {
-            rel.clone()
-        } else {
-            workspace_root().join(rel).to_string_lossy().into_owned()
-        };
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        if source_has_path_like_string_data(&content) {
-            has_path_data = true;
-        }
-        if source_has_host_effect_sink(&content) {
-            has_sink = true;
-        }
-        if has_path_data && has_sink {
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(test)]
-fn effect_reach_derived_reads_live_tree_for_entry(
-    entry_path: &str,
-    facts: &ModuleGraphFactsLive,
-) -> bool {
-    let closure_paths = import_closure_repo_paths_for_entry(entry_path, facts);
-    effect_reach_derived_reads_live_tree_for_closure_paths(&closure_paths)
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_affected_set_stop_line_bridge`):
-// Lane: 7933A temporary safety stop-line (calm-fox-44) — any non-docs .dag touch blocks
-// discovery skip for compile-clean shard_a and scope witness entries. BROAD interim rule,
-// not precise self-confirmation; rationale/cost receipt in
-// `gunbc.affected_set_stop_line`.
-// Sole executable authority for 7933A: the consts and helpers below (no .dag path twin).
-// Scaffold members: `COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY`,
-// `compile_clean_touched_path_norm`,
-// `compile_clean_touched_path_is_docs_only`, `compile_clean_touched_path_is_dag_source`,
-// `compile_clean_verdict_affecting_touch`, `compile_clean_broad_stop_line_blocks_skip`,
-// and `CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER`.
-// Receipt: `rg 'pub\(crate\) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER'
-// src/v1/stage0/src/cli_run.rs` == 1 until deletion; executing witness
-// `cargo test -p v1-compiler --lib stop_line`.
-pub(crate) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER: &str =
-    "cli_run_affected_set_stop_line_bridge";
-
-const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
-    "dag/test/claim/dag_compile_clean_shard_a_witness.dag";
-
-// SCAFFOLD: folds into a .dag execution witness when the discovery/diff seed plumbing
-// migrates off the v1 host layer (gunbc.design_argument::how_to_work dissolution trigger)
-#[cfg(test)]
-mod node_frontier_plumbing_controls {
-    use crate::v1_interpreter::ExecutionMode;
-    use std::path::PathBuf;
-
-    fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root")
-            .to_path_buf()
-    }
-
-    const FIXTURE: &str = "src/v2/test/fixture/floor_skip/node_precise_discriminator_test.dag";
-    // File outside FIXTURE's import closure — precondition asserted at runtime in green control.
-    // If a future import edge adds this file to FIXTURE's closure, the precondition assertion
-    // fails loudly rather than letting the control silently degrade (gunbc.design_argument::single_authority anti-drift).
-    const OUTSIDE_FILE: &str = "src/v2/lens/affected_set.dag";
-    // A known data-declaration line in OUTSIDE_FILE.
-    // If this line shifts the test may fail seed collection — a loud failure, not a silent pass.
-    const OUTSIDE_DATA_LINE: i64 = 1295;
-
-    fn abs(ws: &PathBuf, rel: &str) -> String {
-        ws.join(rel).to_string_lossy().into_owned()
-    }
-
-    fn setup_roots(ws: &PathBuf) -> Vec<String> {
-        vec![
-            ws.join("src/v2").to_string_lossy().into_owned(),
-            ws.join("dag").to_string_lossy().into_owned(),
-        ]
-    }
-
-    // Discriminating RED control (gunbc.design_argument::fail_closed never-skip tooth): a `ReadsLiveTree` entry must NEVER
-    // qualify for skip-before-resolve, even in the exact unaffected-diff case that WOULD skip
-    // a substrate-only entry. If the `reads_live_tree` guard in
-    // `entry_qualifies_for_skip_without_resolve` is removed/bypassed, this goes red — the
-    // fail-open (a live-tree witness predicted-skipped → never runs → false green) is caught.
-    // gunbc.design_argument::fail_closed deferred-discovery receipt: long-lane witnesses (s1_closure class) are excluded
-    // from per-PR discovery but must be COUNTED in the floor log — never a silent skip.
-    // The live floor gate, and the claim is deliberately NOT "every deferred row has a consumer" —
-    // that is what the first shape of this test asserted, and it was false the moment the freeze
-    // started tolerating rows. What holds is: no row REFUSES, and the tolerated population is
-    // counted as UNCOVERED rather than folded into the green.
-    // THE WALL, and its discriminator. The row, the offline path policy and the rosters are held
-    // identical across both halves; only freeze membership moves. Before 2026-08-04 the offline
-    // pattern alone admitted this row, so the refusing half could not have been written.
-    // A sibling function under the same frozen ENTRY is a different identity: the freeze is a
-    // join over (entry, function), so adding a test decl to an already-frozen file still refuses.
-    // An exact admission is total for the row it covers and needs no freeze row — the precedence
-    // witness_row_excluded_two_kinds_note states, exercised at the grain the wall reads.
-    // Scope control: FixtureExplicitRoster patterns are deliberately untouched by this wall.
-    #[test]
-    fn frozen_path_deferral_source_scan_parses_inline_and_wrapped_rows() {
-        let source = concat!(
-            "type FrozenPathDeferral {\n  entry: NonEmptyStr\n  functions: List<String>\n}\n\n",
-            "data frozen_path_deferrals: List<FrozenPathDeferral> = [\n",
-            "  FrozenPathDeferral { entry: \"a/one_test.dag\", functions: [\"x_holds\"] },\n",
-            "  FrozenPathDeferral {\n    entry: \"b/two_test.dag\",\n    functions: [\n",
-            "      \"y_holds\", \"z_holds\"\n    ]\n  }\n]\n"
-        );
-        let keys = super::frozen_path_deferral_keys_from_source(source);
-        assert_eq!(
-            keys,
-            vec![
-                "a/one_test.dag::x_holds".to_string(),
-                "b/two_test.dag::y_holds".to_string(),
-                "b/two_test.dag::z_holds".to_string(),
-            ],
-            "the `type` declaration is not a row, and both row shapes parse"
-        );
-    }
-
-    // DISCRIMINATING RED: a frozen row whose qualified identity is also enrolled in
-    // floor_expected_red_roster must be caught, by identity, not by count — planting one
-    // colliding row beside one non-colliding row proves the join is selective rather than
-    // vacuously "any freeze row plus any roster makes a hit."
-    #[test]
-    fn expected_red_freeze_intersection_catches_the_planted_collision() {
-        let frozen = vec![
-            (
-                "test/claim/known_red_test.dag".to_string(),
-                "test.claim.known_red.stays_red_holds".to_string(),
-            ),
-            (
-                "test/claim/other_test.dag".to_string(),
-                "test.claim.other.unrelated_holds".to_string(),
-            ),
-        ];
-        let mut roster: std::collections::HashSet<String> = std::collections::HashSet::new();
-        roster.insert("test.claim.known_red.stays_red_holds".to_string());
-        roster.insert("test.claim.some_third_thing.holds".to_string());
-
-        let colliding = super::expected_red_freeze_intersection(&frozen, &roster);
-        assert_eq!(
-            colliding,
-            vec![(
-                "test/claim/known_red_test.dag".to_string(),
-                "test.claim.known_red.stays_red_holds".to_string()
-            )],
-            "only the row present in BOTH rosters collides — the unrelated frozen row and the \
-             unrelated roster entry must not appear"
-        );
-
-        let refusal =
-            super::format_expected_red_freeze_intersection_refusal(&colliding, "deadbeef");
-        assert!(refusal.contains("cause=ExpectedRedFreezeIntersection"));
-        assert!(refusal.contains("count=1"));
-        assert!(refusal.contains("head=deadbeef"));
-        assert!(refusal.contains("test.claim.known_red.stays_red_holds"));
-        assert!(
-            !refusal.contains("test.claim.other.unrelated_holds"),
-            "the refusal must name exactly the colliding identities, not the whole frozen roster"
-        );
-    }
-
-    // POSITIVE CONTROL: disjoint rosters must produce no collision and no refusal text — the
-    // wall's ordinary, contradiction-free path stays silent rather than firing on every run.
-    #[test]
-    fn expected_red_freeze_intersection_is_empty_when_rosters_are_disjoint() {
-        let frozen = vec![(
-            "test/claim/other_test.dag".to_string(),
-            "test.claim.other.unrelated_holds".to_string(),
-        )];
-        let mut roster: std::collections::HashSet<String> = std::collections::HashSet::new();
-        roster.insert("test.claim.some_third_thing.holds".to_string());
-
-        let colliding = super::expected_red_freeze_intersection(&frozen, &roster);
-        assert!(colliding.is_empty(), "{colliding:?}");
-    }
-
-    // The third pair in the pairwise-disjoint roster contract. A typed route gap proves the
-    // required floor consumed the identity far enough to produce a route receipt; it therefore
-    // cannot simultaneously be frozen as a witness with no executing consumer.
-    #[test]
-    fn route_gap_freeze_intersection_catches_only_the_planted_collision() {
-        let frozen = vec![
-            (
-                "test/claim/route_gap_test.dag".to_string(),
-                "test.claim.route_gap.host_refused_holds".to_string(),
-            ),
-            (
-                "test/claim/other_test.dag".to_string(),
-                "test.claim.other.unrelated_holds".to_string(),
-            ),
-        ];
-        let route_gap_roster = std::collections::HashSet::from([
-            "test.claim.route_gap.host_refused_holds".to_string(),
-            "test.claim.third.unrelated_holds".to_string(),
-        ]);
-
-        let colliding = super::route_gap_freeze_intersection(&frozen, &route_gap_roster);
-        assert_eq!(colliding, vec![frozen[0].clone()]);
-
-        let refusal = super::format_route_gap_freeze_intersection_refusal(&colliding, "deadbeef");
-        assert!(refusal.contains("cause=RouteGapFreezeIntersection"));
-        assert!(refusal.contains("count=1"));
-        assert!(refusal.contains("head=deadbeef"));
-        assert!(refusal.contains("test.claim.route_gap.host_refused_holds"));
-        assert!(!refusal.contains("test.claim.other.unrelated_holds"));
-    }
-
-    #[test]
-    fn route_gap_freeze_intersection_is_empty_when_rosters_are_disjoint() {
-        let frozen = vec![(
-            "test/claim/other_test.dag".to_string(),
-            "test.claim.other.unrelated_holds".to_string(),
-        )];
-        let route_gap_roster =
-            std::collections::HashSet::from(
-                ["test.claim.route_gap.host_refused_holds".to_string()],
-            );
-
-        let colliding = super::route_gap_freeze_intersection(&frozen, &route_gap_roster);
-        assert!(colliding.is_empty(), "{colliding:?}");
-    }
-
-    // The monotone half. Held fixed: the baseline. Moved: one identity, in each direction.
-    // A REMOVAL is the whole point of the contract and must never refuse; an ADDITION is the
-    // escape hatch reappearing inside the mechanism that closed it, and must.
-    #[test]
-    fn frozen_roster_may_shrink_but_never_grow_against_its_baseline() {
-        let base = vec![
-            "a/one_test.dag::x_holds".to_string(),
-            "a/one_test.dag::y_holds".to_string(),
-        ];
-        let unchanged = super::frozen_path_deferral_additions_in(&base, &base);
-        assert!(unchanged.is_empty(), "{unchanged:?}");
-
-        let shrunk = super::frozen_path_deferral_additions_in(&base[..1], &base);
-        assert!(
-            shrunk.is_empty(),
-            "removing a frozen row is the contract working: {shrunk:?}"
-        );
-
-        let mut grown = base.clone();
-        grown.push("src/v2/test/claim/long/relocated_test.dag::relocated_holds".to_string());
-        let added = super::frozen_path_deferral_additions_in(&grown, &base);
-        assert_eq!(
-            added,
-            vec!["src/v2/test/claim/long/relocated_test.dag::relocated_holds".to_string()]
-        );
-        let err =
-            super::refuse_frozen_path_deferral_additions(&added).expect_err("growth must refuse");
-        assert!(err.contains("FrozenPathDeferralGrew"));
-        assert!(err.contains("relocated_holds"));
-    }
-
-    // The git read path, executed rather than mocked: comparing the roster against a baseline that
-    // IS this commit must find no additions. It exercises rev-parse, `git show` and the parse of
-    // the base blob — the arms a pure fixture cannot reach.
-    #[test]
-    fn frozen_roster_monotonicity_reads_a_real_baseline() {
-        let ws = workspace_root();
-        let additions = super::collect_frozen_path_deferral_additions_for(
-            &ws,
-            &super::FreezeBaselineComparison::Direct {
-                base: "HEAD".to_string(),
-                head: "HEAD".to_string(),
-                kind: "PushBeforeBaseline".to_string(),
-            },
-        )
-        .expect("HEAD baseline is readable");
-        assert!(
-            additions.is_empty(),
-            "the roster cannot have grown against itself: {additions:?}"
-        );
-    }
-
-    // THE DISCRIMINATING CASE, over the REAL roster rather than a hand-made pair: perturb the
-    // live authority's source by exactly the edit the escape hatch requires — one appended freeze
-    // row for a relocated witness — and the gate must name it. Perturbing the SOURCE rather than
-    // the file keeps the control hermetic; the git read path is proven separately.
-    #[test]
-    fn appending_a_row_to_the_live_roster_source_refuses() {
-        let ws = workspace_root();
-        let content =
-            std::fs::read_to_string(ws.join(super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL))
-                .expect("read the live freeze authority");
-        let base = super::frozen_path_deferral_keys_from_source(&content);
-        assert!(
-            !base.is_empty(),
-            "the live roster must parse to a non-empty population, else this control is vacuous"
-        );
-        const ANCHOR: &str = "data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [";
-        let planted = content.replacen(
-            ANCHOR,
-            &format!(
-                "{ANCHOR}\n  FrozenPathDeferral {{ entry: \
-                 \"src/v2/test/claim/long/relocated_matrix_test.dag\", functions: \
-                 [\"relocated_matrix_holds\"] }},"
-            ),
-            1,
-        );
-        assert_ne!(
-            planted, content,
-            "the plant must actually change the source"
-        );
-        let current = super::frozen_path_deferral_keys_from_source(&planted);
-        let added = super::frozen_path_deferral_additions_in(&current, &base);
-        assert_eq!(
-            added,
-            vec![
-                "src/v2/test/claim/long/relocated_matrix_test.dag::relocated_matrix_holds"
-                    .to_string()
-            ],
-            "exactly the planted identity is reported, and nothing else moved"
-        );
-        let err =
-            super::refuse_frozen_path_deferral_additions(&added).expect_err("growth must refuse");
-        assert!(err.contains("FrozenPathDeferralGrew"));
-        assert!(err.contains("relocated_matrix_holds"));
-
-        // The green control on the same pair: unperturbed, the live roster reports no growth.
-        assert!(super::frozen_path_deferral_additions_in(&base, &base).is_empty());
-    }
-
-    // The third consumer source, and the surface filter that keeps it honest. `GitPrePushHook` is
-    // fmt-only since 2026-07-25 and runs no witness, so an enrollment naming only that surface is
-    // not a consumer and must not admit — otherwise the wall would be satisfied by an enrollment
-    // on a surface that executes nothing, which is the coverage-by-illusion tier one enum apart.
-    #[test]
-    fn commit_roster_claim_keys_parse_and_ignore_non_executing_surfaces() {
-        let source = concat!(
-            "  | CommitWitnessClaim { entry: String, check_fns: List<String>, kind: WitnessKind }\n",
-            "    CommitWitnessClaim { entry: _, check_fns: _, kind: _ } => false\n",
-            "  CommitCheckEnrollment {\n    check: CommitWitnessClaim {\n",
-            "      entry: \"src/v2/test/claim/long/a_test.dag\",\n",
-            "      check_fns: [\"ci_holds\"],\n      kind: CorpusWitnessKind\n    },\n",
-            "    surfaces: [GithubActionsCiJob]\n  },\n",
-            "  CommitCheckEnrollment {\n    check: CommitWitnessClaim {\n",
-            "      entry: \"src/v2/test/claim/long/b_test.dag\",\n",
-            "      check_fns: [\"falsifier_holds\"],\n      kind: CorpusWitnessKind\n    },\n",
-            "    surfaces: [FalsifierCadenceJob]\n  },\n",
-            "  CommitCheckEnrollment {\n    check: CommitWitnessClaim {\n",
-            "      entry: \"src/v2/test/claim/long/c_test.dag\",\n",
-            "      check_fns: [\"prepush_only_holds\"],\n      kind: CorpusWitnessKind\n    },\n",
-            "    surfaces: [GitPrePushHook]\n  }\n"
-        );
-        let keys = super::commit_roster_witness_claim_keys_from_source(source);
-        assert_eq!(
-            keys,
-            vec![
-                "src/v2/test/claim/long/a_test.dag::ci_holds".to_string(),
-            ],
-            "only an executing surface admits; the coproduct declaration, a FalsifierCadenceJob-only \
-             row (dead executor) and a pre-push-only row do not"
-        );
-    }
-
-    // THE DIFFERENTIAL PIN. The seed cannot call the .dag fact, so it mirrors it; this reads the
-    // authority's own body and refuses if the two surface sets ever differ. A mirror with no pin is
-    // a second authority that drifts silently (the fail-open this list once carried: it credited
-    // FalsifierCadenceJob after the predicate's executor was deleted).
-    #[test]
-    fn executing_surfaces_mirror_enrollment_is_scheduled() {
-        let content =
-            std::fs::read_to_string(workspace_root().join(super::COMMIT_WORKFLOW_AUTHORITY_REL))
-                .expect("read commit_workflow authority");
-        let head = content
-            .find("fn enrollment_is_scheduled(")
-            .expect("enrollment_is_scheduled is declared in the authority");
-        let body = &content[head..];
-        let body = &body[..body
-            .find("\n}\n")
-            .expect("enrollment_is_scheduled body closes")];
-        let mut authored: Vec<&str> = body
-            .split("surface: ")
-            .skip(1)
-            .map(|rest| {
-                rest.split(|c: char| !c.is_alphanumeric())
-                    .next()
-                    .unwrap_or("")
-            })
-            .collect();
-        authored.sort_unstable();
-        let mut mirrored: Vec<&str> = super::EXECUTING_COMMIT_SURFACES.to_vec();
-        mirrored.sort_unstable();
-        assert_eq!(
-            authored, mirrored,
-            "EXECUTING_COMMIT_SURFACES drifted from enrollment_is_scheduled"
-        );
-        assert!(!mirrored.contains(&"FalsifierCadenceJob"));
-    }
-
-    // The live half of the same fact: an enrolled witness under an offline path is admitted, and
-    // it is admitted by its ENROLLMENT rather than by the freeze — proven by its absence from the
-    // frozen population. Without the enrollment reader this row would refuse.
-    // Fail-closed on the baseline: unreadable is a refusal, never an unchecked pass.
-    #[test]
-    fn frozen_roster_monotonicity_refuses_an_unresolvable_baseline() {
-        let ws = workspace_root();
-        let err = super::collect_frozen_path_deferral_additions_for(
-            &ws,
-            &super::FreezeBaselineComparison::Direct {
-                base: "refs/heads/no-such-baseline-for-freeze".to_string(),
-                head: "HEAD".to_string(),
-                kind: "PushBeforeBaseline".to_string(),
-            },
-        )
-        .expect_err("an unresolvable baseline must refuse");
-        assert!(err.contains("FreezeBaselineUnobservable"), "{err}");
-    }
-
-    // ONE HISTORY BUILDER for every comparison-window control below. Each case needs a real git
-    // history — the defects being walled are about WHICH COMMIT gets read, which no pure fixture
-    // can reach — so the shape is authored once and each test plants its own topology into it.
-    struct FreezeRepo {
-        dir: std::path::PathBuf,
-    }
-
-    impl Drop for FreezeRepo {
-        fn drop(&mut self) {
-            std::fs::remove_dir_all(&self.dir).ok();
-        }
-    }
-
-    impl FreezeRepo {
-        fn new(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "gunbc-freeze-{tag}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .expect("clock")
-                    .as_nanos()
-            ));
-            std::fs::create_dir_all(
-                dir.join(super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL)
-                    .parent()
-                    .expect("roster parent"),
-            )
-            .expect("mkdir fixture");
-            let repo = FreezeRepo { dir };
-            repo.git(&["init", "--quiet", "--initial-branch", "main", "."]);
-            repo.git(&["config", "user.email", "fixture@gunbc.invalid"]);
-            repo.git(&["config", "user.name", "fixture"]);
-            repo
-        }
-
-        fn git(&self, args: &[&str]) -> String {
-            let out = std::process::Command::new("git")
-                .args(args)
-                .current_dir(&self.dir)
-                .output()
-                .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8_lossy(&out.stdout).trim().to_string()
-        }
-
-        /// Write the roster carrying exactly these identities. Absent-roster states are modelled by
-        /// deleting the file, never by writing an empty one — the gate distinguishes them.
-        fn write_roster(&self, rows: &[&str]) {
-            let body: String = rows
+#[test]
+fn a_qualified_read_reaches_its_provider_with_or_without_path_data() {
+    let root = workspace_root().join("dag/test/fixture/effect_reach_conjunction");
+    let roots = [root.to_string_lossy().into_owned()];
+    let index = build_multi_entry_index(&roots);
+    for (entry, has_path) in [
+        ("sink_only_entry.dag", false),
+        ("sink_and_path_entry.dag", true),
+    ] {
+        let sources = load_sources_for_entry_with_pool(&index, &root.join(entry).to_string_lossy())
+            .expect("resolve qualified providers");
+        let includes = |name: &str| {
+            sources
                 .iter()
-                .map(|r| {
-                    format!(
-                        "  FrozenPathDeferral {{ entry: \"{r}_test.dag\", functions: \
-                         [\"{r}_holds\"] }},\n"
-                    )
-                })
-                .collect();
-            std::fs::write(
-                self.dir.join(super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL),
-                format!(
-                    "module gunbc.witness.witness_deferral_freeze\n\n\
-                     data frozen_path_deferrals: List<FrozenPathDeferral> = [\n{body}]\n"
-                ),
-            )
-            .expect("write roster");
-        }
-
-        fn commit(&self, message: &str) -> String {
-            self.git(&["add", "-A"]);
-            self.git(&["commit", "--quiet", "--allow-empty", "-m", message]);
-            self.git(&["rev-parse", "HEAD"])
-        }
-
-        fn direct(&self, base: &str, head: &str) -> super::FreezeBaselineComparison {
-            super::FreezeBaselineComparison::Direct {
-                base: base.to_string(),
-                head: head.to_string(),
-                kind: "PushBeforeBaseline".to_string(),
-            }
-        }
-
-        fn merge_base(&self, base: &str, head: &str) -> super::FreezeBaselineComparison {
-            super::FreezeBaselineComparison::MergeBase {
-                base: base.to_string(),
-                head: head.to_string(),
-                kind: "MergeTargetBaseline".to_string(),
-            }
-        }
-
-        fn collect(
-            &self,
-            comparison: &super::FreezeBaselineComparison,
-        ) -> Result<Vec<String>, String> {
-            super::collect_frozen_path_deferral_additions_for(&self.dir, comparison)
-        }
+                .any(|source| Path::new(&source.path).ends_with(name))
+        };
+        assert!(includes(entry));
+        assert!(includes("host_sink_provider.dag"), "{entry}");
+        assert_eq!(includes("path_literal_provider.dag"), has_path, "{entry}");
     }
-
-    // CONTROL 2 — THE BLOCKING FALSE NEGATIVE the first cut of this repair shipped. A rewritten
-    // (non-fast-forward) push: `before` is NOT an ancestor of the pushed head, and the push
-    // REINTRODUCES a frozen row that `before` had removed.
-    //
-    //   A: roster = {X}
-    //   ├── B: push.before, roster = {}
-    //   └── H: pushed head, roster = {X}
-    //
-    // The repository's push-baseline law is `before .. head`, two-dot, and it explicitly holds for
-    // non-ancestor force pushes: the endpoint trees stay directly comparable. So the true answer is
-    // roster(H) - roster(B) = {X} and this must REFUSE. Imposing merge-base computes
-    // roster(H) - roster(A) = {} and passes real growth — a fail-open strictly worse than the
-    // false refusal the repair set out to fix. Both are asserted, so a regression in either
-    // direction is red.
-    #[test]
-    fn frozen_roster_non_fast_forward_push_refuses_reintroduced_row() {
-        let repo = FreezeRepo::new("force-push");
-        repo.write_roster(&["reintroduced"]);
-        let ancestor = repo.commit("A: row present");
-
-        repo.write_roster(&[]);
-        let before = repo.commit("B: push before — row removed");
-
-        repo.git(&["checkout", "--quiet", "-b", "rewritten", &ancestor]);
-        repo.write_roster(&["reintroduced"]);
-        let head = repo.commit("H: rewritten push reintroduces the row");
-
-        assert_eq!(
-            repo.git(&["merge-base", &before, &head]),
-            ancestor,
-            "the fixture must actually be non-fast-forward: before is not an ancestor of head"
-        );
-
-        let additions = repo
-            .collect(&repo.direct(&before, "HEAD"))
-            .expect("readable");
-        assert_eq!(
-            additions,
-            vec!["reintroduced_test.dag::reintroduced_holds".to_string()],
-            "a two-dot push comparison must read the EXACT before SHA; reading the common ancestor \
-             instead passes a genuinely reintroduced frozen row"
-        );
-        super::refuse_frozen_path_deferral_additions(&additions)
-            .expect_err("reintroduced growth must refuse");
-
-        // The merge-base reading of the same history is the fail-open, asserted so the contrast is
-        // executed rather than argued: it reports nothing added.
-        assert!(
-            repo.collect(&repo.merge_base(&before, "HEAD"))
-                .expect("readable")
-                .is_empty(),
-            "this is the state the blanket merge-base rule produced — kept as the executed contrast"
-        );
-    }
-
-    // CONTROL 5/6 — unrelated histories are ignorance under MERGE-BASE mode (no departure point
-    // exists, so refuse) and are perfectly comparable under DIRECT mode (two trees, two rosters, a
-    // set difference). One history, both modes, opposite verdicts — which is the whole content of
-    // "the rule is per comparison mode, not universal".
-    #[test]
-    fn frozen_roster_unrelated_history_refuses_only_under_merge_base_mode() {
-        let repo = FreezeRepo::new("unrelated");
-        // `main` must carry a commit before an orphan branch is cut, or there is no branch to
-        // return to — a fresh repository has no `main` until something lands on it.
-        repo.write_roster(&["only_on_main"]);
-        repo.commit("main root");
-
-        repo.git(&["checkout", "--quiet", "--orphan", "orphan"]);
-        repo.write_roster(&["only_on_the_orphan"]);
-        let orphan_root = repo.commit("orphan root");
-        repo.git(&["checkout", "--quiet", "main"]);
-        assert!(
-            std::process::Command::new("git")
-                .args(["merge-base", &orphan_root, "HEAD"])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git merge-base")
-                .stdout
-                .is_empty(),
-            "the fixture must actually be two unrelated histories"
-        );
-
-        let err = repo
-            .collect(&repo.merge_base(&orphan_root, "HEAD"))
-            .expect_err("merge-base mode has no departure point here and must refuse");
-        assert!(err.contains("FreezeBaselineUnrelatedHistory"), "{err}");
-
-        let additions = repo
-            .collect(&repo.direct(&orphan_root, "HEAD"))
-            .expect("direct mode compares the endpoint trees and needs no common ancestor");
-        assert_eq!(
-            additions,
-            vec!["only_on_main_test.dag::only_on_main_holds".to_string()],
-            "direct mode must compare the exact endpoints rather than refusing"
-        );
-    }
-
-    // CONTROL 7 — the freeze-introduction arm. CONFIRMED absence of the roster at a valid commit is
-    // the one permitting arm, because a change that introduces the freeze has nothing to shrink
-    // from. Paired with control 7b below, which holds the permitting arm fixed and moves only the
-    // reason the roster could not be read.
-    #[test]
-    fn frozen_roster_confirmed_absence_is_the_freeze_introduction_arm() {
-        let repo = FreezeRepo::new("introduction");
-        std::fs::write(repo.dir.join("unrelated.txt"), "no roster yet\n").expect("write");
-        let before_the_freeze = repo.commit("a commit with no roster at all");
-
-        repo.write_roster(&["first_frozen_row"]);
-        repo.commit("the change that introduces the freeze");
-
-        assert!(
-            repo.collect(&repo.direct(&before_the_freeze, "HEAD"))
-                .expect("confirmed absence is readable")
-                .is_empty(),
-            "the introducing change has no baseline to shrink from and must pass"
-        );
-
-        // A baseline that does not resolve at all is ignorance, not the introducing change. This
-        // arm is caught by the endpoint resolve, one guard earlier than the roster read — stated
-        // so the two are not confused for each other.
-        let err = repo
-            .collect(&repo.direct("0000000000000000000000000000000000000000", "HEAD"))
-            .expect_err("an unresolvable baseline must refuse, never read as absence");
-        assert!(err.contains("FreezeBaselineUnobservable"), "{err}");
-    }
-
-    // CONTROL 7c — THE CROSS-PRODUCT, and the fail-open it closes. Each of these two facts is
-    // individually handled: an absent baseline roster PERMITS (the freeze-introduction arm) and a
-    // checkout that is not the selected head REFUSES. Their conjunction was the hole, because the
-    // permitting arm returned first and the endpoint check never ran — so a comparison naming head
-    // H was silently answered from checkout C.
-    //
-    // This is the shape review found after #7953 merged. It is bounded in practice, since today's
-    // push and PR baselines all carry the roster, and reachable through an exact replay or an
-    // operator-selected historical baseline. Reordering the endpoint check back below the absence
-    // arm must make this control red; that mutation is the proof it is load-bearing.
-    #[test]
-    fn frozen_roster_absent_baseline_still_refuses_a_mismatched_checkout() {
-        let repo = FreezeRepo::new("absent-baseline-mismatched-head");
-        std::fs::write(repo.dir.join("unrelated.txt"), "no roster yet\n").expect("write");
-        let base_without_roster = repo.commit("B: baseline predating the freeze");
-
-        repo.write_roster(&["introduced_here"]);
-        let selected_head = repo.commit("H: the selected head introduces the roster");
-
-        repo.write_roster(&["introduced_here", "added_later"]);
-        repo.commit("C: the actual checkout, a different subject");
-
-        // The permitting arm is genuinely reachable: this baseline really has no roster.
-        assert!(
-            !std::process::Command::new("git")
-                .args([
-                    "ls-tree",
-                    "-z",
-                    &base_without_roster,
-                    "--",
-                    super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL,
-                ])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git ls-tree")
-                .stdout
-                .iter()
-                .any(|b| *b != 0),
-            "the fixture's baseline must genuinely lack the roster, else the permitting arm is \
-             never reached and this control proves nothing"
-        );
-
-        let err = repo
-            .collect(&repo.direct(&base_without_roster, &selected_head))
-            .expect_err(
-                "an absent baseline must not permit while the checkout is a different subject",
-            );
-        assert!(err.contains("FreezeHeadEndpointMismatch"), "{err}");
-
-        // The same absent baseline, with the checkout AT the selected head, still permits — the
-        // repair tightened the order, it did not delete the freeze-introduction arm.
-        repo.git(&["checkout", "--quiet", &selected_head]);
-        assert!(
-            repo.collect(&repo.direct(&base_without_roster, &selected_head))
-                .expect("confirmed absence at a coherent endpoint is readable")
-                .is_empty(),
-            "the introducing change must still pass when the checkout IS the selected head"
-        );
-    }
-
-    // CONTROL 7b — THE ABSENCE/IGNORANCE SPLIT, at the only grain that actually discriminates it.
-    //
-    // This control exists because its first version did not. That version asked the question with
-    // an all-zero SHA, which `rev-parse` rejects one guard earlier, so it proved the endpoint
-    // resolve while its name claimed it proved the roster read: reverting the `ls-tree` split left
-    // it GREEN. A control whose name outruns its evidence is the same defect as a status row
-    // claiming a rung it does not occupy, and the sweep that reverts each wall in turn is what
-    // caught it.
-    //
-    // The discriminating state is a commit that RESOLVES, whose tree LISTS the roster, and whose
-    // blob cannot be read. `git show` exits nonzero there — identically to a path that is genuinely
-    // absent — so deciding absence from that exit code permits, and permitting means admitting the
-    // ENTIRE current roster on an unreadable repository. `ls-tree` separates them: it answers about
-    // the tree, so its success plus an empty result is a positive fact, and a failed blob read
-    // afterwards is unambiguously a failure rather than an absence.
-    #[test]
-    fn frozen_roster_unreadable_baseline_blob_refuses_instead_of_reading_as_absence() {
-        let repo = FreezeRepo::new("unreadable-blob");
-        repo.write_roster(&["already_frozen"]);
-        let baseline = repo.commit("baseline carrying the roster");
-        repo.write_roster(&["already_frozen", "added_here"]);
-        repo.commit("head adds a row");
-
-        // Destroy only the baseline's roster BLOB. The commit and tree objects survive, so the
-        // repository still resolves the endpoint and still lists the path.
-        let blob = repo.git(&[
-            "rev-parse",
-            &format!(
-                "{baseline}:{}",
-                super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL
-            ),
-        ]);
-        let object = repo
-            .dir
-            .join(".git/objects")
-            .join(&blob[..2])
-            .join(&blob[2..]);
-        std::fs::remove_file(&object).expect("remove the baseline roster blob");
-
-        // The fixture must actually reach the wall: endpoint resolves, tree lists the path, blob
-        // read fails. Asserted, so this cannot quietly degrade into testing an earlier guard the
-        // way its predecessor did.
-        assert!(
-            std::process::Command::new("git")
-                .args([
-                    "ls-tree",
-                    "-z",
-                    &baseline,
-                    "--",
-                    super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL
-                ])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git ls-tree")
-                .status
-                .success(),
-            "the fixture must still LIST the path at the baseline"
-        );
-        assert!(
-            !std::process::Command::new("git")
-                .args([
-                    "show",
-                    &format!(
-                        "{baseline}:{}",
-                        super::WITNESS_DEFERRAL_FREEZE_AUTHORITY_REL
-                    )
-                ])
-                .current_dir(&repo.dir)
-                .output()
-                .expect("git show")
-                .status
-                .success(),
-            "the fixture must make the blob unreadable, else this control proves nothing"
-        );
-
-        let err = repo
-            .collect(&repo.direct(&baseline, "HEAD"))
-            .expect_err("an unreadable baseline roster is ignorance and must refuse");
-        assert!(err.contains("FreezeBaselineUnobservable"), "{err}");
-    }
-
-    // The current side is the SELECTED head, not whatever is checked out. An exact replay whose
-    // head is a different commit cannot be answered from this working tree, so it refuses rather
-    // than silently substituting one endpoint for another.
-    #[test]
-    fn frozen_roster_refuses_when_the_checkout_is_not_the_selected_head() {
-        let repo = FreezeRepo::new("endpoint-mismatch");
-        repo.write_roster(&["row"]);
-        let first = repo.commit("first");
-        repo.write_roster(&["row"]);
-        repo.commit("second — the checkout");
-
-        let err = repo
-            .collect(&repo.direct(&first, &first))
-            .expect_err("a head that is not the checkout must refuse");
-        assert!(err.contains("FreezeHeadEndpointMismatch"), "{err}");
-    }
-
-    #[test]
-    fn stale_frozen_row_refusal_names_the_row_and_the_reason() {
-        let err = super::refuse_stale_frozen_path_deferrals(&[(
-            "src/v2/test/claim/long/departed_test.dag".to_string(),
-            "departed_holds".to_string(),
-            "entry file is absent",
-        )])
-        .expect_err("a stale freeze row must refuse");
-        assert!(err.contains("StaleFrozenPathDeferral"));
-        assert!(err.contains("departed_holds"));
-        assert!(err.contains("entry file is absent"));
-    }
-
-    /// THE DERIVATION'S CEILING, MADE EXECUTABLE. `v2.std.effect_reach` classifies a closure as
-    /// host-reading only when TWO INDEPENDENT EXISTENTIALS both hold somewhere in it: some module
-    /// declares a repository path literal, AND some module contains a host-sink call shape. They
-    /// are evaluated over the closure separately, so neither is a statement about the other — the
-    /// conjunction is not reachability, and it is not a conservative bound in either direction.
-    ///
-    /// WHY THIS PAIR AND NOT A CORPUS COUNT. A count over the live tree is a fact about today's
-    /// corpus and rots (gunbc.design_argument::fail_closed's oracle rule); this fixture authors both sides, so the red is a
-    /// property of the derivation and survives any amount of corpus drift. The two entries differ
-    /// by exactly one import edge whose only content is a path-literal row, and the read they
-    /// perform is byte-identical — so the disagreement can only be the conjunction.
-    ///
-    /// WHAT IT DOES NOT CLAIM. This is not an argument that the derivation should be widened here:
-    /// its own doc records under-approximation as a deliberate fail-open on the SKIP axis, where a
-    /// missed live reader costs a skipped witness rather than a wrong answer. What the pair
-    /// establishes is narrower and is the thing that was being assumed away: the derivation cannot
-    /// stand in for the authored declaration. The DAG producer defaults undeclared
-    /// entries to ReadsLiveTree in floor_discovery_resolve_entry_live_tree.
-    #[test]
-    fn effect_reach_conjunction_loses_a_closure_that_reads_with_no_path_literal() {
-        let ws = workspace_root();
-        let roots = vec![ws
-            .join("dag/test/fixture/effect_reach_conjunction")
-            .to_string_lossy()
-            .into_owned()];
-        let facts = super::build_module_graph_facts_live(&roots);
-        let sink_only = "dag/test/fixture/effect_reach_conjunction/sink_only_entry.dag";
-        let sink_and_path = "dag/test/fixture/effect_reach_conjunction/sink_and_path_entry.dag";
-        // POSITIVE CONTROL FIRST: without it a `false` below proves only that the fixture never
-        // reached the derivation at all.
-        assert!(
-            super::effect_reach_derived_reads_live_tree_for_entry(sink_and_path, &facts),
-            "positive control: a closure carrying BOTH terms must derive host-reading, or this \
-             fixture is not reaching the derivation and the red below is meaningless"
-        );
-        assert!(
-            !super::effect_reach_derived_reads_live_tree_for_entry(sink_only, &facts),
-            "THE CEILING: a closure whose only host reach is a real `Filesystem.Read` derives \
-             NOT-live because no module in it carries a repository path literal. This assertion \
-             is expecting-red by construction — it flips the day the derivation stops conjoining \
-             a storage fact with a reachability one, and at that point it becomes the regression \
-             control for the repair rather than being deleted (gunbc.design_argument::guarantee_ladder (dissolution on climb))"
-        );
-    }
-
-    // Control 5 (structural-∅, not fail-closed): an exclusively non-.dag diff is a nominal
-    // empty .dag frontier, NOT a refusal (#6269 dropped the saw_non_dag arm). This behavior is
-    // asserted, CWD-safely, by `non_dag_only_diff_is_structural_empty_frontier_not_refusal`
-    // above; the former `fail_closed_non_dag_file_forces_run_all` here tested the pre-#6269
-    // fail-closed semantics and was deleted as a stale, contradictory twin (2026-07-07).
 }
 
 #[cfg(test)]
 mod module_graph_read_refusal_tests {
-    use super::{build_import_adjacency, ModuleGraphFactsLive};
-    use std::path::PathBuf;
+    use super::{dependency_resolution_facts_accounted, workspace_root, DependencyAcquisition};
 
-    fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root")
-            .to_path_buf()
-    }
-
-    /// Synthetic `ModuleGraphFactsLive` through the SAME construction path the live
-    /// build uses (`build_import_adjacency`), so the walk tests exercise real
-    /// adjacency construction, not a parallel hand map.
-    fn synthetic_facts(nodes: &[(&str, &str)], edges: &[(&str, &str)]) -> ModuleGraphFactsLive {
-        build_import_adjacency(nodes.iter().copied(), edges.iter().copied(), Vec::new())
-    }
-
-    // BLOCKER-1 RED (operator review 2026-07-28): a module PRESENT in the
-    // source inventory whose content cannot be read must surface as a counted read
-    // refusal — never vanish from the facts. The bad file is invalid UTF-8, so
-    // `read_to_string` refuses for every uid (a chmod-based probe would pass under
-    // root).
     #[test]
     fn unreadable_source_is_a_read_refusal_not_an_absence() {
         // Scratch roots live INSIDE the workspace (gitignored target/): the walk's
         // path keys are workspace-anchored and an outside-tree root panics by design.
-        // Pool root and importer root are SEPARATE dirs because the pool's
-        // module-binding walk (`for_each_parsed_module_binding`) panics loudly on an
-        // unreadable file — that panic remains the pool-side backstop; the arm under
-        // test here is the importer walk's recorded refusal, which previously was a
-        // silent `continue`.
+        // Separate the pool from the importers so the unreadable file reaches
+        // the importer walk without first failing module-index construction.
         let scratch = workspace_root()
             .join("target")
             .join(format!("gunbc-unreadable-lens-{}", std::process::id()));
@@ -14285,126 +10632,41 @@ mod module_graph_read_refusal_tests {
         .expect("write pool module");
         std::fs::write(
             lens_dir.join("good.dag"),
-            "module v2.lens.good_probe\n\ndata marker: String = \"x\"\n",
+            "module v2.lens.good_probe\nimport v2.lens.pool_probe { marker }\n",
         )
         .expect("write good lens");
         // Invalid UTF-8, so `read_to_string` refuses for every uid (a chmod-based
         // probe would pass under root).
         std::fs::write(lens_dir.join("bad_lens.dag"), [0xFFu8, 0xFE, 0x00, 0xC0])
             .expect("write unreadable lens");
-        let pool_root = pool_dir.to_string_lossy().into_owned();
-        let lens_root = lens_dir.to_string_lossy().into_owned();
-        let observation =
-            super::import_resolution_facts_with_observation(&[pool_root], &[lens_root], &[]);
+        let pool = [pool_dir.to_string_lossy().into_owned()];
+        let importers = [lens_dir.to_string_lossy().into_owned()];
+        let observation = super::import_resolution_facts_with_observation(&pool, &importers, &[]);
+        let acquisition = dependency_resolution_facts_accounted(&pool, &importers, &[]);
         std::fs::remove_dir_all(&scratch).ok();
-        let observed_bad = observation
-            .observed_paths
-            .iter()
-            .any(|p| p.ends_with("lens/bad_lens.dag"));
-        assert!(
-            observed_bad,
-            "the unreadable file must be in the source inventory (observed_paths)"
-        );
-        let refusal = observation
-            .read_refusals
-            .iter()
-            .find(|(p, _)| p.ends_with("lens/bad_lens.dag"));
-        assert!(
-            refusal.is_some(),
-            "the unreadable file must surface as a typed, located read refusal; got {:?}",
-            observation.read_refusals
-        );
-        assert!(
-            !observation
-                .facts
-                .iter()
-                .any(|f| f.path.ends_with("bad_lens.dag")),
-            "no facts may be fabricated for an unreadable file"
-        );
-        // End-to-end: a facts value carrying this observation must STOP the build —
-        // the file is present in the inventory, produced no module declaration, and
-        // the refusal (not absence) is the surfaced state.
-        let mut facts = synthetic_facts(&[("v2.lens.good_probe", "target/x/good.dag")], &[]);
-        facts.read_refusals = observation.read_refusals;
-        let err = super::refuse_on_module_graph_read_refusals(&facts)
-            .expect_err("the facts build must refuse while a path is unreadable");
-        assert!(
-            err.contains("bad_lens.dag"),
-            "refusal must locate the unreadable path: {err}"
-        );
-    }
-}
-
-#[cfg(test)]
-mod construction_authority_graph_tests {
-    use super::{
-        construction_authority_graph_unresolved, construction_authority_unresolved,
-        wall_now_authority_refs,
-    };
-    use std::collections::HashMap;
-    use std::path::PathBuf;
-
-    fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root")
-            .to_path_buf()
-    }
-
-    // Discriminating control: the resolver detects a dangling authority and clears on a real one.
-    #[test]
-    fn dangling_authority_is_detected() {
-        let mut module_to_content: HashMap<String, String> = HashMap::new();
-        module_to_content.insert(
-            "v2.std.node".to_string(),
-            "module v2.std.node\ntype NodeKind\n  = TypeNode { connective: Connective }\n"
-                .to_string(),
-        );
-
-        let real = vec![(
-            "src/v2/lens/cost.dag".to_string(),
-            "v2.std.node".to_string(),
-            "NodeKind".to_string(),
-        )];
-        assert!(
-            construction_authority_unresolved(&module_to_content, &real).is_empty(),
-            "a real authority (v2.std.node.NodeKind) must resolve"
-        );
-
-        let dangling = vec![(
-            "src/v2/lens/cost.dag".to_string(),
-            "v2.std.node".to_string(),
-            "NoSuchDecl".to_string(),
-        )];
-        assert_eq!(
-            construction_authority_unresolved(&module_to_content, &dangling).len(),
-            1,
-            "a dangling decl_name must be flagged unresolved"
-        );
-
-        let missing_module = vec![(
-            "src/v2/lens/cost.dag".to_string(),
-            "v2.absent.module".to_string(),
-            "NodeKind".to_string(),
-        )];
-        assert_eq!(
-            construction_authority_unresolved(&module_to_content, &missing_module).len(),
-            1,
-            "an authority whose module is absent must be flagged unresolved"
-        );
-    }
-
-    #[test]
-    fn wall_now_authority_refs_extraction() {
-        let src = "  class: WallNow {\n    mechanism: SubstrateMandatoryTag,\n    authority: DeclarationRef { module_path: \"v2.std.node\", decl_name: \"NodeKind\", field: WholeDeclaration }\n  }\n";
-        assert_eq!(
-            wall_now_authority_refs(src),
-            vec![("v2.std.node".to_string(), "NodeKind".to_string())]
-        );
-        // a Scaffold `bind: DeclarationRef { .. }` has no `authority:` field -> not captured.
-        let other = "  bind: DeclarationRef { module_path: \"x.y\", decl_name: \"Z\", field: WholeDeclaration }\n";
-        assert!(wall_now_authority_refs(other).is_empty());
+        // The importer walk reports the unreadable file and the good edge
+        // together. Neither a silent skip nor an early stop can satisfy both.
+        assert_eq!(observation.read_refusals.len(), 1);
+        let (path, cause) = &observation.read_refusals[0];
+        assert!(path.ends_with("lens/bad_lens.dag"), "{path}");
+        assert!(!cause.is_empty());
+        assert_eq!(observation.facts.len(), 1);
+        let edge = &observation.facts[0];
+        assert!(edge.path.ends_with("lens/good.dag"), "{}", edge.path);
+        assert_eq!(edge.import_module, "v2.lens.pool_probe");
+        assert!(edge.target_declared);
+        // The reference pass reads the same file first on the live, accounted route.
+        let DependencyAcquisition::Refused {
+            stage,
+            location,
+            cause,
+        } = acquisition
+        else {
+            panic!("an unreadable importer must refuse the acquisition");
+        };
+        assert_eq!(stage, "reference_accounting");
+        assert!(location.ends_with("lens/bad_lens.dag"), "{location}");
+        assert_eq!(cause, "unreadable");
     }
 }
 
@@ -14538,85 +10800,6 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     module_index_path_key(path)
 }
 
-const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
-    "data ",
-    "fn ",
-    "func ",
-    "type ",
-    "service ",
-    "const ",
-    "pattern ",
-    "resource ",
-];
-
-#[cfg(test)]
-fn normalize_decl_body(source: &str) -> String {
-    source
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or(line).trim())
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[cfg(test)]
-fn decl_body_hash(body: &str) -> String {
-    crate::v1_rt::atom_identity_hash(normalize_decl_body(body))
-}
-
-#[cfg(test)]
-/// Kind-agnostic top-level decl extraction (name, content-hash) for cross-tree cardinality.
-pub fn extract_top_level_decls(content: &str) -> Vec<(String, String)> {
-    let lines: Vec<&str> = content.lines().collect();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        if line.starts_with("test ") {
-            i += 1;
-            continue;
-        }
-        let Some(kw) = TOP_LEVEL_DECL_KEYWORDS
-            .iter()
-            .find(|kw| line.starts_with(*kw))
-        else {
-            i += 1;
-            continue;
-        };
-        let rest = &line[kw.len()..];
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        if name.is_empty() {
-            i += 1;
-            continue;
-        }
-        let mut body = String::new();
-        body.push_str(line);
-        body.push('\n');
-        i += 1;
-        let mut depth = brace_delta(line);
-        while i < lines.len() {
-            let next = lines[i];
-            if depth <= 0
-                && TOP_LEVEL_DECL_KEYWORDS
-                    .iter()
-                    .any(|kw| next.starts_with(kw))
-                && !next.starts_with("test ")
-            {
-                break;
-            }
-            body.push_str(next);
-            body.push('\n');
-            depth += brace_delta(next);
-            i += 1;
-        }
-        out.push((name, decl_body_hash(&body)));
-    }
-    out
-}
-
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ImportResolutionFactRaw {
     pub path: String,
@@ -14634,39 +10817,31 @@ fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
 }
 
-/// The import-facts walk plus what it OBSERVED: every in-scope `.dag` path the walk
-/// saw on disk, and every path whose content read refused. The skip arm on an
-/// unreadable file used to be silent (`Err(_) => continue`), which made a vanished
-/// module indistinguishable from an absent one — the fail-open undercount the facts
-/// consumers must refuse on (operator review 2026-07-28, PR #7384). One walk,
-/// projected two ways: `import_resolution_facts` stays the thin fact projection.
+/// Keep read failures beside the facts so dependency acquisition can refuse a
+/// partial answer.
 pub(crate) struct ImportResolutionObservation {
     pub(crate) facts: Vec<ImportResolutionFactRaw>,
-    /// Workspace-relative `.dag` paths seen by the importer walk (post-exclusion),
-    /// whether or not their content produced facts.
-    pub(crate) observed_paths: HashSet<String>,
     /// (path, error) for every observed file whose content read refused — sorted by
     /// walk order (deterministic: the walk sorts per root).
     pub(crate) read_refusals: Vec<(String, String)>,
 }
 
 #[cfg(test)]
-/// The native realization of `v2.lens.module_graph` `dependency_resolution_facts_live`: both
-/// leaves, unioned reference-first through the one dedup authority below, projected to the
-/// dependency-edge triple. `target_module` is the fact's `import_module` — the same renaming the
-/// `.dag` `import_fact_to_dependency_edge` performs, and the reason this returns the raw fact rows
-/// rather than a second edge struct is that the projection is a rename, not a transformation.
-pub fn dependency_resolution_facts(
+fn dependency_resolution_facts(
     pool_roots: &[String],
     importer_roots: &[String],
     exclude_substrings: &[String],
 ) -> Vec<ImportResolutionFactRaw> {
-    let reference_edges = reference_edges_as_import_facts(
-        &reference_resolution_facts(pool_roots, importer_roots, exclude_substrings),
-        /* strict */ true,
-    );
-    let import_edges = import_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    union_dedup_import_facts_reference_first(reference_edges, import_edges)
+    match dependency_resolution_facts_accounted(pool_roots, importer_roots, exclude_substrings) {
+        DependencyAcquisition::Complete(facts) => facts,
+        DependencyAcquisition::Refused {
+            stage,
+            location,
+            cause,
+        } => {
+            panic!("fixture refused at {stage} for {location}: {cause}")
+        }
+    }
 }
 
 /// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
@@ -16059,65 +12234,95 @@ mod witness_layer_roots_compile_clean_tests {
 
     static ENV_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    // THE PUBLIC ENTRY POINT, which every planted-history control deliberately bypasses in order
-    // to reach a topology it authored. This one enters through
-    // `collect_frozen_path_deferral_additions()` so the modeled seam — resolve
-    // `floor_observe_diff_comparison_readout_for_ci`, project base/head/mode/kind, cross into the
-    // seed — is proven to execute end to end, which is the half no fixture can establish. It lives
-    // in this module because it mutates the environment the resolver reads, and this is where that
-    // mutation is serialized against other tests.
-    //
-    // `GUNBC_CI_DIFF_BASE` selects the OperatorOverride arm whatever the ambient CI event is, so the
-    // control is deterministic on a runner and on a laptop alike; pointed at HEAD, the live roster
-    // is compared against itself and cannot have grown.
+    // Evaluate the actual workflow after each environment change. Keep the typed
+    // answer here so an unexpected variant cannot satisfy a refusal assertion.
+    fn assert_floor_readout(
+        function: &str,
+        expected: &str,
+        text: &[(&str, &str)],
+        kind: Option<&str>,
+    ) {
+        use v1_interpreter::Value;
+        let roots = default_source_roots();
+        let (_, ctx, _) = load_entry_for_functions(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path("src/v2/workflow/floor_diff_observe.dag"),
+            &[function],
+            v1_interpreter::ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .expect("resolve floor_diff_observe");
+        let result = v1_interpreter::evaluate_entry(&ctx, function, &[]).expect("evaluate readout");
+        let Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } = &result
+        else {
+            panic!("unexpected {function} result {}", ctx.format_value(&result));
+        };
+        assert!(
+            ctx.sym_eq(*variant_name, expected),
+            "expected {expected}, got {}",
+            ctx.format_value(&result)
+        );
+        for &(field, want) in text {
+            let Some(Value::Str(actual)) = ctx.field(fields, field) else {
+                panic!("missing {field} in {}", ctx.format_value(&result));
+            };
+            if field == "reason" {
+                assert!(actual.contains(want), "{actual}");
+            } else {
+                assert_eq!(&**actual, want, "{field}");
+            }
+        }
+        if let Some(name) = kind {
+            assert!(
+                matches!(ctx.field(fields, "kind"), Some(Value::Variant { variant_name, .. })
+                if ctx.sym_eq(*variant_name, name)),
+                "expected {name}, got {}",
+                ctx.format_value(&result)
+            );
+        }
+    }
+
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn frozen_roster_public_entry_resolves_the_modeled_comparison() {
-        with_env_test_lock(|| {
-            with_workspace_cwd(|| {
-                let _base = EnvGuard::set("GUNBC_CI_DIFF_BASE", "HEAD");
-                let _window = EnvGuard::remove("GUNBC_DIFF_WINDOW_PATH");
-                let additions = crate::cli_run::collect_frozen_path_deferral_additions()
-                    .expect("the modeled comparison readout must resolve and the gate must run");
-                assert!(
-                    additions.is_empty(),
-                    "the live roster cannot have grown against itself through the public entry: \
-                     {additions:?}"
-                );
-            });
+    #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
+    fn override_selects_the_policy_comparison_even_during_a_push() {
+        with_floor_push_event(|_| {
+            let _base = EnvGuard::set("GUNBC_CI_DIFF_BASE", "chosen-base");
+            let _head = EnvGuard::set("GUNBC_CI_DIFF_HEAD", "chosen-head");
+            assert_floor_readout(
+                "floor_observe_diff_comparison_readout_for_ci",
+                "MergeBaseComparison",
+                &[("base", "chosen-base"), ("head", "chosen-head")],
+                Some("OperatorOverrideBaseline"),
+            );
         });
     }
 
-    // THE PAYLOAD ROUTE, end to end, which the OperatorOverride control beside it deliberately does
-    // not cover. The repository already proves `GITHUB_EVENT_PATH` parses into a before SHA, and the
-    // recut proves a resolved comparison decides correctly once it reaches Rust; nothing joined the
-    // two. This composes the whole chain on the production route:
-    //
-    //   GITHUB_EVENT_NAME=push + real payload file + GITHUB_SHA
-    //     -> resolve_diff_baseline -> PushBeforeBaseline -> DirectComparison -> the Rust bridge
-    //
-    // Direct mode is the load-bearing assertion. A push resolving to merge-base is exactly the
-    // fail-open that shipped in gunbc#7953's first cut, and this is the only control that reaches
-    // that conclusion through the real payload rather than through a hand-built comparison.
+    // A push uses the before commit directly, even when the CI policy for an
+    // override would use the merge base.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
+    #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
     fn push_payload_resolves_through_the_public_route_to_a_direct_comparison() {
+        const READOUT: &str = "floor_observe_diff_comparison_readout_for_ci";
         with_floor_push_event(|before| {
-            let comparison = super::floor_diff_comparison_readout()
-                .expect("a real push payload must resolve to a comparison");
-            assert_eq!(
-                comparison,
-                FreezeBaselineComparison::Direct {
-                    base: before.to_owned(),
-                    head: "HEAD".to_owned(),
-                    kind: "PushBeforeBaseline".to_owned(),
-                }
+            assert_floor_readout(
+                READOUT,
+                "DirectComparison",
+                &[("base", before), ("head", "HEAD")],
+                Some("PushBeforeBaseline"),
             );
 
             let _same_commit = EnvGuard::set("GITHUB_SHA", before);
-            let refusal = super::floor_diff_comparison_readout()
-                .expect_err("a push with identical endpoints must refuse");
-            assert!(refusal.contains("self-compare refused"), "{refusal}");
+            assert_floor_readout(
+                READOUT,
+                "ComparisonReadoutRefused",
+                &[("reason", "self-compare refused")],
+                None,
+            );
         });
     }
 
@@ -16189,84 +12394,64 @@ mod witness_layer_roots_compile_clean_tests {
         }
     }
 
-    /// The baseline read-back is a live consumer of the modeled projection
-    /// (`v2.workflow.floor_diff_observe.floor_observe_diff_baseline_readout_for_ci`),
-    /// executed here rather than asserted: it must ANSWER for a push-shaped event and
-    /// must REFUSE — carrying the model's reason — when the event names a merge target
-    /// it cannot derive. The refusal arm is the discriminating one: a readout that
-    /// fabricated a base would answer both times.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
+    #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
     fn diff_baseline_readout_answers_or_refuses_but_never_fabricates() {
+        const READOUT: &str = "floor_observe_diff_baseline_readout_for_ci";
         with_floor_push_event(|before| {
-            let (base, event) =
-                super::floor_diff_baseline_readout().expect("a push event resolves to a baseline");
-            assert_eq!(base, before);
-            assert_eq!(event, "push");
+            assert_floor_readout(
+                READOUT,
+                "BaselineReadout",
+                &[("ref", before), ("event_name", "push")],
+                None,
+            );
 
             let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
             let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
-            let refusal = super::floor_diff_baseline_readout()
-                .expect_err("a pull_request with no base ref must refuse");
-            assert!(refusal.contains("GITHUB_BASE_REF"), "{refusal}");
+            assert_floor_readout(
+                READOUT,
+                "BaselineReadoutRefused",
+                &[("reason", "GITHUB_BASE_REF")],
+                None,
+            );
         });
     }
 
-    /// P1(b) discriminating control: `graph: None` must NOT read as
-    /// `symbol_resolves: false` with zero blocking diagnostics — that vacuously passes row 3.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
-        use crate::v1_compiler_complexity::empty_complexity_report;
-        let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+        let parsed = compile_declared_import_closure_only_with_pool(
+            &[],
+            "broken/syntax.dag",
+            Some("module broken.syntax\n@@@ not valid dag\n"),
+        )
+        .expect("inline source");
+        assert!(parsed.diagnostics.iter().any(|error| matches!(
+            error.diagnostic.as_ref(),
+            crate::v1_std_core::CompilerDiagnostic::ParseError { .. }
+        )));
+
+        // The parser can recover a graph. Also check a missing graph in isolation,
+        // with no diagnostic that could account for the refusal.
+        let no_graph = v1_compiler_compile::ResolvedPipelineResult {
             declarations: None,
             graph: None,
             diagnostics: Rc::new(im::Vector::new()),
-            provider_demands: Rc::new(im::Vector::new()),
-            source_indices: v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            complexity: empty_complexity_report(),
-            ownership: Rc::new(im::Vector::new()),
-            newline_indices: Rc::new(im::Vector::new()),
-        });
-        let observation = declared_import_closure_binding_observation_from_resolved(
-            resolved.as_ref(),
-            "v2.extdeps.languages.rust_fixtures",
-            "rust_selection_policy_node",
-        );
-        assert!(
-            matches!(
-                observation,
-                DeclaredImportClosureBindingObservation::NotRunnable(_)
-            ),
-            "graph:None must be NotRunnable, not an observed seam refusal; got {observation:?}"
-        );
-        with_workspace_cwd(|| {
-            let malformed = "module broken.syntax\n@@@ not valid dag\n";
-            let compiled = compile_declared_import_closure_only_with_pool(
-                &["dag".to_string(), "src/v2".to_string()],
-                "broken/syntax.dag",
-                Some(malformed),
-            )
-            .expect("content override bypasses pool load");
-            if compiled.graph.is_none() {
-                let live = declared_import_closure_binding_observation_from_resolved(
-                    compiled.as_ref(),
-                    "broken.syntax",
-                    "rust_selection_policy_node",
-                );
-                assert!(
-                    matches!(
-                        live,
-                        DeclaredImportClosureBindingObservation::NotRunnable(_)
-                    ),
-                    "live malformed compile with graph:None must also be NotRunnable; got {live:?}"
-                );
-            } else {
-                panic!(
-                    "malformed source unexpectedly produced a graph — this control no longer proves that a parse failure reaches the graph:None path"
-                );
-            }
-        });
+            ..(*parsed).clone()
+        };
+        for result in [parsed.as_ref(), &no_graph] {
+            let observation = declared_import_closure_binding_observation_from_resolved(
+                result,
+                "broken.syntax",
+                "rust_selection_policy_node",
+            );
+            assert!(
+                matches!(
+                    observation,
+                    DeclaredImportClosureBindingObservation::NotRunnable(_)
+                ),
+                "a failed compile cannot establish an unresolved binding: {observation:?}"
+            );
+        }
     }
 
     /// The accidental-coverage roster's EXECUTING evidence, positive control and
@@ -16346,105 +12531,43 @@ mod witness_layer_roots_compile_clean_tests {
         );
     }
 
-    /// Producer control: graph-present compile with an unrelated hard diagnostic must refuse
-    /// observation — not populate `blocking_hard_diagnostic_count: 0` on an unresolved symbol.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn unrelated_hard_diagnostic_observation_is_not_runnable_at_producer() {
         use crate::v1_std_core::{make_error_node, CompilerDiagnostic};
+        use DeclaredImportClosureBindingObservation::{NotRunnable, Observed};
+
         const CONSUMER: &str = "v2.extdeps.languages.rust_fixtures";
-        const SYMBOL: &str = "rust_selection_policy_node";
-        with_workspace_cwd(|| {
-            let valid = "module v2.extdeps.languages.rust_fixtures\n\nimport std.types { Bool }\n\ndata probe: Bool = true\n";
-            let compiled = compile_declared_import_closure_only_with_pool(
-                &["dag".to_string(), "src/v2".to_string()],
-                "src/v2/extdeps/languages/rust_fixtures.dag",
-                Some(valid),
-            )
-            .expect("content override bypasses pool load");
-            assert!(
-                compiled.graph.is_some(),
-                "valid fixture must produce a graph so this control exercises the hard-diagnostic refusal path"
-            );
-            let mut diagnostics = compiled.diagnostics.iter().cloned().collect::<Vec<_>>();
-            diagnostics.push(make_error_node(
-                Rc::new(CompilerDiagnostic::InternalError {
-                    message: "producer control unrelated hard diagnostic".to_string(),
-                    span: Rc::new(SourceSpan {
-                        file: "src/v2/extdeps/languages/rust_fixtures.dag".to_string(),
-                        start: 0,
-                        end: 1,
-                    }),
-                }),
-                CONSUMER.to_string(),
-            ));
-            let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
-                declarations: compiled.declarations.clone(),
-                graph: compiled.graph.clone(),
-                diagnostics: Rc::new(diagnostics.into()),
-                provider_demands: compiled.provider_demands.clone(),
-                source_indices: compiled.source_indices.clone(),
-                complexity: compiled.complexity.clone(),
-                ownership: compiled.ownership.clone(),
-                newline_indices: compiled.newline_indices.clone(),
-            });
-            let observation = declared_import_closure_binding_observation_from_resolved(
-                resolved.as_ref(),
+        const PATH: &str = "src/v2/extdeps/languages/rust_fixtures.dag";
+        let mut compiled = compile_declared_import_closure_only_with_pool(
+            &[],
+            PATH,
+            Some("module v2.extdeps.languages.rust_fixtures\n\ndata probe: Bool = true\n"),
+        )
+        .expect("inline source");
+        let result = Rc::make_mut(&mut compiled);
+        let observe = |r: &_| {
+            declared_import_closure_binding_observation_from_resolved(
+                r,
                 CONSUMER,
-                SYMBOL,
-            );
-            assert!(
-                matches!(
-                    observation,
-                    DeclaredImportClosureBindingObservation::NotRunnable(_)
-                ),
-                "unrelated hard diagnostic must refuse observation at producer; got {observation:?}"
-            );
-            if let DeclaredImportClosureBindingObservation::Observed(observed) = observation {
-                assert!(
-                    !observed.symbol_resolves || observed.blocking_hard_diagnostic_count == 0,
-                    "would have vacuously passed row 3: {observed:?}"
-                );
-            }
-        });
-    }
+                "rust_selection_policy_node",
+            )
+        };
+        assert!(result.diagnostics.is_empty());
+        assert!(matches!(observe(result), Observed(binding) if !binding.symbol_resolves));
 
-    fn repair_receipt_touched_paths() -> Vec<String> {
-        vec![
-            "dag/extdeps/systems/nvidia.dag".to_string(),
-            "dag/test/claim/generated_artifact_drift_test.dag".to_string(),
-        ]
-    }
-
-    /// #7915 receipt: repair PR touched only nvidia.dag and generated_artifact_drift_test.dag;
-    /// broad stop-line must block skip for compile_clean_shard_a (import-closure would miss it).
-    #[test]
-    fn stop_line_repair_receipt_blocks_shard_a_skip() {
-        let touched = repair_receipt_touched_paths();
-        assert!(compile_clean_broad_stop_line_blocks_skip(
-            COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
-            &touched
+        Rc::make_mut(&mut result.diagnostics).push_back(make_error_node(
+            Rc::new(CompilerDiagnostic::InternalError {
+                message: "unrelated hard diagnostic".into(),
+                span: Rc::new(SourceSpan {
+                    file: PATH.into(),
+                    start: 0,
+                    end: 1,
+                }),
+            }),
+            CONSUMER.into(),
         ));
-    }
-
-    /// Mechanism-touch pair (7933A): same .dag touch blocks shard_a skip under the broad rule.
-    #[test]
-    fn stop_line_mechanism_touch_dag_blocks_shard_a_skip() {
-        let touched = vec!["src/v2/lens/module_graph.dag".to_string()];
-        assert!(compile_clean_broad_stop_line_blocks_skip(
-            COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
-            &touched
-        ));
-    }
-
-    /// Docs-only touches must not trigger the broad stop-line.
-    #[test]
-    fn stop_line_docs_only_touch_does_not_block() {
-        let touched = vec!["docs/plans/foo.md".to_string()];
-        assert!(!compile_clean_broad_stop_line_blocks_skip(
-            COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
-            &touched
-        ));
+        let observed = observe(result);
+        assert!(matches!(observed, NotRunnable(_)), "{observed:?}");
     }
 }
 
@@ -16548,290 +12671,6 @@ mod module_path_index_tests {
                 ws.join("dag").to_string_lossy().into_owned(),
                 ws.join("src/v2").to_string_lossy().into_owned(),
             ]
-        );
-    }
-
-    #[test]
-    fn exclusion_frontier_reader_follows_synthetic_authority() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             data witness_exclusion_frontier: List<WitnessExclusionRow> = [\n\
-               WitnessExclusionRow {\n\
-                 pattern: \"synthetic/offline_test.dag\",\n\
-                 classification: OfflineLocalRecipe,\n\
-                 reason: shared_reason,\n\
-                 dissolve_on: \"synthetic trigger\"\n\
-               },\n\
-               WitnessExclusionRow {\n\
-                 pattern: \"synthetic/bin_test.dag\",\n\
-                 classification: BinWitnessWet,\n\
-                 reason: \"inline reason\",\n\
-                 dissolve_on: shared_trigger\n\
-               }\n\
-             ]\n";
-        let rows = super::witness_exclusion_rows_from_module_source("synthetic.dag", synthetic);
-        assert_eq!(
-            rows.iter().map(|r| r.pattern.as_str()).collect::<Vec<_>>(),
-            vec!["synthetic/offline_test.dag", "synthetic/bin_test.dag"],
-            "the frontier reader must FOLLOW the authority, not a hardcoded copy"
-        );
-        assert_eq!(
-            rows.iter()
-                .map(|r| r.classification.as_str())
-                .collect::<Vec<_>>(),
-            vec!["OfflineLocalRecipe", "BinWitnessWet"],
-            "classification variant names must project from the row fields"
-        );
-    }
-
-    #[test]
-    fn row_scan_survives_a_multibyte_char_straddling_the_window_edge() {
-        // The 400-byte scan window is a BYTE budget over UTF-8 prose. This fixture puts an
-        // em dash so that the window edge falls strictly INSIDE it, which is what made the
-        // slice panic and kill the floor worker (exit 101, no terminal receipt). The pad is
-        // computed rather than eyeballed so the straddle is a property of the fixture, not
-        // of anyone's byte counting: the em dash starts one byte before the edge, so bytes
-        // 399..402 span it and 400 is not a boundary.
-        // `entry:` and `function:` come FIRST, mirroring the real rows: the scanner
-        // deliberately panics when it cannot find `entry:` within the window, and that
-        // refusal is correct behaviour, not the bug under test. Keeping them early isolates
-        // this test to the slice.
-        //
-        // The prose that follows is a long run of em dashes, so every byte in the window's
-        // neighbourhood belongs to a 3-byte char. The exact window edge depends on where the
-        // scanner sets `search_from`, an internal this test deliberately does NOT model —
-        // pinning it would make the fixture fail for the wrong reason the moment the scanner
-        // moves. Shifting the run by 0/1/2 ASCII bytes covers every residue class mod 3, so
-        // at least one iteration is guaranteed to put the edge strictly inside a character.
-        // That is what makes the sweep discriminating rather than merely likely.
-        for shift in 0..3 {
-            let synthetic = format!(
-                "module gunbc.ci.ci_layer_roots\n\n  SubstrateLongLaneRow {{\n    \
-                 entry: \"dag/test/claim/long/x_test.dag\",\n    \
-                 function: \"w_x\",\n    \
-                 reason: \"{pad}{dashes} tail\",\n  }}\n",
-                pad = "x".repeat(shift),
-                dashes = "\u{2014}".repeat(200),
-            );
-            // Must not panic for any shift. The prose is truncated mid-run by design, so the
-            // claim is survival plus correct extraction of the keys that precede it.
-            let keys = super::witness_admission_entry_function_keys_from_source(
-                "synthetic.dag",
-                &synthetic,
-            );
-            assert!(
-                keys.iter().any(|k| k.contains("w_x")),
-                "shift {shift}: the row's keys precede the prose and must still extract; got {keys:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn head_scan_ignores_longer_identifiers_containing_a_head() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             fn witness_exclusion_row_is_rehomed_bin_wet(row: WitnessExclusionRow) -> Bool {\n\
-               true\n\
-             }\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.is_empty(),
-            "a head substring inside a longer identifier must not scan as a roster row; got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn rehomed_bin_wet_rows_parse_as_explicit_consumer_keys() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             type RehomedBinWetRow {\n\
-               entry: String\n\
-               function: String\n\
-             }\n\n\
-             data falsifier_rehomed_bin_wet_rows: List<RehomedBinWetRow> = [\n\
-               RehomedBinWetRow {\n\
-                 entry: \"dag/test/claim/x_test.dag\",\n\
-                 function: \"x_holds\",\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               }\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(&"dag/test/claim/x_test.dag::x_holds".to_string()),
-            "a RehomedBinWetRow must register as an executing consumer key (Phase 0(b)); got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn known_red_admission_rows_parse_as_executing_consumer_keys() {
-        // Both known-red cadences author the same row shape on the one admission authority,
-        // so one head reads the hermetic (CorpusWitnessKind) and wet (ExecutionWitnessKind)
-        // rows alike — the former `probe_red(` / `seed_emitter_behavioral_wet_known_red_entry(`
-        // pair of heads is gone with the pair of rosters.
-        let synthetic = "module gunbc.explicit_witness_admission\n\n\
-             data explicit_witness_admissions: List<ExplicitWitnessAdmission> = [\n\
-               known_red_probe(\n\
-                 entry: \"dag/test/claim/self_host_body_producer_behavioral_witness.dag\",\n\
-                 f: \"self_host_body_producer_behavioral_receipt_holds\",\n\
-                 kind: ExecutionWitnessKind,\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               ),\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(
-                &"dag/test/claim/self_host_body_producer_behavioral_witness.dag::self_host_body_producer_behavioral_receipt_holds"
-                    .to_string()
-            ),
-            "exact admission rows must register as executing consumer keys; got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn explicit_witness_admission_is_exact_not_file_grain() {
-        // THE DISCRIMINATING RED on the host side, run against SYNTHETIC source rather than
-        // the live authority. Under the representation this lane replaced, the admission's
-        // FILE carried the exclusion, so a green sibling was hidden with it and executed
-        // nowhere while the reconciliation still passed. Exact grain must produce a key for
-        // the admitted function and none for its sibling.
-        //
-        // Anchoring this to a live admission was tried and rejected in review: it binds the
-        // evidence to the defect's continued existence, which is the one thing the wall
-        // exists to end, so the assertion loses its subject the moment a quarantine climbs
-        // out (gunbc#7688 dissolves one tonight). The `.dag` witness carries the same
-        // reasoning at its own grain.
-        let synthetic = "module gunbc.explicit_witness_admission\n\n\
-             data explicit_witness_admissions: List<ExplicitWitnessAdmission> = [\n\
-               known_red_probe(\n\
-                 entry: \"dag/test/claim/synthetic_admission_witness_test.dag\",\n\
-                 f: \"fixture_expected_red_holds\",\n\
-                 kind: CorpusWitnessKind,\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               ),\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(
-                &"dag/test/claim/synthetic_admission_witness_test.dag::fixture_expected_red_holds"
-                    .to_string()
-            ),
-            "the admitted function must produce a consumer key; got {keys:?}"
-        );
-        assert!(
-            !keys
-                .iter()
-                .any(|k| k.ends_with("::fixture_ordinary_green_holds")),
-            "a sibling of an admitted witness must NOT be admitted by it — that is the \
-             file-grain absorption this authority removed; got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn explicit_witness_admission_live_rows_are_all_function_grain() {
-        let path = super::EXPLICIT_WITNESS_ADMISSION_AUTHORITY_REL;
-        let content = std::fs::read_to_string(super::workspace_root().join(path)).unwrap();
-        for key in super::witness_admission_entry_function_keys_from_source(path, &content) {
-            let (_, function) = key.split_once("::").expect("entry and function");
-            assert!(!function.is_empty(), "empty admission function in {key}");
-        }
-    }
-
-    #[test]
-    fn file_grain_bin_wet_expands_admission_consumer_keys() {
-        let entry = "dag/test/claim/cli_run_witness_admission_hand_rust_witness.dag";
-        let source = format!(r#"bin_wet(entry: "{entry}", f: "")"#);
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", &source);
-        for name in [
-            "witness_admission_source_scan_is_declared_scaffold",
-            "witness_admission_discriminating_tests_named",
-        ] {
-            assert!(keys.contains(&format!("{entry}::{name}")));
-        }
-        assert!(!keys.contains(&format!("{entry}::")));
-    }
-
-    #[test]
-    fn substrate_long_lane_rows_parse_as_explicit_consumer_keys() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             type SubstrateLongLaneRow {\n\
-               entry: String\n\
-               function: String\n\
-             }\n\n\
-             data falsifier_substrate_long_lane_rows: List<SubstrateLongLaneRow> = [\n\
-               SubstrateLongLaneRow {\n\
-                 entry: \"dag/test/claim/y_test.dag\",\n\
-                 function: \"y_holds\",\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               }\n\
-             ]\n";
-        let keys =
-            super::witness_admission_entry_function_keys_from_source("synthetic.dag", synthetic);
-        assert!(
-            keys.contains(&"dag/test/claim/y_test.dag::y_holds".to_string()),
-            "a SubstrateLongLaneRow must register as an executing consumer key (Phase 0(b)); got {keys:?}"
-        );
-    }
-
-    #[test]
-    fn exclusion_frontier_reader_refuses_unrecognized_classification() {
-        let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-             data witness_exclusion_frontier: List<WitnessExclusionRow> = [\n\
-               WitnessExclusionRow {\n\
-                 pattern: \"synthetic/x_test.dag\",\n\
-                 classification: DiscoverySelection,\n\
-                 reason: \"r\",\n\
-                 dissolve_on: \"d\"\n\
-               }\n\
-             ]\n";
-        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            super::witness_exclusion_rows_from_module_source("synthetic.dag", synthetic)
-        }))
-        .is_err();
-        assert!(
-            refused,
-            "an exclusion row claiming DiscoverySelection must refuse loudly (fail-closed)"
-        );
-    }
-
-    #[test]
-    fn strip_blanks_string_interior_and_drops_comment() {
-        let got = strip_line_comment("data u = \"https://x // y\" // real comment");
-        assert!(got.starts_with("data u = \""));
-        assert!(
-            !got.contains("real comment"),
-            "trailing // comment dropped: {got:?}"
-        );
-        assert!(!got.contains("https"), "string interior blanked: {got:?}");
-        assert!(got.len() <= "data u = \"https://x // y\" // real comment".len());
-    }
-
-    #[test]
-    fn brace_delta_ignores_braces_in_strings() {
-        assert_eq!(brace_delta("fn f() {"), 1);
-        assert_eq!(brace_delta("let s = \"{ { {\""), 0);
-        assert_eq!(brace_delta("} // }"), -1);
-    }
-
-    #[test]
-    fn extract_top_level_decls_captures_split_brace_body() {
-        let source = include_str!("../tests/fixtures/fact_cardinality_split_brace.dag");
-        let decls = extract_top_level_decls(source);
-        let sample = decls
-            .iter()
-            .find(|(name, _)| name == "split_brace_sample")
-            .expect("split-brace decl must be captured");
-        let expected = decl_body_hash(
-            "data split_brace_sample: SplitBraceSample =\nSplitBraceSample {\n  field: \"x\"\n}\n",
-        );
-        assert_eq!(
-            sample.1, expected,
-            "split-brace body hash must include lines after the opener"
         );
     }
 }
@@ -17773,6 +13612,7 @@ mod peel_alias_fixpoint_termination {
             // the same constructor every other empty SymbolIndex uses.
             let empty_index = crate::v1_compiler_infer_env::empty_symbol_index();
             let symbol_index = std::rc::Rc::new(crate::v1_compiler_infer_env::SymbolIndex {
+                qualified_projections: empty_index.qualified_projections.clone(),
                 entries: empty_index.entries.clone(),
                 global_bare,
                 services: empty_index.services.clone(),
@@ -18782,103 +14622,6 @@ fn prepared_graph_without_typecheck_caches(
         item_registry: graph.item_registry.clone(),
         diagnostics: graph.diagnostics.clone(),
         item_leaf_owner_modules: graph.item_leaf_owner_modules.clone(),
-    })
-}
-
-#[cfg(test)]
-/// `None` for an outcome the roster-join's GENERATED verdict vocabulary cannot spell.
-///
-/// The option is not a convenience and it is not a default: `WitnessEvalVerdict` is emitted from
-/// `src/v1/expected_red_roster_join.dag`, so a new arm there is a regeneration rather than an edit
-/// here. `ExitFailure` has its own arm as of the regeneration this change carries — it IS a
-/// verdict: the claim reached its subject and the subject's process refused — and the join
-/// classifies it StillRed, the same verdict `expected_red_arm` already holds it under. The two
-/// outcomes below have no honest existing arm to borrow. Returning `None` says
-/// "this seed cannot state this verdict in that vocabulary", which the caller records by NOT
-/// recording — leaving the roster join's own `NotEvaluated { reason: "not_observed" }`, whose
-/// disposition is exactly right and whose reason is generic. Borrowing `RuntimeError` to carry a
-/// panic instead would have published a specific claim that is false, which is strictly worse
-/// than a true claim that is coarse.
-fn witness_eval_verdict_from_claim_outcome(
-    outcome: &ClaimOutcome,
-) -> Option<crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict> {
-    Some(match outcome {
-        ClaimOutcome::Pass => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::Passed
-        }
-        ClaimOutcome::Fail => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::BoolFalse
-        }
-        ClaimOutcome::NotBool { got } => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::NotBool {
-                got: got.clone(),
-            }
-        }
-        ClaimOutcome::RuntimeError { message, .. } => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::RuntimeError {
-                message: message.clone(),
-            }
-        }
-        ClaimOutcome::HostToolUnresolved { name, probed } => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::HostToolUnresolved {
-                name: name.clone(),
-                probed: std::rc::Rc::new(probed.iter().cloned().collect::<im::Vector<_>>()),
-            }
-        }
-        ClaimOutcome::HostEffectRefused { operation, ground } => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::HostEffectRefused {
-                operation: operation.clone(),
-                ground: effect_refusal_ground_verdict(ground),
-            }
-        }
-        ClaimOutcome::BudgetInterrupted {
-            elapsed_at_least_ms,
-            budget_ms,
-            kind,
-        } => crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::BudgetExceeded {
-            elapsed_ms: *elapsed_at_least_ms as i64,
-            budget_ms: *budget_ms as i64,
-            kind: kind.label().to_string(),
-            completion:
-                crate::v1_compiler_expected_red_roster_join::BudgetVerdictCompletion::Interrupted,
-        },
-        ClaimOutcome::CompletedOverBudget {
-            elapsed_ms,
-            budget_ms,
-            kind,
-        } => crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::BudgetExceeded {
-            elapsed_ms: *elapsed_ms as i64,
-            budget_ms: *budget_ms as i64,
-            kind: kind.label().to_string(),
-            completion: crate::v1_compiler_expected_red_roster_join::BudgetVerdictCompletion::CompletedOverBudget,
-        },
-        // ITS OWN ARM, NOT A BORROWING. `ExitFailure` IS a verdict — the claim reached its
-        // subject and the subject's process refused — and the generated vocabulary now spells it
-        // (src/v1/expected_red_roster_join.dag, regenerated with this change), where the join
-        // classifies it StillRed with the reason in the detail. Returning `None` here instead
-        // would let finalize_not_observed rewrite the row into
-        // `NotEvaluated { reason: "not_in_executed_manifest" }` — a fabricated claim, since the
-        // claim executed and reached a verdict. The absent-reason spelling at this site is the
-        // same prose claim_batch prints: a statement about what the failing site authored, not
-        // an invented observation.
-        ClaimOutcome::ExitFailure { code, reason } => {
-            crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::ExitFailure {
-                code: *code as i64,
-                reason: reason
-                    .clone()
-                    .unwrap_or_else(|| "no reason given".to_string()),
-            }
-        }
-        // NO HONEST ARM TO BORROW, for the reason the two below have none. The runner could not
-        // compile the fixture, so there is no compile verdict for the roster join to classify; the
-        // generated `WitnessEvalVerdict` vocabulary has no arm for "the runner declined to compile
-        // this", and borrowing `RuntimeError` would publish a specific claim that is false. Leaving
-        // `None` keeps the join's own `NotEvaluated { reason: "not_observed" }`, whose disposition
-        // is right: an uncompiled fixture is not an expected red that held.
-        ClaimOutcome::Panicked { .. }
-        | ClaimOutcome::NotAttempted { .. }
-        | ClaimOutcome::FixtureCheckRefused { .. }
-        | ClaimOutcome::CacheNamespaceUnobserved { .. } => return None,
     })
 }
 

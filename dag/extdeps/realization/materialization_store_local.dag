@@ -955,8 +955,9 @@ fn local_store_hold_owner_of(process: gunbc.build_cache.build_cache_instance.Pro
   concat(local_store_hold_owner_prefix, gunbc.process_hold_identity.process_hold_text(p: process, pid_namespace: pid_namespace)) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-data local_store_hold_attempts: Int = 30
+data local_store_hold_attempts: std.nat.Nat = 30
 data local_store_hold_pause: std.measure.Second = std.measure.second(count: 1)
+data local_store_hold_wait: std.measure.Second = std.measure.second(count: local_store_hold_attempts * std.measure.second_count(s: local_store_hold_pause))
 
 fn local_store_hold_refusal_waits_out(refusal: LocalStoreHoldRefusal) -> Bool {
   match refusal {

@@ -144,12 +144,11 @@ test fn the_emitter_produces_the_peer_run_job() -> Bool {
   runs_on_text_of(job_o: job) != ""
 }
 
-test fn the_job_runs_on_the_machine_its_needs_derive_not_on_the_target() -> Bool {
-  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_placement(mode: gunbc.fleet.fleet_converge_workflow.HostnameConverge) {
-    gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } =>
-      runs_on_text_of(job_o: gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job()) == join(["self-hosted", "linux", "arm64", gunbc.fleet.fleet_converge_workflow.fleet_executor_runner_label(host: h as std.types.NonEmptyStr)], ",")
-    _ => false
-  }
+test fn the_job_runs_on_the_peer_the_dispatch_names_not_on_the_target() -> Bool {
+  let runs_on = runs_on_text_of(job_o: gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job())
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_placement(mode: gunbc.fleet.fleet_converge_workflow.HostnameConverge) == gunbc.fleet.fleet_converge_executor.DispatchChoosesMachine
+    && std.algebra.string_contains(s: runs_on, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression_body)
+    && !std.algebra.string_contains(s: runs_on, pattern: "inputs.subject_host")
 }
 
 test fn the_job_carries_plan_apply_read_back_and_adopt() -> Bool {

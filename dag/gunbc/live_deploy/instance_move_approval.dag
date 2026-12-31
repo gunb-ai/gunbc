@@ -238,13 +238,13 @@ fn instance_move_capability_read(capability: MoveCapability, legs: std.types.Lis
   }
 }
 
-fn instance_move_approval_record_path(instance_root: std.types.NonEmptyStr) -> String {
-  join([instance_root as String, "/", instance_move_approval_record_name], "")
+fn instance_move_approval_record_path(record_dir: std.types.NonEmptyStr) -> String {
+  join([record_dir as String, "/", instance_move_approval_record_name], "")
 }
 
-fn instance_move_approval_ports(instance_root: std.types.NonEmptyStr) -> MoveApprovalPorts {
-  let record_path = instance_move_approval_record_path(instance_root: instance_root)
-  let body_path = join([instance_root as String, "/", instance_move_approval_submit_name], "")
+fn instance_move_approval_ports(record_dir: std.types.NonEmptyStr) -> MoveApprovalPorts {
+  let record_path = instance_move_approval_record_path(record_dir: record_dir)
+  let body_path = join([record_dir as String, "/", instance_move_approval_submit_name], "")
   MoveApprovalPorts {
     now: fn() { gunbc.auth.approval_gate.approval_instant_now() },
     window_end: fn(issued) { gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: gunbc.auth.approval_gate.approval_request_window) },
@@ -263,7 +263,7 @@ fn instance_move_approval_ports(instance_root: std.types.NonEmptyStr) -> MoveApp
   }
 }
 
-fn instance_move_approval_retire(instance_root: std.types.NonEmptyStr) -> Bool {
-  let path = instance_move_approval_record_path(instance_root: instance_root)
+fn instance_move_approval_retire(record_dir: std.types.NonEmptyStr) -> Bool {
+  let path = instance_move_approval_record_path(record_dir: record_dir)
   !extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).success || extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path).success
 }

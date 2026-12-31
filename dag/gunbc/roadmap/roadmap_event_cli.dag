@@ -221,7 +221,9 @@ fn roadmap_acceptance_record_migration_cli(
       reason: join(["roadmap_acceptance_record_cli: ", reason as String], "") }
     gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line } => match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: line) {
       Absent => std.process.ExitFailure { code: 1, reason: "roadmap_acceptance_record_cli: only an acceptance line records an acceptance; a revocation is recorded by roadmap_acceptance_revoke_cli" }
-      Present { value: receipt } => {
+      Present { value: receipt } => if gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control) {
+        std.process.ExitFailure { code: 1, reason: "roadmap_acceptance_record_cli: an operator attestation is recorded only from the signed-in close form" }
+      } else {
       let head_seen = std.algebra.trim(s: head_sha)
       if head_seen != "" && !std.types.commit_sha_text_holds(head: head_seen) {
         std.process.ExitFailure { code: 1, reason: "roadmap_acceptance_record_cli: --head-sha is malformed: the accepted head is 40 lowercase hex characters; it is also the join key that lets the merge event be matched to this acceptance, so a short or non-hex head could never have its merge recorded" }
@@ -233,7 +235,7 @@ fn roadmap_acceptance_record_migration_cli(
         Present { value: evidence } => roadmap_acceptance_command(
           repo_root: repo_root, author: author, identity: receipt.identity,
           who: "roadmap_cutover_acceptance_record_cli",
-          choice: BuildAcceptCommand { receipt: receipt, evidence: evidence })
+          choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: evidence })
       } }
       }
     }
@@ -261,7 +263,7 @@ fn roadmap_acceptance_record_with_pair(repo_root: String, receipt_line: String, 
             to_string(value: carried), " of the two. There is no --merged-at: the acceptance is recorded on the head, before the merge, and the merge time belongs to the merge event"], "") }
           Present { value: evidence } => roadmap_acceptance_command(
             repo_root: repo_root, author: author, identity: receipt.identity, who: "roadmap_acceptance_record_cli",
-            choice: BuildAcceptCommand { receipt: receipt, evidence: evidence })
+            choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: evidence })
         } }
       }
       }
@@ -318,60 +320,20 @@ fn roadmap_acceptance_revoke_cli(repo_root: String, revocation_line: String, aut
       Absent => std.process.ExitFailure { code: 1, reason: "roadmap_acceptance_revoke_cli: only a revocation line is written by this route; an acceptance is written by roadmap_acceptance_record_cli" }
       Present { value: facts } => roadmap_acceptance_command(
         repo_root: repo_root, author: author, identity: facts.receipt.identity, who: "roadmap_acceptance_revoke_cli",
-        choice: BuildRevokeCommand { facts: facts })
+        choice: gunbc.roadmap.acceptance_operation.BuildRevokeCommand { facts: facts })
     }
   }
-}
-
-type AcceptanceCommandChoice
-  = BuildAcceptCommand { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence }
-  | BuildRevokeCommand { facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts }
-
-fn roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice) -> String {
-  match choice {
-    BuildAcceptCommand { receipt, evidence: _ } =>
-      join([identity as String, "-acceptance-", roadmap_acceptance_receipt_digest_text(receipt: receipt)], "")
-    BuildRevokeCommand { facts } =>
-      join([identity as String, "-revocation-", roadmap_acceptance_receipt_digest_text(receipt: facts.receipt)], "")
-  }
-}
-
-fn roadmap_acceptance_operation_round(history: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, choice: AcceptanceCommandChoice) -> Int {
-  match choice {
-    BuildAcceptCommand { receipt: _, evidence: _ } =>
-      count(filter(history, e => match e.event.kind {
-        gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => true
-        _ => false
-      }))
-    BuildRevokeCommand { facts: _ } => {
-      let accepted = count(filter(history, e => match e.event.kind {
-        gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
-        _ => false
-      }))
-      if accepted > 1 { accepted - 1 } else { 0 }
-    }
-  }
-}
-
-fn roadmap_acceptance_operation_identity_in(history: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice) -> String {
-  let base = roadmap_acceptance_operation_identity(identity: identity, choice: choice)
-  let round = roadmap_acceptance_operation_round(history: history, choice: choice)
-  if round == 0 { base } else { join([base, "-round-", to_string(value: round)], "") }
-}
-
-fn roadmap_acceptance_receipt_digest_text(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
-  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: receipt.criteria_digest)) as String
 }
 
 fn roadmap_retirement_operation_identity(identity: gunbc.planning.piece.MintedIdentity, reason: String) -> String {
   join([identity as String, "-retirement-", std.content_hash.content_hash_atom(value: reason as std.types.NonEmptyStr).digest as String], "")
 }
 
-fn roadmap_acceptance_built_command(subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject, choice: AcceptanceCommandChoice) -> gunbc.roadmap.roadmap_issue_command.IssueCommand {
+fn roadmap_acceptance_built_command(subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject, choice: gunbc.roadmap.acceptance_operation.AcceptanceCommandChoice) -> gunbc.roadmap.roadmap_issue_command.IssueCommand {
   match choice {
-    BuildAcceptCommand { receipt, evidence } => AcceptNode {
+    gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt, evidence } => AcceptNode {
       subject: subject, receipt: receipt, evidence: evidence }
-    BuildRevokeCommand { facts } => RevokeAcceptance {
+    gunbc.roadmap.acceptance_operation.BuildRevokeCommand { facts } => RevokeAcceptance {
       subject: subject, receipt: facts.receipt, disposition: facts.disposition,
       revoked_by: facts.revoked_by, revoked_on: facts.revoked_on, reason: facts.reason }
   }
@@ -381,7 +343,7 @@ fn roadmap_acceptance_line_of(text: String) -> gunbc.roadmap.roadmap_operator_ac
   gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_line_parse(text: text)
 }
 
-fn roadmap_acceptance_command(repo_root: String, author: String, identity: gunbc.planning.piece.MintedIdentity, who: String, choice: AcceptanceCommandChoice) -> std.process.ProcessExit {
+fn roadmap_acceptance_command(repo_root: String, author: String, identity: gunbc.planning.piece.MintedIdentity, who: String, choice: gunbc.roadmap.acceptance_operation.AcceptanceCommandChoice) -> std.process.ProcessExit {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.ExitFailure { code: 1, reason: join([who, ": no dashboard instance is rooted at ", w], "") }
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
@@ -399,7 +361,7 @@ type AcceptanceCommandOutcome
   | AcceptanceAlreadyPresent { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, closes: std.types.List<gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose> }
   | AcceptanceCommandRefused { step: String, reason: String, closes: std.types.List<gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose> }
 
-fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, author_ref: gunbc.principal_projection.PrincipalRef, identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice) -> AcceptanceCommandOutcome {
+fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, author_ref: gunbc.principal_projection.PrincipalRef, identity: gunbc.planning.piece.MintedIdentity, choice: gunbc.roadmap.acceptance_operation.AcceptanceCommandChoice, mode: gunbc.roadmap.piece_switch.Mode = gunbc.roadmap.piece_switch.mode) -> AcceptanceCommandOutcome {
   let history = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)
   match history.result {
     gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } =>
@@ -414,10 +376,10 @@ fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.R
         let subject = gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
           identity: identity,
           author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: author_ref },
-          operation: roadmap_acceptance_operation_identity_in(history: envelopes, identity: identity, choice: choice) as std.types.NonEmptyStr,
+          operation: gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: envelopes, identity: identity, choice: choice) as std.types.NonEmptyStr,
           expected: expected,
         }
-        let applied = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: roadmap_acceptance_built_command(subject: subject, choice: choice), recorded_at: match gunbc.clock_read.clock_now_probed_at() { Present { value: t } => t as String  Absent => "" })
+        let applied = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: roadmap_acceptance_built_command(subject: subject, choice: choice), recorded_at: match gunbc.clock_read.clock_now_probed_at() { Present { value: t } => t as String  Absent => "" }, mode: mode)
         match applied.result {
           gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as } =>
             AcceptanceAppended { id: id, published_as: published_as, closes: [history.close, applied.close] }
@@ -431,7 +393,7 @@ fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.R
   }
 }
 
-fn roadmap_acceptance_command_exit(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, author_ref: gunbc.principal_projection.PrincipalRef, identity: gunbc.planning.piece.MintedIdentity, who: String, choice: AcceptanceCommandChoice) -> std.process.ProcessExit {
+fn roadmap_acceptance_command_exit(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, author_ref: gunbc.principal_projection.PrincipalRef, identity: gunbc.planning.piece.MintedIdentity, who: String, choice: gunbc.roadmap.acceptance_operation.AcceptanceCommandChoice) -> std.process.ProcessExit {
   let outcome = roadmap_acceptance_command_over(layout: layout, author_ref: author_ref, identity: identity, choice: choice)
   roadmap_event_record_exit(
     exit: match outcome {

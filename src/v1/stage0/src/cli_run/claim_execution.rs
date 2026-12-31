@@ -8,7 +8,7 @@
 use super::*;
 use crate::v1_compiler_compile;
 use crate::v1_interpreter;
-use crate::v1_interpreter::Value;
+use crate::v1_interpreter::PerformanceReceipt;
 use im::HashMap;
 use std::rc::Rc;
 
@@ -87,42 +87,13 @@ pub fn make_eval_context_with_fixture_store(
     )
 }
 
-/// The published spelling of a claim's observed `ClaimPreemptionReachability`.
-///
-/// THE OPERATIONS ARE CARRIED, NOT JUST THE ARM. A reader asking "why could the deadline not
-/// fire here" needs the operation name to act, and re-deriving it from the claim body is the
-/// positional citation gunbc.design_argument::single_authority forbids. They are joined with `+` because a claim may reach
-/// more than one opaque arm and reporting only the first would under-state the surface a repair
-/// has to cover.
-pub(crate) fn preemption_reachability_label(reach: &v1_interpreter::OpaqueHostCallReach) -> String {
-    match reach {
-        v1_interpreter::OpaqueHostCallReach::SurfaceUnarmed => "surface_unarmed".to_string(),
-        v1_interpreter::OpaqueHostCallReach::CooperativelyPollable => {
-            "cooperatively_pollable".to_string()
-        }
-        v1_interpreter::OpaqueHostCallReach::OpaqueHostCallUnbounded { operations } => {
-            format!("opaque_host_call_unbounded:{}", operations.join("+"))
-        }
-    }
-}
-
 pub(crate) fn run_claim_measured_at(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
     designation: &str,
-) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
-    // PER-CLAIM, NOT PER-RUN: reach is a fact about THIS claim's evaluation, so it is cleared
-    // here rather than at floor start. The armed surface survives the reset -- disarming per
-    // claim would make every claim report `SurfaceUnarmed`.
-    v1_interpreter::reset_opaque_host_call_reach();
-    if let Some(budget_ms) = ctx.witness_eval_budget() {
-        ctx.arm_eval_deadline(budget_ms);
-    }
-    if let Some(budget_ms) = ctx.witness_wall_budget() {
-        // Kill-at-deadline: shell waits poll this and SIGKILL at the ceiling.
-        // Completion-side `wall_budget_completion_outcome` stays as the backstop.
-        ctx.arm_wall_deadline(budget_ms);
-    }
+) -> (ClaimOutcome, PerformanceReceipt) {
+    // The enclosing evaluation scope owns both deadlines. Measuring a claim
+    // must leave that scope intact for the next evaluation on the same context.
     let started = std::time::Instant::now();
     let cpu_started_nanos = v1_interpreter::thread_cpu_nanos();
     let steps_started = v1_interpreter::evaluator_steps();
@@ -142,11 +113,7 @@ pub(crate) fn run_claim_measured_at(
                         detail,
                         path,
                     },
-                    v1_interpreter::PerformanceReceipt {
-                        wall_nanos: 0,
-                        cpu_nanos: 0,
-                        eval_steps: 0,
-                    },
+                    PerformanceReceipt::default(),
                 );
             }
         }
@@ -155,102 +122,37 @@ pub(crate) fn run_claim_measured_at(
     };
     let outcome = run_claim_at(ctx, function, designation);
     drop(cache_namespace);
-    // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
-    // check matches the cooperative stride-poll and neither fires on cold-I/O or contention
-    // wall time.
-    let measured_cpu_nanos = v1_interpreter::thread_cpu_nanos().saturating_sub(cpu_started_nanos);
-    // Sampled here rather than after the report so the wall clock can be split by the same rule
-    // the CPU clock is, and so the reported line and the enforced quantity read one binding.
-    let measured_wall_nanos = started.elapsed().as_nanos();
-    // SHARED-ARTIFACT FILL IS NOT THIS CLAIM'S MARGINAL COST (operator-line ruling, 2026-08-27).
-    // Whatever this claim spent filling a memo is consumed by every later claim naming the same
-    // source — one of them measured at literally 0ms in the same run because this one paid — so
-    // charging it here makes a merge-blocking ceiling a function of EXECUTION ORDER rather than of
-    // the tree. The floor already bills its three `[floor-phase]` warm builds to preparation with
-    // `provenance=built-by-preparation` for exactly this reason; this is that rule at memo grain.
-    //
-    // THE COST IS SPLIT, NEVER DROPPED: `fill_cpu_nanos` is reported per claim and the two halves
-    // sum to `measured_cpu_nanos`. A runaway compile cannot hide behind "it was a miss", because
-    // the fill is still counted, still attributed and still visible in the receipt.
-    let fill_cpu_nanos = shared_artifact_fill_cpu_nanos().saturating_sub(fill_before_nanos);
-    let cpu_nanos = measured_cpu_nanos.saturating_sub(fill_cpu_nanos);
-    // THE SAME SPLIT ON THE WALL CLOCK. `wall_budget_completion_outcome` below is a
-    // merge-blocking ceiling, so charging it the fill made it a function of execution order in
-    // exactly the way the ruling above forbids — and unlike the CPU side it had no exemption
-    // argument, only an omission. Split, never dropped: both halves are reported and they sum to
-    // `measured_wall_nanos`.
-    let fill_wall_nanos = shared_artifact_fill_wall_nanos().saturating_sub(fill_wall_before_nanos);
-    let wall_nanos = marginal_wall_nanos(measured_wall_nanos, fill_wall_nanos);
-    // THE WORK MEASURE, SPLIT BY THE SAME RULE AS THE TWO CLOCKS. Evaluator steps are counted
-    // unconditionally by `eval_expr`, so this delta is a property of what the claim evaluated
-    // and carries no term for the machine it evaluated on. Netting the stored fills is what
-    // keeps that true across execution ORDER as well: without it the claim that happened to
-    // fill a shared memo would carry the fill's steps and every later reader would carry none.
-    let measured_eval_steps = v1_interpreter::evaluator_steps().wrapping_sub(steps_started);
-    let fill_eval_steps =
-        v1_interpreter::shared_artifact_fill_eval_steps().wrapping_sub(fill_steps_before);
-    let eval_steps = measured_eval_steps.saturating_sub(fill_eval_steps);
-    // EITHER clock, not the CPU one. A fill that blocked on I/O can spend wall time while
-    // charging almost no CPU, and under a `fill_cpu_nanos > 0` guard that fill would be
-    // subtracted from the enforced wall figure and reported nowhere — a cost dropped rather
-    // than split, which is the one thing the ruling above forbids.
-    if fill_cpu_nanos > 0 || fill_wall_nanos > 0 {
-        // REPORTED, NOT ABSORBED. Printed on its own line, per claim, whenever a fill happened,
-        // so the quantity the ceiling stops charging is visible at the same grain it was measured
-        // — the difference between attributing a cost and losing one. `triggered_by` is this
-        // claim, which is precisely what `v2.workflow.required_floor` `SharedBuildProvenance`
-        // `AlreadyWarmOnEntry` records for the larger shared builds: every later claim reading this artifact reads it warm, and
-        // this line names who paid.
+    // Report the marginal cost of the claim and the work it contributed to
+    // shared artifacts separately. Both clocks and steps use the same split.
+    let measured = PerformanceReceipt {
+        cpu_nanos: v1_interpreter::thread_cpu_nanos().saturating_sub(cpu_started_nanos),
+        wall_nanos: started.elapsed().as_nanos(),
+        eval_steps: v1_interpreter::evaluator_steps().wrapping_sub(steps_started),
+    };
+    let fill = PerformanceReceipt {
+        cpu_nanos: shared_artifact_fill_cpu_nanos().saturating_sub(fill_before_nanos),
+        wall_nanos: shared_artifact_fill_wall_nanos().saturating_sub(fill_wall_before_nanos),
+        eval_steps: v1_interpreter::shared_artifact_fill_eval_steps()
+            .wrapping_sub(fill_steps_before),
+    };
+    let receipt = v1_interpreter::performance_receipt_from_witness(&measured, &fill);
+    if fill.cpu_nanos > 0 || fill.wall_nanos > 0 {
         eprintln!(
             "[floor-shared-fill] claim={function} marginal_cpu_ms={} fill_cpu_ms={} \
              measured_cpu_ms={} marginal_wall_ms={} fill_wall_ms={} measured_wall_ms={} \
              marginal_eval_steps={} fill_eval_steps={} measured_eval_steps={} \
              provenance=filled-shared-artifact triggered_by={function}",
-            cpu_nanos / 1_000_000,
-            fill_cpu_nanos / 1_000_000,
-            measured_cpu_nanos / 1_000_000,
-            wall_nanos / 1_000_000,
-            fill_wall_nanos / 1_000_000,
-            measured_wall_nanos / 1_000_000,
-            eval_steps,
-            fill_eval_steps,
-            measured_eval_steps,
-        );
-        // THE DISCRIMINATOR FOR THE PREEMPTION-REACHABILITY COLUMN, PRINTED OVER THE POPULATION
-        // THAT MAKES IT DECIDABLE. A shared fill is opaque host work by construction — that is
-        // what the fill IS — so any claim reaching this line provably ran a host call, and its
-        // reach record is therefore FALSIFIABLE here and nowhere else in the corpus.
-        //
-        // WHY THE DENOMINATOR IS PRINTED BESIDE THE REACH RATHER THAN THE REACH ALONE. On run
-        // 33832137832 the column read `cooperatively_pollable` for 3602 of 3602 claims,
-        // INCLUDING a witness authored to enter a listed arm, and an empty reach cannot say
-        // which of its two causes produced it: the claim called no listed arm, or the hook was
-        // never on the path the call took. `dispatches` separates them. Zero dispatches under a
-        // claim that just paid a multi-hundred-millisecond fill is the decoration reading, and
-        // it is a statement about the INSTRUMENT; a positive count with an empty reach is a
-        // statement about the IDENTITY TEST, and the last name observed says which spelling to
-        // compare against. Both readings are actionable and neither is available from the
-        // published column.
-        let (dispatches, last_name) = v1_interpreter::builtin_dispatches_observed();
-        eprintln!(
-            "[floor-reach-probe] claim={function} fill_cpu_ms={} reach={} dispatches={}              last_builtin={}",
-            fill_cpu_nanos / 1_000_000,
-            preemption_reachability_label(&v1_interpreter::opaque_host_call_reach()),
-            dispatches,
-            last_name.unwrap_or_else(|| "<none>".to_string()),
+            receipt.cpu_nanos / 1_000_000,
+            fill.cpu_nanos / 1_000_000,
+            measured.cpu_nanos / 1_000_000,
+            receipt.wall_nanos / 1_000_000,
+            fill.wall_nanos / 1_000_000,
+            measured.wall_nanos / 1_000_000,
+            receipt.eval_steps,
+            fill.eval_steps,
+            measured.eval_steps,
         );
     }
-    ctx.clear_eval_deadline();
-    ctx.clear_wall_deadline();
-    let outcome = budget_completion_outcome(ctx.witness_eval_budget(), outcome, cpu_nanos);
-    let outcome = wall_budget_completion_outcome(ctx.witness_wall_budget(), outcome, wall_nanos);
-    // The receipt records BOTH clocks, and records the same `cpu_nanos` value that
-    // `budget_completion_outcome` just enforced against — one binding feeding both, so the
-    // enforced and the recorded quantity cannot drift apart. Previously `cpu_nanos` died on
-    // the line above and only wall reached the receipt, which is why the cap enforced a
-    // quantity no artifact carried.
-    let receipt =
-        v1_interpreter::performance_receipt_from_witness(wall_nanos, cpu_nanos, eval_steps);
     (outcome, receipt)
 }
 

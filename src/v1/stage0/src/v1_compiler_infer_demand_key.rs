@@ -25,10 +25,12 @@ pub struct DemandKeyRow {
 }
 
 pub fn demand_key_segment(s: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat((v1_rt::string_length(&s)).to_string(), ":".to_string()),
-        s.clone(),
-    )
+    [
+        ((v1_rt::string_length(&s)).to_string()).as_str(),
+        ":",
+        (s).as_str(),
+    ]
+    .concat()
 }
 
 pub fn demand_key_row_of_call(
@@ -49,16 +51,13 @@ pub fn demand_key_row_of_call(
                         Rc::new(vec![Rc::new(DemandKeyRow {
                             call: texpr.clone(),
                             target: crate::v1_std_core::call_semantics_target(cs.clone()),
-                            key: v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "c".to_string(),
-                                        demand_key_segment(owner.clone()),
-                                    ),
-                                    demand_key_segment(decl.clone()),
-                                ),
-                                "()".to_string(),
-                            ),
+                            key: [
+                                "c",
+                                (demand_key_segment(owner.clone())).as_str(),
+                                (demand_key_segment(decl.clone())).as_str(),
+                                "()",
+                            ]
+                            .concat(),
                             callees: Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
                                 crate::v1_std_core::DeclaredCallableIdentity {
                                     owner_module_path: owner.clone(),
@@ -247,12 +246,12 @@ pub fn kernel_reads(
     {
         let aliases = Rc::new({
             let mut __result = Vec::new();
-            for edge in Rc::new({
-                let mut __result = Vec::new();
-                for edge in Rc::new({
-                    let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+            for edge in {
+                let mut __result = std::vec::Vec::new();
+                for edge in {
+                    let mut __result = std::vec::Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in items.iter().cloned() {
                             if (item.module_item_kind.clone()
                                 == ParsedModuleItemKind::ModuleItemTypeDeclaration)
@@ -261,9 +260,8 @@ pub fn kernel_reads(
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.extend(
                             (*crate::v1_compiler_infer::realization_row_edges(
@@ -275,9 +273,8 @@ pub fn kernel_reads(
                         );
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     if ((edge.reader.clone() == "alias_rhs_expansion".to_string())
                         || (edge.reader.clone() == "where_refinement_chain".to_string()))
@@ -286,9 +283,8 @@ pub fn kernel_reads(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(edge.name.clone());
             }
@@ -576,10 +572,9 @@ pub fn declaration_reads(
         let sidecar = if ((coproducts.clone().len() as i64) == 0) {
             Rc::new(vec![])
         } else {
-            Rc::new(vec![module_demand(v1_rt::concat(
-                owner.clone(),
-                "_contracts".to_string(),
-            ))])
+            Rc::new(vec![module_demand(
+                [(owner).as_str(), "_contracts"].concat(),
+            )])
         };
         let wire = if ((coproducts.clone().len() as i64) == 0) {
             Rc::new(vec![])
@@ -663,8 +658,8 @@ pub fn declared_row_keys(owner: String, items: Rc<Vec<Rc<Node>>>) -> Rc<Vec<Rc<R
             __result.extend(
                 (*Rc::new({
                     let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in items.iter().cloned() {
                             if ((item.module_item_kind.clone()
                                 == ParsedModuleItemKind::ModuleItemDataValue)
@@ -674,9 +669,8 @@ pub fn declared_row_keys(owner: String, items: Rc<Vec<Rc<Node>>>) -> Rc<Vec<Rc<R
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.extend(
                             (*Rc::new({
@@ -765,17 +759,16 @@ pub fn visible_reads(
             ancestors.clone(),
             Rc::new({
                 let mut __result = Vec::new();
-                for i in Rc::new({
-                    let mut __result = Vec::new();
+                for i in {
+                    let mut __result = std::vec::Vec::new();
                     for i in imports.iter().cloned() {
                         if crate::v1_std_core::import_is_all(i.clone()) {
                             __result.push(i);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(i.name.clone());
                 }
@@ -953,8 +946,8 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
     {
         let newly_reached = Rc::new({
             let mut __result = Vec::new();
-            for i in Rc::new({
-                let mut __result = Vec::new();
+            for i in {
+                let mut __result = std::vec::Vec::new();
                 for name in selection.pending.clone().iter().cloned() {
                     __result.extend(
                         (*match v1_rt::map_get(&selection.bindings.clone(), name.clone()) {
@@ -966,9 +959,8 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
                     );
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 if (v1_rt::map_get(&selection.expanded.clone(), i.clone())
                     == std::option::Option::None)
@@ -998,7 +990,7 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
                 ),
             }),
             indices: Rc::new({
-                let mut __keyed: Vec<_> = Rc::new(v1_rt::map_keys(&batch))
+                let mut __keyed: std::vec::Vec<_> = Rc::new(v1_rt::map_keys(&batch))
                     .iter()
                     .cloned()
                     .map(|__e: i64| {
@@ -1060,8 +1052,8 @@ pub fn project_declarations(
 ) -> Rc<Vec<Rc<Node>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new({
-            let mut __result = Vec::new();
+        for pair in {
+            let mut __result = std::vec::Vec::new();
             for pair in Rc::new(
                 items
                     .clone()
@@ -1081,9 +1073,8 @@ pub fn project_declarations(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(pair.1.clone());
         }
@@ -1097,36 +1088,13 @@ pub fn named_roots(scope: Rc<DeclarationScope>) -> Rc<Vec<Rc<SourceDemand>>> {
         crate::v1_compiler_infer::DeclarationScope::ReachableFrom {
             requested: requested,
             ..
-        } => {
-            let roots = Rc::new({
-                let mut __result = Vec::new();
-                for name in requested.iter().cloned() {
-                    __result.push(declaration_demand(
-                        crate::v1_compiler_infer_env::qualified_all_but_last(name.clone()),
-                        crate::v1_std_core::qualified_last_segment(name.clone()),
-                    ));
-                }
-                __result
-            });
-            if {
-                let mut __found = false;
-                for name in requested.iter().cloned() {
-                    if (((v1_rt::starts_with(name.clone(), ".".to_string())
-                        || v1_rt::ends_with(name.clone(), ".".to_string()))
-                        || v1_rt::contains(name.clone(), "..".to_string()))
-                        || !v1_rt::contains(name.clone(), ".".to_string()))
-                    {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
-                Rc::new(vec![])
-            } else {
-                roots
+        } => Rc::new({
+            let mut __result = Vec::new();
+            for declaration in requested.iter().cloned() {
+                __result.push(declared_demand(declaration.clone()));
             }
-        }
+            __result
+        }),
     }
 }
 
@@ -1154,7 +1122,11 @@ pub fn wire_key(target: Rc<SourceDemand>) -> String {
         let owner = demand_key_segment(target.module_path.clone());
         match target.decl_name.clone() {
             std::option::Option::None => owner.clone(),
-            Some(name) => v1_rt::concat(owner.clone(), demand_key_segment(name.clone())),
+            Some(name) => [
+                (owner).as_str(),
+                (demand_key_segment(name.clone())).as_str(),
+            ]
+            .concat(),
         }
     }
 }
@@ -1324,23 +1296,20 @@ pub fn service_operation_keys(
                             } else {
                                 Rc::new({
                                     let mut __result = Vec::new();
-                                    for service in Rc::new({
-                                        let mut __result = Vec::new();
+                                    for service in {
+                                        let mut __result = std::vec::Vec::new();
                                         for service in names.iter().cloned() {
                                             if (service.clone() != "".to_string()) {
                                                 __result.push(service);
                                             }
                                         }
                                         __result
-                                    })
-                                    .iter()
-                                    .cloned()
+                                    }
+                                    .into_iter()
                                     {
                                         __result.push(Rc::new(OperationKey {
-                                            name: v1_rt::concat(
-                                                v1_rt::concat(service.clone(), ".".to_string()),
-                                                operation.clone(),
-                                            ),
+                                            name: [(service).as_str(), ".", (operation).as_str()]
+                                                .concat(),
                                             span: op.span.clone(),
                                         }));
                                     }

@@ -2003,9 +2003,9 @@ mod binary_slice_tests {
         repo.write("src/v2/fixture.dag", "module v2.fixture\n");
         repo.write("dag/gunbc/compute/remote_build_client.dag", r#"module gunbc.compute.remote_build_client
 type ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }
-fn remote_build_operator_cli_entry(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
-  let status = if target == "first" { 2 } else { 1 }
-  ExitFailure { code: status, reason: concat(operation, "/", host, "/", target, "/", receipt_path) }
+fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
+  let status = if targets == "first" { 2 } else { 1 }
+  ExitFailure { code: status, reason: concat(operation, "/", host, "/", targets, "/", receipt_path) }
 }
 "#);
         let revision = repo.commit();

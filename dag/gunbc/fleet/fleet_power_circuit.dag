@@ -284,6 +284,26 @@ data nothing_else_on_the_breakers: OperatorAssumption = OperatorAssumption {
   read_obligation: "the operator's assumption, not a reading: find out what else each breaker feeds" as std.types.NonEmptyStr,
 }
 
+type HostOnNoCircuit {
+  host: product.host_identity.HostIdentity
+  because: std.types.NonEmptyStr
+  before_it_runs: std.types.NonEmptyStr
+}
+
+data hosts_on_no_circuit: std.types.List<HostOnNoCircuit> = [
+  HostOnNoCircuit {
+    host: gunbc.fleet.fleet_host_identity.operator_host_2de75a,
+    because: "it is not plugged in, so it adds 0 VA to every circuit (operator, relayed 2026-12-29)" as std.types.NonEmptyStr,
+    before_it_runs: "name its circuit in gunbc.fleet.fleet_power_circuit before it runs under load" as std.types.NonEmptyStr,
+  },
+]
+
+fn host_on_no_circuit(host: product.host_identity.HostIdentity) -> HostOnNoCircuit? {
+  filter(hosts_on_no_circuit, h => product.host_identity.host_identity_eq(a: h.host, b: host)).first()
+}
+
+fn no_circuit_text(h: HostOnNoCircuit) -> String { join([h.because as String, "; ", h.before_it_runs as String], "") }
+
 fn fleet_power_circuits() -> std.types.List<SharedPowerCircuit> {
   [breaker_a_circuit, breaker_b_circuit, breaker_remote_location_1_circuit]
 }

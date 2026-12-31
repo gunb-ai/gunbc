@@ -1,0 +1,161 @@
+module test.claim.hosting_supply_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn dollars(n: std.nat.Nat) -> std.measure.UsdWholeDollars { std.measure.usd_whole_dollars(count: n) }
+
+fn load(peak: std.nat.Nat, average: std.nat.Nat) -> gunbc.hosting_supply.HostingDemand {
+  gunbc.hosting_supply.HostingDemand { peak: std.measure.watt(count: peak), average: std.measure.watt(count: average), machines: [] }
+}
+
+fn plan(power: extdeps.colo.types.PowerAllocation) -> gunbc.hosting_supply.HostingSupply { plan_with(power: power, setup: extdeps.colo.types.SetupWaived) }
+
+fn plan_with(power: extdeps.colo.types.PowerAllocation, setup: extdeps.colo.types.SetupCharge) -> gunbc.hosting_supply.HostingSupply {
+  gunbc.hosting_supply.RentedHosting { plan: extdeps.colo.types.RetailPlanRow {
+    plan_label: "fixture",
+    rack_units: std.measure.rack_unit(count: 20),
+    power: power,
+    transit: extdeps.colo.types.TransitUnread { obligation: "fixture" },
+    ipv4: extdeps.colo.types.Ipv4Unread { obligation: "fixture" },
+    monthly: std.measure.MoneyPerMonth { amount: std.measure.money_amount_micro(count: 1000000000), currency: extdeps.currency.currency.Usd },
+    setup: setup,
+    term_note: "fixture",
+    citation: "fixture",
+  } }
+}
+
+fn terms(low: std.nat.Nat, spread: std.nat.Nat, monthly: std.nat.Nat) -> gunbc.hosting_supply.HostingTerms {
+  gunbc.hosting_supply.HostingTerms {
+    upfront: product.equipment_site.CostEstimate { low: dollars(n: low), spread: dollars(n: spread) },
+    monthly: dollars(n: monthly),
+    units: 1,
+    demand: load(peak: 5000, average: 1000),
+    open: [],
+  }
+}
+
+fn rented_reading(watts: std.nat.Nat) -> std.types.List<std.nat.Nat> {
+  match gunbc.hosting_supply.hosting_offer(supply: plan(power: extdeps.colo.types.AllocatedWatts { allocation: std.measure.watt(count: 2500) }), demand: load(peak: watts, average: 1)) {
+    gunbc.hosting_supply.HostingOffered { terms: t } => [t.units, std.measure.usd_whole_dollars_count(m: t.monthly)]
+    gunbc.hosting_supply.HostingRefused { cause: _ } => []
+  }
+}
+
+test fn rent_grows_by_whole_plans() -> Bool {
+  rented_reading(watts: 2500) == [1, 1000] && rented_reading(watts: 2501) == [2, 2000]
+}
+
+test fn a_plan_that_states_no_watts_is_refused() -> Bool {
+  match gunbc.hosting_supply.hosting_offer(supply: plan(power: extdeps.colo.types.PowerUnread { obligation: "fixture" }), demand: load(peak: 1000, average: 1000)) {
+    gunbc.hosting_supply.HostingRefused { cause: gunbc.hosting_supply.PlanPowerNotInWatts } => true
+    _ => false
+  }
+}
+
+fn offer_reading(supply: gunbc.hosting_supply.HostingSupply, demand: gunbc.hosting_supply.HostingDemand) -> String {
+  match gunbc.hosting_supply.hosting_offer(supply: supply, demand: demand) {
+    gunbc.hosting_supply.HostingRefused { cause: c } => gunbc.hosting_supply.refusal_text(cause: c)
+    gunbc.hosting_supply.HostingOffered { terms: t } => join([to_string(t.units), to_string(std.measure.usd_whole_dollars_count(m: t.upfront.low))], " for ")
+  }
+}
+
+fn machines(count: std.nat.Nat, watts: std.nat.Nat, cords: std.nat.Nat) -> gunbc.hosting_supply.HostingDemand {
+  gunbc.hosting_supply.fleet_demand(machines: [product.equipment_dock.FleetPart { unit: gunbc.equipment_site_cost.dock_unit(label: "machine", thickness: 85, depth: 330, height: 330, mass: 6, peak: watts, cords: cords), count: count }])
+}
+
+test fn an_owned_site_past_its_feeder_is_refused() -> Bool {
+  string_contains(s: offer_reading(supply: gunbc.hosting_supply.owned_site, demand: load(peak: 15710, average: 1000)), pattern: "carry the full load on its feeder")
+}
+
+test fn a_fourteenth_one_slot_machine_builds_a_second_bay() -> Bool {
+  starts_with(s: offer_reading(supply: gunbc.hosting_supply.owned_site, demand: machines(count: 13, watts: 350, cords: 1)), prefix: "1 for ")
+    && starts_with(s: offer_reading(supply: gunbc.hosting_supply.owned_site, demand: machines(count: 14, watts: 350, cords: 1)), prefix: "2 for ")
+}
+
+data half_rack: gunbc.hosting_supply.HostingSupply = plan(power: extdeps.colo.types.AllocatedWatts { allocation: std.measure.watt(count: 2500) })
+
+test fn one_machine_is_not_powered_by_two_rentals() -> Bool {
+  string_contains(s: offer_reading(supply: half_rack, demand: machines(count: 1, watts: 3000, cords: 2)), pattern: "REFUSED")
+    && offer_reading(supply: half_rack, demand: machines(count: 3, watts: 1300, cords: 1)) == "3 for 0"
+}
+
+test fn a_demand_that_contradicts_itself_is_refused() -> Bool {
+  string_contains(s: offer_reading(supply: half_rack, demand: load(peak: 1000, average: 1001)), pattern: "above the peak")
+    && string_contains(s: offer_reading(supply: half_rack, demand: load(peak: 0, average: 0)), pattern: "zero")
+    && string_contains(s: offer_reading(supply: half_rack, demand: gunbc.hosting_supply.HostingDemand { peak: std.measure.watt(count: 999), average: std.measure.watt(count: 1), machines: machines(count: 1, watts: 1000, cords: 1).machines }), pattern: "1000 W")
+}
+
+fn open_items(supply: gunbc.hosting_supply.HostingSupply, demand: gunbc.hosting_supply.HostingDemand) -> String {
+  match gunbc.hosting_supply.hosting_offer(supply: supply, demand: demand) {
+    gunbc.hosting_supply.HostingOffered { terms: t } => join(map(t.open, o => o as String), "|")
+    gunbc.hosting_supply.HostingRefused { cause: _ } => "refused"
+  }
+}
+
+test fn an_unread_setup_charge_stays_visible_and_a_known_one_is_paid() -> Bool {
+  let watts = extdeps.colo.types.AllocatedWatts { allocation: std.measure.watt(count: 2500) }
+  let fee = plan_with(power: watts, setup: extdeps.colo.types.SetupFee { fee: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 300000000), currency: extdeps.currency.currency.Usd } })
+  string_contains(s: open_items(supply: gunbc.hosting_supply.rented_half_rack, demand: load(peak: 2500, average: 1000)), pattern: "setup charge, not in this price")
+    && offer_reading(supply: fee, demand: load(peak: 5000, average: 1000)) == "2 for 600"
+    && !string_contains(s: open_items(supply: fee, demand: load(peak: 5000, average: 1000)), pattern: "setup")
+}
+
+test fn an_owned_price_names_its_quotes_its_heat_limit_and_its_link() -> Bool {
+  let open = open_items(supply: gunbc.hosting_supply.owned_site, demand: load(peak: 3000, average: 2000))
+  all(["written quote", "above 33 C", "power factor", "upload rate", "which machines"], p => string_contains(s: open, pattern: p))
+}
+
+test fn the_real_plan_reaches_serving_cost_as_an_estimate() -> Bool {
+  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.rented_half_rack, demand: load(peak: 2500, average: 1000)) {
+    gunbc.hosting_supply.HostingRefused { cause: _ } => false
+    gunbc.hosting_supply.HostingOffered { terms: t } => match gunbc.hosting_supply.hosted_machine_rate(terms: t, held: std.measure.amortization_months(count: 12), machine: std.measure.watt(count: 600)) {
+      gunbc.hosting_supply.HostedMachineUnrated { cause: _ } => false
+      gunbc.hosting_supply.HostedMachineRated { hosting: h } => match product.fabric.serving_recipe.serving_card_hourly(
+        recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
+        supply: product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 36000000), hosting: h },
+      ) {
+        product.fabric.serving_recipe.HourlyCostEstimated { rate: _, standing: _ } => true
+        _ => false
+      }
+    }
+  }
+}
+
+test fn holding_longer_spreads_the_build() -> Bool {
+  match gunbc.hosting_supply.held_monthly(terms: terms(low: 1200, spread: 1200, monthly: 50), held: std.measure.amortization_months(count: 12)) {
+    gunbc.hosting_supply.HeldMonthlyDerived { monthly: m } => std.measure.usd_whole_dollars_count(m: m.low) == 150 && std.measure.usd_whole_dollars_count(m: product.equipment_site.estimate_high(e: m)) == 250
+    gunbc.hosting_supply.HeldForNoTime => false
+  } && match gunbc.hosting_supply.held_monthly(terms: terms(low: 1200, spread: 1200, monthly: 50), held: std.measure.amortization_months(count: 0)) {
+    gunbc.hosting_supply.HeldMonthlyDerived { monthly: _ } => false
+    gunbc.hosting_supply.HeldForNoTime => true
+  }
+}
+
+test fn a_machine_pays_its_share_of_the_peak() -> Bool {
+  match gunbc.hosting_supply.hosted_machine_rate(terms: terms(low: 0, spread: 0, monthly: 7300), held: std.measure.amortization_months(count: 12), machine: std.measure.watt(count: 500)) {
+    gunbc.hosting_supply.HostedMachineRated { hosting: h } => std.measure.money_per_hour_micros(q: h.rate) == 1000000
+    gunbc.hosting_supply.HostedMachineUnrated { cause: _ } => false
+  }
+}
+
+test fn payback_divides_the_build_by_the_monthly_saving() -> Bool {
+  match gunbc.hosting_supply.payback(owned: terms(low: 1000, spread: 1001, monthly: 400), rented: terms(low: 0, spread: 0, monthly: 500)) {
+    gunbc.hosting_supply.PaysBackBetween { soonest: s, latest: l } => std.measure.amortization_months_count(m: s) == 10 && std.measure.amortization_months_count(m: l) == 21
+    gunbc.hosting_supply.NeverPaysBack => false
+  }
+}
+
+test fn a_rental_setup_charge_shortens_the_payback() -> Bool {
+  match gunbc.hosting_supply.payback(owned: terms(low: 1000, spread: 0, monthly: 400), rented: terms(low: 300, spread: 0, monthly: 500)) {
+    gunbc.hosting_supply.PaysBackBetween { soonest: s, latest: _ } => std.measure.amortization_months_count(m: s) == 7
+    gunbc.hosting_supply.NeverPaysBack => false
+  }
+}
+
+test fn a_site_that_saves_nothing_never_pays_back() -> Bool {
+  match gunbc.hosting_supply.payback(owned: terms(low: 0, spread: 0, monthly: 500), rented: terms(low: 0, spread: 0, monthly: 500)) {
+    gunbc.hosting_supply.PaysBackBetween { soonest: _, latest: _ } => false
+    gunbc.hosting_supply.NeverPaysBack => true
+  }
+}

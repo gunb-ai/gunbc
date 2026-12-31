@@ -29,3 +29,51 @@ test fn only_a_merge_git_shows_after_the_start_counts_as_after_it() -> Bool {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
   }
 }
+
+fn recorded(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, p: gunbc.planning.piece.Piece, main: String, red: String) -> String {
+  let base = test.claim.roadmap.unclaimed_work_witness.pull(merged: 80, line: "Finishes: ")
+  let merged = [gunbc.roadmap.piece_snapshot.Pull { number: base.number, head: main, body: base.body, url: base.url, merged: base.merged, at: base.at, commit: main, exempt: "", names: base.names, finishes: base.finishes }]
+  let at = fn(item, request) { gunbc.roadmap.piece_recorder.Context { layout: layout, snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: main, head: main, items: [item], pulls: merged }, request: request, principal: "acceptor", now: 0, at: "2026-12-11T09:02:00Z", day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" } }
+  let open = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [])
+  match gunbc.roadmap.piece_recorder.finish(ctx: at(open, extdeps.languages.json.emit.JsonNull), item: open, index: 0) {
+    gunbc.roadmap.piece_recorder.Append { events: done, token: _ } => {
+      let waiting = gunbc.roadmap.piece_snapshot.item_for(p: p, events: done)
+      match gunbc.roadmap.piece_recorder.lease(ctx: at(waiting, extdeps.languages.json.emit.JsonNull), item: waiting) {
+        gunbc.roadmap.piece_recorder.Append { events: leased, token } => {
+          let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: concat(leased, done))
+          let verdict = gunbc.roadmap.piece_judgement.verdict(request: gunbc.roadmap.piece_acceptor.request_of(item: item, main: main), word: "accept", missing: [], red_at: red, base: main,
+            tests: map(gunbc.roadmap.piece_history.tests(p: p), name => gunbc.roadmap.piece_judge.TestResult { name: name, passed_on_main: true, failed_without_change: true }))
+          let request = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token)])
+          match gunbc.roadmap.piece_recorder.latest_delivery(prs: merged, events: item.events) {
+            Absent => "no delivery"
+            Present { value: delivery } => match gunbc.roadmap.piece_recorder.accept_over(ctx: at(item, request), item: item, verdict: verdict, delivery: delivery, red_exists: true) {
+              gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => gunbc.roadmap.piece_history.history(events: concat(written, item.events)).state
+              gunbc.roadmap.piece_recorder.Refuse { reason } => reason
+              gunbc.roadmap.piece_recorder.Later { reason } => concat("later ", reason)
+            }
+          }
+        }
+        _ => "not leased"
+      }
+    }
+    _ => "not finished"
+  }
+}
+
+test fn the_recorder_accepts_unclaimed_work_and_refuses_a_named_approval() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_unclaimed_accept_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) {
+    match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path), scratch: scratch) {
+      test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: _, detail: _ } => false
+      test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: _, layout, scratch: _ } => {
+        let ready = match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_ensure(layout: layout) { gunbc.roadmap.roadmap_event_carrier.CarrierReady => true  _ => false }
+        let main = gunbc.roadmap.piece_store.git(layout: layout, args: ["rev-parse", "HEAD"])
+        let red = test.claim.roadmap.piece_latest_delivery_witness.sha_old()
+        ready && recorded(layout: layout, p: test.claim.roadmap.unclaimed_work_witness.piece, main: main, red: red) == "accepted"
+          && recorded(layout: layout, p: test.claim.roadmap.unclaimed_work_witness.needing_approval(), main: main, red: red) == "incomplete evidence, stale lease or operator approval required"
+      }
+    }
+  }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}

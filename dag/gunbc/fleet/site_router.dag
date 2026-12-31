@@ -740,10 +740,22 @@ fn site_router_inspection_line(i: SiteRouterInspection) -> String {
   }
 }
 
-data site_router_receipt_path: String = "target/site-router-router-01-receipt.txt"
+fn site_router_receipt_path(router: product.placement_supply.PhysicalAssetIdentity) -> String {
+  join(["target/site-router-", router as String, "-receipt.txt"], "")
+}
 
-fn site_router_exit(line: String, ok: Bool) -> std.process.ProcessExit {
-  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: site_router_receipt_path, content: concat(line, "\n"))
+fn at_named_site_router(router: String, run: fn(gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match gunbc.fleet.site_router_site.site_router_named(router: router) {
+    gunbc.fleet.site_router_site.SiteRouterSelected { site: site } => run(site)
+    gunbc.fleet.site_router_site.SiteRouterNotNamed { router: asked } =>
+      std.process.exit_failure(reason: join(["no site router is named ", asked, "; known: ", join(map(gunbc.fleet.site_router_site.site_routers, s => s.router as String), ", ")], ""))
+    gunbc.fleet.site_router_site.SiteRouterRosterRefused { repeated: k } =>
+      std.process.exit_failure(reason: concat("the site router rows are refused, because two of them claim ", k))
+  }
+}
+
+fn site_router_exit(router: product.placement_supply.PhysicalAssetIdentity, line: String, ok: Bool) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.fleet.site_router.site_router_receipt_path(router: router), content: concat(line, "\n"))
   if w.success == false {
     std.process.exit_failure(reason: join(["site router: receipt write failed; the file system's message is not shown\n", line], ""))
   } else if ok {
@@ -753,25 +765,29 @@ fn site_router_exit(line: String, ok: Bool) -> std.process.ProcessExit {
   }
 }
 
-fn inspect_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
-  match gunbc.fleet.site_router_credential.read_site_router_credential(router: gunbc.fleet.site_router_site.site_router_01.router) {
+fn inspect_named_site_router(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
+  gunbc.fleet.site_router.at_named_site_router(router: router, run: site => gunbc.fleet.site_router.inspect_named_site_router_at(site: site))
+}
+
+fn inspect_named_site_router_at(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: std.resources.Network {
+  match gunbc.fleet.site_router_credential.read_site_router_credential(router: site.router) {
     gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: c } => std.process.exit_failure(reason: c as String)
     gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: p } => {
-      let reading = site_router_reading(site: gunbc.fleet.site_router_site.site_router_01, username: extdeps.mikrotik.routeros.routeros_factory_admin_username as String, password: p)
+      let reading = gunbc.fleet.site_router.site_router_reading(site: site, username: extdeps.mikrotik.routeros.routeros_factory_admin_username as String, password: p)
       let inspection = reading.inspection
       match inspection {
         std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
-          site_router_exit(line: join(["at ", reading.base, ": ", site_router_inspection_line(i: inspection)], ""), ok: true)
+          gunbc.fleet.site_router.site_router_exit(router: site.router, line: join(["at ", reading.base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: inspection)], ""), ok: true)
         std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } =>
-          site_router_exit(line: concat(site_router_inspection_line(i: inspection), site_router_access_hint()), ok: false)
-        _ => site_router_exit(line: join(["at ", reading.base, ": ", site_router_inspection_line(i: inspection)], ""), ok: false)
+          gunbc.fleet.site_router.site_router_exit(router: site.router, line: concat(gunbc.fleet.site_router.site_router_inspection_line(i: inspection), gunbc.fleet.site_router.site_router_access_hint()), ok: false)
+        _ => gunbc.fleet.site_router.site_router_exit(router: site.router, line: join(["at ", reading.base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: inspection)], ""), ok: false)
       }
     }
   }
 }
 
-fn converge_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
-  converge_site_router(site: gunbc.fleet.site_router_site.site_router_01)
+fn converge_named_site_router(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
+  gunbc.fleet.site_router.at_named_site_router(router: router, run: site => gunbc.fleet.site_router.converge_site_router(site: site))
 }
 
 fn converge_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: std.resources.Network {
@@ -799,14 +815,14 @@ fn converge_site_router_admitted(site: gunbc.fleet.site_router_site.SiteRouterSi
 fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite, username: String, password: Secret, before: SiteRouterReading, rounds: Int, applied: std.types.List<SiteRouterChange>) -> std.process.ProcessExit uses net: std.resources.Network {
   let base = before.base
   match decide_site_router(i: before.inspection) {
-    std.upsert_decision.Noop => site_router_exit(line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; no further change at ", base, ": ", site_router_inspection_line(i: before.inspection)], ""), ok: true)
+    std.upsert_decision.Noop => gunbc.fleet.site_router.site_router_exit(router: site.router, line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; no further change at ", base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection)], ""), ok: true)
     std.upsert_decision.Refuse { reason: r } =>
       if site_router_only_awaiting(i: before.inspection) && rounds > 1 {
         converge_site_router_round(site: site, username: username, password: password,
           before: read_back_site_router(site: site, username: username, password: password, remaining: site_router_readback_reads),
           rounds: rounds - 1, applied: applied)
       } else {
-        site_router_exit(line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; at ", base, ": ", site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
+        gunbc.fleet.site_router.site_router_exit(router: site.router, line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; at ", base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
       }
     std.upsert_decision.Apply { plan: changes } => {
       let auth_key_read = if plan_needs_auth_key(changes: changes) {
@@ -824,7 +840,7 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
       }
       match refused_cause {
         std.optional.Present { value: cause } =>
-          site_router_exit(line: gunbc.fleet.site_router_credential.site_router_auth_key_refusal_line(
+          gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_credential.site_router_auth_key_refusal_line(
             applied: gunbc.fleet.site_router.site_router_changes_text(changes: applied), changes: gunbc.fleet.site_router.site_router_changes_text(changes: changes), cause: cause
           ), ok: false)
         std.optional.Absent => {
@@ -833,25 +849,25 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
         let so_far = applied + changes
         match after.inspection {
           std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
-            site_router_exit(line: join([gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome) as String, "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: true)
+            gunbc.fleet.site_router.site_router_exit(router: site.router, line: join([gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome) as String, "; readback at ", after.base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: after.inspection)], ""), ok: true)
           _ =>
             match outcome {
               SiteRouterApplied =>
                 if rounds > 1 { converge_site_router_round(site: site, username: username, password: password, before: after, rounds: rounds - 1, applied: so_far) }
-                else { site_router_exit(line: join([gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome) as String, "; readback at ", after.base, ": ", site_router_inspection_line(i: after.inspection)], ""), ok: false) }
+                else { gunbc.fleet.site_router.site_router_exit(router: site.router, line: join([gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome) as String, "; readback at ", after.base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: after.inspection)], ""), ok: false) }
               SiteRouterApplyRefused { change: c, refusal: r } =>
-                site_router_exit(line: gunbc.fleet.site_router_text.site_router_apply_refused_line(
+                gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_apply_refused_line(
                   head: gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome),
                   change: gunbc.fleet.site_router.site_router_change_name(c: c) as String, refusal: r,
                   base: after.base, inspection: site_router_inspection_line(i: after.inspection),
                 ), ok: false)
               SiteRouterUpgradeNotOffered { change: c, offered: _ } =>
-                site_router_exit(line: gunbc.fleet.site_router_text.site_router_upgrade_not_offered_line(
+                gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_upgrade_not_offered_line(
                   head: gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome),
                   base: after.base, inspection: site_router_inspection_line(i: after.inspection),
                 ), ok: false)
               SiteRouterAuthKeyNotInCustody { change: c } =>
-                site_router_exit(line: gunbc.fleet.site_router_text.site_router_auth_key_not_in_custody_line(
+                gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_auth_key_not_in_custody_line(
                   head: gunbc.fleet.site_router.site_router_round_line_head(applied: applied, changes: changes, outcome: outcome),
                   base: after.base, inspection: site_router_inspection_line(i: after.inspection),
                 ), ok: false)
@@ -863,21 +879,25 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
 }
 }
 
-fn enable_container_mode_router_01() -> std.process.ProcessExit uses net: std.resources.Network {
-  match gunbc.fleet.site_router_credential.read_site_router_credential(router: gunbc.fleet.site_router_site.site_router_01.router) {
+fn enable_container_mode_named_site_router(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
+  gunbc.fleet.site_router.at_named_site_router(router: router, run: site => gunbc.fleet.site_router.enable_container_mode_named_site_router_at(site: site))
+}
+
+fn enable_container_mode_named_site_router_at(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.process.ProcessExit uses net: std.resources.Network {
+  match gunbc.fleet.site_router_credential.read_site_router_credential(router: site.router) {
     gunbc.fleet.site_router_credential.SiteRouterCredentialRefused { cause: c } => std.process.exit_failure(reason: c as String)
     gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: p } => {
       let username = extdeps.mikrotik.routeros.routeros_factory_admin_username as String
-      let before = site_router_reading(site: gunbc.fleet.site_router_site.site_router_01, username: username, password: p)
+      let before = gunbc.fleet.site_router.site_router_reading(site: site, username: username, password: p)
       if !container_mode_is_the_only_deviation(i: before.inspection) {
-        site_router_exit(line: gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: site_router_inspection_line(i: before.inspection)), ok: false)
+        gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection)), ok: false)
       } else {
         let requested = extdeps.mikrotik.routeros.routeros.Rest.UpdateDeviceModeContainer(base: before.base, username: username, password: p, container: "yes")
-        let after = read_back_site_router(site: gunbc.fleet.site_router_site.site_router_01, username: username, password: p, remaining: site_router_readback_reads)
+        let after = gunbc.fleet.site_router.read_back_site_router(site: site, username: username, password: p, remaining: gunbc.fleet.site_router.site_router_readback_reads)
         match after.inspection {
           std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
-            site_router_exit(line: gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: site_router_inspection_line(i: after.inspection)), ok: true)
-          _ => site_router_exit(line: gunbc.fleet.site_router_text.site_router_container_mode_requested_line(
+            gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: after.inspection)), ok: true)
+          _ => gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_requested_line(
             requested: match requested {
               extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
               extdeps.transports.rest.RestRefused { refusal: r } => extdeps.transports.rest.rest_refusal_text(o: r)

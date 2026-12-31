@@ -25,20 +25,3 @@ type FirstPostFanCapture
   | FirstPostFanCaptured { standing: product.fan_policy_standing.FanPolicyStanding }
 
 data mtjade1_first_post_fan_capture: FirstPostFanCapture = AwaitingFirstPostWithDimms
-
-type JadeFanConvergeSelection
-  = JadeFanRouteSelected { route: product.fan_policy_standing.FanDutyConvergeRoute }
-  | FamilyUnobservedNoFanRealizer
-
-fn jade_fan_policy_convergence(family: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding) -> JadeFanConvergeSelection {
-  match family {
-    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => FamilyUnobservedNoFanRealizer
-    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.OpenBmc } => JadeFanRouteSelected { route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc) }
-    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.AmiMegaRac } => JadeFanRouteSelected { route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.AmiMegaRac) }
-    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.SupermicroAten } => JadeFanRouteSelected { route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.SupermicroAten) }
-  }
-}
-
-fn jade_current_fan_policy_convergence() -> JadeFanConvergeSelection uses fs: std.resources.Filesystem {
-  jade_fan_policy_convergence(family: gunbc.machine_intake.mtjade1_access_observation.mtjade1_firmware_family_standing())
-}

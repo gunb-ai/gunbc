@@ -1105,8 +1105,8 @@ fn router_dev_srv3_namings() -> std.types.List<RouterDevReplicaNaming> {
 
 fn router_dev_srv4_namings() -> std.types.List<RouterDevReplicaNaming> {
   [
-    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv4_card_0, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0), retiring: [gunbc.serving.strata_names.srv4_strata_names.deployment as String]),
-    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv4_card_1, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_1), retiring: []),
+    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.srv4_card_class, row: gunbc.serving.serving_layout.srv4_card_0, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0), retiring: [gunbc.serving.strata_names.srv4_strata_names.deployment as String]),
+    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.srv4_card_class, row: gunbc.serving.serving_layout.srv4_card_1, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_1), retiring: []),
   ]
 }
 
@@ -1163,13 +1163,17 @@ fn router_dev_host_roster() -> std.types.List<RouterDevHostRoster> {
   ]
 }
 
+type DeclaredRetention
+  = EngineConversationCache { conversations: std.nat.Nat }
+  | OnePerRequest
+
 type RouterDevDeclaredCard {
   hostname: extdeps.dns.domain_name.DnsLabel
   card: std.nat.Nat
   port: std.types.Port
   weights: gunbc.serving.served_layers.ServedWeights
-  turns: std.nat.Nat
-  conversations: std.nat.Nat
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  retention: DeclaredRetention
   in_service: Bool
   retiring: std.types.List<String>
   rests_on: std.types.List<std.types.NonEmptyStr>
@@ -1178,23 +1182,26 @@ type RouterDevDeclaredCard {
 fn dan_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>) -> RouterDevDeclaredCard {
   RouterDevDeclaredCard {
     hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_dan),
-    card: card, port: port, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 1, conversations: 4, in_service: true, retiring: retiring,
-    rests_on: ["retain is the engine's --conversation-cache-slots 4; cap is set by hand: read both from the running engine" as std.types.NonEmptyStr],
+    card: card, port: port, weights: gunbc.serving.served_layers.WeightsIq3S, setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, retention: EngineConversationCache { conversations: 4 }, in_service: true, retiring: retiring,
+    rests_on: ["retain is the engine's --conversation-cache-slots 4: read it from the running engine" as std.types.NonEmptyStr],
   }
 }
 
-fn lionel_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>) -> RouterDevDeclaredCard {
+fn lionel_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>, in_service: Bool, since: std.types.NonEmptyStr) -> RouterDevDeclaredCard {
   RouterDevDeclaredCard {
     hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_lionel),
-    card: card, port: port, weights: gunbc.serving.served_layers.WeightsQ4Lite, turns: 1, conversations: 1, in_service: false, retiring: retiring,
+    card: card, port: port, weights: gunbc.serving.served_layers.WeightsQ4Lite, setup: gunbc.serving.compute_benchmark_coverage.lionel_t10, retention: OnePerRequest, in_service: in_service, retiring: retiring,
     rests_on: [
       "Tesla T10, 100 W cap, three cards at once, 5,938-token prompts from a cool card: 36-46 tok/s decode, 392-469 tok/s prompt (2026-12-26T22:51-22:53Z, one 150 s run)" as std.types.NonEmptyStr,
       "at 84 C a card drops to its low-power state until 75 C and keeps working: ~76 tok/s prompt, ~7 tok/s decode (2026-12-26)" as std.types.NonEmptyStr,
-      "out of service since 2026-12-28T05:12Z: the operator wants this machine quiet and its cards need fast fans; back only when the case fans no longer share one speed with the processor fans and the operator agrees" as std.types.NonEmptyStr,
-      "everything on the host is in RAM: a restart takes the engines away until bringup.sh has run" as std.types.NonEmptyStr,
+      since,
     ],
   }
 }
+
+data lionel_serves_on_two_cards: std.types.NonEmptyStr = "in service again since 2026-12-30T02:12:44Z, with two case fans at full speed through adapters: read the card's temperature during its first real work" as std.types.NonEmptyStr
+
+data lionel_2_ran_too_hot: std.types.NonEmptyStr = "out of service since 2026-12-27T18:22:39Z, when the machine's temperature guard stopped its engine at 90 C under real work with every fan at full speed: back only after a run under load that stays below that" as std.types.NonEmptyStr
 
 fn router_dev_declared_cards() -> std.types.List<RouterDevDeclaredCard> {
   [
@@ -1202,17 +1209,17 @@ fn router_dev_declared_cards() -> std.types.List<RouterDevDeclaredCard> {
     dan_card(card: 1, port: 18081, retiring: ["dan-strata-1", "h11-03"]),
     RouterDevDeclaredCard {
       hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_ken),
-      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 2, conversations: 6, in_service: true, retiring: ["ken"],
-      rests_on: ["retain is the engine's six conversation-cache slots, trimmed 2026-11-19; cap is set by hand: read both from the running engine" as std.types.NonEmptyStr],
+      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, retention: EngineConversationCache { conversations: 6 }, in_service: true, retiring: ["ken"],
+      rests_on: ["retain is the engine's six conversation-cache slots, trimmed 2026-11-19: read it from the running engine" as std.types.NonEmptyStr],
     },
     RouterDevDeclaredCard {
       hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_john),
-      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 2, conversations: 6, in_service: true, retiring: ["john"],
-      rests_on: ["cap and retain are set by hand, 2026-11-27: read both from the running engine" as std.types.NonEmptyStr],
+      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, retention: EngineConversationCache { conversations: 6 }, in_service: true, retiring: ["john"],
+      rests_on: ["retain is set by hand, 2026-11-27: read it from the running engine" as std.types.NonEmptyStr],
     },
-    lionel_card(card: 0, port: 18083, retiring: ["lionel-t10-0"]),
-    lionel_card(card: 1, port: 18081, retiring: ["lionel-t10-1"]),
-    lionel_card(card: 2, port: 18082, retiring: ["lionel-t10-2"]),
+    lionel_card(card: 0, port: 18083, retiring: ["lionel-t10-0"], in_service: true, since: lionel_serves_on_two_cards),
+    lionel_card(card: 1, port: 18081, retiring: ["lionel-t10-1"], in_service: true, since: lionel_serves_on_two_cards),
+    lionel_card(card: 2, port: 18082, retiring: ["lionel-t10-2"], in_service: false, since: lionel_2_ran_too_hot),
   ]
 }
 
@@ -1247,9 +1254,9 @@ fn declared_card_row(c: RouterDevDeclaredCard) -> RouterDevUpstream {
     model: declared_card_model(weights: c.weights),
     variant: std.optional.Present { value: gunbc.serving.served_layers.ServedVariant { family: declared_card_family(weights: c.weights), weights: c.weights, kv_cache: std.optional.Absent } },
     preference: gunbc.serving.router_placement_preference.PreferenceUndecided,
-    capacity: OwnedCap { turns: c.turns }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+    capacity: OwnedCap { turns: gunbc.serving.request_count.deployed(setup: c.setup) }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: c.retiring, in_service: c.in_service,
-    retention: RetentionAdmitted { conversations: c.conversations },
+    retention: RetentionAdmitted { conversations: match c.retention { EngineConversationCache { conversations: n } => n, OnePerRequest => gunbc.serving.request_count.deployed(setup: c.setup) } },
     effort_effects: declared_card_effort_rules(weights: c.weights),
     capacity_rests_on: map(c.rests_on, o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
   }
@@ -1328,8 +1335,8 @@ fn router_dev_head_shaped() -> std.types.List<RouterDevShaped> {
   match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
     std.optional.Present { value: engine_host } => [
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: srv1_served_model(), variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm"], in_service: true, retention: RetentionAdmitted { conversations: srv1_read_retention }, effort_effects: qwen3_effort_rules(), capacity_rests_on: concat(rests, [srv1_retention_rests_on(derived: retention)]) }),
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: srv1_served_model(), variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm-1"], in_service: true, retention: RetentionAdmitted { conversations: srv1_read_retention }, effort_effects: qwen3_effort_rules(), capacity_rests_on: concat(rests, [srv1_retention_rests_on(derived: retention)]) }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (_, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: srv1_served_model(), variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: OwnedCap { turns: gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) }, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm"], in_service: true, retention: RetentionAdmitted { conversations: srv1_read_retention }, effort_effects: qwen3_effort_rules(), capacity_rests_on: concat(rests, [srv1_retention_rests_on(derived: retention)]) }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (_, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: srv1_served_model(), variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: OwnedCap { turns: gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) }, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm-1"], in_service: true, retention: RetentionAdmitted { conversations: srv1_read_retention }, effort_effects: qwen3_effort_rules(), capacity_rests_on: concat(rests, [srv1_retention_rests_on(derived: retention)]) }),
     ]
   }
 }
@@ -1453,18 +1460,18 @@ data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = Router
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/upstreams.json" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-28T09:04Z" as std.types.NonEmptyStr,
-  read_context: "Read after lionel-0 and lionel-1 were taken out of service at 05:12Z" as std.types.NonEmptyStr,
+  read_on_utc: "2026-12-31T04:39Z" as std.types.NonEmptyStr,
+  read_context: "Read after each card was given the number of requests its benchmark supports, srv3-1 the last at 04:39Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the row fields were read with the keys masked" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "1a156db0e89493eba1cb1f6a39af953d90a9c9b583f0ff247e4957b850829e7d" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "d155911dfe4e72b6b123faa81c5ddfe2d24649f2a513ddbebf63186801f966e9" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
     how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as std.types.NonEmptyStr,
   },
   comparison: DigestIdentifiesTheFileOnly {
-    why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows_2026_12_28." as std.types.NonEmptyStr,
+    why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows." as std.types.NonEmptyStr,
   },
-  why_it_differs: "It adds each row's key, and lionel's rows do not yet carry the reason that machine is out of service. Every other field is the rendered one.",
+  why_it_differs: "It adds each row's key, and lionel's rows carry an older text about the machine. Every other field is the rendered one.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
@@ -1504,19 +1511,19 @@ type RouterLiveRow {
   retiring: std.types.List<String>
 }
 
-data srv1_router_live_rows_2026_12_28: std.types.List<RouterLiveRow> = [
+data srv1_router_live_rows: std.types.List<RouterLiveRow> = [
   RouterLiveRow { name: "srv1-0", host: "srv1.tailecbe08.ts.net", port: 18000, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm"] },
   RouterLiveRow { name: "srv1-1", host: "srv1.tailecbe08.ts.net", port: 18001, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm-1"] },
   RouterLiveRow { name: "dan-1", host: "dan.tailecbe08.ts.net", port: 18081, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
   RouterLiveRow { name: "dan-0", host: "dan.tailecbe08.ts.net", port: 18082, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
-  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["ken"] },
-  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["john"] },
-  RouterLiveRow { name: "srv3-0", host: "srv3.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
-  RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
+  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 1, retain: 6, in_service: true, retiring: ["ken"] },
+  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 1, retain: 6, in_service: true, retiring: ["john"] },
+  RouterLiveRow { name: "srv3-0", host: "srv3.tailecbe08.ts.net", port: 18080, cap: 2, retain: 2, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
+  RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 2, retain: 2, in_service: true, retiring: ["srv3-strata-1"] },
   RouterLiveRow { name: "srv4-0", host: "srv4.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-0", "srv4-strata"] },
   RouterLiveRow { name: "srv4-1", host: "srv4.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-1"] },
-  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-0"] },
-  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-1"] },
+  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
+  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
   RouterLiveRow { name: "lionel-2", host: "lionel.tailecbe08.ts.net", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
 ]
 

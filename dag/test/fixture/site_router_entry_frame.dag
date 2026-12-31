@@ -1,0 +1,130 @@
+module test.fixture.site_router_entry_frame
+
+
+type RouterEntryWorld {
+  fs: gunbc.filesystem_model.ModeledFilesystem
+  environment: std.types.List<gunbc.process_environment_model.ModeledVariable>
+}
+
+data realization_identity: std.types.NonEmptyStr = "site-router-entry"
+
+data replay_store: String = "site-router-entry-unanswered"
+
+data modeled_services: std.types.List<String> = ["Filesystem", "shell.Env", "Clock"]
+
+data unanswered_services: std.types.List<String> = ["routeros.Rest", "gcp.SecretManager", "tailscale.KeyAdmin"]
+
+fn grant(service: String, verb: std.effect_grant.Verb, binding: std.effect_grant.HandlerBinding) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: binding
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn grants(services: std.types.List<String>, binding: std.effect_grant.HandlerBinding) -> std.types.List<std.effect_grant.Grant> {
+  flat_map(services, s => [
+    test.fixture.site_router_entry_frame.grant(service: s, verb: std.effect_grant.Read, binding: binding),
+    test.fixture.site_router_entry_frame.grant(service: s, verb: std.effect_grant.Write, binding: binding),
+  ])
+}
+
+fn with_fs(w: test.fixture.site_router_entry_frame.RouterEntryWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> test.fixture.site_router_entry_frame.RouterEntryWorld {
+  test.fixture.site_router_entry_frame.RouterEntryWorld { fs: fs, environment: w.environment }
+}
+
+fn world(files: std.types.List<gunbc.filesystem_model.ModeledFile>, environment: std.types.List<gunbc.process_environment_model.ModeledVariable>) -> test.fixture.site_router_entry_frame.RouterEntryWorld {
+  test.fixture.site_router_entry_frame.RouterEntryWorld {
+    fs: gunbc.filesystem_model.ModeledFilesystem { directories: ["/", "/target", "/etc", "/etc/gunbc-site-router", "/tmp"], files: files, refused_reads: [], stats: [] },
+    environment: environment,
+  }
+}
+
+fn custody(router: String, kind: String, content: String) -> gunbc.filesystem_model.ModeledFile {
+  gunbc.filesystem_model.ModeledFile { path: join(["/etc/gunbc-site-router/", router, "-", kind], ""), content: content }
+}
+
+fn frame(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, more: std.types.List<v2.std.operation_realization.OperationBinding<test.fixture.site_router_entry_frame.RouterEntryWorld>>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<test.fixture.site_router_entry_frame.RouterEntryWorld> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "site-router-entry", kind: std.materialization_ladder.SharedStateFrame }
+      grants: test.fixture.site_router_entry_frame.grants(services: test.fixture.site_router_entry_frame.modeled_services, binding: std.effect_grant.ModeledRealization { realization: test.fixture.site_router_entry_frame.realization_identity as String })
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.fixture.site_router_entry_frame.realization_identity,
+      initial: initial,
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: concat(
+        gunbc.filesystem_model.filesystem_bindings(get: test.fixture.site_router_entry_frame.world_fs, put: test.fixture.site_router_entry_frame.with_fs, cwd: fn(_w) { "/" }),
+        concat(
+          [gunbc.process_environment_model.environment_binding(get: test.fixture.site_router_entry_frame.world_environment)],
+          more,
+        ),
+      ),
+      advance: fn(w, _now) { w },
+    } }
+  }
+}
+
+fn world_fs(w: test.fixture.site_router_entry_frame.RouterEntryWorld) -> gunbc.filesystem_model.ModeledFilesystem { w.fs }
+
+fn world_environment(w: test.fixture.site_router_entry_frame.RouterEntryWorld) -> std.types.List<gunbc.process_environment_model.ModeledVariable> { w.environment }
+
+fn exit_text(exit: std.process.ProcessExit) -> String {
+  match exit { std.process.ExitSuccess => "success"  std.process.ExitFailure { code: _, reason: r } => concat("failure: ", r) }
+}
+
+type RouterEntryRun { text: String, inputs: std.types.List<String> }
+
+fn unanswered_call_text(call: fn(Bool) -> String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: v2.std.witness_evaluation.WitnessEvaluationFrame {
+      envelope: std.effect_grant.Envelope {
+        frame: std.materialization_ladder.Frame { name: "site-router-unanswered", kind: std.materialization_ladder.SharedStateFrame }
+        grants: test.fixture.site_router_entry_frame.grants(services: test.fixture.site_router_entry_frame.unanswered_services, binding: std.effect_grant.Replay { fixture_store: test.fixture.site_router_entry_frame.replay_store })
+      }
+      rest_fixtures: []
+      realization: std.optional.Absent
+    },
+    subject: call,
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value } => concat("returned: ", value)
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => concat("refused: ", v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "interrupted"
+  }
+}
+
+fn input_words(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
+  flat_map(route, r => flat_map(["path", "name"], n => match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: n) {
+    std.optional.Present { value: v } => [v]
+    std.optional.Absent => []
+  }))
+}
+
+fn run_entry(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, entry: fn(Bool) -> std.process.ProcessExit) -> test.fixture.site_router_entry_frame.RouterEntryRun {
+  test.fixture.site_router_entry_frame.run_entry_beside(initial: initial, more: [], entry: entry)
+}
+
+fn run_entry_beside(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, more: std.types.List<v2.std.operation_realization.OperationBinding<test.fixture.site_router_entry_frame.RouterEntryWorld>>, entry: fn(Bool) -> std.process.ProcessExit) -> test.fixture.site_router_entry_frame.RouterEntryRun {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.fixture.site_router_entry_frame.frame(initial: initial, more: more), subject: entry) {
+    v2.std.witness_evaluation.WitnessReturned { value, route } => test.fixture.site_router_entry_frame.RouterEntryRun {
+      text: test.fixture.site_router_entry_frame.exit_text(exit: value),
+      inputs: test.fixture.site_router_entry_frame.input_words(route: route),
+    }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } => test.fixture.site_router_entry_frame.RouterEntryRun {
+      text: concat("refused: ", v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic)),
+      inputs: test.fixture.site_router_entry_frame.input_words(route: route),
+    }
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => test.fixture.site_router_entry_frame.RouterEntryRun { text: "interrupted", inputs: [] }
+  }
+}
+
+fn text_has(text: String, words: std.types.List<String>) -> Bool {
+  all(words, w => std.algebra.string_contains(s: text, pattern: w))
+}
+
+fn reaches(run: test.fixture.site_router_entry_frame.RouterEntryRun, words: std.types.List<String>) -> Bool {
+  test.fixture.site_router_entry_frame.text_has(text: run.text, words: words)
+}

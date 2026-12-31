@@ -42,7 +42,7 @@ test fn only_a_credential_with_exactly_the_declared_scope_is_used() -> Bool {
 }
 
 fn owners_of(tag: std.types.NonEmptyStr) -> std.types.List<String> {
-  flat_map(extdeps.tailscale.acl.operator_tailscale_acl_tag_owners(), r => if r.tag == tag { map(r.owners, o => o as String) } else { [] })
+  flat_map(gunbc.tailscale_operator_acl.operator_tailscale_acl_tag_owners(), r => if r.tag == tag { map(r.owners, o => o as String) } else { [] })
 }
 
 test fn no_tag_lets_a_credential_with_other_tags_make_the_join_key() -> Bool {
@@ -123,7 +123,8 @@ test fn a_token_is_used_only_when_its_answer_states_exactly_the_declared_scope()
 
 fn making(keys: std.types.List<extdeps.tailscale.key_api.TailscaleKey>, creation: gunbc.tailscale_join_key.JoinKeyCreation, deletion: String?) -> String {
   match gunbc.tailscale_join_key.make_join_key(api: api_that_lists(keys: keys, creation: creation, deletion: deletion), token: run_token, host: dan) {
-    gunbc.tailscale_join_key.JoinKeyMade { material: material } => concat("made ", material as String)
+    gunbc.tailscale_join_key.JoinKeyMade { key_id: _, material: material } => concat("made ", material as String)
+    gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: cause } => concat("unknown: ", cause)
     gunbc.tailscale_join_key.JoinKeyNotMade { cause: cause } => cause
   }
 }
@@ -166,6 +167,22 @@ test fn only_the_usable_keys_of_this_machine_are_found() -> Bool {
     && !usable_by_dan(key: extdeps.tailscale.key_api.TailscaleKey { id: "k1", key_type: Present { value: "client" }, description: Present { value: "gunbc join host-6ce85c" }, invalid: Absent })
 }
 
+fn creation_standing(refusal: extdeps.transports.rest.RestRefusal) -> String {
+  let creation = gunbc.tailscale_join_key.join_key_creation_of_refusal(refusal: refusal)
+  match gunbc.tailscale_join_key.make_join_key(api: test.claim.fleet.tailnet_join_key_per_join_witness.api_that_lists(keys: [], creation: creation, deletion: std.optional.Absent), token: test.claim.fleet.tailnet_join_key_per_join_witness.run_token, host: test.claim.fleet.tailnet_join_key_per_join_witness.dan) {
+    gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: _ } => "unknown"
+    gunbc.tailscale_join_key.JoinKeyNotMade { cause: _ } => "not made"
+    gunbc.tailscale_join_key.JoinKeyMade { key_id: _, material: _ } => "made"
+  }
+}
+
+test fn a_lost_answer_never_reads_as_no_key_made() -> Bool {
+  test.claim.fleet.tailnet_join_key_per_join_witness.creation_standing(refusal: extdeps.transports.rest.RestTransportRefused { cause: "the connection closed" as std.types.NonEmptyStr }) == "unknown"
+    && test.claim.fleet.tailnet_join_key_per_join_witness.creation_standing(refusal: extdeps.transports.rest.RestStatusRefused { status: 503, body: "" }) == "unknown"
+    && test.claim.fleet.tailnet_join_key_per_join_witness.creation_standing(refusal: extdeps.transports.rest.RestBodyUndecodable { status: 200, cause: "not JSON" as std.types.NonEmptyStr }) == "unknown"
+    && test.claim.fleet.tailnet_join_key_per_join_witness.creation_standing(refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: "" }) == "not made"
+}
+
 fn removal_text(result: gunbc.tailscale_join_key.UnusedJoinKeys) -> String {
   match result {
     gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: n } => concat("gone ", to_string(n))
@@ -190,7 +207,7 @@ test fn a_key_that_is_still_listed_after_its_deletion_is_not_gone() -> Bool {
 }
 
 fn after(rows: gunbc.tailscale_join_key.JoinKeyRows) -> String {
-  removal_text(result: gunbc.tailscale_join_key.unused_join_keys_after(found: 2, refusals: [], after: rows, host: dan))
+  test.claim.fleet.tailnet_join_key_per_join_witness.removal_text(result: gunbc.tailscale_join_key.unused_join_keys_after(found: 2, refusals: [], after: rows, description: gunbc.tailscale_join_key.join_key_description(host: test.claim.fleet.tailnet_join_key_per_join_witness.dan)))
 }
 
 test fn a_deletion_counts_only_when_a_second_list_shows_it() -> Bool {
@@ -208,7 +225,8 @@ test fn a_list_that_was_not_read_leaves_the_question_open() -> Bool {
   removal_text(result: gunbc.tailscale_join_key.remove_unused_join_keys(api: unread, token: run_token, host: dan)) == "the tailnet's keys could not be listed: status 403"
     && match gunbc.tailscale_join_key.make_join_key(api: unread, token: run_token, host: dan) {
       gunbc.tailscale_join_key.JoinKeyNotMade { cause: cause } => cause == "the new key could not be looked up in the tailnet's list: status 403; it was deleted"
-      gunbc.tailscale_join_key.JoinKeyMade { material: _ } => false
+      gunbc.tailscale_join_key.JoinKeyMade { key_id: _, material: _ } => false
+      gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: _ } => false
     }
 }
 

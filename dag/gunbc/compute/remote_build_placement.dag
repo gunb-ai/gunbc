@@ -4,6 +4,7 @@ module gunbc.compute.remote_build_placement
 type RemoteBuildReadyHost {
   candidate: gunbc.compute.remote_build.RemoteBuildCandidate
   reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading
+  setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding
 }
 
 type RemoteBuildSurveyed
@@ -19,7 +20,11 @@ fn remote_build_survey_probe(candidate: gunbc.compute.remote_build.RemoteBuildCa
         remote_build_survey_cannot_serve(candidate: candidate, detail: "the ready probe does not advertise the raw byte envelope, the only one a serving host accepts")
       } else {
         match gunbc.compute.remote_build_wire.remote_build_probe_seat_reading(body: body) {
-          gunbc.compute.remote_build_wire.SeatReadingRead { reading } => SurveyedReady { ready: RemoteBuildReadyHost { candidate: candidate, reading: reading } }
+          gunbc.compute.remote_build_wire.SeatReadingRead { reading } =>
+            match gunbc.compute.remote_build_wire.remote_build_probe_setup_standing(body: body) {
+              gunbc.compute.remote_build_wire.SetupStandingRead { standing } => SurveyedReady { ready: RemoteBuildReadyHost { candidate: candidate, reading: reading, setup: standing } }
+              gunbc.compute.remote_build_wire.SetupStandingMalformed { detail } => remote_build_survey_cannot_serve(candidate: candidate, detail: concat("the ready probe's setup standing is unreadable: ", detail))
+            }
           gunbc.compute.remote_build_wire.SeatReadingAbsent => remote_build_survey_cannot_serve(candidate: candidate, detail: join(["the ready probe carries no '", gunbc.compute.remote_build_wire.remote_build_seat_reading_word as String, " <held> <seats>' line, so the host's own seat reading is unread and placement cannot weigh it"], ""))
           gunbc.compute.remote_build_wire.SeatReadingMalformed { detail } => remote_build_survey_cannot_serve(candidate: candidate, detail: concat("the ready probe's seat reading is unreadable: ", detail))
         }
@@ -32,15 +37,24 @@ fn remote_build_survey_cannot_serve(candidate: gunbc.compute.remote_build.Remote
   SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: candidate.host, answer: gunbc.compute.remote_build.HostCannotServe { detail: detail } } }
 }
 
-fn remote_build_survey(
+fn remote_build_survey<E, A>(
   candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>,
-  refuse: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build.RemoteBuildHostAnswer?,
-  probe: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> RemoteBuildSurveyed,
-) -> std.types.List<RemoteBuildSurveyed> {
-  candidates |> map(c => match refuse(c) {
-    std.optional.Present { value: refused } => SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: c.host, answer: refused } }
-    std.optional.Absent => probe(c)
-  })
+  refuse: fn(gunbc.compute.remote_build.RemoteBuildCandidate, std.types.EpochSecs?) -> gunbc.compute.remote_build.RemoteBuildHostAnswer?,
+  probe: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> E,
+  read: fn(gunbc.compute.remote_build.RemoteBuildCandidate, A) -> RemoteBuildSurveyed,
+  surveyed: std.types.List<RemoteBuildSurveyed>,
+  now: std.types.EpochSecs?,
+) -> v2.std.demand_walk.Walk<E, A, std.types.List<RemoteBuildSurveyed>> {
+  match candidates {
+    std.algebra.Empty => v2.std.demand_walk.WalkDone { result: surveyed, now: now }
+    std.algebra.Cons { head: c, tail: rest } =>
+      match refuse(c, now) {
+        std.optional.Present { value: refused } =>
+          remote_build_survey(candidates: rest, refuse: refuse, probe: probe, read: read, surveyed: append(surveyed, items: [SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: c.host, answer: refused } }]), now: now)
+        std.optional.Absent => v2.std.demand_walk.WalkCalls { call: probe(c), resume: (answer, at) =>
+          remote_build_survey(candidates: rest, refuse: refuse, probe: probe, read: read, surveyed: append(surveyed, items: [read(c, answer)]), now: at) }
+      }
+  }
 }
 
 data remote_build_placement_module: String = "gunbc.compute.remote_build_placement"
@@ -59,22 +73,68 @@ data remote_build_placement_readings_parameter: std.decl_ref.DeclarationRef = re
 data remote_build_placement_free_seat: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_free_seat")
 data remote_build_placement_unique_policy: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_unique_policy")
 data remote_build_placement_least_held_policy: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_least_held_policy")
+data remote_build_placement_setup_check_holds: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "remote_build_placement_setup_check_holds")
 
 data remote_build_placement_constraint_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_serve_front_door_admission")
 
 data ax_remote_build_free_seats: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_free_seats")
 data ax_remote_build_held_seats: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_held_seats")
+data ax_remote_build_setup_check: std.decl_ref.DeclarationRef = remote_build_placement_ref(name: "ax_remote_build_setup_check")
 
 data remote_build_placement_axes: std.types.List<std.pareto.SelectionAxis> = [
   std.pareto.SelectionAxis { identity: ax_remote_build_free_seats, goal: std.pareto.HigherIsBetter },
   std.pareto.SelectionAxis { identity: ax_remote_build_held_seats, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_remote_build_setup_check, goal: std.pareto.HigherIsBetter },
 ]
 
 data remote_build_placement_seat_micro: Int = 1000000
 
 data remote_build_placement_constraints: std.types.List<std.decision.HardConstraint> = [
   std.decision.HardConstraint { identity: remote_build_placement_free_seat, axis: ax_remote_build_free_seats, bound_micro: remote_build_placement_seat_micro, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: remote_build_placement_setup_check_holds, axis: ax_remote_build_setup_check, bound_micro: remote_build_placement_seat_micro, denomination: std.decision.NonMoneyConstraint },
 ]
+
+fn remote_build_setup_check_fails(setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> std.types.List<gunbc.compute.remote_build_wire.RemoteBuildSetupFinding> {
+  match setup {
+    gunbc.compute.remote_build_wire.SetupStandingFails { findings } => findings
+    gunbc.compute.remote_build_wire.SetupStandingHolds => []
+    gunbc.compute.remote_build_wire.SetupStandingUnreported => []
+  }
+}
+
+fn remote_build_setup_check_admits(setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> Bool {
+  match setup {
+    gunbc.compute.remote_build_wire.SetupStandingFails { findings: _ } => false
+    gunbc.compute.remote_build_wire.SetupStandingHolds => true
+    gunbc.compute.remote_build_wire.SetupStandingUnreported => true
+  }
+}
+
+fn remote_build_ready_setup_refusal(ready: RemoteBuildReadyHost) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
+  if remote_build_setup_check_admits(setup: ready.setup) { none } else { std.optional.Present { value: gunbc.compute.remote_build.HostSetupCheckFails { findings: remote_build_setup_check_fails(setup: ready.setup) } } }
+}
+
+fn remote_build_placed_setup(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding? {
+  placement.ready |> filter(r => r.candidate.host == host) |> map(r => r.setup) |> first
+}
+
+data remote_build_placed_setup_unread: String = "remote-build placement ordered a host its survey holds no ready reading for, so its setup standing is unread and nothing is sent"
+
+fn remote_build_setup_standing_word(setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> String {
+  match setup {
+    gunbc.compute.remote_build_wire.SetupStandingHolds => "holds"
+    gunbc.compute.remote_build_wire.SetupStandingFails { findings: _ } => "fails"
+    gunbc.compute.remote_build_wire.SetupStandingUnreported => "unreported"
+  }
+}
+
+fn remote_build_setup_standing_text(setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> String {
+  match setup {
+    gunbc.compute.remote_build_wire.SetupStandingHolds => "setup check holds"
+    gunbc.compute.remote_build_wire.SetupStandingFails { findings } => gunbc.compute.remote_build_wire.remote_build_setup_findings_text(findings: findings)
+    gunbc.compute.remote_build_wire.SetupStandingUnreported => "setup standing unreported by this door"
+  }
+}
 
 fn remote_build_free_seats(reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading) -> std.nat.Nat {
   std.nat.nat_saturating_sub(a: reading.seats, b: reading.held)
@@ -85,7 +145,7 @@ fn remote_build_placement_host_identity(candidate: gunbc.compute.remote_build.Re
 }
 
 fn remote_build_ready_reading_text(ready: RemoteBuildReadyHost) -> String {
-  join([ready.candidate.host as String, " ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: ready.reading)], "")
+  join([ready.candidate.host as String, " ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: ready.reading), " ", remote_build_setup_standing_text(setup: ready.setup)], "")
 }
 
 fn remote_build_placement_entry(ready: RemoteBuildReadyHost) -> std.pareto.ParetoEntry {
@@ -95,6 +155,7 @@ fn remote_build_placement_entry(ready: RemoteBuildReadyHost) -> std.pareto.Paret
     readings: [
       std.pareto.axis_point_reading(axis: ax_remote_build_free_seats, point_micro: std.integer.nat_to_int(n: remote_build_free_seats(reading: ready.reading)) * remote_build_placement_seat_micro),
       std.pareto.axis_point_reading(axis: ax_remote_build_held_seats, point_micro: std.integer.nat_to_int(n: ready.reading.held) * remote_build_placement_seat_micro),
+      std.pareto.axis_point_reading(axis: ax_remote_build_setup_check, point_micro: if remote_build_setup_check_admits(setup: ready.setup) { remote_build_placement_seat_micro } else { 0 }),
     ],
     missing_inputs: [],
   }
@@ -106,7 +167,7 @@ fn remote_build_placement_assessment(ready: std.types.List<RemoteBuildReadyHost>
       identity: remote_build_placement_subject,
       question: "which admitted remote-build host takes this request, judged on each host's own seat reading" as std.types.NonEmptyStr,
       parameters: [std.decision.ContextParameter { identity: remote_build_placement_readings_parameter }],
-      constraints: [std.decision.DecisionConstraint { identity: remote_build_placement_free_seat }],
+      constraints: [std.decision.DecisionConstraint { identity: remote_build_placement_free_seat }, std.decision.DecisionConstraint { identity: remote_build_placement_setup_check_holds }],
       objective: std.decision.ObjectiveMeasure {
         identity: remote_build_placement_objective,
         goal: std.pareto.LowerIsBetter,
@@ -125,6 +186,7 @@ fn remote_build_placement_assessment(ready: std.types.List<RemoteBuildReadyHost>
     ],
     constraints: [
       std.decision.ConstraintSatisfied { constraint: remote_build_placement_free_seat, evidence: "a free seat is the door's own admission rule, applied to every host's probe reading before dominance" as std.types.NonEmptyStr },
+      std.decision.ConstraintSatisfied { constraint: remote_build_placement_setup_check_holds, evidence: "the door reports its own setup check's host-standing findings in the ready probe, read at probe time, and a host with a failing finding is excluded before dominance" as std.types.NonEmptyStr },
     ],
     parameters: [
       std.decision.ParameterBound { parameter: remote_build_placement_readings_parameter, evidence: join(["the seat readings the hosts answered their probes with: ", join(ready |> map(r => remote_build_ready_reading_text(ready: r)), "; ")], "") as std.types.NonEmptyStr },
@@ -185,6 +247,7 @@ fn remote_build_placement_refusal_text(result: std.decision.RealizationSelection
 type RemoteBuildPlacementOrder {
   order: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>
   set_aside: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>
+  ready: std.types.List<RemoteBuildReadyHost>
 }
 
 type RemoteBuildPlacementRound {
@@ -217,10 +280,18 @@ fn remote_build_placement_round(acc: RemoteBuildPlacementRound) -> RemoteBuildPl
             std.optional.Absent => remote_build_placement_set_aside(acc: acc, answer: _ => gunbc.compute.remote_build.HostCannotServe { detail: concat("remote-build placement: ", remote_build_placement_refusal_text(result: picked)) })
           }
         std.decision.NoFeasibleRealization { causes: _, scope: _ } =>
-          remote_build_placement_set_aside(acc: acc, answer: r => gunbc.compute.remote_build.HostCapacityFull { detail: concat("the probe answered ready with no free seat: ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: r.reading)), retry: std.retry_law.retry_no_hint() })
+          remote_build_placement_set_aside(acc: acc, answer: r => remote_build_infeasible_answer(ready: r))
         _ => remote_build_placement_set_aside(acc: acc, answer: _ => gunbc.compute.remote_build.HostCannotServe { detail: concat("remote-build placement: ", remote_build_placement_refusal_text(result: picked)) })
       }
     }
+  }
+}
+
+fn remote_build_infeasible_answer(ready: RemoteBuildReadyHost) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  if !remote_build_setup_check_admits(setup: ready.setup) {
+    gunbc.compute.remote_build.HostSetupCheckFails { findings: remote_build_setup_check_fails(setup: ready.setup) }
+  } else {
+    gunbc.compute.remote_build.HostCapacityFull { detail: concat("the probe answered ready with no free seat: ", gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: ready.reading)), retry: std.retry_law.retry_no_hint() }
   }
 }
 
@@ -228,7 +299,7 @@ fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>) -
   let ready = surveyed |> flat_map(s => match s { SurveyedReady { ready } => [ready]  SurveyedAnswered { attempt: _ } => [] })
   let answered = surveyed |> flat_map(s => match s { SurveyedAnswered { attempt } => [attempt]  SurveyedReady { ready: _ } => [] })
   let ranked = fold(ready, init: RemoteBuildPlacementRound { remaining: ready, order: [], set_aside: [] }, f: fn(acc, round) { remote_build_placement_round(acc: acc) })
-  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, ranked.set_aside) }
+  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, ranked.set_aside), ready: ready }
 }
 
 fn remote_build_placed_step(placement: RemoteBuildPlacementOrder, sends: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build.RemoteBuildStep {

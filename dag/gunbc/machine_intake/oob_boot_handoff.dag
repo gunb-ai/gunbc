@@ -85,6 +85,7 @@ type OobBootHandoffOutcome
   | PowerCommandRefused { selected: std.types.NonEmptyStr, action: OobPowerAction }
   | PowerCommandAcceptedNoTransition { selected: std.types.NonEmptyStr, action: OobPowerAction, progress: PowerTransitionProgress, last_observed: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation }
   | BootHandoffNotAdmitted { admission: OobBootHandoffAdmission }
+  | BootHandoffFansNotReady { cause: std.types.NonEmptyStr }
 
 type BootReadbackVerdict
   = BootReadbackConfirmed
@@ -373,6 +374,7 @@ fn oob_power_actuate_and_read_back(
 }
 
 fn oob_boot_handoff(
+  host: product.host_identity.HostIdentity,
   observation: extdeps.bmc.access_profile.BmcAccessObservation,
   username: std.types.NonEmptyStr,
   password_file: std.types.NonEmptyStr,
@@ -389,6 +391,10 @@ fn oob_boot_handoff(
   let admission = oob_boot_handoff_admission_for_row(observation: observation, capability_row: capability_row)
   if oob_handoff_is_admitted(admission: admission) == false {
     return BootHandoffNotAdmitted { admission: admission }
+  }
+  let _fans_held = match gunbc.fleet.fleet_fan_boot_gate.fleet_fan_boot_admission(host: host, observation: observation, password_file: password_file) {
+    gunbc.fleet.fleet_fan_boot_gate.FansNotReadyForPowerOn { cause } => return BootHandoffFansNotReady { cause: cause }
+    gunbc.fleet.fleet_fan_boot_gate.FansReadyForPowerOn => true
   }
   let bmc_host = observation.endpoint.host
   let cipher_suite = extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: observation)

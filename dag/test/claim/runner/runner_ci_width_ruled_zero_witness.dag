@@ -8,10 +8,12 @@ fn srv14_spec_or_none() -> gunbc.runner.runner_host_deploy.RunnerHostSpec? {
   }
 }
 
+data a_host_without_a_ruling: product.host_identity.HostIdentity = "supplied-host-without-a-ruling" as product.host_identity.HostIdentity
+
 fn no_cpu_offer_record_for(f: gunbc.runner.runner_slot_allocation.HostWidthFacts) -> gunbc.runner.runner_slot_allocation.HostWidthFacts {
   gunbc.runner.runner_slot_allocation.HostWidthFacts {
-    host: f.host,
-    cpu: gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: f.host },
+    host: a_host_without_a_ruling,
+    cpu: gunbc.runner.runner_slot_allocation.CpuWidthOfferAbsent { host: a_host_without_a_ruling },
     usable_ram: f.usable_ram,
     fixed_overhead: f.fixed_overhead,
     session: f.session,
@@ -57,7 +59,7 @@ test fn butch_deploy_admits_the_zero_width() -> Bool {
 
 test fn an_unruled_host_with_no_offer_stays_an_absence() -> Bool {
   match gunbc.runner.runner_slot_allocation.committed_width_of(f: no_cpu_offer_record_for(f: gunbc.runner.runner_slot_allocation.host_width_facts(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))) {
-    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: gunbc.runner.runner_slot_allocation.WidthComputeOfferAbsent { host: h } } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: gunbc.runner.runner_slot_allocation.WidthComputeOfferAbsent { host: h } } => (h as String) == (a_host_without_a_ruling as String)
     _ => false
   }
 }

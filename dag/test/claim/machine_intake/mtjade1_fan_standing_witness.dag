@@ -24,20 +24,3 @@ test fn w_mtjade1_first_post_fan_finding_includes_stay_at_failsafe() -> Bool {
       product.fan_policy_standing.HostPostStateUnobserved => false
     }
 }
-
-test fn w_jade_fan_convergence_binds_openbmc_and_leaves_megarac_unbound() -> Bool {
-  match gunbc.machine_intake.mtjade1_fan_standing.jade_fan_policy_convergence(family: (gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.OpenBmc })) {
-      gunbc.machine_intake.mtjade1_fan_standing.JadeFanRouteSelected { route: r } => match r {
-        product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => true
-        product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: _ } => false
-      }
-      gunbc.machine_intake.mtjade1_fan_standing.FamilyUnobservedNoFanRealizer => false
-    }
-    && match gunbc.machine_intake.mtjade1_fan_standing.jade_fan_policy_convergence(family: (gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.AmiMegaRac })) {
-      gunbc.machine_intake.mtjade1_fan_standing.JadeFanRouteSelected { route: r } => match r {
-        product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: _ } => true
-        product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => false
-      }
-      gunbc.machine_intake.mtjade1_fan_standing.FamilyUnobservedNoFanRealizer => false
-    }
-}

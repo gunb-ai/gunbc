@@ -523,25 +523,21 @@ struct AcquiredLayoutClosure {
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
-fn selected_roots(
-    scope: &Rc<v1_compiler_infer::DeclarationScope>,
-) -> Result<Option<Members>, ResolveFailure> {
+// Selecting a module counts as visiting it
+// (gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28). An empty
+// selection is not refused: `DeclarationWork::extend` queues the entry source on its first visit,
+// so the entry's own import lines are demanded -- a whole import at header grain, a named import
+// by that name -- even when no declaration of it is named.
+fn selected_roots(scope: &Rc<v1_compiler_infer::DeclarationScope>) -> Option<Members> {
     if matches!(
         &**scope,
         v1_compiler_infer::DeclarationScope::EveryDeclaration
     ) {
-        return Ok(None);
+        return None;
     }
     let mut roots = Members::new();
     enqueue_reads(&mut roots, &demand::named_roots(scope.clone()));
-    if roots.is_empty() {
-        return Err(
-            "a named load requires a nonempty selection of declaration paths"
-                .to_string()
-                .into(),
-        );
-    }
-    Ok(Some(roots))
+    Some(roots)
 }
 
 // A list literal, for example, can produce a declared type the author never
@@ -1139,6 +1135,26 @@ fn close_over_layout(
     })
 }
 
+/// A requested name read through `std.decl_ref` `requested_declaration`: a bare name is a
+/// declaration of the entry module, a dotted name splits at its last dot, and an empty component
+/// refuses with the rule's own text.
+fn requested_declaration(
+    module: &str,
+    name: &str,
+) -> Result<Rc<crate::std_decl_ref::DeclarationRef>, EntryResolveRefusal> {
+    use crate::std_decl_ref::RequestedDeclarationReading;
+    match &*crate::std_decl_ref::requested_declaration(module.to_owned(), name.to_owned()) {
+        RequestedDeclarationReading::RequestedDeclarationNamed { reference } => {
+            Ok(reference.clone())
+        }
+        RequestedDeclarationReading::RequestedDeclarationRefused { refusal } => {
+            Err(EntryResolveRefusal::ClosureDiagnostics {
+                message: crate::std_decl_ref::requested_declaration_refusal_text(refusal.clone()),
+            })
+        }
+    }
+}
+
 /// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
 pub struct DemandAcquisition {
     source_roots: Vec<String>,
@@ -1354,7 +1370,6 @@ impl DemandAcquisition {
                 .imports
                 .iter()
                 .map(|(path, target)| (path.as_str(), target.as_str())),
-            Vec::new(),
         );
         Ok(Rc::new(new_multi_entry_index_acquired(
             closure.sources,
@@ -1453,7 +1468,7 @@ impl DemandAcquisition {
         super::extend_sources_to_both_closure_fixpoint(seeds, &index)
     }
 
-    fn settle(
+    pub(super) fn settle(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
@@ -1524,7 +1539,7 @@ impl DemandAcquisition {
         // evaluating an authored placeholder (P1-4 of
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
         let entry_path = source.path.clone();
-        let roots = selected_roots(&options.declaration_scope)?;
+        let roots = selected_roots(&options.declaration_scope);
         let mut work = DeclarationWork::default();
         let type_lookups = work.type_lookups.clone();
         let extend = |work: &mut DeclarationWork, roots: &Members| {
@@ -1786,17 +1801,10 @@ impl DemandAcquisition {
         functions: &[impl AsRef<str>],
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        let roots: Vec<_> = functions
+        let roots = functions
             .iter()
-            .map(|f| {
-                let name = f.as_ref();
-                if name.contains('.') {
-                    name.to_owned()
-                } else {
-                    format!("{module}.{name}")
-                }
-            })
-            .collect();
+            .map(|f| requested_declaration(module, f.as_ref()))
+            .collect::<Result<Vec<_>, _>>()?;
         self.resolve_roots(module, source, &roots, reuse)
     }
 
@@ -1804,7 +1812,7 @@ impl DemandAcquisition {
         &self,
         module: &str,
         source: &Rc<SourceFile>,
-        roots: &[String],
+        roots: &[Rc<crate::std_decl_ref::DeclarationRef>],
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let scope = if roots.is_empty() {
@@ -1818,8 +1826,11 @@ impl DemandAcquisition {
         match &scope {
             v1_compiler_infer::DeclarationScope::EveryDeclaration => observe_load("all", module),
             v1_compiler_infer::DeclarationScope::ReachableFrom { requested } => {
-                for name in requested.iter() {
-                    observe_load("root", name);
+                for root in requested.iter() {
+                    observe_load(
+                        "root",
+                        &crate::std_decl_ref::declaration_ref_dotted_path(root.clone()),
+                    );
                 }
             }
         }

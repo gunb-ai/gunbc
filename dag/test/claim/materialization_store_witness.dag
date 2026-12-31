@@ -775,22 +775,26 @@ data accepted_frame_store_source: String = "module probe_accepted_frame_store\ni
 
 test fn a_store_root_cannot_be_constructed_on_a_caller_chosen_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_frame_store_path_source)),
-      classes: ["FieldNotFound"],
-      k: 1
+      rendered_path: "src/probe_forged_frame_store_path.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "root"),
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "frame"),
+      ]
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_persistent_store_path_source)),
-      classes: ["TypeMismatch"],
-      k: 1
+      rendered_path: "src/probe_forged_persistent_store_path.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)"),
+      ]
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: accepted_frame_store_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+      emitted_file: "src/probe_accepted_frame_store.rs",
+      includes: ["Rc::new(MaterializationStoreRoot::FrameJobWorkspace", "frame: 1,"],
+      excludes: []
     ),
   ])
 }

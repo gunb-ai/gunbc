@@ -208,7 +208,7 @@ fn hedged_supply(host: product.host_identity.HostIdentity, psu: gunbc.fleet.host
   match psu {
     gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: _, rated_output: w, rating_basis: b, stated_by: _, efficiency_floor: _, model_read_obligation: o } => match b {
       gunbc.fleet.host_power_constraints.RatingHedgedByTheOperator { words: said } => [gunbc.fleet.fleet_power_circuit.CircuitAssumption {
-        assumed: join(["the supply of ", host as String, " is rated ", watts_text(w: w), ", which the operator said with a hedge (\"", said as String, "\")"], "") as std.types.NonEmptyStr,
+        assumed: join(["the supply of ", host as String, " ", gunbc.fleet.machine_supply.said_with_a_hedge(output: w, words: said)], "") as std.types.NonEmptyStr,
         read_obligation: o,
       }]
       gunbc.fleet.host_power_constraints.RatingInferred { from: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
@@ -1152,7 +1152,7 @@ fn host_relation_line(inputs: CapDerivationInputs, h: product.host_identity.Host
   let rows = filter(inputs.constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: h))
   join([
     "| ", h as String,
-    " | ", match rows.first() { std.optional.Present { value: r } => psu_text(p: r.psu)  std.optional.Absent => "NO ROW" }, gunbc.fleet.host_power_operating_facts.provisional_supply_text(host: h),
+    " | ", match rows.first() { std.optional.Present { value: r } => psu_text(p: r.psu)  std.optional.Absent => "NO ROW" }, gunbc.fleet.machine_supply.provisional_supply_text(host: h),
     " | ", join(map(gunbc.fleet.host_power_constraints.host_board_of(host: h), b => board_text(b: b)), ", "),
     " | ", join(map(limits, c => c.identity.decl_name as String), ", "),
     " | ", match rows.first() {

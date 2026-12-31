@@ -1,0 +1,300 @@
+module test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness
+
+
+data grub_edit_realization_identity: std.types.NonEmptyStr = "grub-cfg-edit-frame"
+
+data grub_edit_scope_root: std.types.NonEmptyStr = "/srv/gunbc-site-pxe-edge/images/staging"
+
+data grub_edit_cfg_path: std.types.NonEmptyStr = "/srv/staging/extract/boot/grub/grub.cfg"
+
+data grub_edit_cmdline: std.types.NonEmptyStr = extdeps.bootloader.grub.grub_cmdline_render(args: gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_grub_kernel_cmdline) as std.types.NonEmptyStr
+
+type GrubEditWitness {
+  edit: extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineEdit
+  route: std.types.List<v2.std.operation_realization.DispatchRecord>
+}
+
+fn grub_edit_modelled_services() -> std.types.List<String> {
+  ["shell.Exec", "Filesystem"]
+}
+
+fn grub_edit_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn grub_edit_shell_binding(exit_code: Int, stdout: String, stderr: String) -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation,
+    handler: fn(state, _call) {
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: exit_code, stdout: stdout, stderr: stderr } },
+        state: state,
+        elapsed: std.measure.second(count: 0),
+      }
+    },
+  }
+}
+
+fn grub_edit_write_binding() -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.filesystem_model.filesystem_operation(operation: "Write"),
+    handler: fn(state, _call) {
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: std.measure.byte_size(count: std.nat.Zero), content: "" } },
+        state: state,
+        elapsed: std.measure.second(count: 0),
+      }
+    },
+  }
+}
+
+fn grub_edit_frame(exit_code: Int, stdout: String, stderr: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "grub-cfg-edit-frame" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(
+        map(test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_modelled_services(), s => test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_grant(service: s, verb: std.effect_grant.Read)),
+        map(test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_modelled_services(), s => test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_grant(service: s, verb: std.effect_grant.Write)),
+      )
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_realization_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [
+        test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_shell_binding(exit_code: exit_code, stdout: stdout, stderr: stderr),
+        test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_write_binding(),
+      ],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn grub_measured_digest_answer(row: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig) -> String {
+  concat(concat(row.content_sha256 as String, "  "), test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cfg_path as String)
+}
+
+fn grub_edit_witness_of(row: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig, digest_answer: String) -> GrubEditWitness? {
+  grub_edit_answered_witness_of(row: row, exit_code: 0, stdout: digest_answer, stderr: "")
+}
+
+fn grub_edit_answered_witness_of(row: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig, exit_code: Int, stdout: String, stderr: String) -> GrubEditWitness? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_frame(exit_code: exit_code, stdout: stdout, stderr: stderr),
+    subject: fn(_scope) {
+      extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_ensure_grub_cmdline(
+        host: gunbc.host_command_binding.LocalCommandHost,
+        grub_cfg: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cfg_path,
+        stock: row,
+        cmdline: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cmdline,
+        scope_root: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_scope_root,
+      )
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: edit, route: route } => std.optional.Present { value: GrubEditWitness { edit: edit, route: route } }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+  }
+}
+
+fn grub_edit_route_text(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> String {
+  join(map(route, r => concat(concat(r.invocation.at.service, "."), r.invocation.at.operation)), " ")
+}
+
+fn grub_edit_written_content(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> String {
+  match first(flat_map(route, r =>
+    if r.invocation.at.operation == "Write" {
+      match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "content") {
+        std.optional.Present { value: c } => [c]
+        std.optional.Absent => []
+      }
+    } else {
+      []
+    }
+  )) {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => ""
+  }
+}
+
+fn grub_edit_writes(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Int {
+  count(filter(route, r => r.invocation.at.operation == "Write"))
+}
+
+fn grub_edit_commands(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Int {
+  count(filter(route, r => r.invocation.at.service == "shell.Exec"))
+}
+
+fn grub_edit_command_program(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> String {
+  match first(flat_map(route, r =>
+    if r.invocation.at.service == "shell.Exec" {
+      match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "program") {
+        std.optional.Present { value: p } => [p]
+        std.optional.Absent => []
+      }
+    } else {
+      []
+    }
+  )) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+fn grub_edit_command_arguments(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
+  match first(flat_map(route, r =>
+    if r.invocation.at.service == "shell.Exec" {
+      match v2.std.operation_realization.operation_input_text_list(invocation: r.invocation, name: "arguments") {
+        std.optional.Present { value: a } => [a]
+        std.optional.Absent => []
+      }
+    } else {
+      []
+    }
+  )) {
+    std.optional.Present { value: a } => a
+    std.optional.Absent => []
+  }
+}
+
+fn grub_edit_written_path(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> String {
+  match first(flat_map(route, r =>
+    if r.invocation.at.operation == "Write" {
+      match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "path") {
+        std.optional.Present { value: p } => [p]
+        std.optional.Absent => []
+      }
+    } else {
+      []
+    }
+  )) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+fn grub_edit_is_applied(edit: extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineEdit) -> Bool {
+  match edit {
+    extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineApplied => true
+    extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineRefused { reason: _ } => false
+  }
+}
+
+test fn the_modeled_grub_texts_hash_to_their_own_member_digests() -> Bool {
+  extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_text_digest(stock: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg)
+    == (extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg.content_sha256 as String)
+    && extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_text_digest(stock: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64_grub_cfg)
+      == (extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64_grub_cfg.content_sha256 as String)
+}
+
+test fn the_arm64_member_takes_the_cmdline_and_the_written_text_is_the_modeled_edit() -> Bool {
+  let row = extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg
+  match grub_edit_witness_of(row: row, digest_answer: grub_measured_digest_answer(row: row)) {
+    std.optional.Present { value: w } =>
+      test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_is_applied(edit: w.edit)
+        && grub_edit_route_text(route: w.route) == "shell.Exec.RunArgvOutcome Filesystem.Write"
+        && grub_edit_command_program(route: w.route) == "sha256sum"
+        && grub_edit_command_arguments(route: w.route) == ["--", test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cfg_path as String]
+        && grub_edit_written_path(route: w.route) == (test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cfg_path as String)
+        && grub_edit_written_content(route: w.route)
+          == extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_cfg_with_cmdline(grub_cfg: row.content, cmdline: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cmdline)
+        && std.algebra.string_contains(s: grub_edit_written_content(route: w.route), pattern: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cmdline as String)
+    std.optional.Absent => false
+  }
+}
+
+test fn the_amd64_member_takes_the_cmdline_and_the_written_text_is_the_modeled_edit() -> Bool {
+  let row = extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64_grub_cfg
+  match grub_edit_witness_of(row: row, digest_answer: grub_measured_digest_answer(row: row)) {
+    std.optional.Present { value: w } =>
+      test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_is_applied(edit: w.edit)
+        && grub_edit_route_text(route: w.route) == "shell.Exec.RunArgvOutcome Filesystem.Write"
+        && grub_edit_command_program(route: w.route) == "sha256sum"
+        && grub_edit_command_arguments(route: w.route) == ["--", test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cfg_path as String]
+        && grub_edit_written_path(route: w.route) == (test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cfg_path as String)
+        && grub_edit_written_content(route: w.route)
+          == extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_cfg_with_cmdline(grub_cfg: row.content, cmdline: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cmdline)
+        && std.algebra.string_contains(s: grub_edit_written_content(route: w.route), pattern: test.claim.provisioning.ubuntu_seeded_grub_cmdline_edit_witness.grub_edit_cmdline as String)
+    std.optional.Absent => false
+  }
+}
+
+fn grub_slipped_member_row() -> extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig {
+  extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaGrubConfig {
+    artifact_sha256: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg.artifact_sha256,
+    content: concat(extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg.content, " "),
+    content_sha256: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg.content_sha256,
+  }
+}
+
+test fn a_member_text_that_is_not_the_member_refuses_before_anything_is_asked_of_the_host() -> Bool {
+  let row = grub_slipped_member_row()
+  match grub_edit_witness_of(row: row, digest_answer: grub_measured_digest_answer(row: row)) {
+    std.optional.Present { value: w } =>
+      match w.edit {
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineRefused { reason: r } =>
+          std.algebra.string_contains(s: r, pattern: extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_text_digest(stock: row))
+            && std.algebra.string_contains(s: r, pattern: row.content_sha256 as String)
+            && grub_edit_commands(route: w.route) == 0
+            && grub_edit_writes(route: w.route) == 0
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineApplied => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_file_whose_measured_digest_disagrees_refuses_without_writing() -> Bool {
+  let row = extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg
+  let other = extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64_grub_cfg
+  match grub_edit_witness_of(row: row, digest_answer: grub_measured_digest_answer(row: other)) {
+    std.optional.Present { value: w } =>
+      match w.edit {
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineRefused { reason: r } =>
+          std.algebra.string_contains(s: r, pattern: other.content_sha256 as String)
+            && std.algebra.string_contains(s: r, pattern: row.content_sha256 as String)
+            && grub_edit_commands(route: w.route) == 1
+            && grub_edit_writes(route: w.route) == 0
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineApplied => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_digest_measurement_answered_with_failure_refuses_and_writes_nothing() -> Bool {
+  let row = extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg
+  match grub_edit_answered_witness_of(row: row, exit_code: 1, stdout: "", stderr: "sha256sum: no such file") {
+    std.optional.Present { value: w } =>
+      match w.edit {
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineRefused { reason: r } =>
+          std.algebra.string_contains(s: r, pattern: "the sha256 of ")
+            && std.algebra.string_contains(s: r, pattern: "could not be read")
+            && std.algebra.string_contains(s: r, pattern: "failed exit=1 sha256sum: no such file")
+            && grub_edit_commands(route: w.route) == 1
+            && grub_edit_writes(route: w.route) == 0
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineApplied => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_digest_measurement_answered_without_a_digest_line_refuses_and_writes_nothing() -> Bool {
+  let row = extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64_grub_cfg
+  match grub_edit_answered_witness_of(row: row, exit_code: 0, stdout: "not a digest line", stderr: "") {
+    std.optional.Present { value: w } =>
+      match w.edit {
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineRefused { reason: r } =>
+          std.algebra.string_contains(s: r, pattern: "the sha256 of ")
+            && std.algebra.string_contains(s: r, pattern: "answered without a digest line")
+            && grub_edit_commands(route: w.route) == 1
+            && grub_edit_writes(route: w.route) == 0
+        extdeps.provisioning.ubuntu_seeded_install_media_remaster.GrubCmdlineApplied => false
+      }
+    std.optional.Absent => false
+  }
+}

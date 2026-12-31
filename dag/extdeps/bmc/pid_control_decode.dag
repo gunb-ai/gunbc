@@ -215,7 +215,7 @@ fn decode_curve_side(container: extdeps.languages.json.emit.JsonValue, path: Doc
     }
   } else {
     match hits.first() {
-      extdeps.languages.json.emit.JsonObject { members } =>
+      Present { value: extdeps.languages.json.emit.JsonObject { members } } =>
         curve_side_fold(
           path: path_field(parent: path, field: field),
           side: side,
@@ -427,6 +427,14 @@ fn dbus_bounds_disposition(field: OptionalBoolField) -> extdeps.bmc.pid_control_
   }
 }
 
+fn unavailable_disposition(field: OptionalBoolField) -> extdeps.bmc.pid_control_program.UnavailableReadingDisposition {
+  match field {
+    OptionalBoolRead { value: lost } => if lost { extdeps.bmc.pid_control_program.UnavailableCountsAsLost } else { extdeps.bmc.pid_control_program.UnavailableIsNotLost }
+    OptionalBoolUnstated => extdeps.bmc.pid_control_program.UnavailableUnstated
+    OptionalBoolRefused { refusal: _ } => extdeps.bmc.pid_control_program.UnavailableUnstated
+  }
+}
+
 data sensor_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "name",
   "type",
@@ -436,6 +444,7 @@ data sensor_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "max",
   "timeout",
   "ignoreDbusMinMax",
+  "unavailableAsFailed",
 ]
 
 fn decode_sensor(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> SensorDecode {
@@ -477,6 +486,9 @@ fn decode_sensor(container: extdeps.languages.json.emit.JsonValue, path: Documen
                         field: optional_bool_field(container: container, path: path, field: "ignoreDbusMinMax"),
                       ),
                       timeout: timeout,
+                      unavailable: unavailable_disposition(
+                        field: optional_bool_field(container: container, path: path, field: "unavailableAsFailed"),
+                      ),
                     },
                     partition: object_partition(
                       path: path,
@@ -543,7 +555,7 @@ data thermal_controller_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "type",
   "inputs",
   "setpoint",
-  "failsafePercent",
+  "FailSafePercent",
   "pid",
 ]
 
@@ -564,6 +576,18 @@ type ThermalControllerDecode
     }
   | ThermalControllerRefused { refusal: ControllerRefusal }
 
+type ControllerFailsafe
+  = ControllerFailsafeRead { output: extdeps.bmc.pid_control_program.ZoneDemandValue? }
+  | ControllerFailsafeRefused { refusal: FieldRefusal }
+
+fn controller_failsafe(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> ControllerFailsafe {
+  match optional_decimal_field(container: container, path: path, field: "FailSafePercent") {
+    OptionalDecimalRefused { refusal } => ControllerFailsafeRefused { refusal: refusal }
+    OptionalDecimalUnstated => ControllerFailsafeRead { output: std.optional.Absent }
+    OptionalDecimalRead { value } => ControllerFailsafeRead { output: std.optional.Present { value: extdeps.bmc.pid_control_program.zone_demand_value(value: value) } }
+  }
+}
+
 fn decode_thermal_controller(
   container: extdeps.languages.json.emit.JsonValue,
   path: DocumentPath,
@@ -579,10 +603,10 @@ fn decode_thermal_controller(
         DecimalFieldRefused { refusal } =>
           ThermalControllerRefused { refusal: ControllerFieldRefused { refusal: refusal } }
         DecimalFieldRead { value: setpoint } =>
-          match decimal_field(container: container, path: path, field: "failsafePercent") {
-            DecimalFieldRefused { refusal } =>
+          match controller_failsafe(container: container, path: path) {
+            ControllerFailsafeRefused { refusal } =>
               ThermalControllerRefused { refusal: ControllerFieldRefused { refusal: refusal } }
-            DecimalFieldRead { value: failsafe } =>
+            ControllerFailsafeRead { output: failsafe } =>
               match decimal_field(container: pid, path: pid_path, field: "samplePeriod") {
                 DecimalFieldRefused { refusal } =>
                   ThermalControllerRefused { refusal: ControllerFieldRefused { refusal: refusal } }
@@ -614,7 +638,7 @@ fn decode_thermal_controller(
                                       name: name,
                                       inputs: inputs,
                                       setpoint: extdeps.bmc.pid_control_program.decimal_celsius(value: setpoint),
-                                      failsafe_output: extdeps.bmc.pid_control_program.zone_demand_value(value: failsafe),
+                                      failsafe_output: failsafe,
                                       sample_period: extdeps.bmc.pid_control_program.decimal_seconds(value: sample_period),
                                       positive_hysteresis: extdeps.bmc.pid_control_program.decimal_celsius_delta(value: positive),
                                       negative_hysteresis: extdeps.bmc.pid_control_program.decimal_celsius_delta(value: negative),

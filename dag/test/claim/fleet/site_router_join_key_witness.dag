@@ -1,0 +1,220 @@
+module test.claim.fleet.site_router_join_key_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data material: String = "tskey-auth-kNEW-secret"
+
+data description: String = "gunbc join router stanley"
+
+fn listed(id: String, invalid: Bool) -> extdeps.tailscale.key_api.TailscaleKey {
+  extdeps.tailscale.key_api.TailscaleKey { id: id, key_type: std.optional.Present { value: "auth" }, description: std.optional.Present { value: test.claim.fleet.site_router_join_key_witness.description }, invalid: std.optional.Present { value: invalid } }
+}
+
+fn created(tags: std.types.List<String>, reusable: Bool) -> gunbc.tailscale_join_key.JoinKeyCreation {
+  gunbc.tailscale_join_key.JoinKeyCreated { key: extdeps.tailscale.key_api.TailscaleCreatedKey {
+    id: "kNEW",
+    key: test.claim.fleet.site_router_join_key_witness.material as Secret,
+    capabilities: std.optional.Present { value: extdeps.tailscale.key_api.TailscaleKeyCapabilities { devices: std.optional.Present { value: extdeps.tailscale.key_api.TailscaleKeyDevices {
+      create: std.optional.Present { value: extdeps.tailscale.key_api.TailscaleKeyDeviceCreation { reusable: std.optional.Present { value: reusable }, ephemeral: std.optional.Present { value: false }, tags: std.optional.Present { value: tags } } },
+    } } } },
+  } }
+}
+
+fn api(rows: std.types.List<extdeps.tailscale.key_api.TailscaleKey>, creation: gunbc.tailscale_join_key.JoinKeyCreation, deletion: std.optional.Optional<String>) -> gunbc.tailscale_join_key.JoinKeyApi {
+  gunbc.tailscale_join_key.JoinKeyApi {
+    list: fn(_t) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: rows } },
+    create: fn(_t, d) { if d == test.claim.fleet.site_router_join_key_witness.description { creation } else { gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "another description" } } },
+    delete: fn(_t, _id) { deletion },
+  }
+}
+
+fn made(tags: std.types.List<String>, reusable: Bool) -> String {
+  match gunbc.tailscale_join_key.make_described_key(
+    api: test.claim.fleet.site_router_join_key_witness.api(rows: [test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: false)], creation: test.claim.fleet.site_router_join_key_witness.created(tags: tags, reusable: reusable), deletion: std.optional.Absent),
+    token: "T" as Secret,
+    description: gunbc.fleet.site_router_join_key.site_router_join_key_description(router: gunbc.fleet.site_router_site.site_router_stanley.router),
+    policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy,
+  ) {
+    gunbc.tailscale_join_key.JoinKeyMade { key_id: id, material: _ } => id
+    gunbc.tailscale_join_key.JoinKeyNotMade { cause: _ } => "refused"
+    gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: _ } => "unknown"
+  }
+}
+
+test fn only_a_one_time_key_with_only_the_router_tag_is_used() -> Bool {
+  test.claim.fleet.site_router_join_key_witness.made(tags: ["tag:site-router"], reusable: false) == "kNEW"
+    && test.claim.fleet.site_router_join_key_witness.made(tags: ["tag:ci"], reusable: false) == "refused"
+    && test.claim.fleet.site_router_join_key_witness.made(tags: ["tag:site-router", "tag:ci"], reusable: false) == "refused"
+    && test.claim.fleet.site_router_join_key_witness.made(tags: ["tag:site-router"], reusable: true) == "refused"
+}
+
+test fn a_key_counts_as_deleted_only_when_the_answer_and_the_list_agree() -> Bool {
+  let revoked = fn(rows, deletion) {
+    match gunbc.tailscale_join_key.revoke_join_key(api: test.claim.fleet.site_router_join_key_witness.api(rows: rows, creation: test.claim.fleet.site_router_join_key_witness.created(tags: [], reusable: false), deletion: deletion), token: "T" as Secret, key_id: "kNEW") {
+      gunbc.tailscale_join_key.JoinKeyRevoked => true
+      gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: _ } => false
+    }
+  }
+  revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kOTHER", invalid: false)], std.optional.Absent)
+    && revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: true)], std.optional.Absent)
+    && !revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: false)], std.optional.Absent)
+    && !revoked([], std.optional.Present { value: "status 500" })
+}
+
+type FakeTailnet {
+  stored: String
+  usable: std.types.List<String>
+  claim: gunbc.fleet.site_router_store.SecretClaim
+  making: gunbc.tailscale_join_key.JoinKeyMaking
+  storing: gunbc.fleet.site_router_store.SecretStoring
+  keeps: Bool
+}
+
+fn working() -> test.claim.fleet.site_router_join_key_witness.FakeTailnet {
+  test.claim.fleet.site_router_join_key_witness.FakeTailnet {
+    stored: "",
+    usable: ["kNEW"],
+    claim: gunbc.fleet.site_router_store.SecretClaimed,
+    making: gunbc.tailscale_join_key.JoinKeyMade { key_id: "kNEW", material: test.claim.fleet.site_router_join_key_witness.material as Secret },
+    storing: gunbc.fleet.site_router_store.SecretStoredAsPinned,
+    keeps: true,
+  }
+}
+
+fn after_storing(storing: gunbc.fleet.site_router_store.SecretStoring, keeps: Bool) -> test.claim.fleet.site_router_join_key_witness.FakeTailnet {
+  let w = test.claim.fleet.site_router_join_key_witness.working()
+  test.claim.fleet.site_router_join_key_witness.FakeTailnet { stored: w.stored, usable: w.usable, claim: w.claim, making: w.making, storing: storing, keeps: keeps }
+}
+
+fn holding(stored: String, usable: std.types.List<String>) -> test.claim.fleet.site_router_join_key_witness.FakeTailnet {
+  let w = test.claim.fleet.site_router_join_key_witness.working()
+  test.claim.fleet.site_router_join_key_witness.FakeTailnet { stored: stored, usable: usable, claim: w.claim, making: w.making, storing: w.storing, keeps: w.keeps }
+}
+
+fn fake_effects(world: test.claim.fleet.site_router_join_key_witness.FakeTailnet) -> gunbc.fleet.site_router_join_key.SiteRouterKeyEffects {
+  gunbc.fleet.site_router_join_key.SiteRouterKeyEffects {
+    read: fn(steps, _ref) {
+      let text = if world.keeps && any(steps, s => s == "store") { test.claim.fleet.site_router_join_key_witness.material } else { world.stored }
+      gunbc.fleet.site_router_store.SecretReadStep { steps: append(steps, ["read"]), reading: if text == "" { gunbc.auth.secret_ref_credential.SecretVersionMissing } else { gunbc.auth.secret_ref_credential.SecretVersionRead { credential: text as Secret } } }
+    },
+    list: fn(steps) { gunbc.fleet.site_router_join_key.KeyRowsStep { steps: append(steps, ["list"]), rows: gunbc.tailscale_join_key.JoinKeyRowsRead { keys: map(world.usable, id => test.claim.fleet.site_router_join_key_witness.listed(id: id, invalid: false)) } } },
+    claim: fn(steps, _ref) { gunbc.fleet.site_router_join_key.KeyClaimStep { steps: append(steps, ["claim"]), claim: world.claim } },
+    leftovers: fn(steps, d) {
+      gunbc.fleet.site_router_join_key.KeyLeftoverStep { steps: append(steps, ["leftovers"]), leftovers: if d == test.claim.fleet.site_router_join_key_witness.description { gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: 0 } } else { gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: "another description" } } }
+    },
+    make: fn(steps, _d) { gunbc.fleet.site_router_join_key.KeyMakeStep { steps: append(steps, ["make"]), making: world.making } },
+    store: fn(steps, _ref, m) { gunbc.fleet.site_router_store.SecretStoreStep { steps: append(steps, [if (m as String) == test.claim.fleet.site_router_join_key_witness.material { "store" } else { "store other" }]), storing: world.storing } },
+    revoke: fn(steps, id) { gunbc.fleet.site_router_join_key.KeyRevokeStep { steps: append(steps, [concat("revoke ", id)]), revocation: gunbc.tailscale_join_key.JoinKeyRevoked } },
+  }
+}
+
+fn run(world: test.claim.fleet.site_router_join_key_witness.FakeTailnet) -> gunbc.fleet.site_router_store.SiteRouterRunReport {
+  let router = gunbc.fleet.site_router_site.site_router_stanley.router
+  gunbc.fleet.site_router_join_key.mint_join_key_through(
+    effects: test.claim.fleet.site_router_join_key_witness.fake_effects(world: world),
+    mint: gunbc.fleet.site_router_join_key.SiteRouterKeyMint { ref: gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: router), description: gunbc.fleet.site_router_join_key.site_router_join_key_description(router: router) },
+  )
+}
+
+test fn a_key_is_made_only_after_the_secret_is_claimed_and_is_then_stored() -> Bool {
+  let report = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.working())
+  report.ok && report.steps == ["read", "claim", "leftovers", "make", "store"]
+}
+
+test fn a_run_that_does_not_hold_the_secret_touches_no_key() -> Bool {
+  let w = test.claim.fleet.site_router_join_key_witness.working()
+  all([gunbc.fleet.site_router_store.SecretClaimRefused { cause: "status 409" as std.types.NonEmptyStr }, gunbc.fleet.site_router_store.SecretClaimUnknown { cause: "no answer" as std.types.NonEmptyStr }], claim => {
+    let report = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.FakeTailnet { stored: "", usable: w.usable, claim: claim, making: w.making, storing: w.storing, keeps: w.keeps })
+    !report.ok && report.steps == ["read", "claim"]
+  })
+}
+
+test fn a_stored_key_is_a_success_only_while_it_can_be_used() -> Bool {
+  let usable = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.holding(stored: test.claim.fleet.site_router_join_key_witness.material, usable: ["kNEW"]))
+  let revoked = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.holding(stored: test.claim.fleet.site_router_join_key_witness.material, usable: []))
+  let another = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.holding(stored: test.claim.fleet.site_router_join_key_witness.material, usable: ["kOTHER"]))
+  usable.ok && usable.steps == ["read", "list"]
+    && !revoked.ok && revoked.steps == ["read", "list"] && std.algebra.string_contains(s: revoked.line, pattern: "it can no longer be used")
+    && !another.ok
+}
+
+test fn a_store_that_cannot_be_confirmed_deletes_exactly_this_runs_key() -> Bool {
+  all([
+    gunbc.fleet.site_router_store.SecretStoredUnverified { cause: "the read-back failed" as std.types.NonEmptyStr },
+    gunbc.fleet.site_router_store.SecretStoredAsAnotherVersion { version: "2" as std.types.NonEmptyStr },
+    gunbc.fleet.site_router_store.SecretNotStored { cause: "status 403" as std.types.NonEmptyStr },
+    gunbc.fleet.site_router_store.SecretStoringUnknown { cause: "no answer" as std.types.NonEmptyStr },
+  ], storing => {
+    let report = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.after_storing(storing: storing, keeps: false))
+    !report.ok && report.steps == ["read", "claim", "leftovers", "make", "store", "read", "revoke kNEW"]
+      && std.algebra.string_contains(s: report.line, pattern: "this run's key was deleted at Tailscale")
+  })
+}
+
+test fn a_store_that_reads_back_after_all_keeps_the_key() -> Bool {
+  let report = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.after_storing(storing: gunbc.fleet.site_router_store.SecretStoredUnverified { cause: "the read-back failed" as std.types.NonEmptyStr }, keeps: true))
+  report.ok && report.steps == ["read", "claim", "leftovers", "make", "store", "read"]
+}
+
+test fn a_lost_answer_is_reported_as_unknown_and_never_as_no_key() -> Bool {
+  let w = test.claim.fleet.site_router_join_key_witness.working()
+  let report = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.FakeTailnet { stored: "", usable: [], claim: w.claim, making: gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: "the connection closed" }, storing: w.storing, keeps: w.keeps })
+  !report.ok && report.steps == ["read", "claim", "leftovers", "make"] && starts_with(s: report.line, prefix: "KEY STATE UNKNOWN: ")
+}
+
+test fn a_key_that_does_not_name_its_id_is_deleted_and_not_stored() -> Bool {
+  let w = test.claim.fleet.site_router_join_key_witness.working()
+  let report = test.claim.fleet.site_router_join_key_witness.run(world: test.claim.fleet.site_router_join_key_witness.FakeTailnet { stored: "", usable: w.usable, claim: w.claim, making: gunbc.tailscale_join_key.JoinKeyMade { key_id: "kNEW", material: "opaque" as Secret }, storing: w.storing, keeps: w.keeps })
+  !report.ok && report.steps == ["read", "claim", "leftovers", "make", "revoke kNEW"]
+}
+
+fn real_step(name: String) -> std.types.List<String> {
+  let effects = gunbc.fleet.site_router_join_key.site_router_key_effects_over_rest(router: gunbc.fleet.site_router_site.site_router_stanley.router, store_token: "G" as Secret, tailnet_token: "T" as Secret)
+  let ref = gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: gunbc.fleet.site_router_site.site_router_stanley.router)
+  match name {
+    "read" => {
+      let read = effects.read
+      read([], ref).steps
+    }
+    "claim" => {
+      let claim = effects.claim
+      claim([], ref).steps
+    }
+    "make" => {
+      let make = effects.make
+      make([], test.claim.fleet.site_router_join_key_witness.description).steps
+    }
+    "store" => {
+      let store = effects.store
+      store([], ref, "M" as Secret).steps
+    }
+    _ => {
+      let revoke = effects.revoke
+      revoke([], "kNEW").steps
+    }
+  }
+}
+
+fn real_step_reaches(name: String, words: std.types.List<String>) -> Bool {
+  test.fixture.site_router_entry_frame.text_has(text: test.fixture.site_router_entry_frame.unanswered_call_text(call: fn(_scope) { join(test.claim.fleet.site_router_join_key_witness.real_step(name: name), ",") }), words: append(words, ["refused: "]))
+}
+
+test fn the_real_steps_reach_the_store_and_tailscale() -> Bool {
+  test.claim.fleet.site_router_join_key_witness.real_step_reaches(name: "read", words: ["secrets/stanley-tailscale-auth-key/versions/1:access"])
+    && test.claim.fleet.site_router_join_key_witness.real_step_reaches(name: "claim", words: ["secretmanager.googleapis.com", "/secrets"])
+    && test.claim.fleet.site_router_join_key_witness.real_step_reaches(name: "make", words: ["api.tailscale.com", "/keys"])
+    && test.claim.fleet.site_router_join_key_witness.real_step_reaches(name: "store", words: ["secrets/stanley-tailscale-auth-key"])
+    && test.claim.fleet.site_router_join_key_witness.real_step_reaches(name: "revoke", words: ["api.tailscale.com", "/keys/kNEW"])
+}
+
+test fn the_credentials_own_tag_owns_the_router_tag() -> Bool {
+  let owners = flat_map(gunbc.tailscale_operator_acl.operator_tailscale_acl_tag_owners(), r => if r.tag == extdeps.tailscale.acl.tag_site_router { map(r.owners, o => o as String) } else { [] })
+  all(gunbc.tailscale_join_key_credential.tailscale_join_key_client.tags, t => any(owners, o => o == (t as String)))
+}
+
+test fn each_routers_key_has_its_own_description_within_the_limit() -> Bool {
+  let descriptions = map(gunbc.fleet.site_router_site.site_routers, s => gunbc.fleet.site_router_join_key.site_router_join_key_description(router: s.router))
+  count(descriptions) == 3
+    && all(descriptions, d => string_length(s: d) <= extdeps.tailscale.key_api.tailscale_key_description_max_characters)
+    && count(std.list.duplicated_by_key(xs: descriptions, key: d => d)) == 0
+}

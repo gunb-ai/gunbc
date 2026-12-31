@@ -1,0 +1,108 @@
+module extdeps.power.atx_power_excursion
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "cdrdv2-public.intel.com/336521/336521_Rev2p1a.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.power.atx_power_excursion",
+      decl_name: "power_excursions",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type SupplyColumn = Above450WattsWithThe12V2x6Connector | UpTo450WattsOrWithoutTheConnector
+
+type PowerExcursion {
+  lasts: std.measure.Microsecond
+  testing_duty_cycle_permille: std.nat.Nat
+  above_450_watts_with_the_connector: std.measure.Percent
+  otherwise: std.measure.Percent
+}
+
+type SupplyBuiltToTheGuide {
+  supply: std.decl_ref.DeclarationRef
+  column: SupplyColumn
+  claimed_by: extdeps.external_authority.ExternalAuthority
+}
+
+type ExcursionTable {
+  printed_at: std.types.NonEmptyStr
+  read_as_sha256: std.types.NonEmptyStr
+  rows: std.types.List<PowerExcursion>
+}
+
+fn excursion(microseconds: std.nat.Nat, duty_permille: std.nat.Nat, with_the_connector: std.nat.Nat, otherwise: std.nat.Nat) -> PowerExcursion {
+  PowerExcursion {
+    lasts: std.measure.microsecond(count: microseconds),
+    testing_duty_cycle_permille: duty_permille,
+    above_450_watts_with_the_connector: std.measure.percent(count: with_the_connector),
+    otherwise: std.measure.percent(count: otherwise),
+  }
+}
+
+data power_excursions: ExcursionTable = ExcursionTable {
+  printed_at: "336521 revision 2.1a, November 2023 (ATX12V 3.1), section 3.1.2, Table 3-3, page 27" as std.types.NonEmptyStr,
+  read_as_sha256: "91f412b7592d6948c7d88af7867dcdbbe7de0b4d6fcc11aa8a08a969919e5c40" as std.types.NonEmptyStr,
+  rows: [
+    excursion(microseconds: 100000, duty_permille: 250, with_the_connector: 120, otherwise: 110),
+    excursion(microseconds: 10000, duty_permille: 125, with_the_connector: 160, otherwise: 135),
+    excursion(microseconds: 1000, duty_permille: 80, with_the_connector: 180, otherwise: 145),
+    excursion(microseconds: 100, duty_permille: 50, with_the_connector: 200, otherwise: 150),
+  ],
+}
+
+type ExcursionTerms { printed_at: std.types.NonEmptyStr, cards_that_peak: std.nat.Nat }
+
+data excursion_terms: ExcursionTerms = ExcursionTerms {
+  printed_at: "336521 revision 2.1a, section 3.1.1, note on page 26 (the budgets assume one add-in card with excursions; for more, the system designer verifies the supply), and section 3.1.2, page 27 (testing duty cycle; RMS at the rated wattage)" as std.types.NonEmptyStr,
+  cards_that_peak: 1,
+}
+
+type ExcursionsRead {
+  verified_for_cards: std.nat.Nat
+  share_of_time: std.measure.Permille?
+  rms: std.measure.Watt?
+}
+
+data no_excursions_read: ExcursionsRead = ExcursionsRead { verified_for_cards: excursion_terms.cards_that_peak, share_of_time: std.optional.Absent, rms: std.optional.Absent }
+
+data shortest_testing_duty_cycle: std.nat.Nat = fold(power_excursions.rows, init: 1000, f: (acc, e) => std.nat.nat_min(a: acc, b: e.testing_duty_cycle_permille))
+
+fn terms_not_shown(rated: std.measure.Watt, read: ExcursionsRead, cards: std.nat.Nat) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map([
+    if cards <= read.verified_for_cards { [] as std.types.List<std.types.NonEmptyStr> } else {
+      [join([std.nat.nat_to_decimal_string(value: cards), " cards can peak, and the supply is verified for ", std.nat.nat_to_decimal_string(value: read.verified_for_cards)], "") as std.types.NonEmptyStr]
+    },
+    match read.share_of_time {
+      std.optional.Absent => ["nobody read for how much of the time it gives more than its rating" as std.types.NonEmptyStr]
+      std.optional.Present { value: s } => if std.measure.permille_count(p: s) <= shortest_testing_duty_cycle { [] as std.types.List<std.types.NonEmptyStr> } else { ["it gives more than its rating for longer than the shortest duty cycle tested" as std.types.NonEmptyStr] }
+    },
+    match read.rms {
+      std.optional.Absent => ["nobody read its RMS output" as std.types.NonEmptyStr]
+      std.optional.Present { value: w } => if std.measure.watt_count(w: w) <= std.measure.watt_count(w: rated) { [] as std.types.List<std.types.NonEmptyStr> } else { ["its RMS output is above its rating" as std.types.NonEmptyStr] }
+    },
+  ], x => x)
+}
+
+fn share_in(column: SupplyColumn, e: PowerExcursion) -> std.nat.Nat {
+  match column {
+    Above450WattsWithThe12V2x6Connector => std.measure.percent_count(p: e.above_450_watts_with_the_connector)
+    UpTo450WattsOrWithoutTheConnector => std.measure.percent_count(p: e.otherwise)
+  }
+}
+
+fn output_for(rated: std.measure.Watt, column: SupplyColumn, lasts: std.measure.Microsecond) -> std.measure.Watt {
+  let long_enough = filter(power_excursions.rows, e => std.measure.microsecond_count(m: e.lasts) >= std.measure.microsecond_count(m: lasts))
+  let share = fold(long_enough, init: 100, f: (acc, e) => std.nat.nat_max(a: acc, b: share_in(column: column, e: e)))
+  std.measure.watt(count: std.measure.watt_count(w: rated) * share / 100)
+}

@@ -976,6 +976,11 @@ fn check_remote_identity() -> Result<(), RemoteClientUnavailable> {
     Ok(())
 }
 
+/// One invocation's operands cross into the client as one `targets` argument joined by this line
+/// break (`gunbc.compute.remote_build_client` `remote_build_operator_cli_target_separator`); the
+/// client splits them and decides what they mean for the operation.
+pub(super) const REMOTE_TARGET_SEPARATOR: &str = "\n";
+
 /// A cold binary slice binds the process to its export directory. Resolve it once, and hold its
 /// one memory charge until the last operand has finished.
 pub(super) fn try_remote_dag_operations<'a>(
@@ -1095,13 +1100,13 @@ fn send_remote_operand(
     ctx: &crate::v1_interpreter::InterpContext,
     declaration: &str,
     operation: &str,
-    target: &str,
+    targets: &str,
     host: &str,
     receipt_path: &Path,
 ) -> Result<i32, RemoteClientUnavailable> {
     let operands = [
         ("operation".to_string(), operation.to_string()),
-        ("target".to_string(), target.to_string()),
+        ("targets".to_string(), targets.to_string()),
         ("identity_file".to_string(), String::new()),
         ("host".to_string(), host.to_string()),
         ("isolation".to_string(), String::new()),

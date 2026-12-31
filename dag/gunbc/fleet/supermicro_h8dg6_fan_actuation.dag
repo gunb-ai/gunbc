@@ -1,0 +1,86 @@
+module gunbc.fleet.supermicro_h8dg6_fan_actuation
+
+
+fn on_the_chip(read_count: Int, sent: std.types.List<Int>) -> std.types.List<String>? {
+  extdeps.bmc.ipmi_master_write_read.master_write_read_argv(
+    bus: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip.bus,
+    seven_bit_address: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip.seven_bit_address,
+    read_count: read_count,
+    sent: sent,
+  )
+}
+
+fn page_selected(page: Int) -> std.types.List<String>? {
+  on_the_chip(read_count: 0, sent: [extdeps.linux.w83795.w83795_page_register, extdeps.linux.w83795.w83795_page_value(page: page)])
+}
+
+fn register_name(page: Int, register: Int) -> std.types.NonEmptyStr {
+  join(["fan chip page ", to_string(page), " register ", extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_report(n: register)], "") as std.types.NonEmptyStr
+}
+
+fn held_register(row: gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister) -> gunbc.host.ipmi_held_bytes.HeldByte? {
+  let place = extdeps.linux.w83795.w83795_register_place(r: row.register)
+  match page_selected(page: place.page) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: select } => match on_the_chip(read_count: 1, sent: [extdeps.linux.w83795.w83795_page_register]) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: page_read } => match on_the_chip(read_count: 1, sent: [place.register]) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: read } => match on_the_chip(read_count: 0, sent: [place.register, row.value]) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: write } => std.optional.Present { value: gunbc.host.ipmi_held_bytes.HeldByte {
+            name: register_name(page: place.page, register: place.register),
+            before: [select],
+            admitted_by: [gunbc.host.ipmi_held_bytes.ExpectedByte { read: page_read, byte: extdeps.linux.w83795.w83795_page_value(page: place.page) }],
+            holds: gunbc.host.ipmi_held_bytes.ExpectedByte { read: read, byte: row.value },
+            write: write,
+          } }
+        }
+      }
+    }
+  }
+}
+
+fn fan_chip_hold(writes: std.types.List<gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister>) -> gunbc.host.ipmi_held_bytes.IpmiHold? {
+  let bytes = flat_map(writes, w => match held_register(row: w) { std.optional.Absent => []  std.optional.Present { value: b } => [b] })
+  if count(bytes) != count(writes) { std.optional.Absent } else {
+    match page_selected(page: 0) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: first_page } => std.optional.Present { value: gunbc.host.ipmi_held_bytes.IpmiHold {
+        unit: "gunbc-fan-chip",
+        description: "Take the temperature inputs without a sensor off the fans",
+        bytes: bytes,
+        at_the_end: [first_page],
+        agreeing_reads: 3,
+        writes_tried: 5,
+        schedule: gunbc.host.ipmi_held_bytes.HoldOncePerStart { pause_after_a_failure: std.measure.second(count: 60) },
+      } }
+    }
+  }
+}
+
+fn h8dg6_fan_hold() -> gunbc.host.ipmi_held_bytes.IpmiHold? {
+  fan_chip_hold(writes: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_unit_writes)
+}
+
+data hand_installed_fan_unit: gunbc.host.ipmi_held_bytes.SupersededUnit = gunbc.host.ipmi_held_bytes.SupersededUnit {
+  unit: "fan-inputs.service",
+  files: [gunbc.host.ipmi_held_bytes.hold_unit_path(unit: "fan-inputs.service"), "/usr/local/lib/lionel/fan-inputs.sh"],
+}
+
+data h8dg6_fan_hosts: std.types.List<product.host_identity.HostIdentity> = gunbc.fleet.machine_board.hosts_on_board(board: extdeps.boards.h8dg6_layout.h8_physical_layout.subject)
+
+fn h8dg6_fan_outcome(host: product.host_identity.HostIdentity, act: fn(gunbc.host.ipmi_held_bytes.IpmiHold, gunbc.host.ipmi_held_bytes.HoldPorts) -> gunbc.host.ipmi_held_bytes.HoldOutcome) -> gunbc.host.ipmi_held_bytes.HoldOutcome {
+  match h8dg6_fan_hold() {
+    std.optional.Absent => gunbc.host.ipmi_held_bytes.HoldRefused { step: "fan chip", cause: "a register of the fan chip has no request that writes it" }
+    std.optional.Present { value: hold } => gunbc.host.ipmi_held_bytes.on_the_machine(host: host, act: fn(ports) { act(hold, ports) })
+  }
+}
+
+fn supermicro_h8dg6_fan_check() -> std.process.ProcessExit {
+  gunbc.host.ipmi_held_bytes.hold_exit_of_all(rows: map(h8dg6_fan_hosts, h => gunbc.host.ipmi_held_bytes.HostHold { host: h, outcome: h8dg6_fan_outcome(host: h, act: fn(hold, ports) { gunbc.host.ipmi_held_bytes.hold_check(ports: ports, hold: hold) }) }))
+}
+
+fn supermicro_h8dg6_fan_apply() -> std.process.ProcessExit {
+  gunbc.host.ipmi_held_bytes.hold_exit_of_all(rows: map(h8dg6_fan_hosts, h => gunbc.host.ipmi_held_bytes.HostHold { host: h, outcome: h8dg6_fan_outcome(host: h, act: fn(hold, ports) { gunbc.host.ipmi_held_bytes.hold_apply(ports: ports, hold: hold, superseded: [hand_installed_fan_unit]) }) }))
+}

@@ -417,12 +417,13 @@ test fn witness_the_auth_key_value_is_never_observed() -> Bool {
 
 test fn witness_the_tailnet_policy_auto_approves_the_router_subnet_for_its_tag() -> Bool {
   let policy = gunbc.tailscale_operator_acl.expected_tailscale_acl_json()
-  contains(policy, "\"autoApprovers\": {\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"]}}")
-    && contains(policy, "\"tag:site-router\": [\"autogroup:admin\"]")
+  contains(policy, "\"autoApprovers\": {\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"], \"10.206.133.0/24\": [\"tag:site-router\"], \"10.212.168.0/24\": [\"tag:site-router\"]}}")
+    && contains(policy, "\"tag:site-router\": [\"autogroup:admin\", \"tag:ci\"]")
 }
 
 fn site_at(router: String, octet2: Int, octet3: Int, prefix: Int) -> gunbc.fleet.site_router_site.SiteRouterSite {
   gunbc.fleet.site_router_site.SiteRouterSite {
+    factory_password: gunbc.fleet.site_router_site.FactoryPasswordNotStored,
     router: router as product.placement_supply.PhysicalAssetIdentity,
     lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: octet2, octet3: octet3, octet4: 1), prefix: prefix },
   }
@@ -1224,12 +1225,12 @@ test fn witness_an_overlapping_present_network_is_refused_and_not_a_leftover() -
   }
   let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan))
   let line = gunbc.fleet.site_router.site_router_inspection_line(i: i)
-  let leftover_ranges = map(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: map(["10.57.165.1/24"], a => laddr(s: a)), observed: lan), l => l.range)
+  let leftovers = leftover_ranges(addrs: ["10.57.165.1/24"], lan: lan)
   let refused = match gunbc.fleet.site_router.decide_site_router(i: i) {
     std.upsert_decision.Refuse { reason: x } => contains(x as String, "collides with the dhcp-network 10.57.165.128/25")
     _ => false
   }
-  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)") && !contains(leftover_ranges, "10.57.165.128/25")
+  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)") && !contains(leftovers, "10.57.165.128/25")
 }
 
 test fn witness_a_pool_range_with_a_trailing_dash_is_unread() -> Bool {

@@ -55,7 +55,7 @@ fn w_turn(raw: String?, principal: gunbc.compute.remote_build_serve_principal.Re
     accept_instant: w_accept_instant,
     raw_command: raw,
     principal: principal,
-    ask_admission: (_, _) => w_admission_admitted(),
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(),
     open_attempt: (_, _) => w_attempt_taken(),
   )
 }
@@ -69,7 +69,7 @@ fn w_request_turn(attempt: gunbc.compute.remote_build_serve_front_door.RemoteBui
     accept_instant: w_accept_instant,
     raw_command: std.optional.Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") },
     principal: w_principal_admitted(),
-    ask_admission: (_, _) => w_admission_admitted(),
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(),
     open_attempt: (_, _) => attempt,
   )
 }
@@ -213,7 +213,7 @@ test fn a_host_off_the_serving_row_is_refused_at_the_door() -> Bool {
     accept_instant: w_accept_instant,
     raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_probe_text as String }),
     principal: w_principal_admitted(),
-    ask_admission: (_, _) => w_admission_admitted(),
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(),
     open_attempt: (_, _) => w_attempt_taken(),
   ) {
     gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, detail: d } =>
@@ -231,15 +231,15 @@ test fn a_door_rendered_without_a_binary_or_a_checkout_runs_nothing() -> Bool {
     gunbc.compute.remote_build_serve_front_door.FrontDoorHandOffToChild { hand_off: _, attempt: _ } => true
     _ => false
   }
-    && match gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_protocol_word as String }), principal: w_principal_admitted(), ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
+    && match gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_protocol_word as String }), principal: w_principal_admitted(), setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
          gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_protocol_word as String }), principal: w_principal_admitted(), ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
+    && match gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_protocol_word as String }), principal: w_principal_admitted(), setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
          gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: "", accept_instant: w_accept_instant, raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_protocol_word as String }), principal: w_principal_admitted(), ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
+    && match gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: "", accept_instant: w_accept_instant, raw_command: (std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_protocol_word as String }), principal: w_principal_admitted(), setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(), open_attempt: (_, _) => w_attempt_taken()) {
          gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostCannotServe, detail: _ } => true
          _ => false
        }
@@ -298,7 +298,7 @@ fn w_probe_turn(admission: gunbc.compute.remote_build_serve_front_door.RemoteBui
     accept_instant: w_accept_instant,
     raw_command: std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_probe_text as String },
     principal: w_principal_admitted(),
-    ask_admission: (_, _) => admission,
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => admission,
     open_attempt: (_, _) => w_attempt_taken(),
   )
 }
@@ -312,7 +312,7 @@ test fn a_probe_answers_with_the_ledger_s_own_reading_and_refuses_as_the_request
       gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostFull, detail } =>
         contains(haystack: detail, needle: "seat pool is full") && contains(haystack: detail, needle: "2 of 2")
           && match w_request_turn(attempt: (gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: (gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 2, seats: 2 }) })) {
-               gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostFull, detail: request_detail } => request_detail == detail
+               gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeHostFull, detail: request_detail } => detail == join(concat([request_detail], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: gunbc.compute.remote_build_wire.SetupStandingHolds)), "\n")
                _ => false
              }
       _ => false
@@ -487,7 +487,7 @@ test fn a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_chi
   let keyed_on_the_work = gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(
     host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant, raw_command: std.optional.Present { value: raw }, principal: w_principal_admitted(),
-    ask_admission: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 2, seats: 2 } },
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 2, seats: 2 } },
     open_attempt: (_, k) => if std.content_hash.lower_hex_64(value: k as String) { w_attempt_taken() } else { gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: gunbc.compute.remote_build_serve_front_door.DoorAttemptNotOpened { detail: "no key" } } },
   )
   (match keyed_on_the_work {
@@ -679,7 +679,7 @@ fn w_keyed_probe_turn(raw: String) -> gunbc.compute.remote_build_serve_front_doo
   gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(
     host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant, raw_command: std.optional.Present { value: raw }, principal: w_principal_admitted(),
-    ask_admission: (_, k) => w_in_flight_when_keyed(key: k), open_attempt: (_, _) => w_attempt_taken(),
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, k) => w_in_flight_when_keyed(key: k), open_attempt: (_, _) => w_attempt_taken(),
   )
 }
 
@@ -795,7 +795,7 @@ fn w_restricted_turn(raw: String) -> gunbc.compute.remote_build_serve_front_door
     accept_instant: w_accept_instant,
     raw_command: std.optional.Present { value: raw },
     principal: w_principal_admitted(),
-    ask_admission: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 1, seats: 1 } },
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 1, seats: 1 } },
     open_attempt: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 1, seats: 1 } },
   )
 }
@@ -826,7 +826,7 @@ test fn the_restricted_door_checks_the_shape_before_capacity() -> Bool {
 
 test fn the_restricted_probe_offers_its_seat_reading_and_nothing_more() -> Bool {
   match w_probe_turn(admission: (gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 0, seats: 1 })) {
-    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeReady, detail } => detail == join([concat("remote-build: the front door is ready on ", w_serving_host()), gunbc.compute.remote_build_wire.remote_build_raw_payload_capability(), "seats 0 1"], "\n")
+    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeReady, detail } => detail == join([concat("remote-build: the front door is ready on ", w_serving_host()), gunbc.compute.remote_build_wire.remote_build_raw_payload_capability(), "seats 0 1", "setup-standing holds"], "\n")
     _ => false
   }
 }
@@ -840,7 +840,7 @@ fn w_request_turn_on(host: String) -> gunbc.compute.remote_build_serve_front_doo
     accept_instant: w_accept_instant,
     raw_command: std.optional.Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") },
     principal: w_principal_admitted(),
-    ask_admission: (_, _) => w_admission_admitted(),
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds, ask_admission: (_, _) => w_admission_admitted(),
     open_attempt: (_, _) => w_attempt_taken(),
   )
 }
@@ -871,7 +871,7 @@ test fn the_door_admits_a_measured_cutover_host_against_the_restricted_pool_its_
   !gunbc.compute.restricted_compile_time_rule.restricted_compile_host_admitted_measuring(host: host)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_serving(host: host)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: host)
-    && slots == 2
+    && slots == 1
     && (match gunbc.compute.host_capacity.host_capacity_subject(instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host), pool: gunbc.compute.host_capacity.ComputeBuildPool) {
       gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: _ } => false
       gunbc.compute.host_capacity.ComputeSubjectResolved { subject, appropriation } =>

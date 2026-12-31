@@ -3779,6 +3779,7 @@ type InhabitanceRefusalReason
   | RefusedStructuredAtScalar
   | RefusedValueAtNever
   | RefusedCallableMismatch
+  | RefusedAnonymousProductAtNominalRecord
 
 
 type InhabitanceVerdict
@@ -4015,6 +4016,8 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
     InhabitanceUndecidable { reason: UndecidableGenericFormal }
   } else if declared_name == "" {
     InhabitanceUndecidable { reason: UndecidableFormalUnresolved }
+  } else if anonymous_product_at_nominal_record(declared: declared, produced: produced, scope: scope) {
+    InhabitanceRefused { reason: RefusedAnonymousProductAtNominalRecord }
   } else if produced_name == "" {
     InhabitanceUndecidable { reason: UndecidableProducedIdentityErased }
   } else if structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: obligation.position, scope: scope) {
@@ -4499,11 +4502,22 @@ fn product_declarations_agree(declared: v1.std.core.Node, produced: v1.std.core.
   }
 }
 
+fn anonymous_product_at_nominal_record(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
+  produced.connective == v1.std.core.Conj
+    && produced.ident_span == none
+    && produced.return_cardinality != v1.std.core.CardOptional
+    && v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: produced) == ""
+    && nominal_product_head_name(n: declared, scope: scope) != ""
+}
+
 fn nominal_product_inhabitance_refusal(
   declared: v1.std.core.Node,
   produced: v1.std.core.Node,
   scope: InferScope
 ) -> InhabitanceRefusalReason? {
+  if anonymous_product_at_nominal_record(declared: declared, produced: produced, scope: scope) {
+    return Present { value: RefusedAnonymousProductAtNominalRecord }
+  }
   let heads_agree = match product_declarations_agree(declared: declared, produced: produced, env: scope.type_env) {
     Present { value: agreed } => agreed
     Absent =>
@@ -5019,6 +5033,8 @@ fn inhabitance_refusal_position_label(
       concat(base, " [RefusedCallableMismatch]")
     RefusedStructuredAtScalar =>
       concat(base, " [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]")
+    RefusedAnonymousProductAtNominalRecord =>
+      concat(base, " [RefusedAnonymousProductAtNominalRecord: an anonymous product is its own type, not a spelling of a nominal record with the same field names; a record literal reaches a nominal record only through that record's expectation, so the expectation did not reach this value]")
     _ => base
   }
 }
@@ -5668,6 +5684,21 @@ fn direct_call_sibling_effect_order_diags(
   sibling_effect_order_diags(construct: func_name, effectful: effectful, span: span, module_name: scope.module_name)
 }
 
+fn record_field_sibling_effect_order_diags(
+  construct: String,
+  typed_fields: List<v1.std.core.Node>,
+  span: std.types.SourceSpan,
+  scope: InferScope
+) -> List<v1.std.core.ErrorNode> {
+  let effectful = flat_map(typed_fields, tf =>
+    match effectful_callee_name_of_expr(v: v1.std.core.field_init_node_value(n: tf), scope: scope) {
+      Present { value: n } => [n]
+      Absent => []
+    }
+  )
+  sibling_effect_order_diags(construct: construct, effectful: effectful, span: span, module_name: scope.module_name)
+}
+
 fn direct_call_argument_inhabitance_diags(
   plan: List<v1.std.core.ResolvedCallFormal>,
   typed_args: List<v1.std.core.Node>,
@@ -6294,9 +6325,12 @@ fn function_value_call_named_arg_diags(
 fn builtin_positional_arity_diags(
   func_name: String,
   typed_args: List<v1.std.core.Node>,
-  scope: InferScope
+  scope: InferScope,
+  span: std.types.SourceSpan
 ) -> List<v1.std.core.ErrorNode> {
-  if v1.compiler.infer_method.builtin_accepts_surplus_positional(name: func_name) {
+  if with_call_is_record_update(func_name: func_name, typed_args: typed_args, scope: scope) {
+    record_update_arity_diags(typed_args: typed_args, scope: scope, span: span)
+  } else if v1.compiler.infer_method.builtin_accepts_surplus_positional(name: func_name) {
     []
   } else {
     match v1.compiler.infer_method.builtin_signature(name: func_name) {
@@ -6466,6 +6500,9 @@ fn builtin_text_argument_crossing_diags(func_name: String, typed_args: List<v1.s
 }
 
 fn builtin_call_application_plan(func_name: String, typed_args: List<v1.std.core.Node>, scope: InferScope) -> List<v1.std.core.ResolvedCallFormal> {
+  if with_call_is_record_update(func_name: func_name, typed_args: typed_args, scope: scope) {
+    return []
+  }
   match v1.compiler.infer_method.builtin_signature(name: func_name) {
     Absent => []
     Present { value: sig } => {
@@ -6587,10 +6624,7 @@ fn infer_tier2b_builtin_with_kernel_diags(func_name: String, typed_args: List<v1
         Present { value: receiver_arg } =>
           match v1.std.core.arg_value(n: receiver_arg).inferred {
             Present { value: v1.std.core.Resolved { node: receiver_type } } =>
-              if v1.compiler.infer_types.node_is_keyed_collection(n: receiver_type, source_indices: scope.type_env.source_indices) {
-                v1.compiler.infer_method.resolve_builtin_call_type(name: func_name)
-              } else if v1.compiler.type_head_exposure.type_head_exposure_is_product(
-                  exposure: expected_type_head_exposure(formal: receiver_type, scope: scope)) {
+              if with_receiver_is_record_update(receiver_type: receiver_type, scope: scope) {
                 receiver_type
               } else {
                 v1.compiler.infer_method.resolve_builtin_call_type(name: func_name)
@@ -7900,6 +7934,169 @@ type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<
 
 type SettledCallArgument { index: Int, result: ArgInferResult }
 
+fn result_closed_builtin_operand_expectation(call_target: v1.compiler.infer_sigs.CallTargetOutcome, func_name: String, expected: v1.std.core.Node?, scope: InferScope) -> v1.std.core.Node? {
+  let builtin = match call_target {
+    v1.compiler.infer_sigs.BuiltinCallableResolved { primitive_name: _, declared: _ } => true
+    _ => false
+  }
+  match expected {
+    Absent => none
+    Present { value: exp } =>
+      if builtin
+        && v1.compiler.infer_method.builtin_operands_close_over_the_result(name: func_name)
+        && node_admits_list_literal(n: v1.compiler.infer_types.collection_carrier_node(n: exp), source_indices: scope.type_env.source_indices) {
+        Present { value: exp }
+      } else { none }
+  }
+}
+
+fn with_receiver_is_record_update(receiver_type: v1.std.core.Node, scope: InferScope) -> Bool {
+  !v1.compiler.infer_types.node_is_keyed_collection(n: receiver_type, source_indices: scope.type_env.source_indices)
+    && v1.compiler.type_head_exposure.type_head_exposure_is_product(exposure: expected_type_head_exposure(formal: receiver_type, scope: scope))
+}
+
+fn with_call_is_record_update(func_name: String, typed_args: List<v1.std.core.Node>, scope: InferScope) -> Bool {
+  func_name == "with" && match typed_args |> first {
+    Present { value: ta } => with_receiver_is_record_update(receiver_type: expression_value_type(e: v1.std.core.arg_value(n: ta)), scope: scope)
+    Absent => false
+  }
+}
+
+data record_update_parameter_names: List<String> = ["receiver", "patch"]
+
+fn record_update_arity_diags(typed_args: List<v1.std.core.Node>, scope: InferScope, span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
+  let capacity = record_update_parameter_names |> count
+  let supplied = typed_args |> count
+  if supplied > capacity {
+    match typed_args |> skip(capacity) |> first {
+      Present { value: overflow } =>
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallPositionalSurplus { callee: "with", supplied: supplied, capacity: capacity, span: overflow.span },
+          module_name: scope.module_name)]
+      Absent => []
+    }
+  } else {
+    match record_update_parameter_names |> skip(supplied) |> first {
+      Present { value: missing } =>
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallPositionalDeficit { callee: "with", parameter: missing, supplied: supplied, required: capacity, span: span },
+          module_name: scope.module_name)]
+      Absent => []
+    }
+  }
+}
+
+fn minted_anonymous_product(fi_infer_results: List<FieldInferResult>, scope: InferScope) -> v1.std.core.Node {
+  let child_nodes = fi_infer_results |> map(fir =>
+    v1.std.core.Node {
+      ident: Absent,
+      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: v1.std.core.field_init_node_name_at(n: fir.typed_field, source_indices: scope.type_env.source_indices), span: fir.typed_field.span, ident_span: fir.typed_field.ident_span,
+      children: [], connective: v1.std.core.NoConnective,
+             params: [], inferred: fir.infer_result.typed.inferred, return_cardinality: v1.std.core.Required, uses: [],
+      body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
+    }
+  )
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none,
+    children: child_nodes, connective: v1.std.core.Conj,
+         params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [],
+    body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn infer_with_call_arguments(call_args: List<v1.std.core.Node>, scope: InferScope) -> ArgGenericFoldState {
+  let si = scope.type_env.source_indices
+  let receiver_results = match call_args |> first {
+    Present { value: a } =>
+      let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: none)
+      [ArgInferResult {
+        typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: si), value: ar.typed, span: a.span, name_span: a.span),
+        emissions: ar.emissions
+      }]
+    Absent => []
+  }
+  let receiver_type = match receiver_results |> first {
+    Present { value: r } => Present { value: expression_value_type(e: v1.std.core.arg_value(n: r.typed_arg)) }
+    Absent => none
+  }
+  let patch_results = call_args |> skip(1) |> map(a =>
+    let value = v1.std.core.arg_value(n: a)
+    let ar = match receiver_type {
+      Present { value: rt } =>
+        if with_receiver_is_record_update(receiver_type: rt, scope: scope) {
+          infer_record_update_patch(patch: value, receiver_type: rt, scope: scope)
+        } else { infer_expr(texpr: value, scope: scope, expected: none) }
+      Absent => infer_expr(texpr: value, scope: scope, expected: none)
+    }
+    ArgInferResult {
+      typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: si), value: ar.typed, span: a.span, name_span: a.span),
+      emissions: ar.emissions
+    })
+  ArgGenericFoldState { subst: empty_map(), arg_formal_correspondence: none, results: concat(receiver_results, patch_results) }
+}
+
+fn patch_is_unnamed_record_literal(patch: v1.std.core.Node, scope: InferScope) -> Bool {
+  v1.std.core.record_lit_type_name_at(texpr: patch, source_indices: scope.type_env.source_indices) == none && match patch.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: pe } => pe == none
+    _ => false
+  }
+}
+
+fn infer_record_update_patch(patch: v1.std.core.Node, receiver_type: v1.std.core.Node, scope: InferScope) -> InferResult {
+  let si = scope.type_env.source_indices
+  let receiver_shape = v1.compiler.infer_types.node_type_shape(n: receiver_type, source_indices: si)
+  if !patch_is_unnamed_record_literal(patch: patch, scope: scope) {
+    let unjudged = infer_expr(texpr: patch, scope: scope, expected: none)
+    return InferResult {
+      typed: unjudged.typed,
+      emissions: infer_emissions_concat(left: unjudged.emissions, right: infer_emissions_of_diagnostics(diagnostics: [type_mismatch_error(
+        expected: concat("record-update patch \{ field: value \} over ", receiver_shape),
+        got: v1.compiler.infer_types.node_type_shape(n: v1.compiler.infer_types.resolved_type(n: unjudged.typed), source_indices: si),
+        span: patch.span,
+        module_name: scope.module_name)]))
+    }
+  }
+  match anonymous_record_literal_expectation(type_name: none, expected: Present { value: receiver_type }, scope: scope) {
+    Absent =>
+      let unjudged = infer_expr(texpr: patch, scope: scope, expected: none)
+      InferResult {
+        typed: unjudged.typed,
+        emissions: infer_emissions_concat(left: unjudged.emissions, right: infer_emissions_of_diagnostics(diagnostics: [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.UnresolvedType { name: concat("record-update receiver roster of ", receiver_shape), span: patch.span },
+          module_name: scope.module_name)]))
+      }
+    Present { value: ae } =>
+      let roster = first_record_fields(fields: ae.roster, source_indices: scope.type_env.source_indices)
+      let ctx = RecordFieldInferContext {
+        caller_instantiation: none,
+        construction_fields: Present { value: roster },
+        expected: none,
+        owner_for_params: none,
+        roster_label: ae.label,
+        scope: scope,
+        declared_fields: roster,
+        tn_str: ae.label,
+        unbound_owner_param_variables: empty_map(),
+        uninstantiated_owner_param_names: []
+      }
+      let field_inits = patch.children
+      let fi_infer_results = if field_inits |> any(fi => is_lambda_expr(e: v1.std.core.field_init_node_value(n: fi))) {
+        infer_record_fields_lambdas_last(field_inits: field_inits, ctx: ctx)
+      } else {
+        map(field_inits, fi => infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: ctx))
+      }
+      let typed_fields = fi_infer_results |> map(fir => fir.typed_field)
+      InferResult {
+        typed: v1.std.core.make_expr_node(occurrence_identity: patch.occurrence_identity, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: typed_fields, inferred: Present { value: v1.std.core.Resolved { node: minted_anonymous_product(fi_infer_results: fi_infer_results, scope: scope) } }, span: patch.span),
+        emissions: infer_emissions_concat(
+          left: infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions)),
+          right: infer_emissions_of_diagnostics(diagnostics: record_field_sibling_effect_order_diags(construct: ae.label, typed_fields: typed_fields, span: patch.span, scope: scope))
+        )
+      }
+  }
+}
+
 fn infer_call_arguments_generic(call_args: List<v1.std.core.Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
   let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
     let presettled = match already_settled {
@@ -8855,6 +9052,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
         v1.compiler.infer_sigs.CallableAmbiguous { candidates: _ } => false
         v1.compiler.infer_sigs.LocallyBoundBindingMissing { name: _ } => false
       }
+      let operand_expected = result_closed_builtin_operand_expectation(call_target: call_target, func_name: func_name, expected: expected, scope: scope)
       let arg_call = if declared_formal_authority_failed {
         fold(call_args, init: ArgGenericFoldState { subst: empty_map(), results: [], arg_formal_correspondence: none }, f: (st, a) =>
           let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: none)
@@ -8885,6 +9083,23 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           Absent =>
             []
         } }
+      } else if func_name == "with" && (call_args |> count) == (record_update_parameter_names |> count) && match call_target {
+        v1.compiler.infer_sigs.BuiltinCallableResolved { primitive_name: _, declared: _ } => true
+        _ => false
+      } {
+        infer_with_call_arguments(call_args: call_args, scope: scope)
+      } else if operand_expected != none {
+        fold(call_args, init: ArgGenericFoldState { subst: empty_map(), results: [], arg_formal_correspondence: none }, f: (st, a) =>
+          let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: operand_expected)
+          ArgGenericFoldState {
+            subst: st.subst,
+            arg_formal_correspondence: st.arg_formal_correspondence,
+            results: concat(st.results, [ArgInferResult {
+              typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span),
+              emissions: ar.emissions
+            }])
+          }
+        )
       } else {
 
         let value_params = call_sig_split.value_params
@@ -9129,7 +9344,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               span: span,
               name_span: v1.std.core.node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope))))
+            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope, span: span))))
           }
         } else if !callee_is_body_binding && v1.compiler.infer_method.is_empty_map_constructor(name: func_name) && match v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) { v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => true, _ => false } {
           let bare_m = v1.compiler.infer_types.bare_map_node()
@@ -9305,7 +9520,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               span: span,
               name_span: v1.std.core.node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(result_declaration_diags, concat(tier2b.kernel_diags, concat(builtin_text_argument_crossing_diags(func_name: func_name, typed_args: typed_args, scope: scope), concat(builtin_argument_inhabitance_diags(func_name: func_name, typed_args: typed_args, scope: scope), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope)))))))
+            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(result_declaration_diags, concat(tier2b.kernel_diags, concat(builtin_text_argument_crossing_diags(func_name: func_name, typed_args: typed_args, scope: scope), concat(builtin_argument_inhabitance_diags(func_name: func_name, typed_args: typed_args, scope: scope), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope, span: span)))))))
           }
         } else {
           let callable_local = match v1.compiler.infer_sigs.call_target_local_binding(outcome: call_target) {
@@ -9801,7 +10016,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       let elem_expected = match expected {
         Present { value: exp } =>
           let col = v1.compiler.infer_types.collection_carrier_node(n: exp)
-          if v1.compiler.infer_types.node_is_element_collection(n: col, source_indices: scope.type_env.source_indices) {
+          if node_admits_list_literal(n: col, source_indices: scope.type_env.source_indices) {
             match col.children |> first { Present { value: elem } => Present { value: v1.compiler.infer_types.child_type_node(ch: elem) }  Absent => none }
           } else { none }
         Absent => none
@@ -11088,23 +11303,16 @@ fn optional_reading_of_kernel_mint(kernel: String) -> OptionalDeclarationReading
   }
 }
 
-fn std_optional_payload_node(exp: v1.std.core.Node, type_name: String, field_name: String, scope: InferScope) -> v1.std.core.Node? {
-  let declaration = v1.compiler.infer_env.declaration_node_of_ref(d: v1.compiler.infer_types.std_optional_declaration_ref(), env: scope.type_env)
-  match declaration {
+fn std_optional_payload_node(exp: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node? {
+  match std_optional_present_arm(scope: scope) {
     Absent => none
-    Present { value: decl } =>
-      let arm = decl.children |> filter(a => a.name == type_name) |> first
-      match arm {
+    Present { value: arm_node } =>
+      match arm_node.children |> first {
         Absent => none
-        Present { value: arm_node } =>
-          let field = arm_node.children |> filter(f => f.name == field_name) |> first
-          match field {
-            Absent => none
-            Present { value: field_node } =>
-              match exp.children |> first {
-                Present { value: applied } => Present { value: applied }
-                Absent => Present { value: v1.compiler.infer_types.child_type_node(ch: field_node) }
-              }
+        Present { value: field_node } =>
+          match exp.children |> first {
+            Present { value: applied } => Present { value: applied }
+            Absent => Present { value: v1.compiler.infer_types.child_type_node(ch: field_node) }
           }
       }
   }
@@ -11128,8 +11336,8 @@ fn present_value_expected_from_optional(type_name: String, field_name: String, v
       let names_present_payload = name_is_std_optional_present_arm(scope: scope, name: type_name) && name_is_std_optional_payload_member(scope: scope, name: field_name)
       let payload = if exp.return_cardinality == v1.std.core.CardOptional && names_present_payload {
         Present { value: v1.std.core.with_required_cardinality(n: exp) }
-      } else if node_is_std_optional(n: exp, scope: scope) {
-        std_optional_payload_node(exp: exp, type_name: type_name, field_name: field_name, scope: scope)
+      } else if names_present_payload && node_is_std_optional(n: exp, scope: scope) {
+        std_optional_payload_node(exp: exp, scope: scope)
       } else { none }
       match payload {
         Absent => none
@@ -11725,36 +11933,15 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
   }
   let typed_fields = fi_infer_results |> map(fir => fir.typed_field)
   let fi_own_emissions = infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions))
-  let record_effectful_fields = flat_map(typed_fields, tf =>
-    match effectful_callee_name_of_expr(v: v1.std.core.field_init_node_value(n: tf), scope: scope) {
-      Present { value: n } => [n]
-      Absent => []
-    }
-  )
-  let fi_emissions = infer_emissions_concat(left: fi_own_emissions, right: infer_emissions_of_diagnostics(diagnostics: sibling_effect_order_diags(
+  let fi_emissions = infer_emissions_concat(left: fi_own_emissions, right: infer_emissions_of_diagnostics(diagnostics: record_field_sibling_effect_order_diags(
       construct: match type_name { Present { value: tn } => tn  Absent => "record literal" },
-      effectful: record_effectful_fields,
+      typed_fields: typed_fields,
       span: span,
-      module_name: scope.module_name
+      scope: scope
     )
   ))
   if type_name == none {
-    let child_nodes = fi_infer_results |> map(fir =>
-      v1.std.core.Node {
-        ident: Absent,
-        occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: v1.std.core.field_init_node_name_at(n: fir.typed_field, source_indices: scope.type_env.source_indices), span: fir.typed_field.span, ident_span: fir.typed_field.ident_span,
-        children: [], connective: v1.std.core.NoConnective,
-               params: [], inferred: fir.infer_result.typed.inferred, return_cardinality: v1.std.core.Required, uses: [],
-        body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
-      }
-    )
-    let anon_node = v1.std.core.Node {
-      ident: Absent,
-      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none,
-      children: child_nodes, connective: v1.std.core.Conj,
-           params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [],
-      body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData
-    }
+    let anon_node = minted_anonymous_product(fi_infer_results: fi_infer_results, scope: scope)
     let typed_field_nodes = typed_fields
     let literal_type = match anonymous_expectation {
       Present { value: ae } => ae.declared
@@ -16169,6 +16356,7 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<v1.std.core.Node>, sou
   )
   let alias_graph = transparent_alias_graph(module_nodes: module_nodes, source_indices: source_indices, item_counts: corpus_item_counts)
   v1.compiler.infer_env.SymbolIndex {
+    qualified_projections: empty_map(),
     entries: folded.entries,
     global_bare: folded.global_bare,
     services: folded.services,
@@ -16186,6 +16374,7 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<v1.std.core.Node>, sou
 fn build_symbol_index_census_raw(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
   let raw = build_symbol_index_census_raw_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
   v1.compiler.infer_env.SymbolIndex {
+    qualified_projections: empty_map(),
     entries: raw.entries,
     global_bare: raw.global_bare,
     services: raw.services,
@@ -16422,7 +16611,7 @@ fn census_bare_fill_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolInd
       Absent => acc
     }
   )
-  v1.compiler.infer_env.SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports }
+  v1.compiler.infer_env.SymbolIndex { qualified_projections: empty_map(), entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports }
 }
 
 fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
@@ -16441,7 +16630,7 @@ fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source
     }
   )
   let fill = census_bare_fill_with_resolved_fn_sigs(index: index, source_indices: source_indices)
-  v1.compiler.infer_env.SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports }
+  v1.compiler.infer_env.SymbolIndex { qualified_projections: empty_map(), entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports }
 }
 
 fn build_symbol_index_census(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
@@ -16543,6 +16732,7 @@ fn symbol_index_with_bare_fill(closure: v1.compiler.infer_env.SymbolIndex, tree:
   let global2 = map_merge(tree.global_bare, closure.global_bare)
   let services2 = map_merge(tree.services, closure.services)
   v1.compiler.infer_env.SymbolIndex {
+    qualified_projections: empty_map(),
     entries: closure.entries, global_bare: global2, services: services2,
     transparent_alias_rep: map_merge(tree.transparent_alias_rep, closure.transparent_alias_rep),
     alias_cycles: map_merge(tree.alias_cycles, closure.alias_cycles),
@@ -19757,7 +19947,7 @@ fn typecheck(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String,
   typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true, program_source_closure: [])
 }
 
-type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
+type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<std.decl_ref.DeclarationRef> }
 
 fn typecheck_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckPass {
   typecheck_reusing(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
@@ -19768,7 +19958,8 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
   )
-  let symbol_index = build_symbol_index_census(modules: graph.modules, source_indices: source_indices)
+  let census = build_symbol_index_census(modules: graph.modules, source_indices: source_indices)
+  let symbol_index = v1.compiler.infer_env.index_qualified_projections(index: census, source_indices: source_indices)
   let global_variant_base = build_global_bare_variant_locals(global_bare: symbol_index.global_bare, source_indices: source_indices)
   let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table), symbol_index: symbol_index))
   let state = graph.modules |> fold(init: RealizeState {

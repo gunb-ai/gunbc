@@ -32,25 +32,6 @@ test fn witness_neither_family_asserts_a_failsafe_duty() -> Bool {
   }
 }
 
-test fn witness_megarac_fan_mode_surface_is_reads_cited_spx_rest() -> Bool {
-  match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface_read_obligation(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
-    Present { value: _ } => false
-    Absent =>
-      match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface_write_obligation(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
-        Absent => false
-        Present { value: _ } =>
-          match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_transport(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
-            Present { value: extdeps.bmc.megarac_fan_policy.MegaRacSpxRest {} } =>
-              match extdeps.bmc.megarac_fan_policy.megarac_fan_sdr_protocol_floor() {
-                extdeps.bmc.endpoint.Ipmi => true
-                _ => false
-              }
-            Absent => false
-          }
-      }
-  }
-}
-
 data witness_fan_stdout: String = "FAN1             | 41h | ok  |  7.1 | 8600 RPM\nFAN2             | 42h | ns  |  7.2 | No Reading\nPWM_FAN3         | 43h | ok  |  7.3 | 72 percent\n"
 
 data witness_temperature_stdout_posted: String = "CPU0_Temp        | 01h | ok  |  3.1 | 45 degrees C\nDIMM_Temp        | 02h | ok  |  3.2 | 38 degrees C\n"
@@ -440,14 +421,27 @@ fn witness_standing(duty_count: Int, post: product.fan_policy_standing.HostPostS
   )
 }
 
+data designed_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
+  declaration: std.decl_ref.decl_ref(module_path: "product.fan_policy_standing", decl_name: "FanDutyConvergeRoute"),
+}
+
+data unbound_route: product.fan_policy_standing.FanDutyConvergeRoute = product.fan_policy_standing.ConvergeRouteUnbound { authority: designed_authority, read_obligation: "designed: read this route" }
+
+data bound_route: product.fan_policy_standing.FanDutyConvergeRoute = product.fan_policy_standing.ConvergeRouteBound {
+  authority: designed_authority,
+  write_operation: designed_authority.declaration,
+  transport: designed_authority.declaration,
+  readback: designed_authority.declaration,
+}
+
 test fn witness_ceiling_is_unenforceable_without_a_converge_route() -> Bool {
   match product.fan_policy_standing.fan_policy_against_ceiling(
     standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(200) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.AmiMegaRac),
+    route: unbound_route,
   ) {
-    product.fan_policy_standing.FanPolicyCeilingUnenforceable { cause: c } => string_contains(c as String, "megarac_fan_mode_surface")
+    product.fan_policy_standing.FanPolicyCeilingUnenforceable { cause: c } => std.algebra.string_contains(s: c as String, pattern: "designed: read this route")
     _ => false
   }
 }
@@ -457,7 +451,7 @@ test fn witness_ceiling_bounds_curve_and_window_differently() -> Bool {
     standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicySteadyCurveOverCeiling { comparison: _ } => true
     _ => false
@@ -465,7 +459,7 @@ test fn witness_ceiling_bounds_curve_and_window_differently() -> Bool {
     standing: witness_standing(duty_count: 100, post: product.fan_policy_standing.HostPoweredOnPrePost, elapsed: 0),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicyFailsafeWindowOverCeiling { comparison: _, bound: b } => match b {
       product.fan_policy_standing.NoPostTransitionWindow => true
@@ -480,7 +474,7 @@ test fn witness_unattributable_standing_refuses_below_the_ceiling_too() -> Bool 
     standing: witness_tach_standing(maximum: std.measure.rpm(8800)),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(200) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: c } => string_contains(c as String, "RPM and not in duty")
     _ => false
@@ -488,7 +482,7 @@ test fn witness_unattributable_standing_refuses_below_the_ceiling_too() -> Bool 
     standing: witness_tach_standing(maximum: std.measure.rpm(8800)),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: c } => string_contains(c as String, "RPM and not in duty")
     _ => false
@@ -500,7 +494,7 @@ test fn witness_ceiling_within_and_its_two_refusals() -> Bool {
     standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(200) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicyWithinSiteCeiling => true
     _ => false
@@ -508,7 +502,7 @@ test fn witness_ceiling_within_and_its_two_refusals() -> Bool {
     standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Absent,
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: _ } => true
     _ => false
@@ -516,7 +510,7 @@ test fn witness_ceiling_within_and_its_two_refusals() -> Bool {
     standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_listening_ceiling,
     level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
-    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
+    route: bound_route,
   ) {
     product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: _ } => true
     _ => false
@@ -588,4 +582,47 @@ fn witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorOb
     fans: fans,
     verbose: gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired,
   }
+}
+
+fn gap_of(occasion: product.fan_policy_standing.FanControlOccasion, fans: product.fan_policy_standing.FansWithoutControl, wanted: product.fleet_fan_policy.LostReadingResponse) -> product.fan_policy_standing.KnownSafeGap? {
+  product.fan_policy_standing.known_safe_gap(row: product.fan_policy_standing.FansWithoutControlRow { occasion: occasion, fans: fans }, wanted: wanted)
+}
+
+test fn w_own_duty_is_no_gap_unless_full_cooling_is_wanted() -> Bool {
+  let own = product.fan_policy_standing.FansKeepTheirOwnDuty { evidence: designed_authority.declaration }
+  all(product.fan_policy_standing.fan_control_occasions, o =>
+    gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) == std.optional.Absent
+      && gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) != std.optional.Absent)
+}
+
+fn at_full_while(work: product.fan_policy_standing.WorkWhileTheReadingIsLost) -> product.fan_policy_standing.FansWithoutControl {
+  product.fan_policy_standing.FansTurnAtFull { evidence: designed_authority.declaration, work: work }
+}
+
+test fn w_full_speed_is_no_gap_only_where_it_is_wanted_and_the_work_is_reduced_too() -> Bool {
+  let reduced = at_full_while(work: product.fan_policy_standing.WorkIsReduced { evidence: designed_authority.declaration })
+  let goes_on = at_full_while(work: product.fan_policy_standing.WorkGoesOn { read_obligation: "designed question" })
+  let lost = product.fan_policy_standing.TemperatureReadingLost
+  gap_of(occasion: lost, fans: reduced, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Absent
+    && gap_of(occasion: lost, fans: goes_on, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Present { value: product.fan_policy_standing.LessHeatNotInForce { read_obligation: "designed question" } }
+    && gap_of(occasion: lost, fans: reduced, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) != std.optional.Absent
+}
+
+test fn w_a_board_that_drives_the_fans_is_right_only_at_full_duty_where_full_is_wanted() -> Bool {
+  let at_full = product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(100), evidence: designed_authority.declaration }
+  let lower = product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(67), evidence: designed_authority.declaration }
+  all(product.fan_policy_standing.fan_control_occasions, o =>
+    gap_of(occasion: o, fans: at_full, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Absent
+      && gap_of(occasion: o, fans: lower, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) != std.optional.Absent
+      && gap_of(occasion: o, fans: at_full, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) != std.optional.Absent)
+}
+
+test fn w_exactly_the_occasions_of_a_lost_reading_have_an_answer() -> Bool {
+  let answers = product.fleet_fan_policy.LostReadingAnswers {
+    fan_speed: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: "designed speed question" },
+    temperature: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: "designed temperature question" },
+  }
+  product.fan_policy_standing.answer_for_a_lost_reading(occasion: product.fan_policy_standing.FanSpeedReadingLost, answers: answers) == std.optional.Present { value: answers.fan_speed }
+    && product.fan_policy_standing.answer_for_a_lost_reading(occasion: product.fan_policy_standing.TemperatureReadingLost, answers: answers) == std.optional.Present { value: answers.temperature }
+    && all(product.fan_policy_standing.fan_control_occasions, o => product.fan_policy_standing.is_a_lost_reading(occasion: o) == (product.fan_policy_standing.answer_for_a_lost_reading(occasion: o, answers: answers) != std.optional.Absent))
 }

@@ -636,3 +636,244 @@ test fn a_resume_that_may_have_started_stays_the_current_worker() -> Bool {
       std.optional.Absent => true
     })
 }
+
+test fn a_slot_absent_with_a_placement_record_standing_reads_as_unreadable_naming_the_path() -> Bool {
+  match test.claim.roadmap.session_placement_witness.observe_a(
+    slot: gunbc.compute.attempt_lifecycle.AttemptSlotAbsent,
+    record: test.claim.roadmap.session_placement_witness.planted(name: test.claim.roadmap.session_placement_witness.rec_name(), content: test.claim.roadmap.session_placement_witness.record_bytes(node_id: test.claim.roadmap.session_placement_witness.node_a, attempt_key: test.claim.roadmap.session_placement_witness.key_a)),
+    released: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rel_name()),
+  ) {
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit, detail } =>
+      unit == test.claim.roadmap.session_placement_witness.unit_a()
+        && string_contains(s: detail, pattern: "a placement record stands at")
+        && string_contains(s: detail, pattern: "no slot is held for it")
+        && string_contains(s: detail, pattern: "/state/r")
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
+  }
+}
+
+test fn a_slot_absent_with_no_placement_record_reads_as_absent() -> Bool {
+  match test.claim.roadmap.session_placement_witness.observe_a(
+    slot: gunbc.compute.attempt_lifecycle.AttemptSlotAbsent,
+    record: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rec_name()),
+    released: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rel_name()),
+  ) {
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit } => unit == test.claim.roadmap.session_placement_witness.unit_a()
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
+  }
+}
+
+test fn a_slot_absent_with_a_record_folder_that_cannot_be_looked_at_reads_as_unknown_standing() -> Bool {
+  match gunbc.roadmap.roadmap_session_placement.session_placement_observation_of(
+    node_id: test.claim.roadmap.session_placement_witness.node_a, attempt_key: test.claim.roadmap.session_placement_witness.key_a, host: test.claim.roadmap.session_placement_witness.host, ordinal: 0,
+    slot: gunbc.compute.attempt_lifecycle.AttemptSlotAbsent,
+    record_path: "/instance/attempt-state/session-attempt-records/r",
+    record: extdeps.filesystem.filesystem_io.filesystem_file_observation_below_ancestor(
+      observation: test.claim.roadmap.session_placement_witness.records_folder_unlistable_observation(),
+      ancestor: test.claim.roadmap.session_placement_witness.records_folder_presence_listed(),
+      path: "/instance/attempt-state/session-attempt-records/r",
+      read: test.claim.roadmap.session_placement_witness.records_folder_read_refused(),
+    ),
+    release_path: "/state/x", released: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rel_name()),
+  ) {
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit, detail } =>
+      unit == test.claim.roadmap.session_placement_witness.unit_a()
+        && detail == "whether a placement record stands at /instance/attempt-state/session-attempt-records/r isn't known, and no slot is held"
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
+  }
+}
+
+fn claim_row_node() -> gunbc.planning.piece.MintedIdentity { test.claim.roadmap.session_placement_witness.placement_witness_node_key(test.claim.roadmap.session_placement_witness.node_a) }
+
+fn claim_row_fixture() -> gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaim {
+  let nid = test.claim.roadmap.session_placement_witness.claim_row_node()
+  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaim {
+    identity: gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_identity(node_id: nid, attempt_key: test.claim.roadmap.session_placement_witness.key_a),
+    node_id: nid,
+    attempt_key: test.claim.roadmap.session_placement_witness.key_a,
+    reference: gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_reference(node_id: nid, attempt_key: test.claim.roadmap.session_placement_witness.key_a),
+    worktree_path: "/worktrees/a",
+    opened_at: 1000,
+    launch_deadline: 1500,
+    state: gunbc.compute.attempt_lifecycle.AttemptReserved,
+  }
+}
+
+fn claim_row_worker(observation: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorker {
+  gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_worker_standing(
+    observation: observation,
+    loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent,
+    lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: "row fixture: this arm does not consult the lifecycle" },
+    now: 2000,
+    deadline: 1500,
+    standing: gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStandingOpen,
+  )
+}
+
+fn claim_row_classify(worker: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorker) -> std.upsert_decision.UpsertDecision<gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPlan> {
+  gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_classify(
+    reading: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimHeld { claim: test.claim.roadmap.session_placement_witness.claim_row_fixture(), generation: test.claim.roadmap.session_placement_witness.witness_cas_generation(n: 1) },
+    derived_path: "/worktrees/a",
+    node_id: test.claim.roadmap.session_placement_witness.claim_row_node(),
+    attempt_key: test.claim.roadmap.session_placement_witness.key_a,
+    tree: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreePresent,
+    worker: worker,
+    content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed,
+    capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled,
+  ).decision
+}
+
+test fn an_open_lineage_worktree_whose_placement_record_stands_is_not_removed() -> Bool {
+  let observation = test.claim.roadmap.session_placement_witness.observe_a(
+    slot: gunbc.compute.attempt_lifecycle.AttemptSlotAbsent,
+    record: test.claim.roadmap.session_placement_witness.planted(name: test.claim.roadmap.session_placement_witness.rec_name(), content: test.claim.roadmap.session_placement_witness.record_bytes(node_id: test.claim.roadmap.session_placement_witness.node_a, attempt_key: test.claim.roadmap.session_placement_witness.key_a)),
+    released: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rel_name()),
+  )
+  let worker = test.claim.roadmap.session_placement_witness.claim_row_worker(observation: observation)
+  match worker {
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerUnknown { detail } =>
+      string_contains(s: detail, pattern: "a placement record stands at")
+        && (match test.claim.roadmap.session_placement_witness.claim_row_classify(worker: worker) {
+          std.upsert_decision.Refuse { reason } => string_contains(s: reason as String, pattern: "standing is unknown")
+          std.upsert_decision.Noop => false
+          std.upsert_decision.Apply { plan: _ } => false
+        })
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerLive => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerInFlight => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerNeverStarted => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerEnded => false
+  }
+}
+
+test fn an_open_lineage_worktree_with_no_record_and_no_slot_is_removed_as_today() -> Bool {
+  let observation = test.claim.roadmap.session_placement_witness.observe_a(
+    slot: gunbc.compute.attempt_lifecycle.AttemptSlotAbsent,
+    record: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rec_name()),
+    released: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rel_name()),
+  )
+  let worker = test.claim.roadmap.session_placement_witness.claim_row_worker(observation: observation)
+  match worker {
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerNeverStarted =>
+      match test.claim.roadmap.session_placement_witness.claim_row_classify(worker: worker) {
+        std.upsert_decision.Apply { plan } =>
+          match plan {
+            gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoveTree { path, reason } =>
+              path == "/worktrees/a" && string_contains(s: reason, pattern: "never started")
+            gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCloseRecord { reason: _ } => false
+          }
+        std.upsert_decision.Noop => false
+        std.upsert_decision.Refuse { reason: _ } => false
+      }
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerLive => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerInFlight => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerUnknown { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimWorkerEnded => false
+  }
+}
+
+fn records_folder_read_refused() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: "", success: false, error: "the records folder could not be looked at")
+}
+
+fn records_folder_unlistable_observation() -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
+      directory: "/instance/attempt-state/session-attempt-records",
+      success: false,
+      entries: "",
+      error: "the records folder could not be looked at",
+    ),
+    name: test.claim.roadmap.session_placement_witness.rec_name(),
+    path: "/instance/attempt-state/session-attempt-records/r",
+    read: test.claim.roadmap.session_placement_witness.records_folder_read_refused(),
+  )
+}
+
+fn records_folder_presence_listed() -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
+      directory: "/instance/attempt-state",
+      success: true,
+      entries: join(["unrelated", "session-attempt-records"], "\n"),
+      error: "",
+    ),
+    name: "session-attempt-records",
+  )
+}
+
+fn records_folder_presence_absent() -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
+      directory: "/instance/attempt-state",
+      success: true,
+      entries: "unrelated",
+      error: "",
+    ),
+    name: "session-attempt-records",
+  )
+}
+
+test fn a_slot_absent_with_another_attempt_s_record_standing_reads_as_unknown_naming_the_path() -> Bool {
+  match test.claim.roadmap.session_placement_witness.observe_a(
+    slot: gunbc.compute.attempt_lifecycle.AttemptSlotAbsent,
+    record: test.claim.roadmap.session_placement_witness.planted(name: test.claim.roadmap.session_placement_witness.rec_name(), content: test.claim.roadmap.session_placement_witness.record_bytes(node_id: test.claim.roadmap.session_placement_witness.node_b, attempt_key: test.claim.roadmap.session_placement_witness.key_b)),
+    released: test.claim.roadmap.session_placement_witness.missing(name: test.claim.roadmap.session_placement_witness.rel_name()),
+  ) {
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit, detail } =>
+      unit == test.claim.roadmap.session_placement_witness.unit_a()
+        && detail == "a placement record stands at /state/r but no slot is held for it"
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
+  }
+}
+
+test fn a_record_below_an_absent_records_folder_reads_as_no_record() -> Bool {
+  match gunbc.roadmap.roadmap_session_placement.session_grant_reading_of(
+    path: "/instance/attempt-state/session-attempt-records/r",
+    obs: extdeps.filesystem.filesystem_io.filesystem_file_observation_below_ancestor(
+      observation: test.claim.roadmap.session_placement_witness.records_folder_unlistable_observation(),
+      ancestor: test.claim.roadmap.session_placement_witness.records_folder_presence_absent(),
+      path: "/instance/attempt-state/session-attempt-records/r",
+      read: test.claim.roadmap.session_placement_witness.records_folder_read_refused(),
+    ),
+    node_id: test.claim.roadmap.session_placement_witness.node_a,
+    attempt_key: test.claim.roadmap.session_placement_witness.key_a,
+    host: test.claim.roadmap.session_placement_witness.host,
+  ) {
+    gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionGrantForeign { path: _, detail: _ } => false
+  }
+}
+
+test fn a_record_below_a_folder_that_cannot_be_looked_at_is_not_no_record() -> Bool {
+  match gunbc.roadmap.roadmap_session_placement.session_grant_reading_of(
+    path: "/instance/attempt-state/session-attempt-records/r",
+    obs: extdeps.filesystem.filesystem_io.filesystem_file_observation_below_ancestor(
+      observation: test.claim.roadmap.session_placement_witness.records_folder_unlistable_observation(),
+      ancestor: test.claim.roadmap.session_placement_witness.records_folder_presence_listed(),
+      path: "/instance/attempt-state/session-attempt-records/r",
+      read: test.claim.roadmap.session_placement_witness.records_folder_read_refused(),
+    ),
+    node_id: test.claim.roadmap.session_placement_witness.node_a,
+    attempt_key: test.claim.roadmap.session_placement_witness.key_a,
+    host: test.claim.roadmap.session_placement_witness.host,
+  ) {
+    gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: _, detail: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionGrantForeign { path: _, detail: _ } => false
+  }
+}

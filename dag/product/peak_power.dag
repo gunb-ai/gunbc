@@ -1,0 +1,130 @@
+module product.peak_power
+
+
+type HighestMean {
+  averaged_over: std.measure.Millisecond
+  limit: std.measure.Milliwatt
+  highest: std.measure.Milliwatt
+}
+
+type PeakCard {
+  name: String
+  limit: std.measure.Milliwatt
+  readings: std.types.List<HighestMean>
+}
+
+type MomentSide = AtThatLength | JustOverThatLength
+
+type PeakMoment {
+  averaged_over: std.measure.Millisecond
+  side: MomentSide
+  draws_at_most: std.measure.Milliwatt
+  carried: std.measure.Milliwatt
+}
+
+type PeakStanding
+  = PeaksFit
+  | PeaksFitByEstimate
+  | PeaksNotShownToFit { at: PeakMoment, rated: std.measure.Milliwatt, terms_not_shown: std.types.List<String> }
+  | PeakNotKnown { cards: std.types.List<String> }
+
+type MachinePeaks {
+  moments: std.types.List<PeakMoment>
+  estimated: std.types.List<String>
+  standing: PeakStanding
+}
+
+type SupplyOutput {
+  rated: std.measure.Milliwatt
+  carried: fn(std.measure.Microsecond) -> std.measure.Milliwatt
+  terms_not_shown: std.types.List<String>
+}
+
+type PeakReadings {
+  lengths: std.types.List<std.measure.Millisecond>
+  on_any_card: std.types.List<HighestMean>
+}
+
+fn ms_of(m: std.measure.Millisecond) -> std.nat.Nat { std.measure.millisecond_count(m: m) }
+fn mw_of(w: std.measure.Milliwatt) -> std.nat.Nat { std.measure.milliwatt_count(w: w) }
+fn highest_of(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(xs, init: 0, f: (acc, x) => std.nat.nat_max(a: acc, b: x)) }
+
+fn readings_that_hold(card: PeakCard) -> std.types.List<HighestMean> { filter(card.readings, r => mw_of(w: r.limit) >= mw_of(w: card.limit)) }
+
+fn from_the_longest_within(readings: std.types.List<HighestMean>, time: std.nat.Nat) -> std.types.List<HighestMean> {
+  let within = map(filter(readings, r => ms_of(m: r.averaged_over) <= time), r => ms_of(m: r.averaged_over))
+  if within.length() == 0 { [] as std.types.List<HighestMean> } else {
+    let from = highest_of(xs: within)
+    filter(readings, r => ms_of(m: r.averaged_over) >= from)
+  }
+}
+
+fn read_on_the_card(card: PeakCard, time: std.nat.Nat) -> std.types.List<HighestMean> { from_the_longest_within(readings: readings_that_hold(card: card), time: time) }
+
+fn in_proportion_to_the_limit(limit: std.measure.Milliwatt, r: HighestMean) -> std.nat.Nat {
+  match std.nat.nat_ceil_div(a: mw_of(w: limit) * mw_of(w: r.highest), b: mw_of(w: r.limit)) { std.optional.Present { value: w } => w  std.optional.Absent => 0 }
+}
+
+fn card_draws(card: PeakCard, readings: PeakReadings, time: std.nat.Nat) -> std.nat.Nat {
+  let own = read_on_the_card(card: card, time: time)
+  if own.length() > 0 { highest_of(xs: map(own, r => mw_of(w: r.highest))) } else {
+    std.nat.nat_max(a: mw_of(w: card.limit), b: highest_of(xs: map(from_the_longest_within(readings: readings.on_any_card, time: time), r => in_proportion_to_the_limit(limit: card.limit, r: r))))
+  }
+}
+
+fn microseconds_of(time: std.nat.Nat, side: MomentSide) -> std.measure.Microsecond {
+  std.measure.microsecond(count: time * 1000 + match side { AtThatLength => 0  JustOverThatLength => 1 })
+}
+
+fn carried_at(supply: SupplyOutput, time: std.nat.Nat, side: MomentSide) -> std.measure.Milliwatt {
+  let carried = supply.carried
+  carried(microseconds_of(time: time, side: side))
+}
+
+fn sides_of(supply: SupplyOutput, time: std.nat.Nat) -> std.types.List<MomentSide> {
+  if mw_of(w: carried_at(supply: supply, time: time, side: JustOverThatLength)) < mw_of(w: carried_at(supply: supply, time: time, side: AtThatLength)) { [AtThatLength, JustOverThatLength] } else { [AtThatLength] }
+}
+
+fn moments_at(time: std.nat.Nat, cards: std.types.List<PeakCard>, readings: PeakReadings, rest: std.measure.Milliwatt, supply: SupplyOutput) -> std.types.List<PeakMoment> {
+  let draws = std.measure.milliwatt(count: fold(cards, init: mw_of(w: rest), f: (acc, c) => acc + card_draws(card: c, readings: readings, time: time)))
+  map(sides_of(supply: supply, time: time), s => PeakMoment { averaged_over: std.measure.millisecond(count: time), side: s, draws_at_most: draws, carried: carried_at(supply: supply, time: time, side: s) })
+}
+
+fn times_to_compare(cards: std.types.List<PeakCard>, readings: PeakReadings) -> std.types.List<std.nat.Nat> {
+  let read = map(concat(readings.on_any_card, flat_map(cards, c => readings_that_hold(card: c))), r => ms_of(m: r.averaged_over))
+  sort_by(std.list.distinct_by_key(concat(map(readings.lengths, l => ms_of(m: l)), read), t => std.nat.nat_to_decimal_string(value: t)), t => t)
+}
+
+fn above_what_it_gives(moments: std.types.List<PeakMoment>, supply: SupplyOutput) -> PeakMoment? {
+  match filter(moments, m => mw_of(w: m.draws_at_most) > mw_of(w: m.carried)).first() {
+    std.optional.Present { value: m } => std.optional.Present { value: m }
+    std.optional.Absent => if supply.terms_not_shown.length() == 0 { none } else { filter(moments, m => mw_of(w: m.draws_at_most) > mw_of(w: supply.rated)).first() }
+  }
+}
+
+fn machine_peaks(cards: std.types.List<PeakCard>, readings: PeakReadings, rest: std.measure.Milliwatt, supply: SupplyOutput, estimated_besides: std.types.List<String>) -> MachinePeaks {
+  let times = times_to_compare(cards: cards, readings: readings)
+  let moments = flat_map(times, t => moments_at(time: t, cards: cards, readings: readings, rest: rest, supply: supply))
+  let unread = filter(cards, c => any(times, t => read_on_the_card(card: c, time: t).length() == 0))
+  let estimated = concat(map(unread, c => c.name), estimated_besides)
+  MachinePeaks {
+    moments: moments,
+    estimated: estimated,
+    standing: match above_what_it_gives(moments: moments, supply: supply) {
+      std.optional.Present { value: m } => PeaksNotShownToFit { at: m, rated: supply.rated, terms_not_shown: supply.terms_not_shown }
+      std.optional.Absent =>
+        if unread.length() > 0 && any(times, t => from_the_longest_within(readings: readings.on_any_card, time: t).length() == 0) { PeakNotKnown { cards: map(unread, c => c.name) } }
+        else if estimated.length() > 0 { PeaksFitByEstimate }
+        else { PeaksFit }
+    },
+  }
+}
+
+fn a_clock_may_go_up(peaks: MachinePeaks) -> Bool {
+  match peaks.standing {
+    PeaksFit => true
+    PeaksFitByEstimate => false
+    PeaksNotShownToFit { at: _, rated: _, terms_not_shown: _ } => false
+    PeakNotKnown { cards: _ } => false
+  }
+}

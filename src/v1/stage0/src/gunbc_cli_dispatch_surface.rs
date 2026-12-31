@@ -318,7 +318,7 @@ pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
         crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliDirtySourceCommit {
             commit: commit,
             ..
-        } => v1_rt::concat(commit.clone(), "-dirty".to_string()),
+        } => [(commit).as_str(), "-dirty"].concat(),
     }
 }
 
@@ -575,7 +575,7 @@ impl CliTestPlacement {
 pub fn cli_test_here(host: Option<String>) -> Rc<CliTestPlacement> {
     match host.clone() {
     Some(pin) => Rc::new(CliTestPlacement::CliTestRefused {
-    reason: v1_rt::concat(v1_rt::concat("--host ".to_string(), pin.clone()), " pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here".to_string()),
+    reason: ["--host ", (pin).as_str(), " pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"].concat(),
 }),
     std::option::Option::None => Rc::new(CliTestPlacement::CliTestHere),
 }
@@ -654,12 +654,12 @@ pub fn cli_test_placement(
                     } else {
                         if ((others.clone().len() as i64) > 0) {
                             Rc::new(CliTestPlacement::CliTestRefused {
-    reason: v1_rt::concat(v1_rt::concat("this request mixes targets that run remotely (//test/claim, declared-operation labels) with ".to_string(), others.clone().join(&", ".to_string())), " (which run here); run them as two commands, or pass --local to run all of them here".to_string()),
+    reason: ["this request mixes targets that run remotely (//test/claim, declared-operation labels) with ", (others.clone().join(&", ".to_string())).as_str(), " (which run here); run them as two commands, or pass --local to run all of them here"].concat(),
 })
                         } else {
                             if ((unserved_roots.clone().len() as i64) > 0) {
                                 Rc::new(CliTestPlacement::CliTestRefused {
-    reason: v1_rt::concat(v1_rt::concat("a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names ".to_string(), unserved_roots.clone().join(&", ".to_string())), "; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it".to_string()),
+    reason: ["a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names ", (unserved_roots.clone().join(&", ".to_string())).as_str(), "; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it"].concat(),
 })
                             } else {
                                 if dry_run.clone() {
@@ -1126,14 +1126,14 @@ pub fn gunbc_cli_shipped_dispatch_gap() -> Rc<Vec<String>> {
 
 pub fn cli_shipped_dispatch_gap_of(subcommands: Rc<Vec<Rc<CliSubcommandRow>>>) -> Rc<Vec<String>> {
     subcommands.iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, sub: Rc<CliSubcommandRow>| match sub.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(acc.clone(), Rc::new(vec![sub.verb.clone()])),
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::rc_list_push(acc.clone(), sub.verb.clone()),
     crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => {
         let with_operands = sub.operands.clone().iter().cloned().fold(acc.clone(), |inner: Rc<Vec<String>>, operand: Rc<CliOperandRow>| match operand.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(inner.clone(), Rc::new(vec![v1_rt::concat(sub.verb.clone(), v1_rt::concat(".".to_string(), operand.placeholder.clone()))])),
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::rc_list_push(inner.clone(), [(sub.verb.clone()).as_str(), ([".", (operand.placeholder.clone()).as_str()].concat()).as_str()].concat()),
     crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
 });
 sub.options.clone().iter().cloned().fold(with_operands.clone(), |inner: Rc<Vec<String>>, opt: Rc<CliOptionRow>| match opt.emission.clone() {
-    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::concat(inner.clone(), Rc::new(vec![v1_rt::concat(sub.verb.clone(), v1_rt::concat(".".to_string(), opt.long.clone()))])),
+    crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::AbsentFromShippedDispatch => v1_rt::rc_list_push(inner.clone(), [(sub.verb.clone()).as_str(), ([".", (opt.long.clone()).as_str()].concat()).as_str()].concat()),
     crate::gunbc_cli_dispatch_surface::CliSurfaceEmission::CarriedByGeneratedDispatch => inner.clone(),
 })
 },
@@ -1147,7 +1147,7 @@ pub fn gunbc_cli_shipped_dispatch_gap_rendered() -> String {
             if (acc.clone() == "".to_string()) {
                 name.clone()
             } else {
-                v1_rt::concat(acc.clone(), v1_rt::concat(", ".to_string(), name.clone()))
+                [(acc).as_str(), ([", ", (name).as_str()].concat()).as_str()].concat()
             }
         },
     )
@@ -1161,13 +1161,14 @@ pub fn gunbc_cli_qualified_option_names() -> Rc<Vec<String>> {
                 acc,
                 sub.options.clone().iter().cloned().fold(
                     Rc::new(vec![]),
-                    |inner: _, opt: Rc<CliOptionRow>| {
-                        v1_rt::concat(
+                    |inner: Rc<Vec<String>>, opt: Rc<CliOptionRow>| {
+                        v1_rt::rc_list_push(
                             inner,
-                            Rc::new(vec![v1_rt::concat(
-                                sub.verb.clone(),
-                                v1_rt::concat(".".to_string(), opt.long.clone()),
-                            )]),
+                            [
+                                (sub.verb.clone()).as_str(),
+                                ([".", (opt.long.clone()).as_str()].concat()).as_str(),
+                            ]
+                            .concat(),
                         )
                     },
                 ),

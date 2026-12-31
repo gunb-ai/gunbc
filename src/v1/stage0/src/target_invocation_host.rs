@@ -379,6 +379,7 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
         ),
         TargetProducer::CardinalityRealization => run_cardinality_realization(),
+        TargetProducer::AnonymousRecordLiteralCensus => run_anonymous_record_literal_census(),
         TargetProducer::SelfHostBehavioralEquivalence => run_cli_wire_program(
             "self-host-behavioral-equivalence",
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
@@ -2144,7 +2145,6 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         O::FixtureCheckRefused { .. } => ClaimRouteVerdict::ClaimUnobserved,
         O::RuntimeError { .. }
         | O::BudgetInterrupted { .. }
-        | O::CompletedOverBudget { .. }
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
         | O::CacheNamespaceUnobserved { .. }
@@ -4035,6 +4035,137 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     })
 }
 
+/// `gunbc test //gunbc/instruments:anonymous-record-literal-census`: every unnamed record literal in
+/// the closure of each entry `gunbc.instrument_targets` `anonymous_record_literal_census_entries`
+/// names, classified by `v1.compiler.emit_rust` `anonymous_record_literal_census` and rendered by
+/// `anonymous_record_literal_census_report`. Each entry resolves alone, through the same demand
+/// acquisition `gunbc compile --entry` uses, and its graph is dropped before the next. The host
+/// resolves, hands every entry's rows to `anonymous_record_literal_census_merge`, prints, and
+/// refuses when `anonymous_record_literal_census_agrees` does not hold; keeping one row per literal
+/// occurrence, and typing the occurrences two closures classify differently, are the fold's.
+fn run_anonymous_record_literal_census() -> InvocationOutcome {
+    use crate::v1_interpreter::Value;
+    let label = "anonymous-record-literal-census";
+    let stop = |termination: InvocationTermination, message: String| InvocationOutcome {
+        termination,
+        message: format!("{label}: {message}"),
+    };
+    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
+        return stop(
+            InvocationTermination::InvocationRefused,
+            format!("refused: could not anchor at the workspace root: {e}"),
+        );
+    }
+    const ROSTER_ENTRY: &str = "dag/gunbc/instrument_targets.dag";
+    const ROSTER: &str = "anonymous_record_literal_census_entries";
+    let roots = vec!["dag".to_string(), "src/v2".to_string()];
+    let (_, ctx, _) = match cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(ROSTER_ENTRY),
+        &[ROSTER],
+        crate::v1_interpreter::ExecutionMode::Wet,
+        None,
+        None,
+    ) {
+        Ok(resolved) => resolved,
+        Err(cause) => {
+            return stop(
+                InvocationTermination::InvocationSubjectUnreached,
+                format!("resolve failed for {ROSTER_ENTRY}: {cause}"),
+            )
+        }
+    };
+    let roster_value = crate::v1_interpreter::evaluate_entry(&ctx, ROSTER, &[]);
+    let entries: Vec<String> = match &roster_value {
+        Ok(Value::List(items)) => {
+            let mut out = Vec::new();
+            for item in items.iter() {
+                match item {
+                    Value::Str(s) => out.push(s.to_string()),
+                    other => {
+                        return stop(
+                            InvocationTermination::InvocationSubjectUnreached,
+                            format!("{ROSTER} row {other:?} is not a String"),
+                        )
+                    }
+                }
+            }
+            out
+        }
+        Ok(other) => {
+            return stop(
+                InvocationTermination::InvocationSubjectUnreached,
+                format!("{ROSTER} returned {other:?}, not a list"),
+            )
+        }
+        Err(cause) => {
+            return stop(
+                InvocationTermination::InvocationSubjectUnreached,
+                format!("{ROSTER} failed: {cause}"),
+            )
+        }
+    };
+    drop(roster_value);
+    drop(ctx);
+    if entries.is_empty() {
+        return stop(
+            InvocationTermination::InvocationRefused,
+            format!("refused: {ROSTER} names no entry"),
+        );
+    }
+    let mut per_entry: im::Vector<
+        Rc<im::Vector<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>>>,
+    > = im::Vector::new();
+    for entry in &entries {
+        eprintln!("{label}: phase=resolve entry={entry}");
+        let entry_abs = cli_run::workspace_root().join(entry);
+        let resolved = match cli_run::demand_acquire::demand_acquired_entry_resolved(
+            &roots,
+            &entry_abs.to_string_lossy(),
+            cli_run::demand_acquire::CustomRootDuplicate::Refuse,
+            crate::v1_compiler_compile::default_compile_pipeline_options(),
+        ) {
+            Ok((_, resolved)) => resolved,
+            Err(cause) => {
+                return stop(
+                    InvocationTermination::InvocationSubjectUnreached,
+                    format!("entry {entry} unreached: {cause}"),
+                )
+            }
+        };
+        let Some(graph) = resolved.graph.clone() else {
+            return stop(
+                InvocationTermination::InvocationSubjectUnreached,
+                format!("entry {entry} unreached: its resolve produced no graph"),
+            );
+        };
+        drop(resolved);
+        let found = crate::v1_compiler_emit_rust::anonymous_record_literal_census(graph);
+        eprintln!("{label}: phase=census entry={entry} rows={}", found.len());
+        per_entry.push_back(found);
+    }
+    let merge =
+        crate::v1_compiler_emit_rust::anonymous_record_literal_census_merge(Rc::new(per_entry));
+    let report =
+        crate::v1_compiler_emit_rust::anonymous_record_literal_census_report(merge.clone());
+    for line in report.iter() {
+        println!("{line}");
+    }
+    if !crate::v1_compiler_emit_rust::anonymous_record_literal_census_agrees(merge.clone()) {
+        return stop(
+            InvocationTermination::InvocationRefused,
+            format!(
+                "refused: {} literal occurrence(s) are classified differently by different entry closures; each is a disagree line",
+                merge.disagreements.len()
+            ),
+        );
+    }
+    stop(
+        InvocationTermination::InvocationObservationHeld,
+        format!("census rendered over {} entries", entries.len()),
+    )
+}
+
 /// The leave-one-out loop, over whichever subject `subject` resolves -- once per class, from a
 /// fresh graph each time, since a dropped class cannot be restored.
 fn typed_graph_exclusive_bytes_over(
@@ -4921,7 +5052,7 @@ mod claim_route_result_contract_tests {
         ));
         assert!(matches!(
             outcome_of("refused"),
-            M::Evaluated(O::ExitFailure { code: 1, .. })
+            M::Evaluated(O::ExitFailure { code: 1, reason: Some(reason) }) if reason == "a definite refusal"
         ));
         // THE REPAIR, end to end: the runner hands back the typed ProcessExit; the fold reads code 2.
         assert!(
@@ -5814,6 +5945,7 @@ mod registry_rows_identity_tests {
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
             | TargetProducer::CardinalityRealization
+            | TargetProducer::AnonymousRecordLiteralCensus
             | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)
