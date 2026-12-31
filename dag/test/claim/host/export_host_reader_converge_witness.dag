@@ -38,38 +38,41 @@ fn legs_with(overrides: std.types.List<LegOverride>) -> gunbc.host.export_host_r
     account_exists: fn() { answer(name: "account_exists", overrides: overrides, healthy: ok(stdout: "998")) },
     ensure_account: fn() { answer(name: "ensure_account", overrides: overrides, healthy: ok(stdout: "")) },
     write_keys: fn() { holds(name: "write_keys", overrides: overrides) },
-    write_drop_in: fn() { holds(name: "write_drop_in", overrides: overrides) },
-    test_config: fn() { answer(name: "test_config", overrides: overrides, healthy: ok(stdout: "")) },
-    effective_config: fn() { answer(name: "effective_config", overrides: overrides, healthy: ok(stdout: effective_ours)) },
-    reload: fn() { answer(name: "reload", overrides: overrides, healthy: ok(stdout: "")) },
-    fresh_login: fn() { answer(name: "fresh_login", overrides: overrides, healthy: ok(stdout: "")) },
-    remove_drop_in: fn() { answer(name: "remove_drop_in", overrides: overrides, healthy: ok(stdout: "")) },
-    drop_in_listing: fn() { answer(name: "drop_in_listing", overrides: overrides, healthy: absent()) },
-    rollback_reload: fn() { answer(name: "rollback_reload", overrides: overrides, healthy: ok(stdout: "")) },
-    rollback_fresh_login: fn() { answer(name: "rollback_fresh_login", overrides: overrides, healthy: ok(stdout: "")) },
-    effective_config_after_removal: fn() { answer(name: "effective_config_after_removal", overrides: overrides, healthy: ok(stdout: effective_without_ours)) },
+    sshd: gunbc.host.sshd_drop_in_converge.SshdDropInLegs {
+      drop_in: gunbc.host.export_host_reader_converge.export_host_reader_sshd(),
+      write_drop_in: fn() { holds(name: "write_drop_in", overrides: overrides) },
+      test_config: fn() { answer(name: "test_config", overrides: overrides, healthy: ok(stdout: "")) },
+      effective_config: fn() { answer(name: "effective_config", overrides: overrides, healthy: ok(stdout: effective_ours)) },
+      reload: fn() { answer(name: "reload", overrides: overrides, healthy: ok(stdout: "")) },
+      fresh_login: fn() { answer(name: "fresh_login", overrides: overrides, healthy: ok(stdout: "")) },
+      remove_drop_in: fn() { answer(name: "remove_drop_in", overrides: overrides, healthy: ok(stdout: "")) },
+      drop_in_listing: fn() { answer(name: "drop_in_listing", overrides: overrides, healthy: absent()) },
+      rollback_reload: fn() { answer(name: "rollback_reload", overrides: overrides, healthy: ok(stdout: "")) },
+      rollback_fresh_login: fn() { answer(name: "rollback_fresh_login", overrides: overrides, healthy: ok(stdout: "")) },
+      effective_config_after_removal: fn() { answer(name: "effective_config_after_removal", overrides: overrides, healthy: ok(stdout: effective_without_ours)) },
+    },
   }
 }
 
-fn run(overrides: std.types.List<LegOverride>) -> gunbc.host.export_host_reader_converge.ExportHostReaderRun {
+fn run(overrides: std.types.List<LegOverride>) -> gunbc.host.sshd_drop_in_converge.SshdDropInRun {
   gunbc.host.export_host_reader_converge.export_host_reader_apply_with(legs: legs_with(overrides: overrides))
 }
 
-fn word(o: gunbc.host.export_host_reader_converge.ExportHostReaderOutcome) -> String {
+fn word(o: gunbc.host.sshd_drop_in_converge.SshdDropInOutcome) -> String {
   match o {
-    gunbc.host.export_host_reader_converge.ReaderRowsConverged => "converged"
-    gunbc.host.export_host_reader_converge.ReaderRowsRefused { stage: _, cause: _ } => "refused"
-    gunbc.host.export_host_reader_converge.ReaderRowsRolledBack { cause: _ } => "rolled-back"
-    gunbc.host.export_host_reader_converge.ReaderRowsRollbackFailed { cause: _, rollback: _ } => "rollback-failed"
-    gunbc.host.export_host_reader_converge.ReaderRowsReloadUncertain { cause: _, running: _, on_disk: _ } => "reload-uncertain"
+    gunbc.host.sshd_drop_in_converge.DropInConverged => "converged"
+    gunbc.host.sshd_drop_in_converge.DropInRefused { stage: _, cause: _ } => "refused"
+    gunbc.host.sshd_drop_in_converge.DropInRolledBack { cause: _ } => "rolled-back"
+    gunbc.host.sshd_drop_in_converge.DropInRollbackFailed { cause: _, rollback: _ } => "rollback-failed"
+    gunbc.host.sshd_drop_in_converge.DropInReloadUncertain { cause: _, running: _, on_disk: _ } => "reload-uncertain"
   }
 }
 
-fn stages(r: gunbc.host.export_host_reader_converge.ExportHostReaderRun) -> std.types.List<String> {
+fn stages(r: gunbc.host.sshd_drop_in_converge.SshdDropInRun) -> std.types.List<String> {
   map(r.stages, s => s as String)
 }
 
-fn reloads(r: gunbc.host.export_host_reader_converge.ExportHostReaderRun) -> Int {
+fn reloads(r: gunbc.host.sshd_drop_in_converge.SshdDropInRun) -> Int {
   fold(stages(r: r), init: 0, f: (acc, s) => if s == "reload" { acc + 1 } else { acc })
 }
 
@@ -131,14 +134,14 @@ test fn an_unconfirmed_removal_means_no_second_reload() -> Bool {
 test fn a_rollback_is_claimed_only_when_its_reload_and_second_login_hold() -> Bool {
   let reload_failed = run(overrides: [LegOverride { leg: "fresh_login", answer: bad() }, LegOverride { leg: "rollback_reload", answer: bad() }])
   let still_locked = run(overrides: [LegOverride { leg: "fresh_login", answer: bad() }, LegOverride { leg: "rollback_fresh_login", answer: bad() }])
-  word(o: reload_failed.outcome) == "rollback-failed" && !std.algebra.string_contains(s: gunbc.host.export_host_reader_converge.render_export_host_reader_run(r: reload_failed), pattern: "rolled back")
+  word(o: reload_failed.outcome) == "rollback-failed" && !std.algebra.string_contains(s: gunbc.host.sshd_drop_in_converge.sshd_drop_in_run_text(name: "export_host_reader", r: reload_failed), pattern: "rolled back")
     && word(o: still_locked.outcome) == "rollback-failed"
     && stages(r: still_locked) == concat(through_reload, ["fresh-login", "remove-drop-in", "drop-in-absent-readback", "reload", "fresh-login"])
 }
 
 test fn an_uncertain_initial_reload_requires_the_readbacks_and_never_claims_unchanged() -> Bool {
   let r = run(overrides: [LegOverride { leg: "reload", answer: bad() }])
-  let text = gunbc.host.export_host_reader_converge.render_export_host_reader_run(r: r)
+  let text = gunbc.host.sshd_drop_in_converge.sshd_drop_in_run_text(name: "export_host_reader", r: r)
   word(o: r.outcome) == "reload-uncertain"
     && stages(r: r) == concat(through_reload, ["fresh-login", "remove-drop-in", "drop-in-absent-readback", "sshd-T"])
     && reloads(r: r) == 1
@@ -152,7 +155,7 @@ test fn an_uncertain_initial_reload_requires_the_readbacks_and_never_claims_unch
 
 test fn an_uncertain_reload_reports_a_failed_login_and_an_unconfirmed_removal() -> Bool {
   let r = run(overrides: [LegOverride { leg: "reload", answer: bad() }, LegOverride { leg: "fresh_login", answer: bad() }, LegOverride { leg: "drop_in_listing", answer: present() }, LegOverride { leg: "effective_config_after_removal", answer: ok(stdout: effective_ours) }])
-  let text = gunbc.host.export_host_reader_converge.render_export_host_reader_run(r: r)
+  let text = gunbc.host.sshd_drop_in_converge.sshd_drop_in_run_text(name: "export_host_reader", r: r)
   word(o: r.outcome) == "reload-uncertain" && reloads(r: r) == 1
     && std.algebra.string_contains(s: text, pattern: "login FAILED")
     && std.algebra.string_contains(s: text, pattern: "NOT confirmed absent")
@@ -170,7 +173,7 @@ test fn the_account_is_created_only_when_absent() -> Bool {
 test fn an_unanswered_ensure_account_is_unconfirmed_not_could_not_be_created() -> Bool {
   let lost = gunbc.host_command_binding.LegUnanswered { cause: "the process group was killed before the host answered" }
   let r = run(overrides: [LegOverride { leg: "account_exists", answer: bad() }, LegOverride { leg: "ensure_account", answer: lost }])
-  let c = match r.outcome { gunbc.host.export_host_reader_converge.ReaderRowsRefused { stage: _, cause: cc } => cc _ => "" }
+  let c = match r.outcome { gunbc.host.sshd_drop_in_converge.DropInRefused { stage: _, cause: cc } => cc _ => "" }
   word(o: r.outcome) == "refused"
     && stages(r: r).contains("account-ensure")
     && !stages(r: r).contains("write-keys")
@@ -185,13 +188,13 @@ test fn an_unconverged_drop_in_is_withdrawn() -> Bool {
   word(o: r.outcome) == "refused" && stages(r: r).contains("remove-drop-in") && reloads(r: r) == 0 && !stages(r: r).contains("sshd-t")
 }
 
-fn cause_of(o: gunbc.host.export_host_reader_converge.ExportHostReaderOutcome) -> String {
+fn cause_of(o: gunbc.host.sshd_drop_in_converge.SshdDropInOutcome) -> String {
   match o {
-    gunbc.host.export_host_reader_converge.ReaderRowsConverged => ""
-    gunbc.host.export_host_reader_converge.ReaderRowsRefused { stage: _, cause: c } => c
-    gunbc.host.export_host_reader_converge.ReaderRowsRolledBack { cause: c } => c
-    gunbc.host.export_host_reader_converge.ReaderRowsRollbackFailed { cause: _, rollback: r } => r
-    gunbc.host.export_host_reader_converge.ReaderRowsReloadUncertain { cause: c, running: _, on_disk: _ } => c
+    gunbc.host.sshd_drop_in_converge.DropInConverged => ""
+    gunbc.host.sshd_drop_in_converge.DropInRefused { stage: _, cause: c } => c
+    gunbc.host.sshd_drop_in_converge.DropInRolledBack { cause: c } => c
+    gunbc.host.sshd_drop_in_converge.DropInRollbackFailed { cause: _, rollback: r } => r
+    gunbc.host.sshd_drop_in_converge.DropInReloadUncertain { cause: c, running: _, on_disk: _ } => c
   }
 }
 
@@ -235,7 +238,7 @@ test fn a_real_answered_255_stays_an_answered_exit_distinct_from_never_dispatche
 test fn an_overran_initial_reload_runs_the_readbacks_and_never_says_not_reloaded() -> Bool {
   let overran = gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: std.measure.second(count: 30) })
   let r = run(overrides: [LegOverride { leg: "reload", answer: overran }])
-  let text = gunbc.host.export_host_reader_converge.render_export_host_reader_run(r: r)
+  let text = gunbc.host.sshd_drop_in_converge.sshd_drop_in_run_text(name: "export_host_reader", r: r)
   word(o: r.outcome) == "reload-uncertain"
     && stages(r: r) == concat(through_reload, ["fresh-login", "remove-drop-in", "drop-in-absent-readback", "sshd-T"])
     && reloads(r: r) == 1
@@ -253,7 +256,7 @@ test fn a_rollback_with_sudo_refusal_on_the_parent_listing_fails_without_a_secon
     LegOverride { leg: "fresh_login", answer: bad() },
     LegOverride { leg: "remove_drop_in", answer: ok(stdout: "") },
     LegOverride { leg: "drop_in_listing", answer: policy_denied }])
-  let text = gunbc.host.export_host_reader_converge.render_export_host_reader_run(r: r)
+  let text = gunbc.host.sshd_drop_in_converge.sshd_drop_in_run_text(name: "export_host_reader", r: r)
   word(o: r.outcome) == "rollback-failed"
     && reloads(r: r) == 1
     && std.algebra.string_contains(s: text, pattern: "NOT confirmed absent")

@@ -436,7 +436,8 @@ test fn the_factory_result_reaches_every_stage_from_start_to_accepted() -> Bool 
 }
 
 test fn a_factory_stage_dropped_from_the_result_is_named() -> Bool {
-  let dropped = without_need(given: without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass), piece: gunbc.planning.piece.legacy_starts_are_frozen_before_the_factory_owns_starts.legacy_starts_are_frozen_before_the_factory_owns_starts, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass)
+  let two_dropped = without_need(given: without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.factory_runs_a_piece_end_to_end.factory_runs_a_piece_end_to_end, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass), piece: gunbc.planning.piece.legacy_starts_are_frozen_before_the_factory_owns_starts.legacy_starts_are_frozen_before_the_factory_owns_starts, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass)
+  let dropped = without_need(given: two_dropped, piece: gunbc.planning.piece.factory_reads_every_page_of_pull_request_checks_reviews_and_files.factory_reads_every_page_of_pull_request_checks_reviews_and_files, need: gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass)
   map(missing_factory_stages(given: dropped), s => s.id as String) == [gunbc.planning.piece.factory_merges_a_pull_request_once_its_criteria_pass.factory_merges_a_pull_request_once_its_criteria_pass.id as String]
 }
 
@@ -590,4 +591,46 @@ test fn a_build_stage_dropped_from_the_demand_engine_is_named() -> Bool {
 test fn the_test_cost_stages_dropped_from_the_demand_engine_are_named() -> Bool {
   let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.demand_engine.demand_engine, need: gunbc.planning.piece.test_cost_follows_reach.test_cost_follows_reach)
   set_contains(fold(missing_minimal_execution_stages(given: dropped), init: empty_set(), f: (acc, s) => set_insert(acc, s.id as String)), gunbc.planning.piece.every_build_loads_by_reach_with_no_flag.every_build_loads_by_reach_with_no_flag.id as String)
+}
+
+test fn an_edit_that_voids_an_acceptance_shows_the_voided_state_and_its_sentence() -> Bool {
+  let given = gunbc.planning.piece.Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["base"]),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let index = gunbc.planning.piece.plan_index(given: given)
+  let voided = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: set_insert(empty_set(), "base"))
+  let clean = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: empty_set())
+  count(voided) == 1 && count(clean) == 1
+    && all(voided, row => count(filter(row.pieces, s => (s.piece.id as String) == "base" && match s.state { gunbc.planning.ledger.PieceReceiptMismatched => true _ => false })) == 1)
+    && all(clean, row => count(filter(row.pieces, s => (s.piece.id as String) == "base" && match s.state { gunbc.planning.ledger.PieceReady => true _ => false })) == 1)
+    && gunbc.roadmap.roadmap_page.piece_waiting_text(index: index, state: gunbc.planning.ledger.PieceReceiptMismatched) == "its receipt no longer matches its criteria"
+    && gunbc.roadmap.roadmap_page.piece_waiting_text(index: index, state: gunbc.planning.ledger.PieceReady) == ""
+}
+
+fn roots_of(paths: std.types.List<gunbc.planning.active_paths.ActivePath>, result: String) -> std.types.List<String> {
+  match filter(paths, p => p.result == result).first() {
+    std.optional.Present { value: p } => p.roots
+    std.optional.Absent => []
+  }
+}
+
+test fn a_piece_that_delivers_two_active_results_stands_once_and_in_its_first_place() -> Bool {
+  let pieces = [test.claim.planning.piece_witness.delivering(id: "other", results: ["b"], needs: []), test.claim.planning.piece_witness.delivering(id: "top", results: ["a", "b"], needs: []),
+    test.claim.planning.piece_witness.delivering(id: "twice", results: ["b", "b"], needs: []), test.claim.planning.piece_witness.small(id: "quiet", name: "Quiet", needs: [])]
+  let paths = gunbc.planning.active_paths.active_paths(
+    active_results: [gunbc.planning.piece.rid(s: "a"), gunbc.planning.piece.rid(s: "b")], pieces: pieces)
+  map(paths, p => p.result) == ["a", "b"]
+    && test.claim.planning.piece_witness.roots_of(paths: paths, result: "a") == ["top"]
+    && test.claim.planning.piece_witness.roots_of(paths: paths, result: "b") == ["other", "top", "twice"]
+    && gunbc.planning.active_paths.active_root_order(paths: paths) == ["top", "other", "twice"]
+}
+
+test fn pieces_without_a_result_between_them_change_nothing() -> Bool {
+  let with_quiet = [test.claim.planning.piece_witness.delivering(id: "top", results: ["a"], needs: []), test.claim.planning.piece_witness.small(id: "quiet", name: "Quiet", needs: []),
+    test.claim.planning.piece_witness.delivering(id: "other", results: ["b"], needs: [])]
+  let wanted = [gunbc.planning.piece.rid(s: "a"), gunbc.planning.piece.rid(s: "b")]
+  let held = gunbc.planning.active_paths.active_paths(active_results: wanted, pieces: with_quiet)
+  map(held, p => p.roots) == [["top"], ["other"]]
+    && gunbc.planning.active_paths.active_root_order(paths: held) == ["top", "other"]
 }

@@ -353,7 +353,7 @@ test fn the_unit_plan_installs_the_sandbox_grant_before_the_unit_and_restarts_af
   match gunbc.live_deploy.apply_legs.deploy_apply_unit_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), oidc_now: std.optional.Absent) {
     gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } => {
       let slice = step_index(legs: legs, step: "attempt-worker-slice")
-      let grant = step_index(legs: legs, step: "attempt-unit-helper-snapshot")
+      let grant = step_index(legs: legs, step: "attempt-unit-sudoers-check")
       let unit = step_index(legs: legs, step: "serve-unit")
       let restart = step_index(legs: legs, step: "serve-restart")
       slice >= 0 && slice < grant && grant < unit && unit < restart
@@ -370,17 +370,23 @@ test fn an_unreadable_oidc_clock_refuses_the_unit_plan() -> Bool {
   }
 }
 
-test fn a_refused_launcher_grant_stops_the_run_before_the_serve_unit() -> Bool {
+fn drain_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
-  match gunbc.live_deploy.apply_legs.deploy_apply_unit_plan(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), oidc_now: std.optional.Absent) {
-    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
-      match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: ports(command_code: 0, stdin_code: 0)) {
-        gunbc.host.host_effect_realize.ApplyRunFailed { step: s, reason: r, legs_run: n } =>
-          s == "attempt-unit-helper-snapshot" && r == "root-grant-boom" && n == step_index(legs: legs, step: "attempt-unit-helper-snapshot")
-        gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false
-      }
-    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+  match gunbc.live_deploy.apply_legs.deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit, path: gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_path(names: spec.names), spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), source_root: "/src") {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } => ls
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
+}
+
+test fn a_refused_helper_snapshot_stops_the_run_before_any_drain_unit() -> Bool {
+  let legs = drain_legs()
+  let snapshot = step_index(legs: legs, step: "attempt-unit-helper-snapshot")
+  let stops = match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: ports(command_code: 0, stdin_code: 0)) {
+    gunbc.host.host_effect_realize.ApplyRunFailed { step: s, reason: r, legs_run: n } =>
+      s == "attempt-unit-helper-snapshot" && r == "root-grant-boom" && n == snapshot
+    gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false
+  }
+  stops && snapshot >= 0 && snapshot < step_index(legs: legs, step: "attempt-unit-drain-service-unit") && snapshot < step_index(legs: legs, step: "attempt-unit-drain-path-unit")
 }
 
 fn publication_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
@@ -597,4 +603,64 @@ test fn a_route_holding_approval_runs_the_full_legs() -> Bool {
       gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: run } => count(run) == count(legs) && any(run, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_reaches_host(leg: l))
       gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
     }
+}
+
+fn production_dependency_steps() -> List<gunbc.live_deploy.spec.DeploymentDependencyStep> {
+  flat_map(gunbc.live_deploy.desired.deployment_spec_srv1().steps, s => match s {
+    gunbc.live_deploy.spec.Dependency { step } => [step]
+    gunbc.live_deploy.spec.ArtifactStep { step: _ } => []
+  })
+}
+
+fn dependency_fact_is_its_subjects(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> Bool {
+  let fact = gunbc.live_deploy.apply_legs.deploy_dependency_fact(dep: dep)
+  let named = match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => fact == (gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: package })
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker } => fact == (gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: marker.path, content: marker.content as String })
+  }
+  named && gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_without_read(fact: fact) == std.optional.Absent
+}
+
+test fn an_ensured_dependency_is_read_back_through_its_subject_and_never_answered_unread() -> Bool {
+  let deps = production_dependency_steps()
+  let packages = filter(deps, d => match d.subject { gunbc.live_deploy.spec.EnsuredPackage { package: _ } => true, _ => false })
+  let markers = filter(deps, d => match d.subject { gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker: _ } => true, _ => false })
+  count(packages) > 0 && count(markers) > 0 && all(deps, d => dependency_fact_is_its_subjects(dep: d))
+}
+
+fn dpkg_reading(exit_code: Int, stdout: String, stderr: String) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading {
+  gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_dpkg(
+    fact: gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: "tmux" }, exit_code: exit_code, stdout: stdout, stderr: stderr,
+  )
+}
+
+fn reading_kind(r: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading) -> String {
+  match r {
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds => "holds"
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: _ } => "disagrees"
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: _ } => "unreadable"
+  }
+}
+
+test fn a_package_fact_holds_only_when_dpkg_reads_it_installed() -> Bool {
+  reading_kind(r: dpkg_reading(exit_code: 0, stdout: "Package: tmux\nStatus: install ok installed\nVersion: 3.4-1ubuntu0.1\n", stderr: "")) == "holds"
+    && reading_kind(r: dpkg_reading(exit_code: 0, stdout: "Package: tmux\nStatus: deinstall ok config-files\n", stderr: "")) == "disagrees"
+    && reading_kind(r: dpkg_reading(exit_code: 1, stdout: "", stderr: "dpkg-query: package 'tmux' is not installed and no information is available\n")) == "disagrees"
+    && reading_kind(r: dpkg_reading(exit_code: 2, stdout: "", stderr: "dpkg-query: error: cannot access archive\n")) == "unreadable"
+    && reading_kind(r: dpkg_reading(exit_code: 0, stdout: "Package: tmux\n", stderr: "")) == "unreadable"
+}
+
+fn marker_reading(read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome, absent: Bool) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading {
+  gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_file(
+    fact: gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: "/opt/x/marker", content: "instance-a\n" }, read: read, absent: absent,
+  )
+}
+
+test fn a_file_fact_holds_on_its_rendered_bytes_disagrees_when_absent_or_different_and_is_unreadable_otherwise() -> Bool {
+  reading_kind(r: marker_reading(read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "instance-a\n" }, absent: false)) == "holds"
+    && reading_kind(r: marker_reading(read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "instance-b\n" }, absent: false)) == "disagrees"
+    && reading_kind(r: marker_reading(read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory" }, absent: true)) == "disagrees"
+    && reading_kind(r: marker_reading(read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied" }, absent: false)) == "unreadable"
+    && marker_reading(read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "instance-b\n" }, absent: false)
+      == (gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: "/opt/x/marker differs from the bytes this revision renders" })
 }

@@ -1,0 +1,84 @@
+module gunbc.compute.prerequisite_admission
+
+
+fn compiler_scope(commit: String) -> std.types.NonEmptyStr {
+  std.content_hash.sha256_hex_of_text(text: concat("restricted-compiler/shared-os/v1/", commit)) as std.types.NonEmptyStr
+}
+
+fn scope(command: String) -> std.types.NonEmptyStr? {
+  match gunbc.compute.remote_build_wire.remote_build_restricted_request_shape(command: command) {
+    gunbc.compute.remote_build_wire.RestrictedCompileShape { commit_word, source_word: _, entry: _, byte_count: _ } => std.optional.Present { value: compiler_scope(commit: commit_word) }
+    gunbc.compute.remote_build_wire.RestrictedClaimsShape { commit_word, source_word: _, operands: _, byte_count: _ } => std.optional.Present { value: compiler_scope(commit: commit_word) }
+    _ => none
+  }
+}
+
+fn links(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
+  concat(instance.instance_root as String, "/restricted-prerequisites") as std.types.NonEmptyStr
+}
+
+fn publish(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: std.types.NonEmptyStr, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold) -> Bool {
+  let link = join([hold.identity, to_string(value: std.durable_compare_and_set.cas_generation_count(g: hold.generation))], " ")
+  extdeps.shell.shell.Mkdir.Parents(path: links(instance: instance) as String).success && write_link(instance: instance, key: key, link: link as std.types.NonEmptyStr)
+}
+
+fn hint_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: std.types.NonEmptyStr) -> std.types.FilePath {
+  let bucket = substring(s: std.content_hash.sha256_hex_of_text(text: key as String), start: 0, end: 3)
+  join([links(instance: instance) as String, "/", bucket], "") as std.types.FilePath
+}
+
+fn hint_text(key: std.types.NonEmptyStr, link: String) -> String {
+  let body = join([key as String, link], " ")
+  join([body, std.content_hash.sha256_hex_of_text(text: body)], " ")
+}
+
+fn write_link(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: std.types.NonEmptyStr, link: std.types.NonEmptyStr) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: hint_path(instance: instance, key: key), content: hint_text(key: key, link: link as String)).success
+}
+
+fn read_link(key: std.types.NonEmptyStr, content: String) -> String? {
+  match split(s: content, delimiter: " ") {
+    std.algebra.Cons { head, tail } => {
+      let link = join(std.algebra.take_prefix(xs: tail, n: 2), " ")
+      if head == (key as String) && content == hint_text(key: key, link: link) { std.optional.Present { value: link } } else { none }
+    }
+    _ => none
+  }
+}
+
+fn active(root: std.types.NonEmptyStr, link: String, now: std.types.EpochSecs) -> std.types.NonEmptyStr? {
+  let fields = split(s: link, delimiter: " ")
+  let identity = match first(fields) { std.optional.Present { value } => value  _ => "" }
+  match std.content_hash.sha256_hex_digest(hex: identity) {
+    std.optional.Absent => none
+    std.optional.Present { value: digest } => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: root, key: digest.hex as std.types.NonEmptyStr) {
+      std.durable_exclusive_hold.HoldSlotHeld { generation, owner } =>
+        match gunbc.compute.compute_producer_lease.compute_producer_lease_owner_term(owner: owner as String) {
+          std.optional.Present { value: term } =>
+            if now < term && fields == [identity, to_string(value: std.durable_compare_and_set.cas_generation_count(g: generation))] {
+              std.optional.Present { value: identity as std.types.NonEmptyStr }
+            } else { none }
+          _ => none
+        }
+      _ => none
+    }
+  }
+}
+
+fn pending(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: std.types.NonEmptyStr, now: std.types.EpochSecs, waiter: std.types.NonEmptyStr? = none) -> std.types.NonEmptyStr? {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: hint_path(instance: instance, key: key))
+  if !read.success { none } else {
+    match read_link(key: key, content: read.content) {
+      std.optional.Absent => none
+      std.optional.Present { value: link } =>
+        match active(root: gunbc.compute.compute_producer_lease.compute_producer_leases_root(instance: instance).root, link: link, now: now) {
+          std.optional.Absent => none
+          std.optional.Present { value: product } => match waiter {
+            std.optional.Absent => std.optional.Present { value: product }
+            std.optional.Present { value: request } =>
+              if write_link(instance: instance, key: request, link: link as std.types.NonEmptyStr) { std.optional.Present { value: product } } else { none }
+          }
+        }
+    }
+  }
+}

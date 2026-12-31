@@ -188,6 +188,7 @@ type RouterOsDhcpServerWire {
 type RouterOsDhcpLeaseWire {
   id: String from ".id"
   address: String
+  active_address: String? from "active-address"
   mac_address: String? from "mac-address"
   status: String?
 }
@@ -435,6 +436,26 @@ service routeros.Rest {
       method: POST,
       path: "/rest/system/device-mode/update",
       body: { container: container },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => std.types.List<String>
+      400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ChangeOwnPassword {
+    requires std.resources.Network
+    input { base: String, username: String, password: Secret, new_password: Secret }
+    output { echoed: std.types.List<String> }
+    transport rest {
+      method: POST,
+      path: "/rest/password",
+      body: { "old-password": password, "new-password": new_password, "confirm-new-password": new_password },
       auth_basic: { username: username, password: password }
     }
     response {
@@ -1096,26 +1117,6 @@ service routeros.Rest {
     }
   }
 
-  operation RemovePool {
-    requires std.resources.Network
-    input { base: String, username: String, password: Secret, id: String }
-    output { echoed: std.types.List<String> }
-    transport rest {
-      method: POST,
-      path: "/rest/ip/pool/remove",
-      body: { numbers: id },
-      auth_basic: { username: username, password: password }
-    }
-    response {
-      200 => std.types.List<String>
-      400 => String
-      401 => String
-      403 => String
-      404 => String
-      5xx => String
-    }
-  }
-
   operation ListDhcpNetworks {
     requires std.resources.Network
     input { base: String, username: String, password: Secret }
@@ -1147,26 +1148,6 @@ service routeros.Rest {
     }
     response {
       200 => RouterOsCreatedWire
-      400 => String
-      401 => String
-      403 => String
-      404 => String
-      5xx => String
-    }
-  }
-
-  operation RemoveDhcpNetwork {
-    requires std.resources.Network
-    input { base: String, username: String, password: Secret, id: String }
-    output { echoed: std.types.List<String> }
-    transport rest {
-      method: POST,
-      path: "/rest/ip/dhcp-server/network/remove",
-      body: { numbers: id },
-      auth_basic: { username: username, password: password }
-    }
-    response {
-      200 => std.types.List<String>
       400 => String
       401 => String
       403 => String
@@ -1227,26 +1208,6 @@ service routeros.Rest {
     }
     response {
       200 => std.types.List<RouterOsDhcpLeaseWire>
-      401 => String
-      403 => String
-      404 => String
-      5xx => String
-    }
-  }
-
-  operation RemoveAddress {
-    requires std.resources.Network
-    input { base: String, username: String, password: Secret, id: String }
-    output { echoed: std.types.List<String> }
-    transport rest {
-      method: POST,
-      path: "/rest/ip/address/remove",
-      body: { numbers: id },
-      auth_basic: { username: username, password: password }
-    }
-    response {
-      200 => std.types.List<String>
-      400 => String
       401 => String
       403 => String
       404 => String

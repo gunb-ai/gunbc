@@ -1,0 +1,123 @@
+module gunbc.instruments.prerequisite_trial
+
+
+type TrialJob {
+  key: std.judgment_contract.DemandIdentity
+  label: String
+  args: std.types.List<String>
+}
+
+type Child {
+  job: TrialJob
+  pid: Int
+  start: extdeps.clock.ClockUnixMillisRead
+}
+
+type Trial {
+  graph: v2.std.demand_engine.DemandEngine<String>
+  active: std.types.List<Child>
+  records: String
+}
+
+fn record(state: Trial, child: Child, success: Bool) -> Trial {
+  let timing = gunbc.compute.prerequisites.timing_record(name: child.job.label, key: if success { "ok" } else { "failed" }, started: child.start, ended: extdeps.clock.clock_unix_millis_read())
+  Trial {
+    graph: gunbc.compute.prerequisites.finish(engine: state.graph, id: child.job.key, result: if success { std.optional.Present { value: child.job.label } } else { none }),
+    active: state.active, records: concat(state.records, timing),
+  }
+}
+
+fn reap(state: Trial, child: Child) -> Trial {
+  match extdeps.posix.process.posix.Process.Reap(pid: child.pid).reaped {
+    extdeps.posix.process.StillRunning => Trial { graph: state.graph, active: append(state.active, items: [child]), records: state.records }
+    extdeps.posix.process.Exited { code } => record(state: state, child: child, success: code == 0)
+    _ => record(state: state, child: child, success: false)
+  }
+}
+
+fn launch(state: Trial, jobs: std.types.List<TrialJob>, dir: String) -> Trial {
+  match gunbc.compute.prerequisites.next(engine: state.graph, seats: 2) {
+    std.optional.Absent => state
+    std.optional.Present { value: id } => match jobs |> filter(j => j.key == id) |> first {
+      std.optional.Absent => state
+      std.optional.Present { value: job } => {
+        let running = v2.std.demand_engine.demand_engine_start(e: state.graph, id: id)
+        let path = join([dir, "-", job.label], "")
+        let start = extdeps.clock.clock_unix_millis_read()
+        let args = concat(["--kill-after", extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: std.measure.second(count: 30)), extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: std.measure.second(count: 2400))], job.args)
+        match extdeps.posix.process.posix.Process.StartDetached(program: extdeps.tools.gnu_coreutils.timeout_program().invocation, arguments: args, stdout_file: concat(path, ".out") as std.types.NonEmptyStr, stderr_file: concat(path, ".err") as std.types.NonEmptyStr).spawn {
+          extdeps.posix.process.Spawned { pid } =>
+            Trial { graph: running, active: append(state.active, items: [Child { job: job, pid: pid, start: start }]), records: state.records }
+          extdeps.posix.process.SpawnRefused { program: _, cause } =>
+            Trial { graph: gunbc.compute.prerequisites.finish(engine: running, id: id, result: none), active: state.active, records: join([state.records, "launch refused ", job.label, " ", cause as String, "\n"], "") }
+        }
+      }
+    }
+  }
+}
+
+fn drive(state: Trial, jobs: std.types.List<TrialJob>, dir: String) -> Trial {
+  let filled = fold(jobs, init: state, f: (s, _) => launch(state: s, jobs: jobs, dir: dir))
+  if count(filled.active) == 0 {
+    filled
+  } else {
+    let drained = fold(filled.active, init: Trial { graph: filled.graph, active: [], records: filled.records }, f: (s, c) => reap(state: s, child: c))
+    if count(drained.active) == count(filled.active) && !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1)) {
+      Trial { graph: drained.graph, active: drained.active, records: concat(drained.records, "poll delay refused\n") }
+    } else { drive(state: drained, jobs: jobs, dir: dir) }
+  }
+}
+
+fn trial(dir: String, mode: String, lookup: gunbc.compute.prerequisites.Lookup<String>) -> Trial {
+  let compiler = gunbc.compute.prerequisites.product_id(key: dir)
+  let test_work = gunbc.compute.prerequisites.work_need(key: "delivery-tests", inputs: [compiler])
+  let compile_work = gunbc.compute.prerequisites.work_need(key: "compile-entry", inputs: [compiler])
+  let other = gunbc.compute.prerequisites.work_need(key: "format-check", inputs: [])
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  let graph = gunbc.compute.prerequisites.plan(empty: empty, needs: [test_work, compile_work, other])
+  let binary = concat(dir, "/release/gunbc")
+  let jobs = [
+    TrialJob { key: compiler, label: "build", args: if mode == "failure" { ["cargo", "build", "--manifest-path", concat(dir, "/missing/Cargo.toml")] } else { ["cargo", "build", "--release", "--locked", "-p", "v1-compiler", "--bin", "gunbc", "--target-dir", dir] } },
+    TrialJob { key: other.consumer, label: "format", args: ["cargo", "fmt", "--all", "--check"] },
+    TrialJob { key: test_work.consumer, label: "test", args: [binary, "test", "--local", "//test/claim/compute/delivery/..."] },
+    TrialJob { key: compile_work.consumer, label: "compile", args: [binary, "compile", "--local", "--target", "dag", "--source-root", "dag", "--source-root", "src/v2", "--entry", "dag/gunbc/compute/delivery_demands.dag"] },
+  ]
+  let ready = gunbc.compute.prerequisites.resolve(engine: graph, id: compiler, lookup: lookup)
+  drive(state: Trial { graph: ready, active: [], records: concat(mode, "\n") }, jobs: jobs, dir: concat(dir, concat("/", mode)))
+}
+
+fn successful(t: Trial) -> Bool {
+  count(t.graph.entry_order) == 4 && count(t.active) == 0 && all(v2.std.demand_engine.demand_engine_all_entries(e: t.graph), e => v2.std.demand_engine.demand_state_is_available(s: e.state))
+}
+
+fn run_trial(receipt: String) -> std.process.ProcessExit {
+  let temp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-trial.XXXXXX")
+  if !temp.success || temp.path == "" {
+    std.process.ExitFailure { code: 1, reason: "could not create trial directory" }
+  } else {
+    let dir = temp.path as String
+    let cold = trial(dir: dir, mode: "cold", lookup: gunbc.compute.prerequisites.Missing)
+    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: concat(dir, concat("\n", cold.records)))
+    if !written.success || !successful(t: cold) {
+      std.process.ExitFailure { code: 1, reason: concat("cold trial incomplete in ", dir) }
+    } else {
+      let checked = gunbc.compute.compute_exec.compute_exec(program: concat(dir, "/release/gunbc"), workdir: ".", args: ["build-slice-identity", "--checkout", "."])
+      let verified = match checked {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => match split(s: std.algebra.trim(s: stdout), delimiter: "\n") {
+          std.algebra.Cons { head: line, tail: rest } => starts_with(s: line, prefix: "checkout sha256:") && rest == [concat("carried ", substring(s: line, start: 9, end: string_length(s: line)))]
+          _ => false
+        }
+        _ => false
+      }
+      let warm = trial(dir: dir, mode: "warm", lookup: if verified { gunbc.compute.prerequisites.Restored { product: "build" } } else { gunbc.compute.prerequisites.Refused { detail: "build slice mismatch" } })
+      let failed = trial(dir: dir, mode: "failure", lookup: gunbc.compute.prerequisites.Missing)
+      let entries = v2.std.demand_engine.demand_engine_all_entries(e: failed.graph)
+      let output = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: join([dir, "\n", cold.records, warm.records, failed.records], ""))
+      if output.success && successful(t: warm) && count(entries |> filter(e => v2.std.demand_engine.demand_state_is_blocked(s: e.state))) == 2 && count(entries |> filter(e => v2.std.demand_engine.demand_state_is_available(s: e.state))) == 1 {
+        std.process.ExitSuccess
+      } else {
+        std.process.ExitFailure { code: 1, reason: concat("trial incomplete in ", dir) }
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+How hot the memory modules of the fleet run in normal work, read from 2026-12-27T23:51:46Z to 2026-12-28T00:12:13Z. No load was started for this, and no fan, clock or limit was changed.
+
+srv1 to srv4: one reading a minute from each machine's management controller, all its sensors in one call (the same call as gunbc.bmc.altrad8ud_rail_power makes). Temperatures come in whole degrees. Every sample is in the CSV file beside this text.
+srv1: warmest module 68 to 70 C, 70 C in slot G1, mean of the warmest 69.2 C; memory supplies 33.0 W on average, 31 to 36 W, highest five-minute mean 33.5 W; core supply 27 W on average; processor at most 45 C; 21 of 21 samples answered
+srv2: warmest module 53 to 55 C, 55 C in slot G1, mean of the warmest 53.6 C; memory supplies 16.9 W on average, 14 to 20 W, highest five-minute mean 17.6 W; core supply 26 W on average; processor at most 40 C; 21 of 21 samples answered
+srv3: warmest module 72 to 74 C, 74 C in slot F1, mean of the warmest 72.6 C; memory supplies 30.5 W on average, 26 to 38 W, highest five-minute mean 34.6 W; core supply 26 W on average; processor at most 60 C; 21 of 21 samples answered
+srv4: warmest module 87 to 89 C, 89 C in slot B1, mean of the warmest 88.4 C; memory supplies 38.3 W on average, 33 to 44 W, highest five-minute mean 42.1 W; core supply 33 W on average; processor at most 70 C; 21 of 21 samples answered
+
+What ran: srv1 at a 2000 MHz ceiling with 2 CI slots, srv2 at 2000 MHz without CI, srv3 at 1500 MHz with 8 CI slots, srv4 at 1500 MHz with 15 CI slots. The slots are the runner services counted on each machine.
+
+Fan speeds, one reading each. The case fans of both machines are at full duty.
+srv3: FAN1 2552 rpm, FAN3 2984 rpm, FAN4 1993 rpm, FAN5 2925 rpm at 2026-12-27T23:55:15Z
+srv4: FAN1 2555 rpm, FAN2 2955 rpm, FAN3 2987 rpm, FAN4 3021 rpm at 2026-12-27T23:55:17Z
+
+ken and john were read once each from the machine itself (ipmitool, temperature sensors only).
+ken, 2026-12-27T23:55:27Z, load 7.9, 1500 MHz ceiling: A1 39, B1 42, C1 42, D1 43, E1 35, F1 36, G1 36, H1 35 C
+john, 2026-12-28T00:05:45Z, load 9.2, 1500 MHz ceiling: A1 46, B1 45, C1 43, D1 43, E1 40, F1 39, G1 38, H1 38 C
+
+Not read this time: butch, bobo, sam, john-tok, dan and lionel.
+For those, earlier readings: butch 66 C, sam 64 C and dan 34 C (dan with nothing running) on 2026-12-17, in ../fleet-memory-and-fan-census-2026-12-17/census.json.
+Two more, copied from the notes of the sessions that took them; no raw file is kept: bobo 75 C on 2026-12-17 during one build with its case fans at full duty, john-tok 71 C on 2026-12-18 during one build with its case fans at 46 % duty.
+
+srv4 against srv3 (same board, processor, cooler and memory modules, three case fans each at full duty), averages over all 21 samples: srv3 30.5 W for its memory and 72.6 C at its warmest module, srv4 38.3 W and 88.4 C. The rise per watt above the air at the modules is 3 % higher if that air is 20 C, 6 % higher if that air is 25 C, 13 % higher if that air is 35 C, 18 % higher if that air is 40 C.
+What srv4 would read at srv3's watts follows from that: 74 C with air at 20 C, 75 C with air at 25 C, 77 C with air at 35 C, 79 C with air at 40 C. The temperature of the air at the modules was not read, so whether srv4's air is a little warmer or slower is open; most of the difference is its extra work.
+A watt reading says little about the temperature in the same minute, because a module follows the watts over minutes: the correlation of the two over the 21 samples is 0.12 on srv3 and 0.39 on srv4. So no single minutes are compared here.
+
+How fast a module warms, for the margin: fitted to ../../bmc/altrad8ud-thermal-load-srv1-2026-12-09/, all 300 samples and the watts of its memory, processor and two cards. The warmest module (G1) follows with a time constant of about 240 s; 200 to 320 s fit almost as well. With every core busy it went from 68 to 75 C. The fastest rise in that test was 2 C in one minute.
+The same fit puts a module that draws nothing at 35 to 40 C, warmed by the board around it.
+
+On 2026-12-17 srv4's warmest module read 79 C at a load of 51, and srv3's 81 C at a load of 33 (census.json). srv3 has run 8 CI slots since 2026-12-23, fewer than before.
