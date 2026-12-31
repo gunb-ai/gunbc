@@ -98,12 +98,12 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
         } else {
           let walk = fold(segments, init: [0, -1], f: fn(acc, seg) {
             let seen = match acc.get(0) {
-              Present { value: s } => s
-              Absent => 0
+              std.optional.Present { value: s } => s
+              std.optional.Absent => 0
             }
             let before = match acc.get(1) {
-              Present { value: p } => p
-              Absent => -1
+              std.optional.Present { value: p } => p
+              std.optional.Absent => -1
             }
             if gunbc.roadmap.roadmap_attempt_occurrence.occurrence_hex16(s: seg) {
               concat([seen + 1, seen], [])
@@ -112,8 +112,8 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
             }
           })
           let last_hex_at = match walk.get(1) {
-            Present { value: p } => p
-            Absent => -1
+            std.optional.Present { value: p } => p
+            std.optional.Absent => -1
           }
           let n = count(segments)
           if last_hex_at >= 0 && last_hex_at + 1 < n {
@@ -126,8 +126,8 @@ fn occurrence_unit_identity(unit: String) -> OccurrenceIdentity {
                     gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal: _ } =>
                       if last_hex_at >= 1 {
                         let node_key = match segments.get(last_hex_at) {
-                          Present { value: k } => k
-                          Absent => ""
+                          std.optional.Present { value: k } => k
+                          std.optional.Absent => ""
                         }
                         let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: join(take(segments, last_hex_at), "-"))
                         match subject {
