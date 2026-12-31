@@ -1619,13 +1619,30 @@ fn stale_tree_folders_above(records: std.types.List<String>) -> std.types.List<S
   flat_map(records, r => stale_tree_folder_above(path: stale_tree_record_path(record: r)))
 }
 
+fn stale_tree_unique_paths(records: std.types.List<String>) -> std.types.List<String> {
+  match records.first() {
+    std.optional.Absent => []
+    std.optional.Present { value: head } => std.algebra.list_append(
+      left: [head],
+      right: stale_tree_unique_paths(
+        records: filter(
+          std.algebra.skip(xs: records, n: 1),
+          r => stale_tree_record_path(record: r) != stale_tree_record_path(record: head),
+        ),
+      ),
+    )
+  }
+}
+
 fn stale_tree_listing_text(records: std.types.List<String>) -> String {
   let kept = filter(records, r => stale_tree_record_path(record: r) != stale_edge_root)
+  let with_above = std.algebra.list_append(
+    left: kept,
+    right: map(stale_tree_folders_above(records: kept), f => stale_record(kind: "d", path: f)),
+  )
+  let by_depth = with_above |> sort_by(r => string_length(s: stale_tree_record_path(record: r))) |> reverse()
   join(
-    std.algebra.list_append(
-      left: std.algebra.list_append(left: kept, right: map(stale_tree_folders_above(records: kept), f => stale_record(kind: "d", path: f))),
-      right: [stale_record(kind: "d", path: stale_edge_root)],
-    ),
+    std.algebra.list_append(left: stale_tree_unique_paths(records: by_depth), right: [stale_record(kind: "d", path: stale_edge_root)]),
     "",
   )
 }
@@ -1979,7 +1996,7 @@ test fn a_folder_the_edge_removed_that_stands_again_while_another_folder_was_ref
           && refused_dir == stale_refused_parent_dir
           && dir_found == gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge
           && std.algebra.string_contains(s: why, pattern: "Directory not empty")
-          && dirs_removed == []
+          && dirs_removed == [stale_second_reading_seed_dir]
           && dirs_not_tried == []
           && dirs_stood == [stale_stood_again_dir]
           && std.algebra.string_contains(
@@ -2033,7 +2050,7 @@ test fn two_folders_the_edge_removed_that_both_stand_again_are_both_named_in_the
       } => {
         let detail = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: witness.standing) as String
         length(files_removed) == 3
-          && dirs_removed == []
+          && dirs_removed == [stale_second_reading_seed_dir]
           && dirs_stood == [stale_stood_again_dir, stale_refused_parent_dir]
           && dir_found == gunbc.fleet.site_pxe_edge_converge.StillThereAfterRemoval
           && std.algebra.string_contains(s: detail, pattern: stale_stood_again_dir)
