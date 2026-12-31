@@ -1,0 +1,54 @@
+module test.claim.roadmap.piece_use_witness
+
+
+data change: String = join([
+  "diff --git a/dag/a/b.dag b/dag/a/b.dag",
+  "--- a/dag/a/b.dag",
+  "+++ b/dag/a/b.dag",
+  "@@ -1,2 +1,6 @@ fn before() -> Int {",
+  "-fn kept(x: Int) -> Int { x }",
+  "+fn kept(x: Int, y: Int) -> Int { x }",
+  "+fn used(x: Int) -> Int { helper(x: x) }",
+  "+fn helper(x: Int) -> Int { x }",
+  "+fn island(x: Int) -> Int { shore(x: x) }",
+  "+fn shore(x: Int) -> Int { x }",
+  "+type Shape { side: Int }",
+  "diff --git a/dag/test/x.dag b/dag/test/x.dag",
+  "--- /dev/null",
+  "+++ b/dag/test/x.dag",
+  "+fn helper_of_a_test() -> Int { 1 }",
+], "\n")
+
+data found: String = join([
+  "dag/c/d.dag=3=fn runs() -> Int {",
+  "dag/c/d.dag:4:  a.b.used(x: 1)",
+  "dag/c/d.dag:5:  a.b.used_up(x: 1) + c.island(x: 2)",
+  "",
+  "dag/a/b.dag:2:fn used(x: Int) -> Int { helper(x: x) }",
+  "dag/a/b.dag:3:fn helper(x: Int) -> Int { x }",
+  "dag/a/b.dag:4:fn island(x: Int) -> Int { shore(x: x) }",
+  "dag/a/b.dag:5:fn shore(x: Int) -> Int { x }",
+  "dag/a/b.dag:6:type Shape { side: Int }",
+], "\n")
+
+fn told(change: String, found: String) -> std.types.List<String> {
+  let added = gunbc.roadmap.piece_use.added_by(change: change, tests: ["dag/test"])
+  map(gunbc.roadmap.piece_use.standings(added: added, uses: gunbc.roadmap.piece_use.uses_in(found: found, targets: added)), n => join([n.declared.name, match n.standing {
+    gunbc.roadmap.piece_use.UsedByNothing => "nothing"
+    gunbc.roadmap.piece_use.UsedOutside { by } => join(by, ",")
+  }], " <- "))
+}
+
+test fn only_what_the_change_adds_is_asked_about() -> Bool {
+  map(gunbc.roadmap.piece_use.added_by(change: change, tests: ["dag/test"]), d => gunbc.roadmap.piece_use.full_name(d: d)) == ["a.b.used", "a.b.helper", "a.b.island", "a.b.shore", "a.b.Shape"]
+}
+
+test fn new_code_used_only_by_unused_new_code_counts_as_used_by_nothing() -> Bool {
+  told(change: change, found: found) == ["used <- c.d.runs", "helper <- a.b.used", "island <- nothing", "shore <- nothing", "Shape <- nothing"]
+}
+
+test fn an_entry_named_by_its_file_and_function_is_a_user() -> Bool {
+  let entry = "\ndag/c/e.dag:7:  entry: \"dag/a/b.dag\",\ndag/c/e.dag:8:  function: \"island\","
+  told(change: change, found: concat(found, entry)) == ["used <- c.d.runs", "helper <- a.b.used", "island <- c.e", "shore <- a.b.island", "Shape <- nothing"]
+    && told(change: change, found: concat(found, "\ndag/c/e.dag:8:  function: \"island\",")) == ["used <- c.d.runs", "helper <- a.b.used", "island <- nothing", "shore <- nothing", "Shape <- nothing"]
+}

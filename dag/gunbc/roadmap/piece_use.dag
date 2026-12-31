@@ -1,0 +1,181 @@
+module gunbc.roadmap.piece_use
+
+
+type Declared { module_path: String, name: String, file: String }
+
+type Use { target: Declared, by: Declared }
+
+type Standing = UsedOutside { by: std.types.List<String> } | UsedByNothing
+
+type NewDeclaration { declared: Declared, standing: Standing }
+
+type Scan { within: Declared, uses: std.types.List<Use> }
+
+data shown_users: Int = 5
+
+data citing_only: std.types.List<String> = [
+  ":(exclude)dag/gunbc/design_ruling", ":(exclude)dag/gunbc/recurring_failure_mode", ":(exclude)dag/gunbc/rung_drop",
+  ":(exclude)dag/gunbc/integration_concern", ":(exclude)dag/gunbc/plans",
+]
+
+fn full_name(d: Declared) -> String { if d.name == "" { d.module_path } else { join([d.module_path, ".", d.name], "") } }
+
+fn module_of(file: String) -> String? {
+  let parts = split(s: file, delimiter: ".dag")
+  let stem = match parts.first() { Present { value: p } => p  Absent => "" }
+  if count(parts) != 2 { none }
+  else if starts_with(s: stem, prefix: "dag/") { Present { value: join(split(s: substring(s: stem, start: 4, end: string_length(s: stem)), delimiter: "/"), ".") } }
+  else if starts_with(s: stem, prefix: "src/") { Present { value: join(split(s: substring(s: stem, start: 4, end: string_length(s: stem)), delimiter: "/"), ".") } }
+  else { none }
+}
+
+fn name_character(c: String) -> Bool { c != "" && gunbc.roadmap.piece_judge.name_text(s: c) }
+
+fn leading_name(text: String) -> String {
+  fold(["(", "<", ":", " ", "=", "\{"], init: text, f: (acc, cut) => match split(s: acc, delimiter: cut).first() { Present { value: p } => p  Absent => "" })
+}
+
+fn declared_by(module_path: String, file: String, text: String) -> Declared? {
+  let bare = if starts_with(s: text, prefix: "pub ") { substring(s: text, start: 4, end: string_length(s: text)) } else { text }
+  match filter(["fn ", "type ", "data "], k => starts_with(s: bare, prefix: k)).first() {
+    Absent => none
+    Present { value: k } => {
+      let name = leading_name(text: substring(s: bare, start: string_length(s: k), end: string_length(s: bare)))
+      if name == "" { none } else { Present { value: Declared { module_path: module_path, name: name, file: file } } }
+    }
+  }
+}
+
+type DiffScan { file: String, added: std.types.List<Declared>, removed: std.types.List<Declared> }
+
+fn diff_line(acc: DiffScan, line: String) -> DiffScan {
+  if starts_with(s: line, prefix: "diff --git ") { DiffScan { file: "", added: acc.added, removed: acc.removed } }
+  else if starts_with(s: line, prefix: "--- a/") || starts_with(s: line, prefix: "+++ b/") {
+    DiffScan { file: substring(s: line, start: 6, end: string_length(s: line)), added: acc.added, removed: acc.removed }
+  }
+  else if !starts_with(s: line, prefix: "+") && !starts_with(s: line, prefix: "-") { acc }
+  else { match module_of(file: acc.file) {
+    Absent => acc
+    Present { value: m } => match declared_by(module_path: m, file: acc.file, text: substring(s: line, start: 1, end: string_length(s: line))) {
+      Absent => acc
+      Present { value: d } =>
+        if starts_with(s: line, prefix: "+") { DiffScan { file: acc.file, added: concat(acc.added, [d]), removed: acc.removed } }
+        else { DiffScan { file: acc.file, added: acc.added, removed: concat(acc.removed, [d]) } }
+    }
+  } }
+}
+
+fn added_by(change: String, tests: std.types.List<String>) -> std.types.List<Declared> {
+  let scan = fold(filter(split(s: change, delimiter: "\n"), l => l != ""), init: DiffScan { file: "", added: [], removed: [] }, f: (acc, l) => diff_line(acc: acc, line: l))
+  filter(scan.added, a => !any(scan.removed, r => full_name(d: r) == full_name(d: a)) && !any(tests, p => starts_with(s: a.file, prefix: concat(p, "/"))))
+}
+
+type Mention { before: String?, found: Bool }
+
+fn mentions(text: String, name: String, bare: Bool) -> Bool {
+  fold(split(s: text, delimiter: name), init: Mention { before: none, found: false }, f: (acc, part) => {
+    let size = string_length(s: part)
+    let last = if size == 0 { "" } else { substring(s: part, start: size - 1, end: size) }
+    let next = if size == 0 { "" } else { substring(s: part, start: 0, end: 1) }
+    Mention { before: Present { value: last }, found: acc.found || match acc.before {
+      Absent => false
+      Present { value: before } => !name_character(c: before) && !name_character(c: next) && !(bare && before == ".")
+    } }
+  }).found
+}
+
+type FoundLine { file: String, text: String }
+
+fn first_part(s: String, delimiter: String) -> String { match split(s: s, delimiter: delimiter).first() { Present { value: p } => p  Absent => "" } }
+
+fn found_line(line: String) -> FoundLine {
+  let file = first_part(s: first_part(s: line, delimiter: ":"), delimiter: "=")
+  let mark = substring(s: line, start: string_length(s: file), end: string_length(s: file) + 1)
+  let rest = substring(s: line, start: string_length(s: file) + 1, end: string_length(s: line))
+  FoundLine { file: file, text: substring(s: rest, start: string_length(s: first_part(s: rest, delimiter: mark)) + 1, end: string_length(s: rest)) }
+}
+
+fn found_lines(found: String) -> std.types.List<FoundLine> { map(filter(split(s: found, delimiter: "\n"), l => l != ""), l => found_line(line: l)) }
+
+fn quoted(s: String) -> String { join(["\"", s, "\""], "") }
+
+fn names_its_module(target: Declared, text: String) -> Bool {
+  std.algebra.string_contains(s: text, pattern: quoted(s: target.module_path)) || std.algebra.string_contains(s: text, pattern: quoted(s: target.file))
+}
+
+fn uses_target(target: Declared, line: FoundLine, lines: std.types.List<FoundLine>) -> Bool {
+  mentions(text: line.text, name: full_name(d: target), bare: false)
+    || (line.file == target.file && mentions(text: line.text, name: target.name, bare: true))
+    || (std.algebra.string_contains(s: line.text, pattern: quoted(s: target.name)) && any(lines, l => l.file == line.file && names_its_module(target: target, text: l.text)))
+}
+
+fn enclosing(before: Declared, line: FoundLine) -> Declared {
+  let whole_file = match module_of(file: line.file) { Present { value: m } => Declared { module_path: m, name: "", file: line.file }  Absent => Declared { module_path: line.file, name: "", file: line.file } }
+  match declared_by(module_path: whole_file.module_path, file: line.file, text: line.text) {
+    Present { value: d } => d
+    Absent => if before.file == line.file { before } else { whole_file }
+  }
+}
+
+fn uses_in(found: String, targets: std.types.List<Declared>) -> std.types.List<Use> {
+  let lines = found_lines(found: found)
+  fold(lines, init: Scan { within: Declared { module_path: "", name: "", file: "" }, uses: [] }, f: (acc, line) => {
+    let by = enclosing(before: acc.within, line: line)
+    Scan { within: by, uses: concat(acc.uses, map(filter(targets, t => full_name(d: t) != full_name(d: by) && uses_target(target: t, line: line, lines: lines)), t => Use { target: t, by: by })) }
+  }).uses
+}
+
+fn named_in(names: std.types.List<String>, d: Declared) -> Bool { any(names, n => n == full_name(d: d)) }
+
+fn reached(added: std.types.List<String>, uses: std.types.List<Use>, seen: std.types.List<String>, budget: Int) -> std.types.List<String> {
+  let more = filter(added, a => !any(seen, s => s == a) && any(uses, u => full_name(d: u.target) == a && (!named_in(names: added, d: u.by) || named_in(names: seen, d: u.by))))
+  if budget <= 0 || count(more) == 0 { seen } else { reached(added: added, uses: uses, seen: concat(seen, more), budget: budget - 1) }
+}
+
+fn distinct(names: std.types.List<String>) -> std.types.List<String> {
+  let none_yet: std.types.List<String> = []
+  fold(names, init: none_yet, f: (acc, n) => if any(acc, a => a == n) { acc } else { concat(acc, [n]) })
+}
+
+fn standing(d: Declared, names: std.types.List<String>, live: std.types.List<String>, uses: std.types.List<Use>) -> Standing {
+  let by = filter(uses, u => full_name(d: u.target) == full_name(d: d) && (!named_in(names: names, d: u.by) || named_in(names: live, d: u.by)))
+  if !named_in(names: live, d: d) { UsedByNothing } else { UsedOutside { by: distinct(names: map(by, u => full_name(d: u.by))).take(n: shown_users) } }
+}
+
+fn standings(added: std.types.List<Declared>, uses: std.types.List<Use>) -> std.types.List<NewDeclaration> {
+  let names = map(added, d => full_name(d: d))
+  let live = reached(added: names, uses: uses, seen: [], budget: count(names))
+  map(added, d => NewDeclaration { declared: d, standing: standing(d: d, names: names, live: live, uses: uses) })
+}
+
+type Reading = UsesRead { declarations: std.types.List<NewDeclaration> } | UsesUnread { reason: String }
+
+fn found_or_none(ran: gunbc.roadmap.piece_control.Ran) -> gunbc.roadmap.piece_control.Ran {
+  match ran {
+    gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_control.Done { text: text }
+    gunbc.roadmap.piece_control.Stopped { step, reason } => if reason == "" { gunbc.roadmap.piece_control.Done { text: "" } } else { gunbc.roadmap.piece_control.Stopped { step: step, reason: reason } }
+  }
+}
+
+fn search(current: String, patterns: std.types.List<String>, paths: std.types.List<String>) -> gunbc.roadmap.piece_control.Ran {
+  let named = flat_map(patterns, p => ["-e", p])
+  let args = concat(concat(["-c", "core.quotePath=false", "grep", "-n", "-p", "-w", "-F"], named), concat(["--"], paths))
+  found_or_none(ran: gunbc.roadmap.piece_control.raw(dir: current, args: args))
+}
+
+fn read(current: String, change: String, paths: gunbc.roadmap.piece_control.Paths) -> Reading {
+  let added = added_by(change: change, tests: paths.tests)
+  if count(added) == 0 { UsesRead { declarations: [] } }
+  else {
+    let files = distinct(names: map(added, d => d.file))
+    let elsewhere = concat(concat(gunbc.roadmap.piece_control.compared_paths(paths: paths), citing_only), map(files, f => concat(":(exclude)", f)))
+    let patterns = distinct(names: flat_map(added, d => [full_name(d: d), quoted(s: d.name), quoted(s: d.module_path), quoted(s: d.file)]))
+    let ran = gunbc.roadmap.piece_control.chain(before: search(current: current, patterns: patterns, paths: elsewhere), next: outside =>
+      gunbc.roadmap.piece_control.chain(before: search(current: current, patterns: distinct(names: map(added, d => d.name)), paths: files), next: inside =>
+        gunbc.roadmap.piece_control.Done { text: join([outside, inside], "\n") }))
+    match ran {
+      gunbc.roadmap.piece_control.Done { text } => UsesRead { declarations: standings(added: added, uses: uses_in(found: text, targets: added)) }
+      gunbc.roadmap.piece_control.Stopped { step: _, reason } => UsesUnread { reason: reason }
+    }
+  }
+}
