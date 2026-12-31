@@ -239,7 +239,7 @@ test fn a_file_that_only_looks_like_the_changed_one_stays_as_it_is() -> Bool { i
 
 test fn a_later_change_is_not_carried_into_the_file_that_comes_back() -> Bool { in_scratch(body: root => swapped_by_the_work(root: root)) }
 
-fn blocked(root: String) -> Bool {
+fn blocked(root: String, after_a_conflict: Bool) -> Bool {
   let ready = fresh(root: root)
   let repo = concat(root, "/repo")
   let base = put(repo: repo, files: ["src/a"], text: "old")
@@ -247,15 +247,18 @@ fn blocked(root: String) -> Bool {
   let main = put(repo: repo, files: ["src/a"], text: "later")
   let made = folders(paths: [concat(root, "/one")]) && done(gunbc.roadmap.piece_control.checkouts(source: repo, dir: concat(root, "/one"), main: main))
   let control = concat(root, "/one/control")
-  let lock = concat(git(dir: control, args: ["rev-parse", "--absolute-git-dir"]), "/index.lock")
-  let held = extdeps.filesystem.filesystem_io.Filesystem.Write(path: lock, content: "").success
-  let answer = gunbc.roadmap.piece_control.undone(control: control, main: main, changes: [work])
-  ready && base != work && made && held && match answer { gunbc.roadmap.piece_control.UndoFailed { step: _, reason } => std.algebra.string_contains(s: reason, pattern: "index.lock")  _ => false }
+  let change = match gunbc.roadmap.piece_control.undo_changes(control: control, paths: paths, order: [work]) { gunbc.roadmap.piece_control.Done { text } => std.algebra.trim(s: text)  _ => "none" }
+  let stopped = !after_a_conflict || gunbc.roadmap.piece_control.picked(control: control, main: main, strategy: ["--strategy=resolve"], changes: [change]) == gunbc.roadmap.piece_control.NotUndone
+  let held = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(git(dir: control, args: ["rev-parse", "--absolute-git-dir"]), "/index.lock"), content: "").success
+  let answer = gunbc.roadmap.piece_control.undone(control: control, main: main, changes: [change])
+  ready && base != work && made && stopped && held && match answer { gunbc.roadmap.piece_control.UndoFailed { step: _, reason } => std.algebra.string_contains(s: reason, pattern: "index.lock")  _ => false }
 }
 
 fn done(r: gunbc.roadmap.piece_control.Ran) -> Bool { match r { gunbc.roadmap.piece_control.Done { text: _ } => true  gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => false } }
 
-test fn an_undo_that_could_not_run_is_no_conflict() -> Bool { in_scratch(body: root => blocked(root: root)) }
+test fn an_undo_that_could_not_run_is_no_conflict() -> Bool {
+  in_scratch(body: root => blocked(root: root, after_a_conflict: false)) && in_scratch(body: root => blocked(root: root, after_a_conflict: true))
+}
 
 test fn a_mode_changed_beside_the_work_sends_nothing_to_the_merge() -> Bool { in_scratch(body: root => mode_beside(root: root)) }
 

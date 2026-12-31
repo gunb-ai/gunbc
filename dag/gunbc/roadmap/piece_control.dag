@@ -63,10 +63,13 @@ fn undo_changes(control: String, paths: Paths, order: std.types.List<String>) ->
 type Undo = Undone | UndoneByGuess | NotUndone | UndoFailed { step: String, reason: String }
 
 fn picked(control: String, main: String, strategy: std.types.List<String>, changes: std.types.List<String>) -> Undo {
-  fold(changes, init: gunbc.roadmap.piece_control.undo_step(control: control, ran: gunbc.roadmap.piece_control.git(dir: control, args: ["reset", "--quiet", "--hard", main])), f: (acc, id) => match acc {
-    gunbc.roadmap.piece_control.Undone => gunbc.roadmap.piece_control.undo_step(control: control, ran: gunbc.roadmap.piece_control.git(dir: control, args: concat(concat(["-c", "user.name=Probe", "-c", "user.email=probe@localhost", "cherry-pick", "--allow-empty", "--keep-redundant-commits"], strategy), [id])))
-    _ => acc
-  })
+  match gunbc.roadmap.piece_control.git(dir: control, args: ["reset", "--quiet", "--hard", main]) {
+    gunbc.roadmap.piece_control.Stopped { step, reason } => gunbc.roadmap.piece_control.UndoFailed { step: step, reason: reason }
+    gunbc.roadmap.piece_control.Done { text: _ } => fold(changes, init: gunbc.roadmap.piece_control.Undone, f: (acc, id) => match acc {
+      gunbc.roadmap.piece_control.Undone => gunbc.roadmap.piece_control.undo_step(control: control, ran: gunbc.roadmap.piece_control.git(dir: control, args: concat(concat(["-c", "user.name=Probe", "-c", "user.email=probe@localhost", "cherry-pick", "--allow-empty", "--keep-redundant-commits"], strategy), [id])))
+      _ => acc
+    })
+  }
 }
 
 fn undo_step(control: String, ran: Ran) -> Undo {
