@@ -453,10 +453,11 @@ pub fn annotation_attach_step(
                         let __rb_0_0 = acc.rows.clone();
                         let __rb_1_0 = Some(Rc::new(SourceAnnotationDebt {
                             gap: open.gap.clone(),
-                            text: v1_rt::concat(
-                                open.text.clone(),
-                                v1_rt::concat("\n".to_string(), capture.text.clone()),
-                            ),
+                            text: [
+                                (open.text.clone()).as_str(),
+                                (["\n", (capture.text.clone()).as_str()].concat()).as_str(),
+                            ]
+                            .concat(),
                             origin: Rc::new(crate::std_types::SourceSpan {
                                 file: open.origin.file.clone(),
                                 start: open.origin.start.clone(),

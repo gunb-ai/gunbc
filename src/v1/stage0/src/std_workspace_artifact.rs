@@ -64,7 +64,7 @@ pub fn ignore_reason_label(r: Rc<IgnoreReason>) -> String {
         }
         crate::std_workspace_artifact::IgnoreReason::SupersededAuthority {
             canonical: c, ..
-        } => v1_rt::concat("superseded; canonical home: ".to_string(), c.clone()),
+        } => ["superseded; canonical home: ", (c).as_str()].concat(),
     }
 }
 
@@ -108,23 +108,19 @@ pub fn footprint_display(p: Rc<FootprintProvenance>) -> String {
             display: d,
             upstream: u,
             ..
-        } => v1_rt::concat(
-            d.clone(),
-            v1_rt::concat(
-                " [cited: ".to_string(),
-                v1_rt::concat(u.clone(), "]".to_string()),
-            ),
-        ),
+        } => [
+            (d).as_str(),
+            ([" [cited: ", ([(u).as_str(), "]"].concat()).as_str()].concat()).as_str(),
+        ]
+        .concat(),
         crate::std_workspace_artifact::FootprintProvenance::RepoTool {
             display: d,
             owner_module: m,
             ..
-        } => v1_rt::concat(
-            d.clone(),
-            v1_rt::concat(
-                " [owner: ".to_string(),
-                v1_rt::concat(m.clone(), "]".to_string()),
-            ),
-        ),
+        } => [
+            (d).as_str(),
+            ([" [owner: ", ([(m).as_str(), "]"].concat()).as_str()].concat()).as_str(),
+        ]
+        .concat(),
     }
 }

@@ -224,7 +224,7 @@ pub fn cargo_bin_close(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
                     in_root: false,
                     open: false,
                     path: std::option::Option::None,
-                    paths: v1_rt::concat(st.paths.clone(), Rc::new(vec![p.clone()])),
+                    paths: v1_rt::rc_list_push(st.paths.clone(), p.clone()),
                     refusal: std::option::Option::None,
                     line_no: st.line_no.clone(),
                 }),

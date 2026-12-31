@@ -234,13 +234,12 @@ pub fn oci_content_digest_encoded_hex(d: Rc<OciContentDigest>) -> String {
 }
 
 pub fn render_oci_content_digest_wire(d: Rc<OciContentDigest>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            oci_content_digest_wire_algorithm(d.clone()),
-            ":".to_string(),
-        ),
-        oci_content_digest_encoded_hex(d.clone()),
-    )
+    [
+        (oci_content_digest_wire_algorithm(d.clone())).as_str(),
+        ":",
+        (oci_content_digest_encoded_hex(d.clone())).as_str(),
+    ]
+    .concat()
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
