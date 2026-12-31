@@ -3064,48 +3064,47 @@ mod tests {
         root
     }
 
+    fn assert_include_changes_key(config: &str, initial: &str, changed: &str) {
+        let root = plant_cargo_config_scratch(config, &[("prof.toml", initial)]);
+        let digest = || {
+            probe_build_configuration_for_key_with_roots(&root, None)
+                .expect("a resolvable include must contribute to the key")
+        };
+        let first = digest();
+        std::fs::write(root.join(".cargo/prof.toml"), changed).expect("change include");
+        assert_ne!(first, digest(), "ignored include in {config}");
+    }
+
+    fn assert_config_refusal(root: &Path, reasons: &[&str]) {
+        let cause = probe_build_configuration_for_key_with_roots(root, None)
+            .expect_err("invalid Cargo configuration must refuse the key");
+        for reason in reasons {
+            assert!(cause.contains(reason), "missing {reason} in {cause}");
+        }
+    }
+
     #[test]
     fn a_quoted_key_array_include_changes_the_folded_digest() {
-        let root = plant_cargo_config_scratch(
+        assert_include_changes_key(
             "\"include\" = [\"prof.toml\"]",
-            &[("prof.toml", "opt-level = 1")],
-        );
-        let first = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("a resolvable include must mint, not refuse");
-        std::fs::write(root.join(".cargo").join("prof.toml"), "opt-level = 9")
-            .expect("move include bytes");
-        let second = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("the moved include must still mint");
-        assert_ne!(
-            first, second,
-            "a quoted-key array include's bytes must be folded: the digest moved never"
+            "opt-level = 1",
+            "opt-level = 9",
         );
     }
 
     #[test]
     fn a_scalar_include_changes_the_folded_digest() {
-        let root = plant_cargo_config_scratch(
+        assert_include_changes_key(
             "include = \"prof.toml\"",
-            &[("prof.toml", "[net]\nretry = 2")],
+            "[net]\nretry = 2",
+            "[net]\nretry = 7",
         );
-        let first = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("a scalar include must mint");
-        std::fs::write(root.join(".cargo").join("prof.toml"), "[net]\nretry = 7")
-            .expect("move bytes");
-        let second = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("the moved scalar include must still mint");
-        assert_ne!(first, second, "the scalar include's bytes must be folded");
     }
 
     #[test]
     fn a_glob_include_refuses_the_key() {
         let root = plant_cargo_config_scratch("include = [\"*.toml\"]", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a glob include must refuse");
-        assert!(
-            cause.contains("CargoConfigIncludeGlobUnsupported"),
-            "the refusal must name the glob decision: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigIncludeGlobUnsupported"]);
     }
 
     #[test]
@@ -3114,12 +3113,7 @@ mod tests {
             "include = [\"profiles.conf\"]",
             &[("profiles.conf", "opt-level = 3")],
         );
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a non-.toml include must refuse as unresolvable");
-        assert!(
-            cause.contains("CargoConfigIncludeExtUnsupported"),
-            "the refusal must name the extension rule: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigIncludeExtUnsupported"]);
     }
 
     #[test]
@@ -3143,12 +3137,7 @@ mod tests {
             let included =
                 plant_cargo_config_scratch("include = [\"b.toml\"]", &[("b.toml", config)]);
             for root in [direct, included] {
-                let cause = probe_build_configuration_for_key_with_roots(&root, None)
-                    .expect_err("a local source override must refuse");
-                assert!(
-                    cause.contains("CargoConfigLocalSourceUnsupported") && cause.contains(key),
-                    "{key}: {cause}"
-                );
+                assert_config_refusal(&root, &["CargoConfigLocalSourceUnsupported", key]);
             }
         }
         let root = plant_cargo_config_scratch(
@@ -3162,23 +3151,13 @@ mod tests {
     #[test]
     fn an_unparseable_cargo_config_refuses_the_key() {
         let root = plant_cargo_config_scratch("this is not toml [[", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("cargo fails the build on an unparseable config; so must the key");
-        assert!(
-            cause.contains("CargoConfigUnparseable"),
-            "the refusal must name the parse failure: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigUnparseable"]);
     }
 
     #[test]
     fn a_missing_required_include_refuses_the_key() {
         let root = plant_cargo_config_scratch("include = [\"gone.toml\"]", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a required include that is absent must refuse");
-        assert!(
-            cause.contains("CargoConfigUnreadable"),
-            "the refusal must name the unreadable include: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigUnreadable"]);
     }
 
     #[test]
@@ -3193,12 +3172,12 @@ mod tests {
             "include = [\"b.toml\"]",
             &[("b.toml", "include = [\"config.toml\"]")],
         );
-        let cause = probe_build_configuration_for_key_with_roots(&cyc, None)
-            .expect_err("a chain that re-enters a config file it already read must refuse the key");
-        assert!(
-            cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("occurrence's include graph"),
-            "the refusal must name the chain repeat: {cause}"
+        assert_config_refusal(
+            &cyc,
+            &[
+                "CargoConfigIncludeRepeatUnsupported",
+                "occurrence's include graph",
+            ],
         );
     }
 
@@ -3220,12 +3199,12 @@ mod tests {
             root.join(".cargo").join("last.toml"),
         )
         .expect("last.toml links back to a.toml");
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a chain that re-enters a.toml's bytes through last.toml must refuse");
-        assert!(
-            cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("occurrence's include graph"),
-            "the refusal must name the chain repeat: {cause}"
+        assert_config_refusal(
+            &root,
+            &[
+                "CargoConfigIncludeRepeatUnsupported",
+                "occurrence's include graph",
+            ],
         );
     }
 
@@ -3243,12 +3222,7 @@ mod tests {
             .expect("config.toml links to dest/real.toml");
         std::fs::write(root.join("dest/rel.toml"), "opt-level = 2").expect("dest rel");
         std::fs::write(root.join(".cargo/rel.toml"), "opt-level = 5").expect("discovered rel");
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a relative include through a symlinked config must refuse");
-        assert!(
-            cause.contains("CargoConfigIncludeSymlinkUnsupported") && cause.contains("symlink"),
-            "the refusal must name the symlinked include: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigIncludeSymlinkUnsupported", "symlink"]);
     }
 
     // C3: cargo selects ONE spelling per directory, the extensionless `config` winning; a
@@ -3301,12 +3275,12 @@ mod tests {
             root.join(".cargo").join("last.toml"),
         )
         .expect("last.toml links back to a.toml");
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a.toml reappearing later in the same include graph must not be skipped");
-        assert!(
-            cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("occurrence's include graph"),
-            "the refusal must name the whole-graph repeat: {cause}"
+        assert_config_refusal(
+            &root,
+            &[
+                "CargoConfigIncludeRepeatUnsupported",
+                "occurrence's include graph",
+            ],
         );
     }
 
@@ -3366,32 +3340,36 @@ mod tests {
     // directory (base/.cargo, met from base/build) and in a separate CARGO_HOME directory
     // give the build's cargo TWO target files - a relative `build.target` entry resolves against its
     // defining config's directory - while with the met home skipped there is ONE. Pre-change both scenarios folded two entries and minted one digest.
-    #[test]
-    fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
+    fn ancestor_and_home_keys(home: &str, prepare: impl FnOnce(&Path, &Path)) -> (String, String) {
         let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
-        let ancestor_cargo = scratch.join(".cargo");
-        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
+        let ancestor = scratch.join(".cargo");
+        std::fs::create_dir_all(&ancestor).expect("ancestor .cargo");
         std::fs::write(
-            ancestor_cargo.join("config"),
+            ancestor.join("config"),
             "[build]\ntarget = [\"vendor/custom.json\"]\n",
         )
         .expect("ancestor config");
-        let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
-            .expect("a home the ancestor walk met must mint");
-        let other_home = scratch.join("home");
-        std::fs::create_dir_all(&other_home).expect("home dir");
-        std::fs::write(
-            other_home.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home config");
-        let separate = probe_build_configuration_for_key_with_roots(&build, Some(&other_home))
-            .expect("a separate home must mint");
+        let digest = |dir: &Path| {
+            probe_build_configuration_for_key_with_roots(&build, Some(dir))
+                .expect("home and ancestor must mint a key")
+        };
+        let met = digest(&ancestor);
+        let other = scratch.join(home);
+        prepare(&ancestor, &other);
+        (met, digest(&other))
+    }
+
+    #[test]
+    fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
+        let (met, separate) = ancestor_and_home_keys("home", |ancestor, other| {
+            std::fs::create_dir_all(other).expect("home dir");
+            std::fs::copy(ancestor.join("config"), other.join("config")).expect("copy home config");
+        });
         assert_ne!(
             met, separate,
-            "one target file and two target files must not share a folded digest"
+            "one target file and two target files must have distinct keys"
         );
     }
 
@@ -3408,26 +3386,12 @@ mod tests {
     // kills that, and the pre-change fold (no skip at all) too.
     #[test]
     fn a_symlinked_home_of_a_met_ancestor_cargo_dir_mints_a_different_key() {
-        let scratch = test_directory();
-        let build = scratch.join("build");
-        std::fs::create_dir_all(&build).expect("build dir");
-        let ancestor_cargo = scratch.join(".cargo");
-        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
-        std::fs::write(
-            ancestor_cargo.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("ancestor config");
-        let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
-            .expect("the plain-equal met home must mint");
-        let link_home = scratch.join("home-link");
-        std::os::unix::fs::symlink(&ancestor_cargo, &link_home).expect("home link");
-        let linked = probe_build_configuration_for_key_with_roots(&build, Some(&link_home))
-            .expect("the symlinked met home must mint");
+        let (met, linked) = ancestor_and_home_keys("home-link", |ancestor, link| {
+            std::os::unix::fs::symlink(ancestor, link).expect("home link");
+        });
         assert_ne!(
             met, linked,
-            "a symlinked home is a second discovery for cargo (two accumulating target \
-             files), so it must not share the skipped-home key"
+            "a symlinked home is a second discovery for cargo"
         );
     }
 
@@ -3442,28 +3406,19 @@ mod tests {
         let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
-        let home1 = scratch.join("home1/.cargo");
-        let home2 = scratch.join("home2/.cargo");
-        std::fs::create_dir_all(&home1).expect("home1 .cargo");
-        std::fs::create_dir_all(&home2).expect("home2 .cargo");
-        std::fs::write(
-            home1.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home1 config");
-        std::fs::write(
-            home2.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home2 config");
-        let first = probe_build_configuration_for_key_with_roots(&build, Some(&home1))
-            .expect("home1 mints");
-        let second = probe_build_configuration_for_key_with_roots(&build, Some(&home2))
-            .expect("home2 mints");
+        let [first, second] = ["home1/.cargo", "home2/.cargo"].map(|name| {
+            let home = scratch.join(name);
+            std::fs::create_dir_all(&home).expect("home");
+            std::fs::write(
+                home.join("config"),
+                "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            )
+            .expect("target");
+            probe_build_configuration_for_key_with_roots(&build, Some(&home)).expect("home key")
+        });
         assert_ne!(
             first, second,
-            "byte-identical relative `build.target` under distinct defining roots must not share a \
-             digest"
+            "relative targets depend on the defining directory"
         );
     }
 
@@ -3477,8 +3432,7 @@ mod tests {
     fn two_build_roots_under_distinct_parents_with_identical_non_relative_config_mint_the_same_key()
     {
         let scratch = test_directory();
-        let mut roots = Vec::new();
-        for name in ["worktree-a", "worktree-b"] {
+        let [a, b] = ["worktree-a", "worktree-b"].map(|name| {
             let root = scratch.join(name);
             let build = root.join("build");
             std::fs::create_dir_all(build.join(".cargo")).expect("worktree .cargo");
@@ -3487,11 +3441,8 @@ mod tests {
                 "[build]\njobs = 4\n[env]\nRUST_TEST_THREADS = \"1\"\n",
             )
             .expect("worktree config");
-            std::fs::create_dir_all(&build).ok();
-            roots.push(build);
-        }
-        let a = probe_build_configuration_for_key_with_roots(&roots[0], None).expect("root a");
-        let b = probe_build_configuration_for_key_with_roots(&roots[1], None).expect("root b");
+            probe_build_configuration_for_key_with_roots(&build, None).expect("worktree key")
+        });
         assert_eq!(
             a, b,
             "identical non-relative config under distinct parents must keep one digest"
@@ -3541,39 +3492,31 @@ mod tests {
     // file's value against the NEARER root). Each home sits at scratch/<name>/cargo-home so its
     // bound definition root (the config's grandparent, cargo Definition::root) is
     // scratch/<name> - distinct per home, as a real $CARGO_HOME layout is.
-    fn two_homes_same_bytes(config: &str) -> (String, String) {
+    fn two_homes_same_bytes(config: &str) -> [String; 2] {
         let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build root");
-        let mut digests = Vec::new();
-        for name in ["home-a", "home-b"] {
+        ["home-a", "home-b"].map(|name| {
             let home = scratch.join(name).join("cargo-home");
             std::fs::create_dir_all(&home).expect("home");
             std::fs::write(home.join("config.toml"), config).expect("home config");
-            digests.push(
-                probe_build_configuration_for_key_with_roots(&build, Some(&home))
-                    .expect("identical bytes must mint a digest, not refuse"),
-            );
-        }
-        (digests.remove(0), digests.remove(0))
+            probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                .expect("identical bytes must mint a digest, not refuse")
+        })
     }
 
-    fn two_projects_shared_home(home_config: &str, nearer_config: &str) -> (String, String) {
+    fn two_projects_shared_home(home_config: &str, nearer_config: &str) -> [String; 2] {
         let scratch = test_directory();
         let home = scratch.join("shared-home").join("cargo-home");
         std::fs::create_dir_all(&home).expect("shared home");
         std::fs::write(home.join("config.toml"), home_config).expect("home config");
-        let mut digests = Vec::new();
-        for name in ["proj-a", "proj-b"] {
+        ["proj-a", "proj-b"].map(|name| {
             let build = scratch.join(name).join("build");
             std::fs::create_dir_all(build.join(".cargo")).expect("project .cargo");
             std::fs::write(build.join(".cargo/config.toml"), nearer_config).expect("nearer config");
-            digests.push(
-                probe_build_configuration_for_key_with_roots(&build, Some(&home))
-                    .expect("byte-identical pair must mint, not refuse"),
-            );
-        }
-        (digests.remove(0), digests.remove(0))
+            probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                .expect("byte-identical pair must mint, not refuse")
+        })
     }
 
     #[test]
@@ -3607,7 +3550,7 @@ mod tests {
         // (cargo@083ac5135f96 src/cargo/util/context/schema.rs L492-L502), so byte-identical
         // configs under two roots are different effective inputs; the retired line-scan minted
         // them EQUAL (its view never saw `relative`, which sits in the rhs inline table).
-        let (a, b) =
+        let [a, b] =
             two_homes_same_bytes("[env]\nASSET = { value = \"assets\", relative = true }\n");
         assert_ne!(
             a, b,
@@ -3617,7 +3560,7 @@ mod tests {
 
     #[test]
     fn an_inline_env_value_only_config_mints_once() {
-        let (a, b) = two_homes_same_bytes("[env]\nASSET = { value = \"assets\" }\n");
+        let [a, b] = two_homes_same_bytes("[env]\nASSET = { value = \"assets\" }\n");
         assert_eq!(
             a, b,
             "no semantic key at any depth and no relative declaration: parity holds"
@@ -3629,7 +3572,7 @@ mod tests {
         // Pinned rule (stated over-approximation): the NAME fires whatever the value, so this
         // separates - a cache miss, never a collision. Tightening to value-aware firing must
         // flip this control deliberately, in the open.
-        let (a, b) =
+        let [a, b] =
             two_homes_same_bytes("[env]\nASSET = { value = \"assets\", relative = false }\n");
         assert_ne!(
             a, b,
@@ -3640,13 +3583,13 @@ mod tests {
     #[test]
     fn an_escaped_quoted_paths_key_refuses_the_key() {
         let root = plant_cargo_config_scratch("\"pat\\u0068s\" = [\"x\"]\n", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a decoded key segment equal to `paths` must refuse");
-        assert!(
-            cause.contains("CargoConfigLocalSourceUnsupported")
-                && cause.contains("`paths`")
-                && cause.contains("ancestor-0/.cargo/config.toml"),
-            "{cause}"
+        assert_config_refusal(
+            &root,
+            &[
+                "CargoConfigLocalSourceUnsupported",
+                "`paths`",
+                "ancestor-0/.cargo/config.toml",
+            ],
         );
     }
 
@@ -3655,7 +3598,7 @@ mod tests {
         // The only semantic segment sits in an [[array-of-tables]] header. The retired scanner
         // happened to see these too (strip_prefix('[') + trim_start_matches('[') + split(']')),
         // so this PINS scanner-parity while covering the depth the scan read positionally.
-        let (a, b) = two_homes_same_bytes("[[build.paths]]\nfoo = 1\n");
+        let [a, b] = two_homes_same_bytes("[[build.paths]]\nfoo = 1\n");
         assert_ne!(
             a, b,
             "depth is no refuge: the walk sees every decoded segment"
@@ -3671,7 +3614,7 @@ mod tests {
         // byte-identical nearer configs sharing that home are different effective inputs;
         // per-file-only binding (and the retired line-scan) bind only the shared home root and
         // collide.
-        let (a, b) = two_projects_shared_home(
+        let [a, b] = two_projects_shared_home(
             "[env]\nASSET = { value = \"base\", relative = true }\n",
             "[env]\nASSET = { value = \"assets\" }\n",
         );
@@ -3683,7 +3626,7 @@ mod tests {
 
     #[test]
     fn an_env_merge_without_relative_keeps_two_projects_on_one_key() {
-        let (a, b) = two_projects_shared_home(
+        let [a, b] = two_projects_shared_home(
             "[env]\nASSET = { value = \"base\" }\n",
             "[env]\nASSET = { value = \"assets\" }\n",
         );
@@ -3698,7 +3641,7 @@ mod tests {
         // build.target names a custom JSON target FILE, resolved against the definition root
         // (cargo@083ac5135f96 schema.rs L275-L297); the retired ten-segment list had no
         // `target`, so it minted one digest for every root.
-        let (a, b) = two_homes_same_bytes("[build]\ntarget = \"custom.json\"\n");
+        let [a, b] = two_homes_same_bytes("[build]\ntarget = \"custom.json\"\n");
         assert_ne!(
             a, b,
             "a custom JSON target path must bind its file's definition root"
