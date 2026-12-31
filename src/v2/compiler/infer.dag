@@ -7604,10 +7604,37 @@ type InferFactsEntryEdgeClass
   | DroppedByDeclarationBinder
   | DroppedByMatchArmPattern
   | DroppedByBindKey
+  | DroppedByLoopCarrierBinder
+  | DroppedByLoopDomainBoundMeasure
   | DroppedByMarkedReferenceBody
   | DroppedByWherePredicateSet
   | DroppedByListIntroductionHead
   | RecordedByJudgingEdge
+
+fn infer_loop_carrier_binder_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
+  match parent.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => v2.std.node.loop_edge_role(e: edge) == v2.std.node.LoopCarrierBinder
+    v2.std.node.ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: _ } => false
+  }
+}
+
+fn infer_loop_domain_bound_measure_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
+  match parent.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } =>
+      match v2.std.node.loop_edge_role(e: edge) {
+        v2.std.node.LoopBoundMeasure =>
+          match v2.std.node.loop_domain_value_target(children: parent.children) {
+            v2.std.node.Found { target: _ } => true
+            v2.std.node.Ambiguous => false
+            v2.std.node.NotFound => false
+          }
+        _ => false
+      }
+    v2.std.node.ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: _ } => false
+  }
+}
 
 fn infer_facts_entry_edge_class(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> v2.compiler.infer.InferFactsEntryEdgeClass {
   if v2.std.node.arrow_signature_order_edge(parent: parent, edge: edge) {
@@ -7620,6 +7647,10 @@ fn infer_facts_entry_edge_class(parent: v2.std.node.Node, edge: v2.std.node.Edge
     v2.compiler.infer.DroppedByMatchArmPattern
   } else if v2.std.node.bind_key_edge(parent: parent, edge: edge) {
     v2.compiler.infer.DroppedByBindKey
+  } else if v2.compiler.infer.infer_loop_carrier_binder_edge(parent: parent, edge: edge) {
+    v2.compiler.infer.DroppedByLoopCarrierBinder
+  } else if v2.compiler.infer.infer_loop_domain_bound_measure_edge(parent: parent, edge: edge) {
+    v2.compiler.infer.DroppedByLoopDomainBoundMeasure
   } else if v2.compiler.infer.infer_where_predicate_set_edge(parent: parent, edge: edge) {
     v2.compiler.infer.DroppedByWherePredicateSet
   } else if v2.std.list_introduction.list_introduction_head_edge(parent: parent, edge: edge) {
@@ -7638,6 +7669,8 @@ fn infer_subtree_owes_facts_entries(parent: v2.std.node.Node, edge: v2.std.node.
     v2.compiler.infer.DroppedByDeclarationBinder => false
     v2.compiler.infer.DroppedByMatchArmPattern => false
     v2.compiler.infer.DroppedByBindKey => false
+    v2.compiler.infer.DroppedByLoopCarrierBinder => false
+    v2.compiler.infer.DroppedByLoopDomainBoundMeasure => false
     v2.compiler.infer.DroppedByMarkedReferenceBody => false
     v2.compiler.infer.DroppedByWherePredicateSet => false
     v2.compiler.infer.DroppedByListIntroductionHead => false
@@ -10500,8 +10533,9 @@ fn infer_gather_let_result_row(
         entries: entries,
         pending: pending
       )
-    std.optional.Absent => infer_gather_let_result_row_on_body(
+    std.optional.Absent => v2.compiler.infer.infer_gather_bound_row_on_target(
       node: node,
+      target: v2.std.node.bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot),
       entries: entries,
       pending: pending,
       partials: partials,
@@ -10512,8 +10546,9 @@ fn infer_gather_let_result_row(
   }
 }
 
-fn infer_gather_let_result_row_on_body(
+fn infer_gather_bound_row_on_target(
   node: v2.std.node.Node,
+  target: std.optional.Optional<v2.std.node.Node>,
   entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
   pending: v2.std.diagnostic.Diagnostics,
   partials: std.types.List<v2.std.node.Node>,
@@ -10521,19 +10556,19 @@ fn infer_gather_let_result_row_on_body(
   resolved: v2.compiler.resolve.ResolvedTree,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
 ) -> InferGatherFoldAcc {
-  match v2.std.node.bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
+  match target {
     std.optional.Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
-    std.optional.Present { value: body } =>
-      match infer_settled_type_at(target: body, entries: entries) {
+    std.optional.Present { value: bound } =>
+      match v2.compiler.infer.infer_settled_type_at(target: bound, entries: entries) {
         std.optional.Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
-        std.optional.Present { value: body_type } =>
+        std.optional.Present { value: bound_type } =>
           match infer_descent_witness_for_node(n: node) {
             v2.std.witness.Violates { diagnostic: d } =>
               infer_gather_formed_facts_row(node: node, formed: v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }, entries: entries, pending: pending)
             v2.std.witness.Holds { value: descent_proof } =>
               infer_gather_formed_facts_row(
                 node: node,
-                formed: inferred_facts_from_derived_type(node: node, derived_type: body_type, descent: v2.std.witness.Holds { value: descent_proof }),
+                formed: v2.compiler.infer.inferred_facts_from_derived_type(node: node, derived_type: bound_type, descent: v2.std.witness.Holds { value: descent_proof }),
                 entries: entries,
                 pending: pending
               )
@@ -10666,17 +10701,32 @@ fn infer_gather_fold_bind_row_on_entries(
             children_remaining: 0
           )
         v2.std.diagnostic.Accepted { value: closed_entries, diagnostics: cd } =>
-          infer_gather_transform_frontier_on_entries(
+          v2.compiler.infer.infer_gather_bound_row_on_target(
             node: node,
+            target: v2.compiler.infer.infer_fold_closed_carrier_target(node: node, entries: closed_entries),
             entries: closed_entries,
             pending: v2.std.diagnostic.diagnostics_merge(outer: v2.std.diagnostic.diagnostics_merge(outer: pending, inner: d), inner: cd),
             partials: partials,
             kinds: kinds,
             resolved: resolved,
-            instances: infer_no_type_variable_instances(),
-            binder_types: infer_no_binder_types(),
             rigid_binders: rigid_binders
           )
+      }
+  }
+}
+
+fn infer_fold_closed_carrier_target(node: v2.std.node.Node, entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.lexical_scope.bind_value(n: node) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: init } =>
+      match v2.compiler.infer.infer_settled_type_at(target: init, entries: entries) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: carrier } =>
+          if v2.compiler.infer.infer_type_is_open(t: carrier) {
+            std.optional.optional_absent()
+          } else {
+            std.optional.optional_present(value: init)
+          }
       }
   }
 }

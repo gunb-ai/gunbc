@@ -1,0 +1,277 @@
+module v2.test.claim.compiler.fold_carrier_from_init_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fcfi_types_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^fcfi_types_artifact,
+  file_path: "src/v2/pilot/v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_types.dag"
+}
+
+data fcfi_algebra_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^fcfi_algebra_artifact,
+  file_path: "src/v2/pilot/v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_algebra.dag"
+}
+
+data fcfi_types_source: String = "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"
+
+data fcfi_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n"
+
+fn fcfi_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [
+    v2.test.claim.body_let_annotation.bla_source(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_types_source, artifact: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_types_artifact, cu: ^fcfi_types_cu),
+    v2.test.claim.body_let_annotation.bla_source(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_algebra_source, artifact: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_algebra_artifact, cu: ^fcfi_algebra_cu)
+  ]
+}
+
+fn fcfi_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_peers())
+}
+
+fn fcfi_infer(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.infer.infer(tree: tree)
+  }
+}
+
+fn fcfi_infer_accepts(src: String) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer(src: src) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn fcfi_fatal(src: String) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer(src: src) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal(d: d))
+  }
+}
+
+fn fcfi_refused_at(src: String, reason: v2.std.node.Symbol, at_node: v2.std.node.Node) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fatal(src: src) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } => d.reason == reason && d.at == v2.std.diagnostic.node_locus(node: at_node)
+  }
+}
+
+fn fcfi_is_loop(n: v2.std.node.Node) -> Bool {
+  match n.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => true
+    v2.std.node.ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: _ } => false
+  }
+}
+
+fn fcfi_fold_bind(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(
+    v2.std.node.node_subtree_nodes(root: root),
+    init: std.optional.optional_absent(),
+    f: fn(acc, n) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          match n.kind {
+            v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+              match v2.std.node.bind_slot_target(n: n, slot: std.occurrence_identity.BindBodySlot) {
+                std.optional.Present { value: body } =>
+                  if v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_is_loop(n: body) {
+                    std.optional.optional_present(value: n)
+                  } else {
+                    std.optional.optional_absent()
+                  }
+                std.optional.Absent => std.optional.optional_absent()
+              }
+            v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
+            v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+          }
+      }
+    }
+  )
+}
+
+fn fcfi_fold_bind_of(src: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_bind(root: tree.root)
+  }
+}
+
+fn fcfi_step_body_of(src: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_bind_of(src: src) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: bind } =>
+      match v2.std.node.bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: loop_node } =>
+          match v2.compiler.fold_lowering.fold_loop_step(loop_node: loop_node) {
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: step } => v2.compiler.fold_lowering.fold_step_body_node(step: step)
+          }
+      }
+  }
+}
+
+fn fcfi_refused_at_the_step_body(src: String, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_step_body_of(src: src) {
+    std.optional.Absent => false
+    std.optional.Present { value: step_body } =>
+      v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_refused_at(src: src, reason: reason, at_node: step_body)
+  }
+}
+
+fn fcfi_refused_at_the_fold_bind(src: String, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_bind_of(src: src) {
+    std.optional.Absent => false
+    std.optional.Present { value: bind } =>
+      v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_refused_at(src: src, reason: reason, at_node: bind)
+  }
+}
+
+fn fcfi_derived_type(facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match facts.lookup(node) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: f } => v2.compiler.infer.inferred_facts_resolved_type_optional(facts: f)
+  }
+}
+
+fn fcfi_binder_takes_the_init_type(facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, root: v2.std.node.Node) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_bind(root: root) {
+    std.optional.Absent => false
+    std.optional.Present { value: bind } =>
+      match v2.compiler.lexical_scope.bind_value(n: bind) {
+        std.optional.Absent => false
+        std.optional.Present { value: init } =>
+          match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_derived_type(facts: facts, node: bind) {
+            std.optional.Absent => false
+            std.optional.Present { value: binder_type } =>
+              match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_derived_type(facts: facts, node: init) {
+                std.optional.Absent => false
+                std.optional.Present { value: init_type } => v2.std.node.node_same_occurrence(a: binder_type, b: init_type)
+              }
+          }
+      }
+  }
+}
+
+fn fcfi_fold_binder_takes_the_init_type(src: String) -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
+      v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_binder_takes_the_init_type(facts: obligated.facts, root: obligated.root)
+  }
+}
+
+fn fcfi_fold_loop_of(src: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_bind_of(src: src) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: bind } => v2.std.node.bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot)
+  }
+}
+
+fn fcfi_loop_edge_with_role(loop: v2.std.node.Node, role: v2.std.node.LoopEdgeRole) -> std.optional.Optional<v2.std.node.Edge> {
+  fold(
+    loop.children,
+    init: std.optional.optional_absent(),
+    f: fn(acc, edge) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if v2.std.node.loop_edge_role(e: edge) == role {
+            std.optional.optional_present(value: edge)
+          } else {
+            std.optional.optional_absent()
+          }
+      }
+    }
+  )
+}
+
+fn fcfi_loop_edge_owes(loop: v2.std.node.Node, role: v2.std.node.LoopEdgeRole) -> std.optional.Optional<Bool> {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_loop_edge_with_role(loop: loop, role: role) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: edge } => std.optional.optional_present(value: v2.compiler.infer.infer_subtree_owes_facts_entries(parent: loop, edge: edge))
+  }
+}
+
+data fcfi_fold_over_a_list_literal: String = "module p\n\nfn f(a: Int) -> Int {\n  fold([1, 2], init: a, f: fn(acc, x) { acc })\n}\n"
+
+test fn fcfi_fold_over_a_list_literal_binder_takes_the_init_type() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer_accepts(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_literal)
+    && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_binder_takes_the_init_type(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_literal)
+}
+
+data fcfi_fold_over_a_list_of_int: String = "module p\n\nimport std.types { List }\n\nfn f(xs: List<Int>, a: Int) -> Int {\n  fold(xs, init: a, f: fn(acc, x) { acc })\n}\n"
+
+test fn fcfi_fold_over_a_list_of_int_binder_takes_the_init_type() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer_accepts(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_of_int)
+    && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_binder_takes_the_init_type(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_of_int)
+}
+
+data fcfi_fold_over_a_free_monoid: String = "module p\n\nimport std.algebra { FreeMonoid }\n\nfn f(xs: FreeMonoid<Int>, a: Int) -> Int {\n  fold(xs, init: a, f: fn(acc, x) { acc })\n}\n"
+
+test fn fcfi_fold_over_a_free_monoid_binder_takes_the_init_type() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer_accepts(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_free_monoid)
+    && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_binder_takes_the_init_type(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_free_monoid)
+}
+
+data fcfi_fold_in_a_generic_function: String = "module p\n\nimport std.types { List }\n\nfn f<T>(xs: List<T>, a: T) -> T {\n  fold(xs, init: a, f: fn(acc, x) { x })\n}\n"
+
+test fn fcfi_fold_in_a_generic_function_binder_takes_the_rigid_init_type() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer_accepts(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_in_a_generic_function)
+    && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_binder_takes_the_init_type(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_in_a_generic_function)
+}
+
+data fcfi_fold_with_a_nested_fold: String = "module p\n\nimport std.types { List }\n\nfn f(xs: List<Int>, a: Int) -> Int {\n  fold(xs, init: a, f: fn(acc, x) { fold([1], init: acc, f: fn(u, v) { u }) })\n}\n"
+
+test fn fcfi_fold_with_a_nested_fold_binder_takes_the_init_type() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_infer_accepts(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_with_a_nested_fold)
+    && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_binder_takes_the_init_type(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_with_a_nested_fold)
+}
+
+data fcfi_fold_step_of_another_type_than_the_init: String = "module p\n\nimport std.types { List }\n\nfn f(xs: List<Int>, a: Int) -> Bool {\n  fold(xs, init: a, f: fn(acc, x) { true })\n}\n"
+
+test fn fcfi_fold_step_of_another_type_than_the_init_refuses() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_refused_at_the_step_body(
+    src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_step_of_another_type_than_the_init,
+    reason: ^arrow_body_does_not_inhabit_declared_return
+  )
+}
+
+data fcfi_fold_step_of_another_type_than_a_rigid_init: String = "module p\n\nimport std.types { List }\n\nfn f<T>(xs: List<T>, a: T) -> T {\n  fold(xs, init: a, f: fn(acc, x) { 1 })\n}\n"
+
+test fn fcfi_fold_step_of_another_type_than_a_rigid_init_refuses() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_refused_at_the_step_body(
+    src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_step_of_another_type_than_a_rigid_init,
+    reason: ^arrow_body_does_not_inhabit_declared_return
+  )
+}
+
+data fcfi_fold_whose_carrier_is_not_the_return: String = "module p\n\nfn f(a: Int) -> Bool {\n  fold([1, 2], init: a, f: fn(acc, x) { acc })\n}\n"
+
+test fn fcfi_fold_whose_carrier_is_not_the_return_refuses_at_the_return() -> Bool {
+  v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_refused_at_the_fold_bind(
+    src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_whose_carrier_is_not_the_return,
+    reason: ^arrow_body_does_not_inhabit_declared_return
+  )
+}
+
+test fn fcfi_fold_loop_binder_and_measure_edges_owe_no_facts_entries() -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_loop_of(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_of_int) {
+    std.optional.Absent => false
+    std.optional.Present { value: loop } =>
+      v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_loop_edge_owes(loop: loop, role: v2.std.node.LoopCarrierBinder) == std.optional.optional_present(value: false)
+        && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_loop_edge_owes(loop: loop, role: v2.std.node.LoopBoundMeasure) == std.optional.optional_present(value: false)
+  }
+}
+
+test fn fcfi_fold_loop_step_and_domain_edges_owe_facts_entries() -> Bool {
+  match v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_loop_of(src: v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_fold_over_a_list_of_int) {
+    std.optional.Absent => false
+    std.optional.Present { value: loop } =>
+      v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_loop_edge_owes(loop: loop, role: v2.std.node.LoopIteratedBody) == std.optional.optional_present(value: true)
+        && v2.test.claim.compiler.fold_carrier_from_init_witness.fcfi_loop_edge_owes(loop: loop, role: v2.std.node.LoopDomainValue) == std.optional.optional_present(value: true)
+  }
+}
