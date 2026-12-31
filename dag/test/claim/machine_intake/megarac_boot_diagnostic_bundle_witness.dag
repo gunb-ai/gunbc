@@ -208,9 +208,13 @@ test fn thirty_two_members_across_four_pages_assemble_complete() -> Bool {
 
 test fn a_first_page_with_a_pending_next_link_is_incomplete() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.eight_links(page_index: 0), total: (std.optional.Present { value: 32 }), next: (std.optional.Present { value: "/redfish/v1/Systems/Self/Memory?$skip=8" }))], member_bound: 40, collection: "the memory collection") {
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "the last page read of the memory collection still carries a next link; 8 member(s) read"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "the last page read of the memory collection still carries a next link; 8 member link(s) listed"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
+}
+
+test fn a_systems_collection_of_two_names_only_its_count() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsCollectionSize { found: 2 }) == "the systems collection has 2 members, not one"
 }
 
 test fn a_short_page_without_next_link_does_not_reconcile_with_its_count() -> Bool {
@@ -1733,7 +1737,7 @@ test fn the_general_share_gap_sentences_are_each_one_fixed_text() -> Bool {
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.ShareTypeMissing) == "cd_remote_share_type was missing from the answer or not of the expected form"
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.MountCdMissing) == "mount_cd was missing from the answer or not of the expected form"
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.RemoteMediaSupportMissing) == "remote_media_support was missing from the answer or not of the expected form"
-    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.AnswerUnanswered) == "the general settings were not answered"
+    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.AnswerUnanswered) == "the general settings were not read successfully"
 }
 
 test fn an_unanswered_clear_write_says_only_that_whether_it_landed_is_unknown() -> Bool {
