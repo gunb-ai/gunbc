@@ -133,34 +133,20 @@ pub fn diagnostic_excerpt(
             __result
         })
         .join(&"".to_string());
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat("\n ".to_string(), gutter.clone()),
-                                            " |\n ".to_string(),
-                                        ),
-                                        number.clone(),
-                                    ),
-                                    " | ".to_string(),
-                                ),
-                                text.clone(),
-                            ),
-                            "\n ".to_string(),
-                        ),
-                        gutter.clone(),
-                    ),
-                    " | ".to_string(),
-                ),
-                prefix.clone(),
-            ),
-            marks.clone(),
-        )
+        [
+            "\n ",
+            (gutter).as_str(),
+            " |\n ",
+            (number).as_str(),
+            " | ",
+            (text).as_str(),
+            "\n ",
+            (gutter).as_str(),
+            " | ",
+            (prefix).as_str(),
+            (marks).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -179,16 +165,15 @@ pub fn diagnostic_text(hard: bool, location: String, message: String, excerpt: S
                 } else {
                     emit_advisory_bracket_prefix()
                 };
-                v1_rt::concat(
-                    v1_rt::concat(start.clone(), location.clone()),
-                    emit_location_separator(),
-                )
+                [
+                    (start).as_str(),
+                    (location).as_str(),
+                    (emit_location_separator()).as_str(),
+                ]
+                .concat()
             }
         };
-        v1_rt::concat(
-            v1_rt::concat(prefix.clone(), message.clone()),
-            excerpt.clone(),
-        )
+        [(prefix).as_str(), (message).as_str(), (excerpt).as_str()].concat()
     }
 }
 
@@ -199,7 +184,11 @@ pub fn diagnostic_summary(total: i64, blocking: i64, write_advisories: bool) -> 
             "".to_string()
         } else {
             if (advisory.clone() == 0) {
-                v1_rt::concat((blocking.clone()).to_string(), emit_severity_error_suffix())
+                [
+                    ((blocking.clone()).to_string()).as_str(),
+                    (emit_severity_error_suffix()).as_str(),
+                ]
+                .concat()
             } else {
                 {
                     let note = if write_advisories.clone() {
@@ -207,7 +196,14 @@ pub fn diagnostic_summary(total: i64, blocking: i64, write_advisories: bool) -> 
                     } else {
                         "; the advisories were not written: the installed output policy suppresses advisory diagnostics".to_string()
                     };
-                    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat((blocking.clone()).to_string(), emit_severity_blocking_marker()), (advisory.clone()).to_string()), " advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)".to_string()), note.clone())
+                    [
+                        ((blocking.clone()).to_string()).as_str(),
+                        (emit_severity_blocking_marker()).as_str(),
+                        ((advisory.clone()).to_string()).as_str(),
+                        " advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)",
+                        (note).as_str(),
+                    ]
+                    .concat()
                 }
             }
         }

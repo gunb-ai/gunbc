@@ -53,15 +53,14 @@ pub fn unserved_route_roots(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for root in Rc::new({
-            let mut __result = Vec::new();
+        for root in {
+            let mut __result = std::vec::Vec::new();
             for root in source_roots.iter().cloned() {
                 __result.push(normalized_route_root(root.clone()));
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             if !{
                 let mut __found = false;
@@ -126,7 +125,7 @@ pub fn cli_compile_placement(
     {
         match host.clone() {
     Some(pin) => Rc::new(CliCompilePlacement::CliCompileRefused {
-    reason: v1_rt::concat(v1_rt::concat("--host ".to_string(), pin.clone()), " pins a remote-build host, and this compile runs here (--output-dir writes its emission on this host, --local, CI or a served unit); drop --host, or drop --output-dir to check remotely".to_string()),
+    reason: ["--host ", (pin).as_str(), " pins a remote-build host, and this compile runs here (--output-dir writes its emission on this host, --local, CI or a served unit); drop --host, or drop --output-dir to check remotely"].concat(),
 }),
     std::option::Option::None => Rc::new(CliCompilePlacement::CliCompileHere),
 }
@@ -143,12 +142,12 @@ let requested = match target.clone() {
 };
 if ((unserved.clone().len() as i64) > 0) {
                 Rc::new(CliCompilePlacement::CliCompileRefused {
-    reason: v1_rt::concat(v1_rt::concat("a remote compile check reads --source-root dag --source-root src/v2 only, and this request names ".to_string(), unserved.clone().join(&", ".to_string())), "; drop it, or pass --local to check here".to_string()),
+    reason: ["a remote compile check reads --source-root dag --source-root src/v2 only, and this request names ", (unserved.clone().join(&", ".to_string())).as_str(), "; drop it, or pass --local to check here"].concat(),
 })
             } else {
                 if (requested.clone() != remote_compile_target()) {
                     Rc::new(CliCompilePlacement::CliCompileRefused {
-    reason: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("a remote compile check emits --target ".to_string(), remote_compile_target()), " (gunbc.compute.restricted_compile_units restricted_compile_entry_command), and this request names --target ".to_string()), requested.clone()), "; drop --target, or pass --local to check it here, or --output-dir to emit it here".to_string()),
+    reason: ["a remote compile check emits --target ", (remote_compile_target()).as_str(), " (gunbc.compute.restricted_compile_units restricted_compile_entry_command), and this request names --target ", (requested).as_str(), "; drop --target, or pass --local to check it here, or --output-dir to emit it here"].concat(),
 })
                 } else {
                     if (((dependency_pool_index.clone() != remote_compile_pool()) || repository.clone()) || measured_root_demands.clone()) {

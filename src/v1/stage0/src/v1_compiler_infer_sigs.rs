@@ -187,17 +187,16 @@ pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
         crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable {
             identity: identity,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(identity.owner_module_path.clone(), ".".to_string()),
-            identity.decl_name.clone(),
-        ),
+        } => [
+            (identity.owner_module_path.clone()).as_str(),
+            ".",
+            (identity.decl_name.clone()).as_str(),
+        ]
+        .concat(),
         crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable {
             primitive_name: prim,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat("<builtin:".to_string(), prim.clone()),
-            ">".to_string(),
-        ),
+        } => ["<builtin:", (prim).as_str(), ">"].concat(),
     }
 }
 
@@ -399,9 +398,9 @@ pub fn parent_closure_callable_candidates(
             &p.local.clone(),
             name.clone(),
         ) {
-            Some(sig) => v1_rt::concat(
+            Some(sig) => v1_rt::rc_list_push(
                 acc.clone(),
-                Rc::new(vec![Rc::new(CallableCandidate {
+                Rc::new(CallableCandidate {
                     identity: Rc::new(CallableIdentity::DeclaredCallable {
                         identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                             owner_module_path: p.name.clone(),
@@ -409,7 +408,7 @@ pub fn parent_closure_callable_candidates(
                         }),
                     }),
                     sig: sig.clone(),
-                })]),
+                }),
             ),
             std::option::Option::None => acc.clone(),
         },

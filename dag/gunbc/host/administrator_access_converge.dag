@@ -41,7 +41,7 @@ type AdministratorAccessPlan
 type AdministratorAccessReadings {
   read: gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead
   account: gunbc.host_command_binding.HostLeg
-  keys: gunbc.host_command_binding.HostLeg
+  keys_dump: gunbc.host_command_binding.HostLeg
   password_logins: gunbc.host_command_binding.HostLeg
 }
 
@@ -134,12 +134,28 @@ fn access_plan_of(host: product.host_identity.HostIdentity, readings: Administra
   }
 }
 
+type KeysFile
+  = KeysFileRead { text: String }
+  | KeysFileNotRead { cause: String }
+
+fn keys_file_of_dump(dump: gunbc.host_command_binding.HostLeg) -> KeysFile {
+  match dump {
+    gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: hex, stderr: _ } =>
+      match extdeps.tools.coreutils_od.od_hex_dump_text(stdout: hex) {
+        extdeps.tools.coreutils_od.OdDumpDecoded { text: t } => KeysFileRead { text: t }
+        extdeps.tools.coreutils_od.OdDumpNotWholeBytes => KeysFileNotRead { cause: "the answer is not a dump of whole bytes" }
+        extdeps.tools.coreutils_od.OdDumpNotAscii => KeysFileNotRead { cause: "the file holds a non-ASCII byte" }
+      }
+    other => KeysFileNotRead { cause: gunbc.host.sshd_drop_in_converge.answer_text(a: other) }
+  }
+}
+
 fn access_changes(host: product.host_identity.HostIdentity, login: std.types.NonEmptyStr, missing: std.types.List<extdeps.ssh.keys.SshPublicKey>, refused: Bool, readings: AdministratorAccessReadings) -> AdministratorAccessPlan {
   match home_of_account(login: login, account: readings.account) {
     std.optional.Absent => AccessPlanRefused { cause: concat("no home directory was read for ", login as String) }
     std.optional.Present { value: home } =>
-      match readings.keys {
-        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: before, stderr: _ } => AccessChanges { change: AdministratorAccessChange {
+      match keys_file_of_dump(dump: readings.keys_dump) {
+        KeysFileRead { text: before } => AccessChanges { change: AdministratorAccessChange {
           host: host,
           login: login,
           keys_path: keys_path_in_home(home: home),
@@ -149,7 +165,7 @@ fn access_changes(host: product.host_identity.HostIdentity, login: std.types.Non
           closes_password_login: !refused,
           password_logins: password_logins_text(leg: readings.password_logins),
         } }
-        other => AccessPlanRefused { cause: concat("the account's authorized_keys was not read: ", gunbc.host.sshd_drop_in_converge.answer_text(a: other)) }
+        KeysFileNotRead { cause: why } => AccessPlanRefused { cause: concat("the account's authorized_keys was not read: ", why) }
       }
   }
 }

@@ -183,17 +183,16 @@ pub fn external_model_scope_foreign_subject_findings(
 ) -> Rc<Vec<Rc<ScopeFinding>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for s in Rc::new({
-            let mut __result = Vec::new();
+        for s in {
+            let mut __result = std::vec::Vec::new();
             for s in m.product_fact_subjects.clone().iter().cloned() {
                 if !external_subject_ref_eq(s.clone(), m.scope.subject.clone()) {
                     __result.push(s);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(Rc::new(ScopeFinding::ForeignSubjectRow {
                 module: m.module.clone(),

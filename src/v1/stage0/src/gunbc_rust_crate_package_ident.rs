@@ -236,12 +236,12 @@ pub fn package_ident_step(acc: Rc<PackageIdentFold>, package_name: String) -> Rc
                     })
                 } else {
                     Rc::new(PackageIdentFold {
-                        bindings: v1_rt::concat(
+                        bindings: v1_rt::rc_list_push(
                             acc.bindings.clone(),
-                            Rc::new(vec![Rc::new(PackageIdentBinding {
+                            Rc::new(PackageIdentBinding {
                                 package_name: package_name.clone(),
                                 ident: ident.clone(),
-                            })]),
+                            }),
                         ),
                         refusal: std::option::Option::None,
                     })
@@ -292,9 +292,9 @@ pub fn package_ident_bound(
 
 pub fn package_ident_refusal_message(cause: Rc<PackageIdentRefusalCause>) -> String {
     match (*cause.clone()).clone() {
-    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageNameNotIdentSafe { package_name: package_name, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("package name is not carriable to a rust identifier: ".to_string(), package_name.clone()), " (admitted characters: ".to_string()), package_ident_alphabet()), ")".to_string()),
-    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentNotLeadable { package_name: package_name, .. } => v1_rt::concat("package name cannot begin a rust identifier (leading digit or hyphen): ".to_string(), package_name.clone()),
-    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentReserved { package_name, ident, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("package name carries to a reserved rust word ".to_string(), ident.clone()), ": ".to_string()), package_name.clone()),
-    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentCollision { ident, first_package, second_package, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two packages project to one rust identifier ".to_string(), ident.clone()), ": ".to_string()), first_package.clone()), " and ".to_string()), second_package.clone()), " -- a crate facade would re-export the wrong crate or emit the same pub use twice".to_string()),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageNameNotIdentSafe { package_name: package_name, .. } => ["package name is not carriable to a rust identifier: ", (package_name).as_str(), " (admitted characters: ", (package_ident_alphabet()).as_str(), ")"].concat(),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentNotLeadable { package_name: package_name, .. } => ["package name cannot begin a rust identifier (leading digit or hyphen): ", (package_name).as_str()].concat(),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentReserved { package_name, ident, .. } => ["package name carries to a reserved rust word ", (ident).as_str(), ": ", (package_name).as_str()].concat(),
+    crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentCollision { ident, first_package, second_package, .. } => ["two packages project to one rust identifier ", (ident).as_str(), ": ", (first_package).as_str(), " and ", (second_package).as_str(), " -- a crate facade would re-export the wrong crate or emit the same pub use twice"].concat(),
 }
 }

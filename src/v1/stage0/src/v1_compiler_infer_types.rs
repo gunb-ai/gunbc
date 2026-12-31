@@ -775,10 +775,7 @@ pub fn bare_set_node() -> Option<Rc<Node>> {
 
 pub fn kernel_container_profile_miss_diagnostic(kind_name: String) -> Rc<ErrorNode> {
     {
-        let msg = v1_rt::concat(
-            "missing kernel container profile: ".to_string(),
-            kind_name.clone(),
-        );
+        let msg = ["missing kernel container profile: ", (kind_name).as_str()].concat();
         crate::v1_std_core::make_error_node(
             Rc::new(CompilerDiagnostic::InternalError {
                 message: msg.clone(),
@@ -791,10 +788,7 @@ pub fn kernel_container_profile_miss_diagnostic(kind_name: String) -> Rc<ErrorNo
 
 pub fn missing_kernel_container_profile_type(kind_name: String) -> Rc<Node> {
     {
-        let msg = v1_rt::concat(
-            "missing kernel container profile: ".to_string(),
-            kind_name.clone(),
-        );
+        let msg = ["missing kernel container profile: ", (kind_name).as_str()].concat();
         Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -1331,8 +1325,8 @@ pub fn algebra_child_or_placeholder(
         };
         match Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new({
-                let mut __result = Vec::new();
+            for pair in {
+                let mut __result = std::vec::Vec::new();
                 for pair in Rc::new(
                     base.children
                         .clone()
@@ -1350,9 +1344,8 @@ pub fn algebra_child_or_placeholder(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(pair.1.clone());
             }
@@ -1866,8 +1859,8 @@ pub fn build_type_substitution(
             |subst: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<AlgebraTypeTemplate>)| {
                 let arg_type = match Rc::new({
                     let mut __result = Vec::new();
-                    for ap in Rc::new({
-                        let mut __result = Vec::new();
+                    for ap in {
+                        let mut __result = std::vec::Vec::new();
                         for ap in Rc::new(
                             arg_types
                                 .clone()
@@ -1885,9 +1878,8 @@ pub fn build_type_substitution(
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(ap.1.clone());
                     }
@@ -2405,13 +2397,17 @@ pub fn node_type_shape_argument_list(
                 if ((rest.clone().len() as i64) == 0) {
                     head.clone()
                 } else {
-                    v1_rt::concat(
-                        head.clone(),
-                        v1_rt::concat(
-                            ",".to_string(),
-                            node_type_shape_argument_list(rest.clone(), source_indices.clone()),
-                        ),
-                    )
+                    [
+                        (head).as_str(),
+                        ([
+                            ",",
+                            (node_type_shape_argument_list(rest.clone(), source_indices.clone()))
+                                .as_str(),
+                        ]
+                        .concat())
+                        .as_str(),
+                    ]
+                    .concat()
                 }
             }
             std::option::Option::None => "".to_string(),
@@ -2449,15 +2445,9 @@ pub fn node_type_shape(
                     _ => false,
                 };
                 if __is_named_ref.clone() {
-                    v1_rt::concat(
-                        v1_rt::concat("Named(".to_string(), n_name.clone()),
-                        ")".to_string(),
-                    )
+                    ["Named(", (n_name).as_str(), ")"].concat()
                 } else {
-                    v1_rt::concat(
-                        v1_rt::concat("Primitive(".to_string(), n_name.clone()),
-                        ")".to_string(),
-                    )
+                    ["Primitive(", (n_name).as_str(), ")"].concat()
                 }
             }
         } else {
@@ -2479,16 +2469,14 @@ pub fn node_type_shape(
                         }),
                         source_indices.clone(),
                     );
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat("Callable(".to_string(), param_shapes.clone()),
-                                "->".to_string(),
-                            ),
-                            codomain_shape.clone(),
-                        ),
-                        ")".to_string(),
-                    )
+                    [
+                        "Callable(",
+                        (param_shapes).as_str(),
+                        "->",
+                        (codomain_shape).as_str(),
+                        ")",
+                    ]
+                    .concat()
                 }
             } else {
                 {
@@ -2498,20 +2486,14 @@ pub fn node_type_shape(
                         if (n.ident_span.clone() == std::option::Option::None) {
                             "Product(<anon>)".to_string()
                         } else {
-                            v1_rt::concat(
-                                v1_rt::concat("Product(".to_string(), n_name.clone()),
-                                ")".to_string(),
-                            )
+                            ["Product(", (n_name).as_str(), ")"].concat()
                         }
                     } else {
                         if is_coproduct.clone() {
                             if (n.ident_span.clone() == std::option::Option::None) {
                                 "Coproduct(<anon>)".to_string()
                             } else {
-                                v1_rt::concat(
-                                    v1_rt::concat("Coproduct(".to_string(), n_name.clone()),
-                                    ")".to_string(),
-                                )
+                                ["Coproduct(", (n_name).as_str(), ")"].concat()
                             }
                         } else {
                             {
@@ -2530,19 +2512,14 @@ pub fn node_type_shape(
                                             ),
                                             std::option::Option::None => "?".to_string(),
                                         };
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        "Container(".to_string(),
-                                                        n_name.clone(),
-                                                    ),
-                                                    ",".to_string(),
-                                                ),
-                                                elem_shape.clone(),
-                                            ),
-                                            ")".to_string(),
-                                        )
+                                        [
+                                            "Container(",
+                                            (n_name).as_str(),
+                                            ",",
+                                            (elem_shape).as_str(),
+                                            ")",
+                                        ]
+                                        .concat()
                                     }
                                 } else {
                                     if is_optional.clone() {
@@ -2553,43 +2530,27 @@ pub fn node_type_shape(
                                                 ),
                                                 source_indices.clone(),
                                             );
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "Optional(".to_string(),
-                                                    inner_shape.clone(),
-                                                ),
-                                                ")".to_string(),
-                                            )
+                                            ["Optional(", (inner_shape).as_str(), ")"].concat()
                                         }
                                     } else {
                                         if is_map.clone() {
                                             "Map(...)".to_string()
                                         } else {
                                             if ((n.children.clone().len() as i64) > 0) {
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            v1_rt::concat(
-                                                                "Node(".to_string(),
-                                                                n_name.clone(),
-                                                            ),
-                                                            "<".to_string(),
-                                                        ),
-                                                        node_type_shape_argument_list(
-                                                            n.children.clone(),
-                                                            source_indices.clone(),
-                                                        ),
-                                                    ),
-                                                    ">)".to_string(),
-                                                )
+                                                [
+                                                    "Node(",
+                                                    (n_name).as_str(),
+                                                    "<",
+                                                    (node_type_shape_argument_list(
+                                                        n.children.clone(),
+                                                        source_indices.clone(),
+                                                    ))
+                                                    .as_str(),
+                                                    ">)",
+                                                ]
+                                                .concat()
                                             } else {
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        "Node(".to_string(),
-                                                        n_name.clone(),
-                                                    ),
-                                                    ")".to_string(),
-                                                )
+                                                ["Node(", (n_name).as_str(), ")"].concat()
                                             }
                                         }
                                     }
@@ -5035,8 +4996,8 @@ pub fn wire_coproduct_parents_with_arm(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
                     Rc::new({
                         let mut __result = Vec::new();
-                        for item in Rc::new({
-                            let mut __result = Vec::new();
+                        for item in {
+                            let mut __result = std::vec::Vec::new();
                             for item in crate::v1_std_core::module_items(m.clone()).iter().cloned()
                             {
                                 if ((item.module_item_kind.clone()
@@ -5062,9 +5023,8 @@ pub fn wire_coproduct_parents_with_arm(
                                 }
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         {
                             __result.push(Rc::new(WireArmParent {
                                 module_path: module_path.clone(),
@@ -5242,13 +5202,13 @@ pub fn wire_declared_arm_name(
                                         "".to_string(),
                                         |acc: String, p: Rc<WireArmParent>| {
                                             if (acc.clone() == "".to_string()) {
-                                                v1_rt::concat(
-                                                    p.module_path.clone(),
-                                                    v1_rt::concat(
-                                                        "::".to_string(),
-                                                        p.decl_name.clone(),
-                                                    ),
-                                                )
+                                                [
+                                                    (p.module_path.clone()).as_str(),
+                                                    (["::", (p.decl_name.clone()).as_str()]
+                                                        .concat())
+                                                    .as_str(),
+                                                ]
+                                                .concat()
                                             } else {
                                                 acc.clone()
                                             }
@@ -5256,13 +5216,13 @@ pub fn wire_declared_arm_name(
                                     );
                                     if (((parents.clone().len() as i64) == 1)
                                         && (only_parent.clone()
-                                            == v1_rt::concat(
-                                                anchor_module.clone(),
-                                                v1_rt::concat(
-                                                    "::".to_string(),
-                                                    anchor.decl_name.clone(),
-                                                ),
-                                            )))
+                                            == [
+                                                (anchor_module).as_str(),
+                                                (["::", (anchor.decl_name.clone()).as_str()]
+                                                    .concat())
+                                                .as_str(),
+                                            ]
+                                            .concat()))
                                     {
                                         Some(arm.clone())
                                     } else {
@@ -5381,11 +5341,11 @@ pub fn resolve_declared_wire_naming(
                     prefix: prefix.clone(),
                 }),
                 std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                    message: v1_rt::concat(
-                        "VariantNaming.StripPrefixAndSnakeCase names no prefix literal: "
-                            .to_string(),
-                        arm.clone(),
-                    ),
+                    message: [
+                        "VariantNaming.StripPrefixAndSnakeCase names no prefix literal: ",
+                        (arm).as_str(),
+                    ]
+                    .concat(),
                 }),
             },
             "StripSuffixAndSnakeCase" => match wire_record_string_field(
@@ -5397,11 +5357,11 @@ pub fn resolve_declared_wire_naming(
                     suffix: suffix.clone(),
                 }),
                 std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                    message: v1_rt::concat(
-                        "VariantNaming.StripSuffixAndSnakeCase names no suffix literal: "
-                            .to_string(),
-                        arm.clone(),
-                    ),
+                    message: [
+                        "VariantNaming.StripSuffixAndSnakeCase names no suffix literal: ",
+                        (arm).as_str(),
+                    ]
+                    .concat(),
                 }),
             },
             "StripPrefixSuffixAndSnakeCase" => match wire_record_string_field(
@@ -5421,26 +5381,27 @@ pub fn resolve_declared_wire_naming(
                         })
                     }
                     std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                        message: v1_rt::concat(
-                            "VariantNaming.StripPrefixSuffixAndSnakeCase names no suffix literal: "
-                                .to_string(),
-                            arm.clone(),
-                        ),
+                        message: [
+                            "VariantNaming.StripPrefixSuffixAndSnakeCase names no suffix literal: ",
+                            (arm).as_str(),
+                        ]
+                        .concat(),
                     }),
                 },
                 std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                    message: v1_rt::concat(
-                        "VariantNaming.StripPrefixSuffixAndSnakeCase names no prefix literal: "
-                            .to_string(),
-                        arm.clone(),
-                    ),
+                    message: [
+                        "VariantNaming.StripPrefixSuffixAndSnakeCase names no prefix literal: ",
+                        (arm).as_str(),
+                    ]
+                    .concat(),
                 }),
             },
             _ => Rc::new(WireNamingDecision::NamingRefused {
-                message: v1_rt::concat(
-                    "declared VariantNaming arm has no behaviour in this compiler: ".to_string(),
-                    arm.clone(),
-                ),
+                message: [
+                    "declared VariantNaming arm has no behaviour in this compiler: ",
+                    (arm).as_str(),
+                ]
+                .concat(),
             }),
         },
     }
@@ -5591,7 +5552,7 @@ pub fn resolve_declared_wire_encoding(
                             }
                             _ => {
                                 break Rc::new(WireEncodingDecision::EncodingRefused {
-    message: v1_rt::concat("declared VariantEncoding arm has no behaviour in this compiler: ".to_string(), arm.clone()),
+    message: ["declared VariantEncoding arm has no behaviour in this compiler: ", (arm).as_str()].concat(),
 });
                             }
                         }
@@ -5643,21 +5604,26 @@ pub fn declared_wire_contract_row(
                     crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
                 match wire_row_target(item.clone(), source_indices.clone()) {
                     std::option::Option::None => {
-                        let where__ = v1_rt::concat(
-                            "data ".to_string(),
-                            v1_rt::concat(
-                                row_name.clone(),
-                                v1_rt::concat(" in module ".to_string(), declared_in.clone()),
-                            ),
-                        );
-                        let why = v1_rt::concat(
-                            "the CoproductWireContract row ".to_string(),
-                            v1_rt::concat(
-                                where__.clone(),
-                                " does not name its coproduct with a literal DeclarationRef"
-                                    .to_string(),
-                            ),
-                        );
+                        let where__ = [
+                            "data ",
+                            ([
+                                (row_name).as_str(),
+                                ([" in module ", (declared_in).as_str()].concat()).as_str(),
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat();
+                        let why = [
+                            "the CoproductWireContract row ",
+                            ([
+                                (where__).as_str(),
+                                " does not name its coproduct with a literal DeclarationRef",
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat();
                         Some(Rc::new(DeclaredWireContractRow {
                             target: Rc::new(DeclaredCoproductIdentity {
                                 module_path: declared_in.clone(),
@@ -5738,25 +5704,36 @@ pub fn wire_row_with_target_checked(
                     == 0)
                 {
                     {
-                        let why = v1_rt::concat(
-                            "the CoproductWireContract row in module ".to_string(),
-                            v1_rt::concat(
-                                row.declared_in.clone(),
-                                v1_rt::concat(
-                                    " names ".to_string(),
-                                    v1_rt::concat(
-                                        row.target.module_path.clone(),
-                                        v1_rt::concat(
-                                            "::".to_string(),
-                                            v1_rt::concat(
-                                                row.target.decl_name.clone(),
-                                                ", which declares no coproduct".to_string(),
-                                            ),
-                                        ),
-                                    ),
-                                ),
-                            ),
-                        );
+                        let why = [
+                            "the CoproductWireContract row in module ",
+                            ([
+                                (row.declared_in.clone()).as_str(),
+                                ([
+                                    " names ",
+                                    ([
+                                        (row.target.module_path.clone()).as_str(),
+                                        ([
+                                            "::",
+                                            ([
+                                                (row.target.decl_name.clone()).as_str(),
+                                                ", which declares no coproduct",
+                                            ]
+                                            .concat())
+                                            .as_str(),
+                                        ]
+                                        .concat())
+                                        .as_str(),
+                                    ]
+                                    .concat())
+                                    .as_str(),
+                                ]
+                                .concat())
+                                .as_str(),
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat();
                         Rc::new(DeclaredWireContractRow {
                             problem: Some(why.clone()),
                             encoding: Rc::new(WireEncodingDecision::EncodingRefused {
@@ -5859,7 +5836,7 @@ pub fn one_module_wire_encoding(
     Some(_) => match sidecar.clone() {
     std::option::Option::None => own.clone(),
     Some(_) => Some(Rc::new(WireEncodingDecision::EncodingRefused {
-    message: v1_rt::concat("the module ".to_string(), v1_rt::concat(module_path.clone(), v1_rt::concat(" and its sidecar ".to_string(), v1_rt::concat(module_path.clone(), "_contracts both declare a module-wide wire_contract; the type cannot pick one".to_string())))),
+    message: ["the module ", ([(module_path).as_str(), ([" and its sidecar ", ([(module_path).as_str(), "_contracts both declare a module-wide wire_contract; the type cannot pick one"].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
 })),
 },
 }
@@ -5880,10 +5857,11 @@ pub enum WireRowReading {
 }
 
 pub fn declared_anchor_name(anchor: Rc<DeclarationRef>) -> String {
-    v1_rt::concat(
-        anchor.module_path.clone(),
-        v1_rt::concat(".".to_string(), anchor.decl_name.clone()),
-    )
+    [
+        (anchor.module_path.clone()).as_str(),
+        ([".", (anchor.decl_name.clone()).as_str()].concat()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn wire_row_target(
@@ -5934,10 +5912,11 @@ pub fn wire_row_reading_by_declaration_identity(
         })
     } else {
         Rc::new(WireRowReading::WireRowRejected {
-            reason: v1_rt::concat(
-                "the annotation resolves to a declaration in ".to_string(),
-                node_declaration_file(found.clone()),
-            ),
+            reason: [
+                "the annotation resolves to a declaration in ",
+                (node_declaration_file(found.clone())).as_str(),
+            ]
+            .concat(),
         })
     }
 }
@@ -5995,7 +5974,7 @@ pub fn declared_wire_row_reading(
 })
         } else {
             Rc::new(WireRowReading::WireRowRejected {
-    reason: v1_rt::concat("the annotation names ".to_string(), v1_rt::concat(d.module_path.clone(), v1_rt::concat("::".to_string(), d.decl_name.clone()))),
+    reason: ["the annotation names ", ([(d.module_path.clone()).as_str(), (["::", (d.decl_name.clone()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
 })
         },
     std::option::Option::None => match crate::v1_compiler_infer_env::symbol_index_lookup(census.clone(), declared_anchor_name(anchor.clone())) {

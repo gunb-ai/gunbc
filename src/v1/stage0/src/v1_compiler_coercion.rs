@@ -572,10 +572,12 @@ pub fn checkpoint_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
-                test_name: v1_rt::concat(
-                    v1_rt::concat("coercion_".to_string(), label.clone()),
-                    "_checkpoint_resolves_primitives".to_string(),
-                ),
+                test_name: [
+                    "coercion_",
+                    (label).as_str(),
+                    "_checkpoint_resolves_primitives",
+                ]
+                .concat(),
                 assertions: Rc::new({
                     let mut __result = Vec::new();
                     for cp in cps.iter().cloned() {
@@ -623,10 +625,12 @@ pub fn inhabitant_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
-                test_name: v1_rt::concat(
-                    v1_rt::concat("coercion_".to_string(), label.clone()),
-                    "_inhabitant_resolves_containers".to_string(),
-                ),
+                test_name: [
+                    "coercion_",
+                    (label).as_str(),
+                    "_inhabitant_resolves_containers",
+                ]
+                .concat(),
                 assertions: assertions.clone(),
             })])
         }
@@ -685,7 +689,7 @@ pub fn unique_inhabitants_for_template_tests(
             } {
                 acc.clone()
             } else {
-                v1_rt::concat(acc.clone(), Rc::new(vec![inh.clone()]))
+                v1_rt::rc_list_push(acc.clone(), inh.clone())
             }
         },
     )

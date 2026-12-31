@@ -170,6 +170,7 @@ type ServiceCensusEntry {
 }
 
 type SymbolIndex {
+  qualified_projections: Map<String, v1.std.core.Node>
   entries: Map<String, v1.std.core.Node>
   global_bare: Map<String, GlobalBareLookupState>
   services: Map<String, ServiceCensusEntry>
@@ -191,7 +192,7 @@ type Scope {
 }
 
 fn empty_symbol_index() -> SymbolIndex {
-  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map() }
+  SymbolIndex { qualified_projections: empty_map(), entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map() }
 }
 
 fn empty_type_env() -> TypeEnv {
@@ -325,6 +326,7 @@ fn symbol_index_track_global_bare(
 
 fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node) -> SymbolIndex {
   SymbolIndex {
+    qualified_projections: empty_map(),
     entries: map_insert(index.entries, qualified_name, resolved),
     global_bare: index.global_bare,
     services: index.services,
@@ -339,6 +341,7 @@ fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: v1.
 
 fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: TypeBinding) -> SymbolIndex {
   SymbolIndex {
+    qualified_projections: empty_map(),
     entries: map_insert(index.entries, concat(module_path, ".", binding.name), binding.resolved),
     global_bare: symbol_index_track_global_bare(global_bare: index.global_bare, module_path: module_path, binding: binding),
     services: index.services,
@@ -353,6 +356,7 @@ fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: Ty
 
 fn symbol_index_insert_service(index: SymbolIndex, name: String, module_path: String, item: v1.std.core.Node) -> SymbolIndex {
   SymbolIndex {
+    qualified_projections: empty_map(),
     entries: index.entries,
     global_bare: index.global_bare,
     services: map_insert(index.services, name, ServiceCensusEntry { module_path: module_path, item: item }),
@@ -858,31 +862,42 @@ fn node_with_inferred_carried(n: v1.std.core.Node, inferred: v1.std.core.Inferre
   }
 }
 
+fn has_structural_projection(resolved: v1.std.core.Node) -> Bool {
+  resolved.connective == v1.std.core.Disj || resolved.connective == v1.std.core.Conj
+}
+
+fn qualified_structural_projection(index: SymbolIndex, name: String, resolved: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  qualified_projection_decl_node(n: resolved, module_path: qualified_all_but_last(name: name), census: index, source_indices: source_indices)
+}
+
+fn index_qualified_projections(index: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> SymbolIndex {
+  let projections = fold(sorted_map_keys(index.entries), init: empty_map(), f: (acc, name) =>
+    match symbol_index_lookup(index: index, qualified_name: name) {
+      Present { value: resolved } =>
+        if has_structural_projection(resolved: resolved) {
+          map_insert(acc, name, qualified_structural_projection(index: index, name: name, resolved: resolved, source_indices: source_indices))
+        } else { acc }
+      Absent => acc
+    })
+  SymbolIndex {
+    qualified_projections: projections,
+    entries: index.entries, global_bare: index.global_bare, services: index.services,
+    transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles,
+    type_head_exposures: index.type_head_exposures, file_modules: index.file_modules,
+    module_named_imports: index.module_named_imports, module_imports: index.module_imports
+  }
+}
+
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
-      if resolved.connective == v1.std.core.Disj || resolved.connective == v1.std.core.Conj {
-        Present {
-          value: TypeBinding {
-            name: name,
-            resolved: qualified_projection_decl_node(
-              n: resolved,
-              module_path: qualified_all_but_last(name: name),
-              census: env.symbol_index,
-              source_indices: env.source_indices
-            ),
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
-          }
+      let projected = if has_structural_projection(resolved: resolved) {
+        match map_get(env.symbol_index.qualified_projections, name) {
+          Present { value: node } => node
+          Absent => qualified_structural_projection(index: env.symbol_index, name: name, resolved: resolved, source_indices: env.source_indices)
         }
-      } else {
-        Present {
-          value: TypeBinding {
-            name: name,
-            resolved: resolved,
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
-          }
-        }
-      }
+      } else { resolved }
+      Present { value: TypeBinding { name: name, resolved: projected, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
     Absent => Absent
   }
 }
