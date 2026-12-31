@@ -253,11 +253,9 @@ test fn a_host_row_forging_a_sealed_name_is_refused_at_compile_time() -> gunbc.i
       "src/probe_forge_zone.rs",
       [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "Zone")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_control_source)),
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 0,
+      paths: ["src/probe_forge_control.rs"],
     ),
   ])
 }
@@ -269,16 +267,9 @@ test fn a_resolver_with_no_servers_is_not_a_type_at_all() -> gunbc.instruments.m
       "src/probe_resolver_server_cardinality.rs",
       [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cardinality_refusal_class, subject: cardinality_refusal_subject)],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_one_server_source)),
-      gunbc.instruments.multi_module_compile_fixture.selector_located(
-        diagnostic_class: cardinality_refusal_class,
-        subject_name: cardinality_refusal_subject,
-        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      ),
-      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      0,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_one_server_source)),
+      paths: ["src/probe_resolver_server_cardinality.rs"],
     ),
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_empty_resolver_hole_source)),
@@ -752,7 +743,7 @@ test fn an_answer_with_addresses_is_resolved() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: n } =>
       match extdeps.dns.resolver.resolution_from_answer(name: n, answer: answered(addrs: one_address())) {
-        extdeps.dns.resolver.Resolved { name: _, addresses: a } => product.host_identity.host_identity_eq(a: "srv2", b: "srv2") && extdeps.network.ipv4.ipv4_address_eq(a: a.head, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
+        extdeps.dns.resolver.Resolved { name: resolved_name, addresses: a } => extdeps.dns.resolver.resolvable_name_wire(name: resolved_name) == extdeps.dns.resolver.resolvable_name_wire(name: n) && extdeps.network.ipv4.ipv4_address_eq(a: a.head, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
         extdeps.dns.resolver.Unresolved { name: _, cause: _ } => false
       }
   }
