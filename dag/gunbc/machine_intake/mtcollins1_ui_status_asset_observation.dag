@@ -1213,10 +1213,18 @@ type MegaRacUiAssetAttempt {
   excerpt: MegaRacUiStatusExcerpt
 }
 
+type MegaRacUiRunStage
+  = SessionNotOpened
+  | SessionTokenUnreadable
+  | HeaderFileNotStaged
+  | NoPageReferredToAnAsset
+  | AssetsTried
+
 type MegaRacUiRunOutcome {
   lines: std.types.List<std.types.NonEmptyStr>
   attempts: std.types.List<MegaRacUiAssetAttempt>
   session_closed: Bool
+  reached: MegaRacUiRunStage
 }
 
 fn ui_page_line(reading: MegaRacUiPageReading) -> std.types.NonEmptyStr {
@@ -1512,6 +1520,7 @@ fn megarac_ui_login_failed_outcome(exit_code: Int) -> gunbc.machine_intake.mtcol
     ],
     attempts: [],
     session_closed: false,
+    reached: SessionNotOpened,
   }
 }
 
@@ -1524,6 +1533,7 @@ fn megarac_ui_token_unreadable_outcome(close_answered: Bool) -> gunbc.machine_in
     ],
     attempts: [],
     session_closed: false,
+    reached: SessionTokenUnreadable,
   }
 }
 
@@ -1567,6 +1577,7 @@ fn megarac_ui_asset_observation_run(
                 lines: std.algebra.list_push(outcome.lines, "RECEIPT: the CSRF header file could not be removed after the sentinel close; residue remains on disk" as std.types.NonEmptyStr),
                 attempts: outcome.attempts,
                 session_closed: outcome.session_closed,
+                reached: SessionTokenUnreadable,
               }
             }
           gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
@@ -1576,6 +1587,7 @@ fn megarac_ui_asset_observation_run(
               ],
               attempts: [],
               session_closed: false,
+              reached: HeaderFileNotStaged,
             }
           gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
             MegaRacUiRunOutcome {
@@ -1585,6 +1597,7 @@ fn megarac_ui_asset_observation_run(
               ],
               attempts: [],
               session_closed: false,
+              reached: HeaderFileNotStaged,
             }
         }
       }
@@ -1629,6 +1642,7 @@ fn megarac_ui_asset_observation_run(
               ),
               attempts: [],
               session_closed: closed.success,
+              reached: NoPageReferredToAnAsset,
             }
           }
           std.optional.Present { value: page } => {
@@ -1670,6 +1684,7 @@ fn megarac_ui_asset_observation_run(
               lines: concat(concat(head, body), tail),
               attempts: attempts,
               session_closed: closed.success,
+              reached: AssetsTried,
             }
           }
         }
@@ -1681,6 +1696,7 @@ fn megarac_ui_asset_observation_run(
               lines: std.algebra.list_push(o.lines, "RECEIPT: the CSRF header file could not be removed after the run; residue remains on disk" as std.types.NonEmptyStr),
               attempts: o.attempts,
               session_closed: o.session_closed,
+              reached: o.reached,
             }
           gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
             MegaRacUiRunOutcome {
@@ -1689,6 +1705,7 @@ fn megarac_ui_asset_observation_run(
               ],
               attempts: [],
               session_closed: false,
+              reached: HeaderFileNotStaged,
             }
           gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
             MegaRacUiRunOutcome {
@@ -1698,6 +1715,7 @@ fn megarac_ui_asset_observation_run(
               ],
               attempts: [],
               session_closed: false,
+              reached: HeaderFileNotStaged,
             }
         }
       }
@@ -1806,26 +1824,37 @@ fn mtcollins1_ui_status_asset_observation_wet() -> std.process.ProcessExit {
 data ui_unit_hold_release_refusal_line: String = "FanUiAssetUnitHoldReleaseRefused reason="
 
 fn ui_observation_step_outcome(outcome: MegaRacUiRunOutcome) -> std.process.ProcessExit {
-  let branch_found = any(outcome.attempts, a => match a.excerpt {
-    ExcerptFound { asset_path: _ } => true
-    ExcerptRefused { cause: _ } => false
-  })
-  let asset_read = any(outcome.attempts, a => match a.path_refusal {
-    std.optional.Absent => a.http_status == 200
-    std.optional.Present { value: _ } => false
-  })
-  if branch_found {
-    if outcome.session_closed {
-      std.process.ExitSuccess
-    } else {
-      std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
-    }
-  } else if asset_read {
-    std.process.exit_failure(reason: "mtcollins1 UI asset observation: an asset was read but it held no status-0 branch, so nothing may be cited")
-  } else if count(outcome.attempts) > 0 {
-    std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the page offered assets but none was read; ", join(outcome.lines, "; ") as String))
-  } else {
-    std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the controller session did not open, so no page or asset was read; ", join(outcome.lines, "; ") as String))
+  match outcome.reached {
+    SessionNotOpened =>
+      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the controller session did not open, so no page or asset was read; ", join(outcome.lines, "; ") as String))
+    SessionTokenUnreadable =>
+      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the session opened but its CSRF token could not be read, so no page or asset was read; ", join(outcome.lines, "; ") as String))
+    HeaderFileNotStaged =>
+      std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the session opened but the CSRF header file could not be staged, so no page was read; ", join(outcome.lines, "; ") as String))
+    NoPageReferredToAnAsset =>
+      if outcome.session_closed {
+        std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the pages were read but none referred to an asset, so nothing may be cited; ", join(outcome.lines, "; ") as String))
+      } else {
+        std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the pages were read but none referred to an asset and the session was not confirmed closed; ", join(outcome.lines, "; ") as String))
+      }
+    AssetsTried =>
+      if any(outcome.attempts, a => match a.excerpt {
+        ExcerptFound { asset_path: _ } => true
+        ExcerptRefused { cause: _ } => false
+      }) {
+        if outcome.session_closed {
+          std.process.ExitSuccess
+        } else {
+          std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
+        }
+      } else if any(outcome.attempts, a => match a.path_refusal {
+        std.optional.Absent => a.http_status == 200
+        std.optional.Present { value: _ } => false
+      }) {
+        std.process.exit_failure(reason: "mtcollins1 UI asset observation: an asset was read but it held no status-0 branch, so nothing may be cited")
+      } else {
+        std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the page offered assets but none was read; ", join(outcome.lines, "; ") as String))
+      }
   }
 }
 
