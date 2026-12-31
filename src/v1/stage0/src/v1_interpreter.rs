@@ -14526,32 +14526,6 @@ mod cast_scope_index_tests {
     }
 }
 
-fn alias_rhs_next_name(ctx: &InterpContext, rhs: Rc<Node>) -> Option<String> {
-    let direct = authored_name_at(ctx.si(), rhs.clone());
-    if !direct.is_empty() {
-        return Some(direct);
-    }
-    if rhs.connective == Connective::Conj {
-        for child in rhs.children.iter() {
-            let base = authored_name_at(ctx.si(), child.clone());
-            if !base.is_empty() {
-                return Some(base);
-            }
-        }
-    }
-    match rhs.inferred.as_deref() {
-        Some(InferredNode::Resolved { node }) => {
-            let inner = authored_name_at(ctx.si(), node.clone());
-            if inner.is_empty() {
-                None
-            } else {
-                Some(inner)
-            }
-        }
-        _ => None,
-    }
-}
-
 struct CastTargetNames {
     seed: String,
     identity: RuntimeTypeIdentity,
@@ -14561,7 +14535,7 @@ struct CastTargetNames {
 
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     if let Some(hit) = cached_node_fact(&ctx.cast_kernel_cache, &target) {
-        if memo_verify_enabled() {
+        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
             assert_eq!(
                 hit.seed,
                 cast_target_seed_name_uncached(ctx, target.clone())
@@ -14590,29 +14564,31 @@ fn cast_target_seed_name(ctx: &InterpContext, target: Rc<Node>) -> String {
 }
 
 fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> String {
-    let from_span = authored_name_at(ctx.si(), target.clone());
-    if !from_span.is_empty() {
-        return from_span;
-    }
-    if !target.name.is_empty() {
-        return target.name.clone();
-    }
-    if let Some(name) = alias_rhs_next_name(ctx, target.clone()) {
-        return name;
-    }
-    if let Some(InferredNode::Resolved { node }) = target.inferred.as_deref() {
-        let from_inferred = authored_name_at(ctx.si(), node.clone());
-        if !from_inferred.is_empty() {
-            return from_inferred;
+    // The target and its resolution use the same precedence. At the next
+    // indirection only a name actually present in the source is evidence.
+    let mut candidate = &target;
+    for _ in 0..2 {
+        let authored = authored_name_at(ctx.si(), candidate.clone());
+        if !authored.is_empty() {
+            return authored;
         }
-        if !node.name.is_empty() {
-            return node.name.clone();
+        if !candidate.name.is_empty() {
+            return candidate.name.clone();
         }
-        if let Some(name) = alias_rhs_next_name(ctx, node.clone()) {
-            return name;
+        if candidate.connective == Connective::Conj {
+            for child in candidate.children.iter() {
+                let name = authored_name_at(ctx.si(), child.clone());
+                if !name.is_empty() {
+                    return name;
+                }
+            }
         }
+        let Some(InferredNode::Resolved { node }) = candidate.inferred.as_deref() else {
+            return String::new();
+        };
+        candidate = node;
     }
-    String::new()
+    authored_name_at(ctx.si(), candidate.clone())
 }
 
 /// The cast's SOURCE type name. Same defect and repair as the target side: a pure function of
@@ -14622,7 +14598,7 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 /// discipline as `cast_kernel_cache`.
 fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
     if let Some(hit) = cached_node_fact(&ctx.cast_source_name_cache, &expr) {
-        if memo_verify_enabled() {
+        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
             let key = Rc::as_ptr(&expr) as usize;
             let recomputed = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
             if recomputed != hit {
@@ -14877,36 +14853,32 @@ fn eval_index(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     let base = eval_expr(&index_base(node.clone()), env, ctx)?;
     let idx = eval_expr(&index_expr(node.clone()), env, ctx)?;
 
-    match (&base, &idx) {
-        (base_val, Value::Int(i))
-            if !matches!(base_val, Value::Str(_)) && free_monoid_to_vec(base_val).is_some() =>
-        {
-            let items = expect_list(base_val, "index")?;
-            let i = *i as usize;
-            Ok(items.get(i).cloned().unwrap_or(Value::Null))
-        }
-        (base, key) if is_map_lookup_receiver(base) => {
-            raw_map_lookup(base, key, env, ctx).map(RawMapLookup::into_raw)
-        }
-        (Value::Str(s), Value::Int(i)) => {
+    if let Value::Int(i) = &idx {
+        if let Value::Str(s) = &base {
             if *i < 0 {
                 return Ok(Value::Null);
             }
             let ch = s.char_at(*i);
-            if ch.is_empty() {
-                Ok(Value::Null)
+            return Ok(if ch.is_empty() {
+                Value::Null
             } else {
-                Ok(str_value(ch))
-            }
+                str_value(ch)
+            });
         }
-        _ => Err(InterpError::TypeError {
-            msg: format!(
-                "cannot index {} with {}",
-                base.type_label(),
-                idx.type_label()
-            ),
-        }),
+        if let Some(items) = value_to_list_carrier(&base) {
+            return Ok(items.get(*i as usize).cloned().unwrap_or(Value::Null));
+        }
     }
+    if is_map_lookup_receiver(&base) {
+        return raw_map_lookup(&base, &idx, env, ctx).map(RawMapLookup::into_raw);
+    }
+    Err(InterpError::TypeError {
+        msg: format!(
+            "cannot index {} with {}",
+            base.type_label(),
+            idx.type_label()
+        ),
+    })
 }
 
 fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -14914,43 +14886,36 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     let start = eval_expr(&slice_start(node.clone()), env, ctx)?;
     let end = eval_expr(&slice_end(node.clone()), env, ctx)?;
 
-    match (&base, &start, &end) {
-        (base_val, Value::Int(s), Value::Int(e))
-            if !matches!(base_val, Value::Str(_)) && free_monoid_to_vec(base_val).is_some() =>
-        {
-            let items = expect_list(base_val, "slice")?;
+    if let (Value::Int(s), Value::Int(e)) = (&start, &end) {
+        if let Value::Str(text) = &base {
+            if *s >= 0 && *e >= 0 {
+                return Ok(str_value(text.substring(*s, *e)));
+            }
+            // Keep the original wrapping cast for negative indices. The
+            // native substring operation would clamp them to zero.
+            let s = *s as usize;
+            let len = (*e as usize).saturating_sub(s);
+            return Ok(str_value(
+                text.chars().skip(s).take(len).collect::<String>(),
+            ));
+        }
+        if let Some(items) = value_to_list_carrier(&base) {
             let s = *s as usize;
             let e = (*e as usize).min(items.len());
-            let mut work = (*items).clone();
-            let sliced = list_value(work.slice(s..e));
-            // PRODUCER 3 OF THE CONTRACT — slice. A whole-list summary does not answer an
-            // arbitrary range in O(1); the rule derives it in Θ(min(retained, dropped)) and
-            // only from evidence a key derivation already paid for, so a range costs no more
-            // than keying the range would.
+            let sliced = list_value((*items).clone().slice(s..e));
+            // Preserve any existing key evidence for the shared range.
             eval_recompute_extend_range_hash(ctx, &items, s, e, &sliced);
-            Ok(sliced)
+            return Ok(sliced);
         }
-        (Value::Str(str_val), Value::Int(s), Value::Int(e)) => {
-            if *s >= 0 && *e >= 0 {
-                Ok(str_value(str_val.substring(*s, *e)))
-            } else {
-                // Negative indices wrap under the pre-carrier `as usize` cast; preserved
-                // verbatim off the carrier path, which clamps to 0.
-                let s = *s as usize;
-                let e = *e as usize;
-                let sliced: String = str_val.chars().skip(s).take(e.saturating_sub(s)).collect();
-                Ok(str_value(sliced))
-            }
-        }
-        _ => Err(InterpError::TypeError {
-            msg: format!(
-                "cannot slice {} with {}..{}",
-                base.type_label(),
-                start.type_label(),
-                end.type_label()
-            ),
-        }),
     }
+    Err(InterpError::TypeError {
+        msg: format!(
+            "cannot slice {} with {}..{}",
+            base.type_label(),
+            start.type_label(),
+            end.type_label()
+        ),
+    })
 }
 
 fn eval_algebra_method(
@@ -25000,22 +24965,8 @@ fn record_flatten(items: usize) {
 }
 
 thread_local! {
-    static MEMO_VERIFY_FLAG: Cell<Option<bool>> = const { Cell::new(None) };
-}
-
-/// Verification mode for the pointer-keyed cast memo (see cast_target_names). Off by default;
-/// when on, every cache hit is checked against a fresh uncached resolution.
-fn memo_verify_enabled() -> bool {
-    MEMO_VERIFY_FLAG.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
-            let b = std::env::var("GUNBC_MEMO_VERIFY")
-                .map(|v| v == "1")
-                .unwrap_or(false);
-            c.set(Some(b));
-            b
-        }
-    })
+    // Recompute on each cast memo hit when enabled. Sample once per thread.
+    static MEMO_VERIFY_FLAG: bool = std::env::var("GUNBC_MEMO_VERIFY").as_deref() == Ok("1");
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25442,18 +25393,41 @@ mod slice_cost_tests {
 
     #[test]
     fn reading_a_list_value_does_not_flatten_it() {
-        let list = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
-        let before = flatten_counters_snapshot();
-        let items = value_to_list_carrier(&list).expect("a list is a free monoid");
-        assert_eq!(items.len(), N);
-        assert_eq!(
-            flatten_counters_snapshot(),
-            before,
-            "value_to_list_carrier flattened a Value::List"
+        demand_share_tests::with_ctx(
+            &[(
+                "reads.dag",
+                r#"module reads
+fn middle(xs: List<Int>) -> List<Int> { xs[1..3] }
+fn picked(xs: List<Int>) -> Optional<Int> { xs[1] }
+"#,
+            )],
+            |ctx| {
+                let list = list_value((0..N as i64).map(Value::Int).collect::<Vec<_>>());
+                let before = flatten_counters_snapshot();
+                let args = [(None, list.clone())];
+                let run = |name| run_in_context_with_args(ctx, name, &args).unwrap();
+                assert_eq!(
+                    run("reads.middle"),
+                    list_value(vec![Value::Int(1), Value::Int(2)])
+                );
+                assert_ne!(run("reads.picked"), Value::Null);
+                assert_eq!(expect_int_list_flex(Some(&list), "ints").unwrap().len(), N);
+                assert!(
+                    matches!(expect_float_list_flex(Some(&list), "floats"), Err(InterpError::TypeError { msg }) if msg == "floats expects a List<Float>, got element Int")
+                );
+
+                let items = value_to_list_carrier(&list).expect("a list is a free monoid");
+                assert_eq!(items.len(), N);
+                assert_eq!(
+                    flatten_counters_snapshot(),
+                    before,
+                    "value_to_list_carrier flattened a Value::List"
+                );
+                // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
+                free_monoid_to_vec(&list).expect("a list is a free monoid");
+                assert_eq!(flatten_counters_snapshot().1 - before.1, N as u64);
+            },
         );
-        // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
-        free_monoid_to_vec(&list).expect("a list is a free monoid");
-        assert_eq!(flatten_counters_snapshot().1 - before.1, N as u64);
     }
 }
 
@@ -25474,15 +25448,9 @@ fn list_get_at_optional(items: &RrbVector<Value>, idx: i64, ctx: &InterpContext)
 }
 
 fn expect_list(val: &Value, context: &str) -> InterpResult<Rc<RrbVector<Value>>> {
-    match val {
-        Value::List(items) => Ok(items.clone()),
-        _ => match free_monoid_to_vec(val) {
-            Some(items) => Ok(Rc::new(RrbVector::from(items))),
-            None => Err(InterpError::TypeError {
-                msg: format!("{} expects a list, got {}", context, val.type_label()),
-            }),
-        },
-    }
+    value_to_list_carrier(val).ok_or_else(|| InterpError::TypeError {
+        msg: format!("{} expects a list, got {}", context, val.type_label()),
+    })
 }
 
 fn is_map_lookup_receiver(val: &Value) -> bool {
@@ -25629,19 +25597,7 @@ fn expect_value_str<'a>(val: Option<&'a Value>, context: &str) -> InterpResult<&
 }
 
 fn expect_str(val: Option<&Value>, context: &str) -> InterpResult<String> {
-    match val {
-        Some(Value::Str(s)) => Ok(s.to_string()),
-        Some(v) => Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a string argument, got {}",
-                context,
-                v.type_label()
-            ),
-        }),
-        None => Err(InterpError::TypeError {
-            msg: format!("{} requires a string argument", context),
-        }),
-    }
+    expect_value_str(val, context).map(ToString::to_string)
 }
 
 /// Like `expect_str`, but grounds a modeled String first: a String reaches a consumer in any
@@ -25756,101 +25712,70 @@ mod walkable_root_refusal_tests {
 
 pub(crate) fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
     match val {
-        Some(Value::List(items)) => {
-            let mut out: Vec<String> = Vec::new();
-            for item in items.iter() {
-                match item {
-                    Value::Str(s) => out.push(s.to_string()),
-                    other => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "{} expects a List<String>, got element {}",
-                                context,
-                                other.type_label()
-                            ),
-                        })
-                    }
-                }
-            }
-            Ok(out)
-        }
+        Some(Value::List(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::Str(s) => Ok(s.to_string()),
+                other => Err(InterpError::TypeError {
+                    msg: format!(
+                        "{context} expects a List<String>, got element {}",
+                        other.type_label()
+                    ),
+                }),
+            })
+            .collect(),
         Some(v) => Err(InterpError::TypeError {
             msg: format!(
-                "{} expects a List<String> argument, got {}",
-                context,
+                "{context} expects a List<String> argument, got {}",
                 v.type_label()
             ),
         }),
         None => Err(InterpError::TypeError {
-            msg: format!("{} requires a List<String> argument", context),
+            msg: format!("{context} requires a List<String> argument"),
         }),
     }
 }
 
+fn expect_numeric_list<T>(
+    val: Option<&Value>,
+    context: &str,
+    number: &str,
+    extract: impl Fn(&Value) -> Option<T>,
+) -> InterpResult<Vec<T>> {
+    let v = val.ok_or_else(|| InterpError::TypeError {
+        msg: format!("{context} requires a List<{number}> argument"),
+    })?;
+    let items = value_to_list_carrier(v).ok_or_else(|| InterpError::TypeError {
+        msg: format!(
+            "{context} expects a List<{number}> argument, got {}",
+            v.type_label()
+        ),
+    })?;
+    items
+        .iter()
+        .map(|item| {
+            extract(item).ok_or_else(|| InterpError::TypeError {
+                msg: format!(
+                    "{context} expects a List<{number}>, got element {}",
+                    item.type_label()
+                ),
+            })
+        })
+        .collect()
+}
+
 fn expect_int_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<i64>> {
-    let Some(v) = val else {
-        return Err(InterpError::TypeError {
-            msg: format!("{} requires a List<Int> argument", context),
-        });
-    };
-    let Some(items) = free_monoid_to_vec(v) else {
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a List<Int> argument, got {}",
-                context,
-                v.type_label()
-            ),
-        });
-    };
-    let mut out: Vec<i64> = Vec::new();
-    for item in items {
-        match item {
-            Value::Int(n) => out.push(n),
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{} expects a List<Int>, got element {}",
-                        context,
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-    Ok(out)
+    expect_numeric_list(val, context, "Int", |item| match item {
+        Value::Int(n) => Some(*n),
+        _ => None,
+    })
 }
 
 fn expect_float_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Vec<f64>> {
-    let Some(v) = val else {
-        return Err(InterpError::TypeError {
-            msg: format!("{} requires a List<Float> argument", context),
-        });
-    };
-    let Some(items) = free_monoid_to_vec(v) else {
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a List<Float> argument, got {}",
-                context,
-                v.type_label()
-            ),
-        });
-    };
-    let mut out: Vec<f64> = Vec::new();
-    for item in items {
-        match item {
-            Value::Float(n) => out.push(n),
-            other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{} expects a List<Float>, got element {}",
-                        context,
-                        other.type_label()
-                    ),
-                })
-            }
-        }
-    }
-    Ok(out)
+    expect_numeric_list(val, context, "Float", |item| match item {
+        Value::Float(n) => Some(*n),
+        _ => None,
+    })
 }
 
 fn expect_fma_contraction_policy_wire(val: Option<&Value>, context: &str) -> InterpResult<i64> {
