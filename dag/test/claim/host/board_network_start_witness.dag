@@ -1,4 +1,4 @@
-module test.claim.host.board_start_files_witness
+module test.claim.host.board_network_start_witness
 
 data gib: Int = gunbc.host.board_boot_fixes.gib
 
@@ -134,94 +134,88 @@ test fn the_routes_match_what_the_serving_machine_reads_back() -> Bool {
 }
 
 test fn every_processor_node_gets_every_route() -> Bool {
-  let commands = map(gunbc.host.board_start_files.route_commands(fix: h8dg6()), c => join(extdeps.exec.command.argv_words(command: c), " "))
+  let commands = map(gunbc.host.board_network_start.route_commands(fix: h8dg6()), c => join(extdeps.exec.command.argv_words(command: c), " "))
   commands.length() == 16
     && all(["18", "19", "1a", "1b"], n => filter(commands, c => std.algebra.string_contains(s: c, pattern: concat("0000:00:", n, ".1"))).length() == 4)
     && commands.first() == std.optional.Present { value: "setpci -s 0000:00:18.1 a4.l=bfffff12" }
 }
 
-fn digest_of(sign: String) -> extdeps.crypto.hash.Digest {
-  extdeps.crypto.hash.sha256_digest(hex: std.content_hash.sha256_hex_of_text(text: sign) as std.types.NonEmptyStr)
+data base: String = "http://192.0.2.1:8080/"
+
+fn machine_with(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr) -> gunbc.host.board_network_start.NetworkStartedMachine {
+  let lionel = gunbc.host.board_network_start.lionel_network_start
+  gunbc.host.board_network_start.NetworkStartedMachine { host: lionel.host, board_name: board, firmware_version: firmware, clients: lionel.clients, disk: lionel.disk, memory: lionel.memory }
 }
 
-fn payload_with(initrd: String) -> std.types.List<extdeps.crypto.hash.Digest> { [digest_of(sign: "kernel"), digest_of(sign: initrd)] }
+fn menu_of(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr) -> String {
+  gunbc.host.board_network_start.network_start_menu(machine: machine_with(board: board, firmware: firmware), base: base)
+}
 
-fn files_on(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr, initrd: String) -> std.types.List<gunbc.host.board_start_files.StartFile> {
-  match gunbc.host.board_start_files.start_files(board_name: board, firmware_version: firmware, shipped_table: shipped_at(address: "CFEB4064"), usual: gunbc.host.board_start_files.from_disk(root: "r", payload: payload_with(initrd: initrd)), fallback: gunbc.host.board_start_files.from_memory(payload: [])) {
-    gunbc.host.board_start_files.StartFilesReady { files } => files
-    gunbc.host.board_start_files.StartFilesRefused { cause: _ } => []
+fn labels_of(menu: String) -> std.types.List<String> {
+  filter(split(s: menu, delimiter: "\n"), l => starts_with(s: l, prefix: "LABEL "))
+}
+
+test fn a_known_board_starts_from_its_disk_with_the_corrected_table_first_in_memory() -> Bool {
+  let menu = menu_of(board: "H8DG6/H8DGi", firmware: "3.5c")
+  starts_with(s: menu, prefix: "DEFAULT disk\nPROMPT 0\nTIMEOUT 10\nLABEL disk\n  KERNEL http://192.0.2.1:8080/lionel-disk/vmlinuz\n  APPEND initrd=http://192.0.2.1:8080/lionel-disk/table.cpio,http://192.0.2.1:8080/lionel-disk/initrd root=UUID=5d84def9-7c01-449a-bae0-4c5089968b6a ro earlycon=uart8250,io,0x3e8,115200n8 console=tty0 console=ttyS2,115200n8 pcie_port_pm=off modprobe.blacklist=nouveau,nvidiafb gunbc.table=corrected\n")
+    && labels_of(menu: menu) == ["LABEL disk", "LABEL disk-shipped-table", "LABEL memory"]
+}
+
+test fn the_two_other_ways_to_start_do_not_depend_on_the_correction() -> Bool {
+  let rest = split(s: menu_of(board: "H8DG6/H8DGi", firmware: "3.5c"), delimiter: "LABEL disk-shipped-table\n")
+  match get(xs: rest, index: 1) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "initrd=http://192.0.2.1:8080/lionel-disk/initrd root=")
+        && std.algebra.string_contains(s: text, pattern: "initrd=http://192.0.2.1:8080/live-bios/initrd ip=dhcp url=http://192.0.2.1:8080/iso/ubuntu-24.04.3-live-server-amd64.iso cloud-config-url=/dev/null ds=nocloud-net;s=http://192.0.2.1:8080/seed/h8dg6-live/ ")
+        && !std.algebra.string_contains(s: text, pattern: "table.cpio")
+        && !std.algebra.string_contains(s: text, pattern: "gunbc.table")
   }
 }
 
-fn files_for(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr) -> std.types.List<gunbc.host.board_start_files.StartFile> {
-  files_on(board: board, firmware: firmware, initrd: "a")
-}
-
-fn menu_of(files: std.types.List<gunbc.host.board_start_files.StartFile>) -> String {
-  match filter(files, f => f.name == "grub.cfg").first() {
-    std.optional.Present { value: f } => f.content
-    std.optional.Absent => ""
-  }
-}
-
-fn entry_count(menu: String) -> Int { split(s: menu, delimiter: "menuentry ").length() - 1 }
-
-test fn a_known_board_tries_the_correction_once_then_starts_as_shipped() -> Bool {
-  let menu = menu_of(files: files_for(board: "H8DG6/H8DGi", firmware: "3.5c"))
-  entry_count(menu: menu) == 3
-    && std.algebra.string_contains(s: menu, pattern: "if [ \"$gunbc_next\" = \"0\" ]; then\n  set default=0\n  set gunbc_next=1\nelif [ \"$gunbc_next\" = \"1\" ]; then\n  set default=1\n  set gunbc_next=2\nelse\n  set default=2\n  set gunbc_next=2\nfi\nif ! save_env gunbc_start gunbc_next; then\n  set default=1\nfi")
-}
-
-test fn the_correction_is_withheld_at_start_from_another_board_or_firmware() -> Bool {
-  let menu = menu_of(files: files_for(board: "H8DG6/H8DGi", firmware: "3.5c"))
-  std.algebra.string_contains(s: menu, pattern: "  if ! regexp '^H8DG6/H8DGi *$' \"$gunbc_board\"; then set gunbc_next=1; fi")
-    && std.algebra.string_contains(s: menu, pattern: "  if ! regexp '^3[.]5c *$' \"$gunbc_firmware\"; then set gunbc_next=1; fi")
-}
-
-test fn an_unknown_firmware_of_a_known_board_gets_no_corrected_table() -> Bool {
-  let files = files_for(board: "H8DG6/H8DGi", firmware: "3.6a")
+test fn an_unknown_firmware_of_a_known_board_starts_without_the_correction() -> Bool {
+  let menu = menu_of(board: "H8DG6/H8DGi", firmware: "3.6a")
   let withheld = match gunbc.host.board_boot_fixes.board_start(board_name: "H8DG6/H8DGi", firmware_version: "3.6a") {
     gunbc.host.board_boot_fixes.CorrectionWithheld { firmware_known, firmware_found } => (firmware_known as String) == "3.5c" && (firmware_found as String) == "3.6a"
     gunbc.host.board_boot_fixes.StartsAsShipped => false
     gunbc.host.board_boot_fixes.StartsCorrected { fix: _ } => false
   }
-  withheld && entry_count(menu: menu_of(files: files)) == 2 && !any(files, f => f.name == "dsdt.dsl") && !std.algebra.string_contains(s: menu_of(files: files), pattern: "newc:")
+  withheld && labels_of(menu: menu) == ["LABEL disk-shipped-table", "LABEL memory"] && starts_with(s: menu, prefix: "DEFAULT disk-shipped-table\n") && std.algebra.string_contains(s: menu, pattern: " console=ttyS2,115200n8")
 }
 
 test fn a_board_without_peculiarities_starts_as_shipped() -> Bool {
-  let files = files_for(board: "H11SSL-i", firmware: "2.4")
-  entry_count(menu: menu_of(files: files)) == 2 && !any(files, f => f.name == "dsdt.dsl") && !any(files, f => f.name == gunbc.host.board_start_files.route_unit_name)
+  let menu = menu_of(board: "H11SSL-i", firmware: "2.4")
+  labels_of(menu: menu) == ["LABEL disk-shipped-table", "LABEL memory"] && !std.algebra.string_contains(s: menu, pattern: "table.cpio")
 }
 
-test fn a_table_the_correction_does_not_know_writes_no_files() -> Bool {
-  match gunbc.host.board_start_files.start_files(board_name: "H8DG6/H8DGi", firmware_version: "3.5c", shipped_table: "", usual: gunbc.host.board_start_files.from_disk(root: "r", payload: []), fallback: gunbc.host.board_start_files.from_memory(payload: [])) {
-    gunbc.host.board_start_files.StartFilesReady { files: _ } => false
-    gunbc.host.board_start_files.StartFilesRefused { cause: _ } => true
+test fn both_network_ports_of_lionel_are_known() -> Bool {
+  map(gunbc.host.board_network_start.network_start_clients(machine: gunbc.host.board_network_start.lionel_network_start), c => extdeps.bootloader.pxelinux.pxelinux_config_path(client: c))
+    == ["pxelinux.cfg/01-0c-c4-7a-45-1b-24", "pxelinux.cfg/01-0c-c4-7a-45-1b-25"]
+}
+
+test fn every_network_start_client_is_a_readable_address() -> Bool {
+  all(gunbc.host.board_network_start.network_started_machines, m => gunbc.host.board_network_start.network_start_clients(machine: m).length() == std.algebra.non_empty_to_list(xs: m.clients).length())
+}
+
+fn files_refused(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr, table: String, part: String) -> Bool {
+  match gunbc.host.board_network_start.board_files(board_name: board, firmware_version: firmware, shipped_table: table) {
+    gunbc.host.board_network_start.BoardFilesReady { files: _ } => false
+    gunbc.host.board_network_start.BoardFilesRefused { cause } => std.algebra.string_contains(s: cause as String, pattern: part)
   }
 }
 
-test fn each_start_records_itself_once_the_machine_can_be_reached() -> Bool {
-  let unit = gunbc.host.board_start_files.unit_text(unit: gunbc.host.board_start_files.confirm_unit(entry: 1))
-  std.algebra.string_contains(s: unit, pattern: "ConditionKernelCommandLine=gunbc.start=1\n")
-    && std.algebra.string_contains(s: unit, pattern: "Requires=ssh.service\n")
-    && std.algebra.string_contains(s: unit, pattern: "ExecStart=/usr/bin/grub-editenv /boot/start/grub/grubenv set gunbc_next=1\n")
+test fn no_files_for_another_firmware_board_or_table() -> Bool {
+  let table = shipped_at(address: "CFEB4064")
+  files_refused(board: "H8DG6/H8DGi", firmware: "3.6a", table: table, part: "not for 3.6a")
+    && files_refused(board: "H11SSL-i", firmware: "2.4", table: table, part: "needs no correction")
+    && files_refused(board: "H8DG6/H8DGi", firmware: "3.5c", table: "", part: "not the hardware table")
 }
 
-fn identity_line(menu: String) -> String {
-  match filter(split(s: menu, delimiter: "\n"), l => starts_with(s: l, prefix: "  set gunbc_start=")).first() {
-    std.optional.Present { value: line } => line
-    std.optional.Absent => ""
+test fn the_routes_are_set_only_in_a_start_with_the_corrected_table() -> Bool {
+  match gunbc.host.board_network_start.board_files(board_name: "H8DG6/H8DGi", firmware_version: "3.5c", shipped_table: shipped_at(address: "CFEB4064")) {
+    gunbc.host.board_network_start.BoardFilesRefused { cause: _ } => false
+    gunbc.host.board_network_start.BoardFilesReady { files } =>
+      map(files, f => f.name) == ["dsdt.dsl", "gunbc-address-routes.service"]
+        && any(files, f => std.algebra.string_contains(s: f.content, pattern: "ConditionKernelCommandLine=gunbc.table=corrected\n") && std.algebra.string_contains(s: f.content, pattern: "ExecStart=/usr/bin/setpci -s 0000:00:18.1 a4.l=bfffff12\n"))
   }
-}
-
-test fn a_start_image_replaced_at_the_same_path_gives_the_correction_a_new_attempt() -> Bool {
-  let before = identity_line(menu: menu_of(files: files_on(board: "H8DG6/H8DGi", firmware: "3.5c", initrd: "a")))
-  let after = identity_line(menu: menu_of(files: files_on(board: "H8DG6/H8DGi", firmware: "3.5c", initrd: "b")))
-  before != "" && before != after && before == identity_line(menu: menu_of(files: files_for(board: "H8DG6/H8DGi", firmware: "3.5c")))
-}
-
-test fn a_crash_restarts_every_entry_that_has_another_after_it() -> Bool {
-  let lines = filter(split(s: menu_of(files: files_for(board: "H8DG6/H8DGi", firmware: "3.5c")), delimiter: "\n"), l => starts_with(s: l, prefix: "  linux "))
-  lines.length() == 3
-    && map(lines, l => std.algebra.string_contains(s: l, pattern: " panic=10 gunbc.start=")) == [true, true, false]
 }

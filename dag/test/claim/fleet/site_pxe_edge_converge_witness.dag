@@ -210,10 +210,24 @@ test fn desired_config_boots_only_known_arm64_from_the_edge_tftp_root() -> Bool 
             && contains(cfg.content, concat(concat("dhcp-host=", extdeps.network.mac.render_mac_address(addr: gunbc.machine_intake.mtcollins1_netboot_client_observation.mtcollins1_host_nic_mac)), ",set:onboarding-known"))
             && contains(cfg.content, "pxe-service=tag:efi-arm64,tag:onboarding-known,11,\"gunbc efi-arm64\",snponly.efi,192.168.1.196")
             && contains(cfg.content, "tftp-root=/srv/gunbc-site-pxe-edge/tftp")
-            && length(split(cfg.content, "pxe-service=")) == 2
+            && length(split(cfg.content, "pxe-service=")) == 3
             && !contains(cfg.content, "dhcp-boot=")
             && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chainloader_path(target: t) as String == "/srv/gunbc-site-pxe-edge/tftp/snponly.efi"
       }
+  }
+}
+
+test fn an_apply_keeps_the_machines_that_start_from_the_edge() -> Bool {
+  match roster_of_chains(chains: arm_chain(pin: pinned(digest: digest_a))) {
+    Absent => false
+    Present { value: r } => {
+      let files = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_desired_files(roster: r, network: segment, chains: arm_chain(pin: pinned(digest: digest_a)))
+      let config = join(map(filter(files, f => f.path == "/etc/gunbc-site-pxe-edge.dnsmasq.conf"), f => f.content), "")
+      let menus = filter(files, f => starts_with(s: f.path as String, prefix: "/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg/"))
+      contains(config, "\ntftp-root=/srv/gunbc-site-pxe-edge/tftp\n# machines whose legacy BIOS starts their installed system from here: gunbc.host.board_network_start\ndhcp-match=set:bios-x86,option:client-arch,0\npxe-service=tag:bios-x86,tag:network-start,0,\"gunbc bios-x86 start\",lpxelinux.0,192.168.1.196\ndhcp-host=0c:c4:7a:45:1b:24,set:network-start\ndhcp-host=0c:c4:7a:45:1b:25,set:network-start")
+        && map(menus, f => f.path as String) == ["/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg/01-0c-c4-7a-45-1b-24", "/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg/01-0c-c4-7a-45-1b-25"]
+        && all(menus, f => contains(f.content, "KERNEL http://192.168.1.196:8080/lionel-disk/vmlinuz"))
+    }
   }
 }
 

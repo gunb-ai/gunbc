@@ -323,6 +323,29 @@ fn site_edge_proxy_dhcp_directives(network_address: extdeps.network.ipv4.Ipv4Add
   )
 }
 
+data site_edge_network_start_tag: String = "network-start"
+
+fn site_edge_network_start_directives(clients: std.types.List<extdeps.network.mac.Eui48Address>, loader: std.types.NonEmptyStr, server: extdeps.network.ipv4.Ipv4Address) -> std.types.List<extdeps.formats.dnsmasq.DnsmasqDirective> {
+  let class = extdeps.provisioning.dhcp_client_arch.BiosX86
+  let tag = site_edge_client_class_tag(client: class)
+  if clients.length() == 0 {
+    []
+  } else {
+    [
+      extdeps.formats.dnsmasq.DnsmasqComment { text: "machines whose legacy BIOS starts their installed system from here: gunbc.host.board_network_start" },
+      site_edge_class_match_directive(client: class),
+      extdeps.formats.dnsmasq.DnsmasqPxeServiceTags {
+        first_tag: tag,
+        more_tags: [extdeps.formats.dnsmasq.DnsmasqTagSet { tag: site_edge_network_start_tag }],
+        client_system_type: extdeps.provisioning.dhcp_client_arch.dhcp_processor_architecture_code(a: class),
+        menu_text: concat("gunbc ", tag, " start"),
+        basename: loader as String,
+        server_address: extdeps.network.ipv4.render_ipv4_address(addr: server) as String,
+      },
+    ] + map(clients, m => extdeps.formats.dnsmasq.DnsmasqDhcpHostSetTag { mac: extdeps.network.mac.render_mac_address(addr: m) as String, tag: site_edge_network_start_tag })
+  }
+}
+
 fn site_edge_proxy_dhcp_config(network_address: extdeps.network.ipv4.Ipv4Address, roster: SiteEdgeRoster, tftp_directory: std.types.NonEmptyStr) -> String {
   extdeps.formats.dnsmasq.serialize_dnsmasq(directives: site_edge_proxy_dhcp_directives(network_address: network_address, roster: roster, tftp_directory: tftp_directory))
 }

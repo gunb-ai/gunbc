@@ -1,0 +1,188 @@
+module gunbc.host.board_network_start
+
+
+type DiskSystem {
+  directory: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
+}
+
+type MemorySystem {
+  directory: std.types.NonEmptyStr
+  image: std.types.NonEmptyStr
+  seed: std.types.NonEmptyStr
+}
+
+type NetworkStartedMachine {
+  host: product.host_identity.HostIdentity
+  board_name: std.types.NonEmptyStr
+  firmware_version: std.types.NonEmptyStr
+  clients: std.algebra.FreeSemigroup<extdeps.network.mac.MacParseResult>
+  disk: DiskSystem
+  memory: MemorySystem
+}
+
+data lionel_network_start: NetworkStartedMachine = NetworkStartedMachine {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  board_name: "H8DG6/H8DGi",
+  firmware_version: "3.5c",
+  clients: std.algebra.FreeSemigroup {
+    head: extdeps.network.mac.parse_mac_address(text: "0c:c4:7a:45:1b:24"),
+    tail: [extdeps.network.mac.parse_mac_address(text: "0c:c4:7a:45:1b:25")],
+  },
+  disk: DiskSystem { directory: "lionel-disk", root: "5d84def9-7c01-449a-bae0-4c5089968b6a" },
+  memory: MemorySystem { directory: "live-bios", image: "iso/ubuntu-24.04.3-live-server-amd64.iso", seed: "seed/h8dg6-live/" },
+}
+
+data network_started_machines: std.types.List<NetworkStartedMachine> = [lionel_network_start]
+
+data network_start_loader: std.types.NonEmptyStr = "lpxelinux.0"
+data table_archive: String = "table.cpio"
+data table_argument: std.types.NonEmptyStr = "gunbc.table"
+data tenths_before_start: Int = 10
+
+fn board_console(board_name: std.types.NonEmptyStr) -> std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> {
+  flat_map(filter(gunbc.host.board_boot_fixes.board_boot_fixes, f => (f.board_name as String) == (board_name as String)).take(n: 1), f => f.console)
+}
+
+fn at(base: String, directory: std.types.NonEmptyStr, file: String) -> std.types.NonEmptyStr {
+  concat(base, directory as String, "/", file) as std.types.NonEmptyStr
+}
+
+fn disk_arguments(machine: NetworkStartedMachine) -> std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> {
+  append([
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "root", value: concat("UUID=", machine.disk.root as String) },
+    extdeps.firmware.kernel_cmdline.KernelFlag { name: "ro" },
+  ], items: board_console(board_name: machine.board_name))
+}
+
+fn disk_with_shipped_table(machine: NetworkStartedMachine, base: String) -> extdeps.bootloader.pxelinux.PxelinuxEntry {
+  extdeps.bootloader.pxelinux.PxelinuxEntry {
+    label: "disk-shipped-table",
+    kernel: at(base: base, directory: machine.disk.directory, file: "vmlinuz"),
+    initial_images: std.algebra.FreeSemigroup { head: at(base: base, directory: machine.disk.directory, file: "initrd"), tail: [] },
+    arguments: disk_arguments(machine: machine),
+  }
+}
+
+fn disk_with_corrected_table(machine: NetworkStartedMachine, fix: gunbc.host.board_boot_fixes.BoardBootFix, base: String) -> extdeps.bootloader.pxelinux.PxelinuxEntry {
+  let corrected = [extdeps.firmware.kernel_cmdline.KernelKeyValue { key: table_argument, value: "corrected" }]
+  extdeps.bootloader.pxelinux.PxelinuxEntry {
+    label: "disk",
+    kernel: at(base: base, directory: machine.disk.directory, file: "vmlinuz"),
+    initial_images: std.algebra.FreeSemigroup {
+      head: at(base: base, directory: machine.disk.directory, file: table_archive),
+      tail: [at(base: base, directory: machine.disk.directory, file: "initrd")],
+    },
+    arguments: append(append(disk_arguments(machine: machine), items: fix.kernel), items: corrected),
+  }
+}
+
+fn from_memory(machine: NetworkStartedMachine, base: String) -> extdeps.bootloader.pxelinux.PxelinuxEntry {
+  extdeps.bootloader.pxelinux.PxelinuxEntry {
+    label: "memory",
+    kernel: at(base: base, directory: machine.memory.directory, file: "vmlinuz"),
+    initial_images: std.algebra.FreeSemigroup { head: at(base: base, directory: machine.memory.directory, file: "initrd"), tail: [] },
+    arguments: append([
+      extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "ip", value: "dhcp" },
+      extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "url", value: concat(base, machine.memory.image as String) },
+      extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "cloud-config-url", value: "/dev/null" },
+      extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "ds", value: concat("nocloud-net;s=", base, machine.memory.seed as String) },
+    ], items: board_console(board_name: machine.board_name)),
+  }
+}
+
+fn network_start_entries(machine: NetworkStartedMachine, base: String) -> std.algebra.FreeSemigroup<extdeps.bootloader.pxelinux.PxelinuxEntry> {
+  let shipped = disk_with_shipped_table(machine: machine, base: base)
+  let memory = from_memory(machine: machine, base: base)
+  match gunbc.host.board_boot_fixes.board_start(board_name: machine.board_name, firmware_version: machine.firmware_version) {
+    gunbc.host.board_boot_fixes.StartsCorrected { fix } => std.algebra.FreeSemigroup { head: disk_with_corrected_table(machine: machine, fix: fix, base: base), tail: [shipped, memory] }
+    gunbc.host.board_boot_fixes.StartsAsShipped => std.algebra.FreeSemigroup { head: shipped, tail: [memory] }
+    gunbc.host.board_boot_fixes.CorrectionWithheld { firmware_known: _, firmware_found: _ } => std.algebra.FreeSemigroup { head: shipped, tail: [memory] }
+  }
+}
+
+fn network_start_menu(machine: NetworkStartedMachine, base: String) -> String {
+  extdeps.bootloader.pxelinux.pxelinux_config_render(cfg: extdeps.bootloader.pxelinux.PxelinuxConfig { timeout_tenths: tenths_before_start, entries: network_start_entries(machine: machine, base: base) })
+}
+
+fn network_start_clients(machine: NetworkStartedMachine) -> std.types.List<extdeps.network.mac.Eui48Address> {
+  flat_map(std.algebra.non_empty_to_list(xs: machine.clients), c => match c {
+    extdeps.network.mac.MacParsed { address } => [address]
+    extdeps.network.mac.MacParseFailed { error: _ } => []
+  })
+}
+
+fn northbridge_address(node: Int) -> extdeps.pci.identity.PciAddress {
+  concat("0000:00:", extdeps.numeric.base16.byte_hex_lower(v: extdeps.cpu.amd_family_15h_address_map.northbridge_device(node: node)), ".", to_string(extdeps.cpu.amd_family_15h_address_map.address_map_function)) as extdeps.pci.identity.PciAddress
+}
+
+fn mmio_range(r: gunbc.host.board_boot_fixes.RootRange) -> extdeps.cpu.amd_family_15h_address_map.MmioRange {
+  extdeps.cpu.amd_family_15h_address_map.MmioRange { number: r.root.free_range, node: r.root.node, link: r.root.link, first: r.first, last: r.last }
+}
+
+fn route_commands(fix: gunbc.host.board_boot_fixes.BoardBootFix) -> std.types.List<extdeps.exec.command.ArgvCommand> {
+  let values = flat_map(gunbc.host.board_boot_fixes.root_ranges(fix: fix), r => extdeps.cpu.amd_family_15h_address_map.mmio_range_values(r: mmio_range(r: r)))
+  flat_map(fix.nodes, node => map(values, v => extdeps.tools.pciutils_setpci.setpci_long_write_command(address: northbridge_address(node: node), register: v.register, value: v.value)))
+}
+
+data route_unit_name: String = "gunbc-address-routes.service"
+
+fn route_unit(fix: gunbc.host.board_boot_fixes.BoardBootFix) -> extdeps.systemd.unit_file.ServiceUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [
+      extdeps.systemd.unit_file.Description { text: "CPU address routes for this board's PCI roots (rendered by gunbc.host.board_network_start)" },
+      extdeps.systemd.unit_file.Before { target: "t10-cards.service" },
+      extdeps.systemd.unit_file.Condition { kind: extdeps.systemd.unit_file.ConditionKernelCommandLine, negated: false, argument: concat(table_argument as String, "=corrected") as std.types.NonEmptyStr },
+    ],
+    service: append(
+      [extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode }, extdeps.systemd.unit_file.RemainAfterExit { active: true }],
+      items: map(route_commands(fix: fix), c => extdeps.systemd.unit_file.ExecStart { command: concat("/usr/bin/", join(extdeps.exec.command.argv_words(command: c), " ")) as std.types.NonEmptyStr }),
+    ),
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" }] },
+  }
+}
+
+type BoardFile { name: String, content: String }
+
+type BoardFiles
+  = BoardFilesReady { files: std.types.List<BoardFile> }
+  | BoardFilesRefused { cause: std.types.NonEmptyStr }
+
+fn board_files(board_name: std.types.NonEmptyStr, firmware_version: std.types.NonEmptyStr, shipped_table: String) -> BoardFiles {
+  match gunbc.host.board_boot_fixes.board_start(board_name: board_name, firmware_version: firmware_version) {
+    gunbc.host.board_boot_fixes.StartsAsShipped => BoardFilesRefused { cause: "this board needs no correction" }
+    gunbc.host.board_boot_fixes.CorrectionWithheld { firmware_known, firmware_found } => BoardFilesRefused { cause: concat("the correction is written for BIOS ", firmware_known as String, ", not for ", firmware_found as String) as std.types.NonEmptyStr }
+    gunbc.host.board_boot_fixes.StartsCorrected { fix } =>
+      match gunbc.host.board_boot_fixes.corrected_table(fix: fix, ranges: gunbc.host.board_boot_fixes.root_ranges(fix: fix), shipped: shipped_table) {
+        gunbc.host.board_boot_fixes.TableCorrectionRefused { cause } => BoardFilesRefused { cause: cause }
+        gunbc.host.board_boot_fixes.TableCorrected { source } => BoardFilesReady { files: [
+          BoardFile { name: "dsdt.dsl", content: source },
+          BoardFile { name: route_unit_name, content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: route_unit(fix: fix)) },
+        ] }
+      }
+  }
+}
+
+fn write_files(out_dir: String, files: std.types.List<BoardFile>) -> std.process.ProcessExit {
+  let failed = filter(map(files, f => extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out_dir, "/", f.name), content: f.content)), w => !w.success)
+  match failed.first() {
+    std.optional.Absent => std.process.ExitSuccess
+    std.optional.Present { value: w } => std.process.exit_failure(reason: concat("a file could not be written: ", w.error))
+  }
+}
+
+fn write_board_files(board_name: String, firmware_version: String, shipped_table: String, out_dir: String) -> std.process.ProcessExit {
+  if any([board_name, firmware_version, shipped_table, out_dir], a => a == "") {
+    std.process.exit_failure(reason: "board_name, firmware_version, shipped_table and out_dir are all required")
+  } else {
+    let table = extdeps.filesystem.filesystem_io.Filesystem.Read(path: shipped_table)
+    if !table.success {
+      std.process.exit_failure(reason: concat("the board's own hardware table could not be read: ", table.error))
+    } else {
+      match board_files(board_name: board_name as std.types.NonEmptyStr, firmware_version: firmware_version as std.types.NonEmptyStr, shipped_table: table.content) {
+        BoardFilesRefused { cause } => std.process.exit_failure(reason: cause as String)
+        BoardFilesReady { files } => write_files(out_dir: out_dir, files: files)
+      }
+    }
+  }
+}

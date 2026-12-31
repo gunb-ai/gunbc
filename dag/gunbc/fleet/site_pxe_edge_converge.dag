@@ -599,10 +599,17 @@ fn site_pxe_edge_config_file(roster: gunbc.site_pxe_edge.SiteEdgeRoster, network
   SitePxeEdgeFile {
     subject: "dnsmasq-proxy-dhcp-config",
     path: site_pxe_edge_config_path,
-    content: gunbc.site_pxe_edge.site_edge_proxy_dhcp_config(
-      network_address: network,
-      roster: roster,
-      tftp_directory: site_pxe_edge_tftp_root,
+    content: concat(
+      gunbc.site_pxe_edge.site_edge_proxy_dhcp_config(
+        network_address: network,
+        roster: roster,
+        tftp_directory: site_pxe_edge_tftp_root,
+      ),
+      extdeps.formats.dnsmasq.serialize_dnsmasq(directives: gunbc.site_pxe_edge.site_edge_network_start_directives(
+        clients: flat_map(gunbc.host.board_network_start.network_started_machines, m => gunbc.host.board_network_start.network_start_clients(machine: m)),
+        loader: gunbc.host.board_network_start.network_start_loader,
+        server: roster.tftp_server_address,
+      )),
     ),
     scope: site_pxe_edge_file_scope,
   }
@@ -1556,8 +1563,21 @@ fn site_pxe_edge_http_listen_standing(output: String, bind: extdeps.network.ipv4
   }
 }
 
+fn site_pxe_edge_network_start_files(bind: extdeps.network.ipv4.Ipv4Address) -> std.types.List<SitePxeEdgeFile> {
+  let base = extdeps.uri.uri_wire(uri: site_pxe_edge_http_uri(bind: bind, path: "")) as String
+  flat_map(gunbc.host.board_network_start.network_started_machines, machine => {
+    let menu = gunbc.host.board_network_start.network_start_menu(machine: machine, base: base)
+    map(gunbc.host.board_network_start.network_start_clients(machine: machine), mac => SitePxeEdgeFile {
+      subject: concat("network-start ", machine.host as String, " ", extdeps.network.mac.render_mac_address(addr: mac) as String) as std.types.NonEmptyStr,
+      path: concat(site_pxe_edge_tftp_root as String, "/", extdeps.bootloader.pxelinux.pxelinux_config_path(client: mac)) as std.types.FilePath,
+      content: menu,
+      scope: site_pxe_edge_tftp_scope,
+    })
+  })
+}
+
 fn site_pxe_edge_desired_files(roster: gunbc.site_pxe_edge.SiteEdgeRoster, network: extdeps.network.ipv4.Ipv4Address, chains: std.types.List<SitePxeEdgePinnedChain>) -> std.types.List<SitePxeEdgeFile> {
-  [site_pxe_edge_config_file(roster: roster, network: network), site_pxe_edge_unit_file()] + site_pxe_edge_rendered_member_files(chains: chains)
+  [site_pxe_edge_config_file(roster: roster, network: network), site_pxe_edge_unit_file()] + site_pxe_edge_rendered_member_files(chains: chains) + site_pxe_edge_network_start_files(bind: roster.tftp_server_address)
 }
 
 type SitePxeEdgeProbe
@@ -2295,7 +2315,7 @@ fn site_pxe_edge_placement_join(left: SitePxeEdgePlacementOutcome, right: SitePx
 }
 
 fn place_site_pxe_edge_ubuntu_chain(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, chain: SitePxeEdgePinnedChain, image: SitePxeEdgeInstallerImage) -> SitePxeEdgePlacementOutcome {
-      match site_pxe_edge_posix_leg(target: target, context: context, argv: ["mkdir", "-p", site_pxe_edge_staging_root as String, site_pxe_edge_image_staging_root as String, site_pxe_edge_iso_mount as String, concat(site_pxe_edge_tftp_root as String, "/grub"), concat(site_pxe_edge_http_root as String, "/iso")], step: "mkdir") {
+      match site_pxe_edge_posix_leg(target: target, context: context, argv: ["mkdir", "-p", site_pxe_edge_staging_root as String, site_pxe_edge_image_staging_root as String, site_pxe_edge_iso_mount as String, concat(site_pxe_edge_tftp_root as String, "/grub"), concat(site_pxe_edge_tftp_root as String, "/pxelinux.cfg"), concat(site_pxe_edge_http_root as String, "/iso")], step: "mkdir") {
         Present { value: why } => PlacementRefused { step: "directories", reason: why }
         Absent =>
           match site_pxe_edge_place_image(target: target, context: context, image: image) {
