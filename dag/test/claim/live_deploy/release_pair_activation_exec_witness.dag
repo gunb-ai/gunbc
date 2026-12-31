@@ -59,11 +59,11 @@ fn base() -> String { "/srv/deploy" }
 fn foreign() -> String { "/srv/other" }
 
 test fn witness_lease_path_is_derived_scoped_and_identity_bound() -> Bool {
-  let p = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", state_root: base())
-  let same = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", state_root: base())
-  let other_instance = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-2", host_identity: "srv1", state_root: base())
-  let other_deployment = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv2-deploy", instance_id: "inst-1", host_identity: "srv1", state_root: base())
-  let other_root = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", state_root: foreign())
+  let p = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: base())
+  let same = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: base())
+  let other_instance = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-2", host_identity: "srv1", base_root: base())
+  let other_deployment = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv2-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: base())
+  let other_root = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: foreign())
   p == same && starts_with(s: p as String, prefix: base()) && starts_with(s: p as String, prefix: foreign()) == false && p != other_instance && p != other_deployment && p != other_root
 }
 
@@ -1981,7 +1981,6 @@ test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Boo
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: w_lease_adopt_dir("bind"),
-      state_root: w_lease_adopt_dir("bind"),
       mint_token: "4242" as std.types.NonEmptyStr,
       allowed_base_root_owners: w_lease_adopt_owners(),
     ) {
@@ -1995,39 +1994,6 @@ test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Boo
       }
       gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: _ } => false
     }
-  }
-}
-
-fn w_shared_root_bind(state_root: String) -> gunbc.live_deploy.deployment_execution_lease.DeploymentExecutionLeaseBind {
-  gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_bind(
-    lock_path: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(
-      deployment_name: "dashboard" as std.types.NonEmptyStr, instance_id: "srv1-live" as std.types.NonEmptyStr, host_identity: "srv1" as std.types.NonEmptyStr, state_root: state_root,
-    ),
-    host_identity: "srv1" as std.types.NonEmptyStr,
-    deployment_name: "dashboard" as std.types.NonEmptyStr,
-    instance_id: "srv1-live" as std.types.NonEmptyStr,
-    base_root: w_lease_adopt_dir("shared"),
-    state_root: state_root,
-    mint_token: "4247" as std.types.NonEmptyStr,
-    allowed_base_root_owners: w_lease_adopt_owners(),
-  )
-}
-
-test fn witness_lease_binds_beside_a_root_it_may_not_write_and_refuses_in_it() -> Bool {
-  if !w_lease_adopt_setup("shared") { false } else {
-    let dir = w_lease_adopt_dir("shared")
-    let own = concat(dir, "/bin")
-    let closed = w_exec_ok(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "mkdir -m 0755 \"$2\" && chmod 0555 \"$1\"", "sh", dir, own]))
-    let beside = match w_shared_root_bind(state_root: own) {
-      gunbc.live_deploy.deployment_execution_lease.LeaseBound {} => true
-      gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: _ } => false
-    }
-    let within = match w_shared_root_bind(state_root: dir) {
-      gunbc.live_deploy.deployment_execution_lease.LeaseBound {} => false
-      gunbc.live_deploy.deployment_execution_lease.BindRefused { cause } => std.algebra.string_contains(s: cause as String, pattern: "permission_denied")
-    }
-    let opened = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", dir]))
-    closed && beside && within && opened
   }
 }
 
@@ -2056,7 +2022,6 @@ test fn witness_lease_adoption_real_bind_existing_lock_needs_no_directory_write(
         deployment_name: "dashboard" as std.types.NonEmptyStr,
         instance_id: "srv1-live" as std.types.NonEmptyStr,
         base_root: w_lease_adopt_dir("noexist"),
-        state_root: w_lease_adopt_dir("noexist"),
         mint_token: "4243" as std.types.NonEmptyStr,
         allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
@@ -2092,7 +2057,6 @@ test fn witness_lease_adoption_real_bind_refuses_a_foreign_lock_file() -> Bool {
         deployment_name: "dashboard" as std.types.NonEmptyStr,
         instance_id: "srv1-live" as std.types.NonEmptyStr,
         base_root: w_lease_adopt_dir("foreign"),
-        state_root: w_lease_adopt_dir("foreign"),
         mint_token: "4244" as std.types.NonEmptyStr,
         allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
@@ -2118,7 +2082,6 @@ test fn witness_lease_adoption_real_bind_refuses_a_directory_at_the_lock_path() 
         deployment_name: "dashboard" as std.types.NonEmptyStr,
         instance_id: "srv1-live" as std.types.NonEmptyStr,
         base_root: w_lease_adopt_dir("dirlock"),
-        state_root: w_lease_adopt_dir("dirlock"),
         mint_token: "4245" as std.types.NonEmptyStr,
         allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
@@ -2144,7 +2107,6 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: w_lease_adopt_dir("ground"),
-      state_root: w_lease_adopt_dir("ground"),
       mint_token: "4246" as std.types.NonEmptyStr,
       allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
     ) {
@@ -2158,7 +2120,6 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: w_lease_adopt_dir("ground"),
-      state_root: w_lease_adopt_dir("ground"),
       mint_token: "4246" as std.types.NonEmptyStr,
       allowed_base_root_owners: ["someone-else"],
     ) {
@@ -2180,7 +2141,6 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: w_lease_adopt_dir("oneinode"),
-      state_root: w_lease_adopt_dir("oneinode"),
       mint_token: "5001" as std.types.NonEmptyStr,
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
@@ -2190,7 +2150,6 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: w_lease_adopt_dir("oneinode"),
-      state_root: w_lease_adopt_dir("oneinode"),
       mint_token: "5002" as std.types.NonEmptyStr,
       allowed_base_root_owners: w_lease_adopt_owners(),
     )

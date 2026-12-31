@@ -5,11 +5,11 @@ fn deployment_execution_lease_path(
   deployment_name: std.types.NonEmptyStr,
   instance_id: std.types.NonEmptyStr,
   host_identity: std.types.NonEmptyStr,
-  state_root: String
+  base_root: String
 ) -> std.types.NonEmptyStr {
   join(
     [
-      state_root,
+      base_root,
       "/.gunbc-deployment-execution.",
       host_identity,
       ".",
@@ -687,7 +687,6 @@ fn deployment_execution_lease_bind(
   deployment_name: std.types.NonEmptyStr,
   instance_id: std.types.NonEmptyStr,
   base_root: String,
-  state_root: String,
   mint_token: std.types.NonEmptyStr,
   allowed_base_root_owners: std.types.List<std.types.NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBind {
@@ -706,8 +705,8 @@ fn deployment_execution_lease_bind(
         base_root: base_root,
       )
       match deployment_execution_lease_base_root_guard(
-        read: gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: state_root), transport: extdeps.exec.command.LocalExec),
-        base_root: state_root,
+        read: gunbc.command_runner.run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: base_root), transport: extdeps.exec.command.LocalExec),
+        base_root: base_root,
         allowed_owners: allowed_base_root_owners,
       ) {
         BaseRootRefused { cause: cause } => BindRefused { cause: cause }
@@ -1274,7 +1273,6 @@ fn deployment_execution_lease_entry_gate(
   host_identity: std.types.NonEmptyStr,
   deployment_name: std.types.NonEmptyStr,
   instance_id: std.types.NonEmptyStr,
-  state_root: std.types.NonEmptyStr,
   wait: std.measure.Second,
   expected_entry_file: std.types.NonEmptyStr,
   expected_entry_function: std.types.NonEmptyStr,
@@ -1294,7 +1292,7 @@ fn deployment_execution_lease_entry_gate(
               deployment_name: deployment_name,
               instance_id: instance_id,
               host_identity: host_identity,
-              state_root: state_root as String,
+              base_root: base_root as String,
             ),
             host_identity: host_identity,
             deployment_name: deployment_name,
@@ -1318,7 +1316,7 @@ fn deployment_execution_lease_entry_gate(
             deployment_name: deployment_name,
             instance_id: instance_id,
             host_identity: host_identity,
-            state_root: state_root as String,
+            base_root: base_root as String,
           )
           match deployment_execution_lease_self_image() {
             SelfImageUnobservable { cause: cause } => EntryRefused { cause: cause }
@@ -1336,7 +1334,6 @@ fn deployment_execution_lease_entry_gate(
                     deployment_name: deployment_name,
                     instance_id: instance_id,
                     base_root: base_root as String,
-                    state_root: state_root as String,
                     mint_token: pid,
                     allowed_base_root_owners: allowed_base_root_owners,
                   ) {

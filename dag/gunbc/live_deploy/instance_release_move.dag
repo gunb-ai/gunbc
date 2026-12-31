@@ -1583,7 +1583,7 @@ fn instance_move_switch_rehearsal_refusal(target: gunbc.live_deploy.release_pair
 
 fn instance_move_rehearsed(move: InstanceMove, rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: instance_move_rehearsal_report_path(target: move.target), content: instance_move_rehearsal_record(target: move.target, rehearsal: rehearsal))
-  instance_move_rehearsal_exit(rehearsal: rehearsal, report_written: written.success, scratch_root: gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: move.row.instance) as String)
+  instance_move_rehearsal_exit(rehearsal: rehearsal, report_written: written.success, scratch_root: gunbc.roadmap.roadmap_dashboard_instance.instance_move_state_root(instance: move.row.instance) as String)
 }
 
 fn instance_move_rehearsal_exit(rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal, report_written: Bool, scratch_root: String) -> std.process.ProcessExit {
@@ -1646,7 +1646,7 @@ fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.P
             if instance_move_rehearsal_already_admitted(target: target) { std.process.ExitSuccess }
             else {
               instance_move_rehearsed(move: move, rehearsal: gunbc.live_deploy.startup_rehearsal.rehearse_deployment_startup(
-                deployment: move.row, candidate: instance_move_rehearsal_candidate(target: target), scratch_root: gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: move.row.instance),
+                deployment: move.row, candidate: instance_move_rehearsal_candidate(target: target), scratch_root: gunbc.roadmap.roadmap_dashboard_instance.instance_move_state_root(instance: move.row.instance),
               ))
             }
         }
@@ -1696,7 +1696,7 @@ fn instance_move_prepare_fixed(move: InstanceMove) -> std.optional.Optional<Stri
 }
 
 fn instance_move_paused_path(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
-  join([gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: row.instance) as String, "/", instance_move_paused_triggers_name], "")
+  join([gunbc.roadmap.roadmap_dashboard_instance.instance_move_state_root(instance: row.instance) as String, "/", instance_move_paused_triggers_name], "")
 }
 
 type MoveUnitActivity
@@ -1807,8 +1807,23 @@ fn instance_move_paused_reading_of(path: String, entry: extdeps.filesystem.files
   }
 }
 
+fn instance_move_former_record(path: String, former: String, entry: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> String? {
+  if former == path { std.optional.Absent } else { match entry {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => std.optional.Absent
+    _ => std.optional.Present { value: join(["a paused trigger record of an earlier move stands at ", former, " or could not be looked up; this move keeps its record at ", path, ". Start no trigger until it was settled"], "") }
+  } }
+}
+
 fn instance_move_paused_reading(move: InstanceMove) -> MovePausedReading {
   let path = instance_move_paused_path(row: move.row)
+  let former = join([move.row.instance.instance_root as String, "/", instance_move_paused_triggers_name], "")
+  match instance_move_former_record(path: path, former: former, entry: gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: former)) {
+    std.optional.Present { value: why } => PausedUnreadable { why: why }
+    std.optional.Absent => instance_move_paused_reading_at(move: move, path: path)
+  }
+}
+
+fn instance_move_paused_reading_at(move: InstanceMove, path: String) -> MovePausedReading {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   instance_move_paused_reading_of(
     path: path, entry: gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: path), content: if read.success { std.optional.Present { value: read.content } } else { std.optional.Absent },
@@ -3000,7 +3015,7 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
       legs: instance_move_approved_legs(move: move, action: action, route: route),
       file: fn(legs) {
         let root = move.row.instance.instance_root as String as std.types.NonEmptyStr
-        let state = gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: move.row.instance)
+        let state = gunbc.roadmap.roadmap_dashboard_instance.instance_move_state_root(instance: move.row.instance)
         match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(
           intent: gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
             instance_id: move.row.instance.instance_id, instance_root: root, action: action as std.types.NonEmptyStr,
@@ -3083,7 +3098,6 @@ fn instance_move_gate(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc
     host_identity: row.instance.host_identity,
     deployment_name: row.instance.deployment.name,
     instance_id: row.instance.instance_id,
-    state_root: gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: row.instance),
     wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound,
     expected_entry_file: gunbc.live_deploy.spec.instance_release_move_entry_file,
     expected_entry_function: gunbc.live_deploy.spec.instance_release_move_function,

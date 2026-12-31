@@ -60,10 +60,31 @@ fn admitted(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) ->
 }
 
 fn state_files_stand_in(row: gunbc.live_deploy.desired.DesiredDeployment, dir: String) -> Bool {
-  let state = gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: row.instance)
+  let state = gunbc.roadmap.roadmap_dashboard_instance.instance_move_state_root(instance: row.instance)
   (state as String) == dir
     && gunbc.live_deploy.instance_release_move.instance_move_paused_path(row: row) == concat(dir, "/.gunbc-move-paused-triggers")
     && gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(state_root: state) == concat(dir, "/.gunbc-move-approval")
+}
+
+fn former_record(former: String, entry: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_former_record(path: "/opt/gunbc/bin/.gunbc-move-paused-triggers", former: former, entry: entry) {
+    std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: former)
+    std.optional.Absent => false
+  }
+}
+
+test fn a_paused_record_in_the_former_place_is_never_read_as_none() -> Bool {
+  let old = "/opt/gunbc/.gunbc-move-paused-triggers"
+  let present = extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: old }
+  former_record(former: old, entry: present)
+    && !former_record(former: "/opt/gunbc/bin/.gunbc-move-paused-triggers", entry: present)
+}
+
+test fn a_production_move_keeps_its_lock_where_earlier_checkouts_take_it() -> Bool {
+  match gunbc.live_deploy.spec.deployment_pair_root(mode: gunbc.live_deploy.desired.srv1_production_desired_deployment().pair_delivery) {
+    std.optional.Present { value: root } => (root as String) == "/opt/gunbc"
+    std.optional.Absent => false
+  }
 }
 
 test fn an_instance_in_a_shared_root_keeps_its_move_state_beside_its_executable() -> Bool {
