@@ -1343,13 +1343,18 @@ pub fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
     stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, walk)
 }
 
-struct DebugEntries<'a>(Vec<(&'a Value, &'a Value)>);
+// Display and Debug must agree across processes even when the hash seeds differ.
+struct OrderedEntries<'a>(Vec<(&'a Value, &'a Value)>);
 
-impl fmt::Debug for DebugEntries<'_> {
+fn ordered_entries(entries: &HamtMap<CanonKey, Value>) -> Result<OrderedEntries<'_>, fmt::Error> {
+    canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
+        .map(OrderedEntries)
+        .map_err(|_| fmt::Error)
+}
+
+impl fmt::Debug for OrderedEntries<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map()
-            .entries(self.0.iter().map(|(k, v)| (*k, *v)))
-            .finish()
+        f.debug_map().entries(self.0.iter().copied()).finish()
     }
 }
 
@@ -1363,11 +1368,8 @@ impl fmt::Debug for Value {
             Value::Str(s) => f.debug_tuple("Str").field(s).finish(),
             Value::List(items) => f.debug_tuple("List").field(items).finish(),
             Value::Map(entries) => {
-                // Debug renders in the same canonical order as Display: a debug dump that
-                // differs per process is a host-order path too.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
-                f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
+                let ordered = ordered_entries(entries)?;
+                f.debug_tuple("Map").field(&ordered).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
             Value::Record { type_name, fields } => f
@@ -1397,6 +1399,22 @@ impl fmt::Debug for Value {
     }
 }
 
+fn fmt_delimited<T>(
+    f: &mut fmt::Formatter<'_>,
+    [open, separator, close]: [&str; 3],
+    items: impl IntoIterator<Item = T>,
+    render: impl Fn(&mut fmt::Formatter<'_>, T) -> fmt::Result,
+) -> fmt::Result {
+    f.write_str(open)?;
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            f.write_str(separator)?;
+        }
+        render(f, item)?;
+    }
+    f.write_str(close)
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         value_depth_guarded(|| match self {
@@ -1406,67 +1424,35 @@ impl fmt::Display for Value {
             Value::Float(n) => write!(f, "{}", n),
             Value::Str(s) => write!(f, "{}", s),
             Value::List(items) => {
-                write!(f, "[")?;
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", item)?;
-                }
-                write!(f, "]")
+                fmt_delimited(f, ["[", ", ", "]"], items.iter(), |f, v| write!(f, "{v}"))
             }
-            Value::Map(entries) => {
-                // Canonical content order, never `HamtMap` iteration order (which is
-                // per-process RandomState). Keys are reflexive, so no key holds a closure and
-                // the order is total over every renderable map.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
-                write!(f, "{{")?;
-                for (i, (k, v)) in ordered.into_iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}: {}", k, v)?;
-                }
-                write!(f, "}}")
+            Value::Set(items) => {
+                fmt_delimited(f, ["{", ", ", "}"], items.iter(), |f, v| write!(f, "{v}"))
             }
-            Value::Set(members) => {
-                write!(f, "{{")?;
-                for (i, k) in members.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", k)?;
-                }
-                write!(f, "}}")
-            }
-            Value::Record { type_name, fields } => {
-                write!(f, "{} {{", type_name.0)?;
-                for (i, (k, v)) in fields.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ",")?;
-                    }
-                    write!(f, " {}: {}", k.0, v)?;
-                }
-                write!(f, " }}")
-            }
+            Value::Map(entries) => fmt_delimited(
+                f,
+                ["{", ", ", "}"],
+                ordered_entries(entries)?.0,
+                |f, (k, v)| write!(f, "{k}: {v}"),
+            ),
             Value::Variant {
-                type_name: _,
                 variant_name,
                 fields,
+                ..
+            } if fields.is_empty() => f.write_str(variant_name.0),
+            Value::Record {
+                type_name: name,
+                fields,
+            }
+            | Value::Variant {
+                variant_name: name,
+                fields,
+                ..
             } => {
-                if fields.is_empty() {
-                    write!(f, "{}", variant_name.0)
-                } else {
-                    write!(f, "{} {{", variant_name.0)?;
-                    for (i, (k, v)) in fields.iter().enumerate() {
-                        if i > 0 {
-                            write!(f, ",")?;
-                        }
-                        write!(f, " {}: {}", k.0, v)?;
-                    }
-                    write!(f, " }}")
-                }
+                f.write_str(name.0)?;
+                fmt_delimited(f, [" {", ",", " }"], fields.iter(), |f, (k, v)| {
+                    write!(f, " {}: {v}", k.0)
+                })
             }
             Value::Closure { .. } => write!(f, "<closure>"),
             Value::Fn { node } => write!(f, "<fn {}>", node.name),
