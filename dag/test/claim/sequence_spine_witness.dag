@@ -1,19 +1,75 @@
 module test.claim.sequence_spine_witness
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
-
-test fn typed_tree_preserves_versions_and_order() -> Bool {
-  gunbc.instruments.seed_compiler_checks.run_trial(trial: gunbc.instruments.seed_compiler_checks.TypedSequenceSpine).passed
+fn valid<T>(tree: std.sequence_spine.Spine<T>) -> Bool {
+  match tree {
+    std.sequence_spine.Page { items } => std.algebra.length(xs: items) <= 64
+    std.sequence_spine.Fork { left, right, size, height } => {
+      let x = std.sequence_spine.depth(tree: left)
+      let y = std.sequence_spine.depth(tree: right)
+      let expected = if x > y { x + 1 } else { y + 1 }
+      std.sequence_spine.length(tree: left) > 0
+        && std.sequence_spine.length(tree: right) > 0
+        && size == std.sequence_spine.length(tree: left) + std.sequence_spine.length(tree: right)
+        && height == expected && x <= y + 1 && y <= x + 1
+        && valid(tree: left) && valid(tree: right)
+    }
+  }
 }
 
-test fn shared_tree_preserves_versions_and_order() -> Bool {
-  gunbc.instruments.seed_compiler_checks.run_trial(trial: gunbc.instruments.seed_compiler_checks.SharedSequenceSpine).passed
+fn numbers(n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
+  if n == 0 { acc }
+  else { numbers(n: n - 1, acc: std.algebra.list_push(xs: acc, item: n)) }
 }
 
-test fn typed_leaves_preserve_versions_and_order() -> Bool {
-  gunbc.instruments.seed_compiler_checks.run_trial(trial: gunbc.instruments.seed_compiler_checks.TypedLeafSequenceSpine).passed
+fn integers(tree: std.sequence_spine.Spine<Int>) -> std.types.List<Int> {
+  std.sequence_spine.to_list(tree: tree)
 }
 
-test fn edited_snapshots_match_fresh_parses_and_diagnostics() -> Bool {
-  gunbc.instruments.seed_compiler_checks.run_trial(trial: gunbc.instruments.seed_compiler_checks.ParserSequenceSpine).passed
+fn roundtrip(tree: std.sequence_spine.Spine<Int>, xs: std.types.List<Int>, i: Int) -> Bool {
+  let parts = std.sequence_spine.split(tree: tree, offset: i)
+  let restored = std.sequence_spine.join(a: parts.before, b: parts.after)
+  valid(tree: parts.before) && valid(tree: parts.after) && valid(tree: restored)
+    && integers(tree: parts.before) == std.algebra.take_prefix(xs: xs, n: i)
+    && integers(tree: parts.after) == std.algebra.skip(xs: xs, n: i)
+    && integers(tree: restored) == xs
+}
+
+test fn uneven_splits_and_self_join_preserve_order() -> Bool {
+  let xs = numbers(n: 1025, acc: [])
+  let tree = std.sequence_spine.from_list(items: xs)
+  let twice = std.sequence_spine.join(a: tree, b: tree)
+  valid(tree: twice) && integers(tree: twice) == std.algebra.list_append(left: xs, right: xs)
+    && [0, 1, 31, 63, 64, 65, 127, 511, 512, 513, 998, 1024, 1025].all(i => roundtrip(tree: tree, xs: xs, i: i))
+}
+
+fn edits(tree: std.sequence_spine.Spine<Int>, xs: std.types.List<Int>, n: Int) -> Bool {
+  if n == 0 { true } else {
+    let size = std.algebra.length(xs: xs)
+    let i = (n * 97) % (size + 1)
+    let remove = n % 4
+    let insert = if n % 3 == 0 { [] } else if n % 3 == 1 { [n] } else { [n, n + 1, n + 2, n + 3] }
+    let next = std.sequence_spine.splice(tree: tree, offset: i, remove: remove, insert: insert)
+    let prefix = std.algebra.take_prefix(xs: xs, n: i)
+    let suffix = std.algebra.skip(xs: xs, n: i + remove)
+    let expected = std.algebra.list_append(left: prefix, right: std.algebra.list_append(left: insert, right: suffix))
+    if valid(tree: next) && integers(tree: next) == expected
+      && std.sequence_spine.at(tree: next, index: i) == std.algebra.list_at_optional(xs: expected, index: i)
+      && integers(tree: tree) == xs {
+      edits(tree: next, xs: expected, n: n - 1)
+    } else { false }
+  }
+}
+
+test fn mixed_edits_retain_old_versions() -> Bool {
+  let xs = numbers(n: 257, acc: [])
+  let tree = std.sequence_spine.from_list(items: xs)
+  edits(tree: tree, xs: xs, n: 512) && integers(tree: tree) == xs
+}
+
+test fn splice_clamps_to_sequence_bounds() -> Bool {
+  let tree = std.sequence_spine.from_list(items: [1, 2])
+  let empty = std.sequence_spine.splice(tree: tree, offset: -1, remove: 5, insert: [])
+  let one = std.sequence_spine.splice(tree: empty, offset: 3, remove: 0, insert: [4])
+  std.sequence_spine.length(tree: empty) == 0 && integers(tree: one) == [4]
+    && std.sequence_spine.at(tree: one, index: -1) == std.optional.Absent && std.sequence_spine.at(tree: one, index: 1) == std.optional.Absent
 }

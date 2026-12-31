@@ -1,0 +1,145 @@
+module std.sequence_spine
+
+type Spine<T>
+  = Page { items: std.types.List<T> }
+  | Fork { left: Spine<T>, right: Spine<T>, size: Int, height: Int }
+
+type Split<T> {
+  before: Spine<T>
+  after: Spine<T>
+}
+
+fn length<T>(tree: Spine<T>) -> Int {
+  match tree {
+    Page { items } => std.algebra.length(xs: items)
+    Fork { left: _, right: _, size, height: _ } => size
+  }
+}
+
+fn depth<T>(tree: Spine<T>) -> Int {
+  match tree {
+    Page { items: _ } => 0
+    Fork { left: _, right: _, size: _, height } => height
+  }
+}
+
+fn branch<T>(a: Spine<T>, b: Spine<T>) -> Spine<T> {
+  let x = depth(tree: a)
+  let y = depth(tree: b)
+  Fork { left: a, right: b, size: length(tree: a) + length(tree: b), height: if x > y { x + 1 } else { y + 1 } }
+}
+
+fn from_list<T>(items: std.types.List<T>) -> Spine<T> {
+  let n = std.algebra.length(xs: items)
+  if n <= 64 {
+    Page { items: items }
+  } else {
+    branch(
+      a: from_list(items: std.algebra.take_prefix(xs: items, n: n / 2)),
+      b: from_list(items: std.algebra.skip(xs: items, n: n / 2)),
+    )
+  }
+}
+
+fn to_list<T>(tree: Spine<T>) -> std.types.List<T> {
+  match tree {
+    Page { items } => items
+    Fork { left, right, size: _, height: _ } => std.algebra.list_append(left: to_list(tree: left), right: to_list(tree: right))
+  }
+}
+
+fn at<T>(tree: Spine<T>, index: Int) -> T? {
+  if index < 0 || index >= length(tree: tree) {
+    std.optional.Absent
+  } else {
+    match tree {
+      Page { items } => std.algebra.list_at_optional(xs: items, index: index)
+      Fork { left, right, size: _, height: _ } => {
+        let boundary = length(tree: left)
+        if index < boundary { at(tree: left, index: index) } else { at(tree: right, index: index - boundary) }
+      }
+    }
+  }
+}
+
+fn balance<T>(a: Spine<T>, b: Spine<T>) -> Spine<T> {
+  if depth(tree: a) > depth(tree: b) + 1 {
+    match a {
+      Fork { left: x, right: y, size: _, height: _ } => {
+        if depth(tree: x) >= depth(tree: y) {
+          branch(a: x, b: branch(a: y, b: b))
+        } else {
+          match y {
+            Fork { left: u, right: v, size: _, height: _ } => branch(a: branch(a: x, b: u), b: branch(a: v, b: b))
+            Page { items: _ } => branch(a: a, b: b)
+          }
+        }
+      }
+      Page { items: _ } => branch(a: a, b: b)
+    }
+  } else if depth(tree: b) > depth(tree: a) + 1 {
+    match b {
+      Fork { left: x, right: y, size: _, height: _ } => {
+        if depth(tree: y) >= depth(tree: x) {
+          branch(a: branch(a: a, b: x), b: y)
+        } else {
+          match x {
+            Fork { left: u, right: v, size: _, height: _ } => branch(a: branch(a: a, b: u), b: branch(a: v, b: y))
+            Page { items: _ } => branch(a: a, b: b)
+          }
+        }
+      }
+      Page { items: _ } => branch(a: a, b: b)
+    }
+  } else {
+    branch(a: a, b: b)
+  }
+}
+
+fn join<T>(a: Spine<T>, b: Spine<T>) -> Spine<T> {
+  if length(tree: a) == 0 { b }
+  else if length(tree: b) == 0 { a }
+  else if length(tree: a) + length(tree: b) <= 64 {
+    Page { items: std.algebra.list_append(left: to_list(tree: a), right: to_list(tree: b)) }
+  } else if depth(tree: a) > depth(tree: b) + 1 {
+    match a {
+      Fork { left, right, size: _, height: _ } => balance(a: left, b: join(a: right, b: b))
+      Page { items: _ } => branch(a: a, b: b)
+    }
+  } else if depth(tree: b) > depth(tree: a) + 1 {
+    match b {
+      Fork { left, right, size: _, height: _ } => balance(a: join(a: a, b: left), b: right)
+      Page { items: _ } => branch(a: a, b: b)
+    }
+  } else { branch(a: a, b: b) }
+}
+
+fn split<T>(tree: Spine<T>, offset: Int) -> Split<T> {
+  if offset <= 0 { Split { before: Page { items: [] }, after: tree } }
+  else if offset >= length(tree: tree) { Split { before: tree, after: Page { items: [] } } }
+  else {
+    match tree {
+      Page { items } => Split {
+        before: Page { items: std.algebra.take_prefix(xs: items, n: offset) },
+        after: Page { items: std.algebra.skip(xs: items, n: offset) },
+      }
+      Fork { left, right, size: _, height: _ } => {
+        let boundary = length(tree: left)
+        if offset == boundary { Split { before: left, after: right } }
+        else if offset < boundary {
+          let parts = split(tree: left, offset: offset)
+          Split { before: parts.before, after: join(a: parts.after, b: right) }
+        } else {
+          let parts = split(tree: right, offset: offset - boundary)
+          Split { before: join(a: left, b: parts.before), after: parts.after }
+        }
+      }
+    }
+  }
+}
+
+fn splice<T>(tree: Spine<T>, offset: Int, remove: Int, insert: std.types.List<T>) -> Spine<T> {
+  let parts = split(tree: tree, offset: offset)
+  let suffix = split(tree: parts.after, offset: remove)
+  join(a: join(a: parts.before, b: from_list(items: insert)), b: suffix.after)
+}

@@ -1,0 +1,60 @@
+module test.claim.sequence_spine_parse
+
+fn lex(source: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
+  v2.compiler.tokenize.tokenize(
+    text: source, file: ^probe,
+    rules: v2.std.compilers.lexing.ModeledLexRules { root: v2.extdeps.languages.dag.dag_lex_rules() },
+  )
+}
+
+fn name_offset(tokens: std.types.List<v2.std.compilers.lexing.Token>, i: Int) -> Int {
+  match std.algebra.list_at_optional(xs: tokens, index: i) {
+    std.optional.Absent => -1
+    std.optional.Present { value: token } => if token.lexeme == "prior" { i } else { name_offset(tokens: tokens, i: i + 1) }
+  }
+}
+
+fn compare_edit(tree: std.sequence_spine.Spine<v2.std.compilers.lexing.Token>, original: v2.std.compilers.lexing.TokenStream, offset: Int, source: String, width: Int, malformed: Bool) -> Bool {
+  match lex(source: source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: fresh, diagnostics: _ } => {
+      let replacement = std.algebra.take_prefix(xs: std.algebra.skip(xs: fresh.all, n: offset), n: width)
+      let edited = std.sequence_spine.splice(tree: tree, offset: offset, remove: 1, insert: replacement)
+      let input = v2.std.compilers.lexing.TokenStream {
+        all: std.sequence_spine.to_list(tree: edited), pos: original.pos,
+        layout: original.layout, first_comment_at: original.first_comment_at,
+      }
+      let grammar = v2.extdeps.languages.dag.dag_grammar()
+      let parsed = v2.compiler.parse.parse_module(tokens: input, grammar: grammar)
+      let reference = v2.compiler.parse.parse_module(tokens: fresh, grammar: grammar)
+      input == fresh && match parsed {
+        v2.std.diagnostic.Rejected { diagnostics: errors } => match reference {
+          v2.std.diagnostic.Rejected { diagnostics: expected } => malformed && errors == expected
+          _ => false
+        }
+        v2.std.diagnostic.Accepted { value: actual, diagnostics: notes } => match reference {
+          v2.std.diagnostic.Accepted { value: expected, diagnostics: other } =>
+            !malformed && notes == other && actual.alloc == expected.alloc && actual.facts == expected.facts
+              && v2.std.node.node_equal_ignoring_provenance(a: actual.tree, b: expected.tree)
+          _ => false
+        }
+      }
+    }
+  }
+}
+
+test fn edited_snapshots_match_fresh_parses_and_diagnostics() -> Bool {
+  let prefix = "module probe\nfn a() -> Int { 1 }\nfn b() -> Int { 2 }\nfn c() -> Int { 3 }\nfn d() -> Int { 4 }\nfn "
+  let suffix = "() -> Int { 5 }\nfn e() -> Int { 6 }\nfn f() -> Int { 7 }\nfn g() -> Int { 8 }\n"
+  match lex(source: concat(concat(prefix, "prior"), suffix)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: original, diagnostics: _ } => {
+      let tree = std.sequence_spine.from_list(items: original.all)
+      let i = name_offset(tokens: original.all, i: 0)
+      i > 0 && std.sequence_spine.depth(tree: tree) > 0
+        && compare_edit(tree: tree, original: original, offset: i, source: concat(concat(prefix, "later"), suffix), width: 1, malformed: false)
+        && compare_edit(tree: tree, original: original, offset: i, source: concat(concat(prefix, "a + b"), suffix), width: 3, malformed: true)
+        && std.sequence_spine.to_list(tree: tree) == original.all
+    }
+  }
+}

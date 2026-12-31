@@ -5,54 +5,19 @@ fn one_test_passed(success: Bool, report: String) -> Bool {
   success && string_contains(s: report, pattern: "test result: ok. 1 passed; 0 failed; 0 ignored;")
 }
 
-type SeedTrial
-  = CompilerCheck { check_name: String }
-  | TypedSequenceSpine
-  | SharedSequenceSpine
-  | TypedLeafSequenceSpine
-  | ParserSequenceSpine
-
-type SeedTrialReport {
-  passed: Bool
-  output: String
-}
-
 fn run_seed_check(name: String) -> Bool {
-  run_trial(trial: CompilerCheck { check_name: name }).passed
-}
-
-fn run_trial(trial: SeedTrial) -> SeedTrialReport {
-  let name = match trial {
-    CompilerCheck { check_name: n } => n
-    _ => "sequence_contract"
-  }
-  let package_name = match trial {
-    ParserSequenceSpine => "sequence-spine-parser-test"
-    _ => "v1-compiler"
-  }
-  let target = match trial {
-    CompilerCheck { check_name: _ } => ["--features", "text_lookup_work_counter", "--test", "seed_compiler"]
-    TypedSequenceSpine => ["--test", "sequence_spine_typed"]
-    SharedSequenceSpine => ["--test", "sequence_spine_shared"]
-    TypedLeafSequenceSpine => ["--test", "sequence_spine_leaves"]
-    ParserSequenceSpine => ["--test", "sequence_spine_parser"]
-  }
-  let capture = match trial {
-    CompilerCheck { check_name: _ } => []
-    _ => ["--nocapture"]
-  }
   let cargo = extdeps.shell.shell.PosixCommandV.Check(command: "cargo")
   if !cargo.exists {
-    SeedTrialReport { passed: false, output: "cargo unavailable" }
+    false
   } else {
     let placement = gunbc.cargo_execution_placement.decide_cargo_placement(
       requirement: gunbc.cargo_execution_placement.RequiresLocalWorkspace {
-        required_by: std.decl_ref.decl_ref(module_path: "gunbc.instruments.seed_compiler_checks", decl_name: "run_trial")
+        required_by: std.decl_ref.decl_ref(module_path: "gunbc.instruments.seed_compiler_checks", decl_name: "run_seed_check")
       },
       placement: gunbc.cargo_execution_placement.LocalRunner { cargo_path: "cargo" }
     )
     match placement {
-      gunbc.cargo_execution_placement.PlacementRefused { cause: _ } => SeedTrialReport { passed: false, output: "cargo placement refused" }
+      gunbc.cargo_execution_placement.PlacementRefused { cause: _ } => false
       gunbc.cargo_execution_placement.PlacementAdmitted { cargo_path } => {
         let root = extdeps.git.inspect.git.Inspect.Toplevel()
         let base_env = ["CTRL_BUILD_MODE=local", "RUST_MIN_STACK=33554432"]
@@ -61,31 +26,14 @@ fn run_trial(trial: SeedTrial) -> SeedTrialReport {
           workdir: root.path,
           cargo_bin: cargo_path,
           env: env,
-          extra_args: concat([
-            "--locked", "--release", "--target-dir", "target", "-p", package_name,
-          ], target, [
+          extra_args: [
+            "--locked", "--release", "--target-dir", "target", "-p", "v1-compiler",
+            "--features", "text_lookup_work_counter", "--test", "seed_compiler",
             "--", "--include-ignored", "--exact", name, "--color", "never",
-          ], capture),
+          ],
         )
-        SeedTrialReport {
-          passed: one_test_passed(success: run.success, report: run.stdout),
-          output: if run.success { run.stdout } else { concat(run.stdout, run.stderr) }
-        }
+        one_test_passed(success: run.success, report: run.stdout)
       }
     }
-  }
-}
-
-fn sequence_spine_report(path: String) -> std.process.ProcessExit {
-  let typed = run_trial(trial: TypedSequenceSpine)
-  let shared = run_trial(trial: SharedSequenceSpine)
-  let leaves = run_trial(trial: TypedLeafSequenceSpine)
-  let parser = run_trial(trial: ParserSequenceSpine)
-  let report = concat(typed.output, "\n", shared.output, "\n", leaves.output, "\n", parser.output)
-  if !typed.passed || !shared.passed || !leaves.passed || !parser.passed {
-    std.process.exit_failure(reason: report)
-  } else {
-    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: report)
-    if written.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: written.error) }
   }
 }
