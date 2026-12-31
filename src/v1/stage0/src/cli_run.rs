@@ -8082,7 +8082,7 @@ pub(crate) fn load_program(
         ));
     }
     let resolve_started = std::time::Instant::now();
-    // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
+    // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
     // below is this store's MISS PATH. A run with a store starts the
     // stored program when a manifest stored under its scope still holds for the tree -- no resolve and

@@ -20315,35 +20315,11 @@ Rc::new(ArmInferResult {
                         __result.push({
                             let idx = pair.0.clone();
                             let arm_node = pair.1.clone();
-                            let original_list = Rc::new({
-                                let mut __result = Vec::new();
-                                for ap in {
-                                    let mut __result = std::vec::Vec::new();
-                                    for ap in Rc::new(
-                                        arm_infer_results
-                                            .clone()
-                                            .iter()
-                                            .cloned()
-                                            .enumerate()
-                                            .map(|(i, v)| (i as i64, v))
-                                            .collect::<Vec<_>>(),
-                                    )
-                                    .iter()
-                                    .cloned()
-                                    {
-                                        if (ap.0.clone() == idx.clone()) {
-                                            __result.push(ap);
-                                        }
-                                    }
-                                    __result
-                                }
-                                .into_iter()
-                                {
-                                    __result.push(ap.1.clone());
-                                }
-                                __result
-                            });
-                            let original = match original_list.clone().first().cloned() {
+                            let original = match arm_infer_results
+                                .clone()
+                                .get((idx.clone()) as usize)
+                                .cloned()
+                            {
                                 Some(ar) => ar.clone(),
                                 std::option::Option::None => Rc::new(ArmInferResult {
                                     typed_arm: arm_node.clone(),
@@ -44204,11 +44180,11 @@ pub fn typecheck_reusing(
             }
             __result
         });
-        let diag_chunks = Rc::new({
+        let module_diagnostics = Rc::new({
             let mut __result = Vec::new();
             for rm in graph.modules.clone().iter().cloned() {
-                __result.push(
-                    match v1_rt::map_get(
+                __result.extend(
+                    (*match v1_rt::map_get(
                         &state.diags_by_name.clone(),
                         crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
@@ -44217,7 +44193,9 @@ pub fn typecheck_reusing(
                     ) {
                         Some(d) => d.clone(),
                         std::option::Option::None => Rc::new(vec![]),
-                    },
+                    })
+                    .iter()
+                    .cloned(),
                 );
             }
             __result
@@ -44247,11 +44225,11 @@ pub fn typecheck_reusing(
             } => causes.clone(),
         };
         let incompleteness_diagnostics = effect_incompleteness_diagnostics(incompleteness_causes);
-        let demand_chunks = Rc::new({
+        let module_demands = Rc::new({
             let mut __result = Vec::new();
             for rm in graph.modules.clone().iter().cloned() {
-                __result.push(
-                    match v1_rt::map_get(
+                __result.extend(
+                    (*match v1_rt::map_get(
                         &state.demands_by_name.clone(),
                         crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
@@ -44260,7 +44238,9 @@ pub fn typecheck_reusing(
                     ) {
                         Some(d) => d.clone(),
                         std::option::Option::None => Rc::new(vec![]),
-                    },
+                    })
+                    .iter()
+                    .cloned(),
                 );
             }
             __result
@@ -44286,119 +44266,28 @@ pub fn typecheck_reusing(
                     ),
                     v1_rt::concat(
                         v1_rt::concat(
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for c in diag_chunks.iter().cloned() {
-                                    __result.extend((*c.clone()).iter().cloned());
-                                }
-                                __result
-                            }),
+                            module_diagnostics.clone(),
                             incompleteness_diagnostics.clone(),
                         ),
                         realization_profile_diagnostic(
                             scope,
                             graph.modules.clone(),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for c in diag_chunks.iter().cloned() {
-                                    __result.extend((*c.clone()).iter().cloned());
-                                }
-                                __result
-                            }),
+                            module_diagnostics.clone(),
                             source_indices.clone(),
                         ),
                     ),
                 ),
             }),
-            provider_demands: crate::std_generated_provider::group_provider_demands(Rc::new({
-                let mut __result = Vec::new();
-                for c in demand_chunks.iter().cloned() {
-                    __result.extend((*c.clone()).iter().cloned());
-                }
-                __result
-            })),
+            provider_demands: crate::std_generated_provider::group_provider_demands(module_demands),
         })
     }
 }
 
 pub fn realization_count_text(value: i64) -> String {
-    realization_count_digits(value, Rc::new(vec![]))
-        .iter()
-        .cloned()
-        .fold("".to_string(), |acc: String, ch: String| {
-            [(acc).as_str(), (ch).as_str()].concat()
-        })
-}
-
-pub fn realization_count_digits(
-    mut __tco_loop_value: i64,
-    mut __tco_loop_acc: Rc<Vec<String>>,
-) -> Rc<Vec<String>> {
-    {
-        loop {
-            #[allow(unused_mut)]
-            let mut value = __tco_loop_value;
-            #[allow(unused_mut)]
-            let mut acc = __tco_loop_acc;
-            if (value.clone() <= 0) {
-                break acc.clone();
-            } else {
-                let rest = v1_rt::int_div(value.clone(), 10);
-                {
-                    let __tco_0 = rest.clone();
-                    let __tco_1 = v1_rt::concat(
-                        Rc::new(vec![realization_digit_char(v1_rt::int_sub(
-                            value,
-                            v1_rt::int_mul(rest.clone(), 10),
-                        ))]),
-                        acc,
-                    );
-                    __tco_loop_value = __tco_0;
-                    __tco_loop_acc = __tco_1;
-                    continue;
-                }
-            }
-        }
-    }
-}
-
-pub fn realization_digit_char(digit: i64) -> String {
-    if (digit.clone() == 0) {
-        "0".to_string()
+    if (value.clone() <= 0) {
+        "".to_string()
     } else {
-        if (digit.clone() == 1) {
-            "1".to_string()
-        } else {
-            if (digit.clone() == 2) {
-                "2".to_string()
-            } else {
-                if (digit.clone() == 3) {
-                    "3".to_string()
-                } else {
-                    if (digit.clone() == 4) {
-                        "4".to_string()
-                    } else {
-                        if (digit.clone() == 5) {
-                            "5".to_string()
-                        } else {
-                            if (digit.clone() == 6) {
-                                "6".to_string()
-                            } else {
-                                if (digit.clone() == 7) {
-                                    "7".to_string()
-                                } else {
-                                    if (digit.clone() == 8) {
-                                        "8".to_string()
-                                    } else {
-                                        "9".to_string()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        (value.clone()).to_string()
     }
 }
 
@@ -44423,31 +44312,28 @@ pub fn realization_profile_diagnostic(
                 .iter()
                 .cloned()
                 .fold(0, |total: i64, n: i64| v1_rt::int_add(total, n.clone()));
-            let modules_realized = (Rc::new({
-                let mut __result = Vec::new();
-                for n in realized_counts.iter().cloned() {
-                    if (n.clone() > 0) {
-                        __result.push(n);
-                    }
-                }
-                __result
-            })
-            .len() as i64);
-            let gaps = (diagnostics
+            let modules_realized = realized_counts
                 .iter()
                 .cloned()
-                .fold(
-                    Rc::new(vec![]),
-                    |acc: Rc<Vec<Rc<ErrorNode>>>, d: Rc<ErrorNode>| match (*d.diagnostic.clone())
-                        .clone()
-                    {
-                        crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap {
-                            ..
-                        } => v1_rt::rc_list_push(acc.clone(), d.clone()),
-                        _ => acc.clone(),
-                    },
-                )
-                .len() as i64);
+                .fold(0, |total: i64, n: i64| {
+                    if (n.clone() > 0) {
+                        v1_rt::int_add(total, 1)
+                    } else {
+                        total
+                    }
+                });
+            let gaps =
+                diagnostics
+                    .iter()
+                    .cloned()
+                    .fold(0, |total: i64, d: Rc<ErrorNode>| {
+                        match (*d.diagnostic.clone()).clone() {
+                            crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap {
+                                ..
+                            } => v1_rt::int_add(total.clone(), 1),
+                            _ => total.clone(),
+                        }
+                    });
             match modules.clone().first().cloned() {
                 std::option::Option::None => Rc::new(vec![]),
                 Some(head) => Rc::new(vec![crate::v1_std_core::make_error_node(

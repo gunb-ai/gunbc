@@ -4282,7 +4282,7 @@ mod claim_route_result_contract_tests {
     // `claim_route_verdict` adapter and the real `claim_route_fold` (not the `.dag` model's pure
     // fold), and, for the outcomes a `.dag` claim can actually return, the real `cli_run::run_claims`
     // selection-and-execution. Executed locally / on a fleet host, never by required CI
-    // (gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears).
+    // (gunbc.design_ruling.no_ci_claim_execution_until_native_frontier_clears).
 
     use super::*;
     use crate::v1_interpreter::RaisePath;

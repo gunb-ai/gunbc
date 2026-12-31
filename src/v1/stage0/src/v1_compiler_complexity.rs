@@ -2641,39 +2641,13 @@ pub fn recursive_param_name_for_arg(
 ) -> Option<String> {
     match crate::v1_std_core::arg_name_at(arg_node, si.clone()) {
         Some(name) => Some(name.clone()),
-        std::option::Option::None => Rc::new({
-            let mut __result = Vec::new();
-            for pair in {
-                let mut __result = std::vec::Vec::new();
-                for pair in Rc::new(
-                    params
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
-                    if (pair.0.clone() == idx.clone()) {
-                        __result.push(pair);
-                    }
-                }
-                __result
-            }
-            .into_iter()
-            {
-                __result.push(crate::v1_std_core::param_node_name_at(
-                    pair.1.clone(),
-                    si.clone(),
-                ));
-            }
-            __result
-        })
-        .first()
-        .cloned(),
+        std::option::Option::None => match params.clone().get((idx.clone()) as usize).cloned() {
+            Some(param) => Some(crate::v1_std_core::param_node_name_at(
+                param.clone(),
+                si.clone(),
+            )),
+            std::option::Option::None => std::option::Option::None,
+        },
     }
 }
 
