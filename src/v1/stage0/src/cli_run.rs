@@ -2606,24 +2606,6 @@ fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
     .unwrap_or_else(|message| panic!("{message}"))
 }
 
-/// The data readers share a parse and diagnostic format. Each reader decides
-/// how to handle a refusal and which declarations count as its rows.
-fn parse_data_module(
-    reader: &str,
-    path: &str,
-    content: &str,
-) -> Result<crate::module_path_index::parsed_dag_file::ParsedDagFile, String> {
-    use crate::module_path_index::parsed_dag_file::{parse_dag_content_checked, DagParseRefusal};
-
-    parse_dag_content_checked(content, path).map_err(|cause| match cause {
-        DagParseRefusal::ParseDiagnostic { message, .. } => {
-            format!("{reader}: parse error in {path}: {message}")
-        }
-        DagParseRefusal::ModuleHeadAbsent { .. } => format!("{reader}: {path} parsed to no module"),
-        DagParseRefusal::ContentAbsent { .. } => format!("{reader}: no source for {path}"),
-    })
-}
-
 /// Read the literal from the candidate checkout. A compiled copy could still
 /// describe the previous generation of the seed.
 pub(crate) fn string_list_data_from_module_source(
@@ -2632,10 +2614,19 @@ pub(crate) fn string_list_data_from_module_source(
     data_name: &str,
     allow_empty: bool,
 ) -> Result<Vec<String>, String> {
+    use crate::module_path_index::{parse_dag_content_checked, DagParseRefusal};
     use crate::v1_std_core::{ExprData, LiteralValue, ParsedModuleItemKind};
 
-    let parsed = parse_data_module(data_name, module_rel_path, content)?;
-    let mut declarations = parsed.items.iter().filter(|item| {
+    let module =
+        parse_dag_content_checked(content, module_rel_path).map_err(|cause| match cause {
+            DagParseRefusal::ParseDiagnostic { file, message, .. } => {
+                format!("{data_name}: parse error in {file}: {message}")
+            }
+            DagParseRefusal::ModuleHeadAbsent { file } => {
+                format!("{data_name}: {file} parsed to no module")
+            }
+        })?;
+    let mut declarations = module.children.iter().filter(|item| {
         item.name == data_name && item.module_item_kind == ParsedModuleItemKind::ModuleItemDataValue
     });
     let error = |cause: &str| format!("data {data_name} in {module_rel_path}: {cause}");
