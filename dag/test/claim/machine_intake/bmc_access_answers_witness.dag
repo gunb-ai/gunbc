@@ -33,23 +33,23 @@ fn fru_body_without_board_area() -> String {
 }
 
 fn census_body() -> String {
-  "ID Name              Handle  Access Type    Privilege\n 1 admin user         0x14    callback+user  ADMINISTRATOR\n 2 operator acct      0x15    call-in        OPERATOR\n"
+  "ID  Name             Callin  Link Auth   IPMI Msg   Channel Priv Limit\n1   admin            false   false      true       ADMINISTRATOR\n2   operator         false   false      true       ADMINISTRATOR\n3                  true    false      false      NO ACCESS\n4   OEM              false   false      true       OEM\n"
 }
 
 fn census_body_with_no_named_row() -> String {
-  "ID Name              Handle  Access Type    Privilege\n### ================== ====  =============  =============\n"
+  "ID  Name             Callin  Link Auth   IPMI Msg   Channel Priv Limit\n"
 }
 
 fn bootparam_body() -> String {
-  "Boot parameter 5 is valid/unlocked\nBoot parameter data: 04 80 04 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+  extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override
 }
 
 fn bootparam_body_that_is_not_hex() -> String {
-  "Boot parameter 5 is valid/unlocked\nBoot parameter data: zz 80 04 00\n"
+  "Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\n"
 }
 
 fn bootparam_body_after_a_staged_override() -> String {
-  "Boot parameter 5 is valid/unlocked\nBoot parameter data: 04 80 04 04 00 00 00 00 00 00 00 00 00 00 00 00\n"
+  extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_cdrom_efi_next_boot
 }
 
 fn controller_endpoint() -> extdeps.bmc.endpoint.BmcControllerEndpoint {
@@ -165,6 +165,14 @@ fn refusal_cause_name(standing: gunbc.machine_intake.bmc_access_answers.Controll
   }
 }
 
+fn surfaces_are_exactly(
+  surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>,
+  wanted: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>,
+) -> Bool {
+  surfaces.length() == wanted.length()
+    && all(wanted, s => extdeps.bmc.access_profile.bmc_surface_in(surfaces: surfaces, surface: s))
+}
+
 test fn w_complete_answers_observe_the_units_access() -> Bool {
   match observation_of(standing: complete_standing()) {
     std.optional.Absent => false
@@ -180,16 +188,22 @@ test fn w_complete_answers_observe_the_units_access() -> Bool {
       && o.identity.chassis_part_number == std.optional.Present { value: "SYS-511S" }
       && o.identity.firmware.family == extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.SupermicroAten, wire: "6.13.25").family
       && o.identity.firmware.raw_version == "6.13.25"
-      && o.discovered_surfaces == [
-        extdeps.bmc.access_profile.SurfaceManagerIdentity,
-        extdeps.bmc.access_profile.SurfaceChassisInventory,
-        extdeps.bmc.access_profile.SurfaceAccountManagement,
-        extdeps.bmc.access_profile.SurfaceBootControl,
-      ]
+      && surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceAccountManagement,
+          extdeps.bmc.access_profile.SurfaceBootControl,
+        ],
+      )
       && o.boot_control_routes.length() == 1
       && match first(o.boot_control_routes) {
         std.optional.Present { value: r } =>
-          r.route == extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: cipher_suite_in_use() }
+          match r.route {
+            extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: c } => c == cipher_suite_in_use()
+            _ => false
+          }
           && r.observed_at == 1766131200000
           && r.raw_response == gunbc.machine_intake.bmc_access_answers.answers_digest(rows: [bootparam_answer()])
         std.optional.Absent => false
@@ -310,11 +324,14 @@ test fn w_a_census_not_taken_observes_no_account_surface() -> Bool {
     boot: bootparam_answer(),
   )) {
     std.optional.Absent => false
-    std.optional.Present { value: o } => o.discovered_surfaces == [
-      extdeps.bmc.access_profile.SurfaceManagerIdentity,
-      extdeps.bmc.access_profile.SurfaceChassisInventory,
-      extdeps.bmc.access_profile.SurfaceBootControl,
-    ]
+    std.optional.Present { value: o } => surfaces_are_exactly(
+      surfaces: o.discovered_surfaces,
+      wanted: [
+        extdeps.bmc.access_profile.SurfaceManagerIdentity,
+        extdeps.bmc.access_profile.SurfaceChassisInventory,
+        extdeps.bmc.access_profile.SurfaceBootControl,
+      ],
+    )
   }
 }
 
@@ -326,11 +343,14 @@ test fn w_a_census_that_does_not_decode_observes_no_account_surface() -> Bool {
     boot: bootparam_answer(),
   )) {
     std.optional.Absent => false
-    std.optional.Present { value: o } => o.discovered_surfaces == [
-      extdeps.bmc.access_profile.SurfaceManagerIdentity,
-      extdeps.bmc.access_profile.SurfaceChassisInventory,
-      extdeps.bmc.access_profile.SurfaceBootControl,
-    ]
+    std.optional.Present { value: o } => surfaces_are_exactly(
+      surfaces: o.discovered_surfaces,
+      wanted: [
+        extdeps.bmc.access_profile.SurfaceManagerIdentity,
+        extdeps.bmc.access_profile.SurfaceChassisInventory,
+        extdeps.bmc.access_profile.SurfaceBootControl,
+      ],
+    )
   }
 }
 
@@ -344,11 +364,14 @@ test fn w_a_boot_parameter_that_does_not_decode_observes_no_route() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: o } =>
       o.boot_control_routes.length() == 0
-      && o.discovered_surfaces == [
-        extdeps.bmc.access_profile.SurfaceManagerIdentity,
-        extdeps.bmc.access_profile.SurfaceChassisInventory,
-        extdeps.bmc.access_profile.SurfaceAccountManagement,
-      ]
+      && surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceAccountManagement,
+        ],
+      )
   }
 }
 
@@ -365,7 +388,10 @@ test fn w_a_boot_parameter_answered_without_a_recorded_suite_keeps_the_route() -
     std.optional.Present { value: o } =>
       o.boot_control_routes.length() == 1
       && match first(o.boot_control_routes) {
-        std.optional.Present { value: r } => r.route == extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: none }
+        std.optional.Present { value: r } => match r.route {
+          extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: c } => c == none
+          _ => false
+        }
         std.optional.Absent => false
       }
   }
