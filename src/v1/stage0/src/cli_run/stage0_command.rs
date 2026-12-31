@@ -538,63 +538,53 @@ mod tests {
         );
     }
 
-    // --- floor-finalization DISPOSITION visibility (the fix this PR ships) -----------
-    //
-    // Three previously-silent cases, each with its own discriminating control so the
-    // three cannot collapse back into one indistinguishable "nothing printed" bucket:
-    //   A — finalization absent by construction (scoped floor worker)
-    //   B — finalization absent incidentally (walk never reached the call)
-    //   C — finalization HELD on an otherwise-failed floor (verdict must not vanish)
-
-    // ENROLLMENT MAY ONLY HOLD A CLAIM THAT WAS DECIDED. Found on gunbc#8642 by the side
-    // thread: the first version of `from_outcome` matched `_ if enrolled => KnownRed` above
-    // every failing arm, so an enrolled row that was INTERRUPTED at a budget, or whose host
-    // tool could not be resolved, printed KNOWN-RED — owned semantic debt, for two states that
-    // carry no semantic verdict at all.
-    //
-    // RED: restoring the blanket `_ if enrolled` arm turns the two interruption cases into
-    // KnownRed and fails this test. The `Fail` case is the positive control — without it, a
-    // `from_outcome` that never returned KnownRed at all would also pass.
+    // Exercise the generated roster join directly. A completed claim can
+    // settle an enrollment even when its separate cost judgment is adverse.
     #[test]
     fn enrollment_holds_only_semantic_failures_not_undecided_claims() {
-        use crate::cli_run::{BudgetKind, CiWitnessVerdict, ClaimOutcome};
-
-        let interrupted = ClaimOutcome::BudgetInterrupted {
-            elapsed_at_least_ms: 5_000,
-            budget_ms: 5_000,
-            kind: BudgetKind::Cpu,
+        use crate::v1_compiler_expected_red_roster_join::{
+            classify_verdict, BudgetVerdictCompletion as Completion,
+            ExpectedRedJoinDisposition as Disposition, WitnessEvalVerdict as Verdict,
         };
-        let missing_tool = ClaimOutcome::HostToolUnresolved {
-            name: "git".to_string(),
-            probed: vec!["/usr/bin/git".to_string()],
-        };
+        use std::rc::Rc;
 
+        let classify = |verdict| classify_verdict(Rc::new(verdict));
+        let budget = |completion| {
+            classify(Verdict::BudgetExceeded {
+                elapsed_ms: 5001,
+                budget_ms: 5000,
+                kind: "cpu".into(),
+                completion,
+            })
+        };
+        let interrupted = budget(Completion::Interrupted);
+        assert!(matches!(&*interrupted.disposition,
+            Disposition::NotEvaluated { reason } if reason == "budget_refused"));
+        assert!(interrupted.detail.contains("cost=UNMEASURED"));
+        let completed = budget(Completion::CompletedOverBudget);
+        assert_eq!(*completed.disposition, Disposition::NowPasses);
+        assert!(completed.detail.contains("cost=5001ms EXACT"));
+
+        let missing_tool = classify(Verdict::HostToolUnresolved {
+            name: "git".into(),
+            probed: Rc::new(im::vector!["/usr/bin/git".to_string()]),
+        });
+        assert!(matches!(&*missing_tool.disposition,
+            Disposition::NotEvaluated { reason } if reason == "host_tool_unresolved"));
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&ClaimOutcome::Fail, true),
-            CiWitnessVerdict::KnownRed,
-            "positive control: an enrolled SEMANTIC failure is the one thing enrollment holds"
+            *classify(Verdict::BoolFalse).disposition,
+            Disposition::StillRed
         );
         assert_eq!(
-            CiWitnessVerdict::from_outcome(&interrupted, true),
-            CiWitnessVerdict::BudgetRefused,
-            "an interruption is a lower bound on cost, not a verdict enrollment can hold"
+            *classify(Verdict::Passed).disposition,
+            Disposition::NowPasses
         );
-        assert_eq!(
-            CiWitnessVerdict::from_outcome(&missing_tool, true),
-            CiWitnessVerdict::HostToolUnresolved,
-            "an unresolved host tool is an infra gap, not owned semantic debt"
-        );
-        assert_eq!(
-            CiWitnessVerdict::from_outcome(&interrupted, false),
-            CiWitnessVerdict::from_outcome(&interrupted, true),
-            "enrollment must not change the token for an undecided claim, either direction"
-        );
-        assert_eq!(
-            CiWitnessVerdict::from_outcome(&ClaimOutcome::Pass, true),
-            CiWitnessVerdict::Passed,
-            "an enrolled row that passes still prints PASSED; the roster staleness is the \
-             ledger's to report, not a token the console invents"
-        );
+        let exit = classify(Verdict::ExitFailure {
+            code: 1,
+            reason: "go=FAIL".into(),
+        });
+        assert_eq!(*exit.disposition, Disposition::StillRed);
+        assert_eq!(exit.detail, "exit 1: go=FAIL");
     }
 
     // --- build-artifact verification teeth (gunbc.design_argument::fail_closed fail-open guard) ---

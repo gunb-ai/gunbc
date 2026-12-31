@@ -7,30 +7,27 @@ fn equality_fixture(source: String) -> gunbc.instruments.multi_module_compile_fi
 }
 
 test fn qualified_fields_keep_their_declared_comparisons() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: equality_fixture(source: "module qualified_fields\ntype Pair { tree: v2.std.node.Node, link: v2.std.node.Edge }\nfn same(a: Pair, b: Pair) -> Bool { a == b }\n"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.qualified_imports.equality_witness.equality_fixture(source: "module qualified_fields\ntype Pair { tree: v2.std.node.Node, link: v2.std.node.Edge }\nfn same(a: Pair, b: Pair) -> Bool { a == b }\n"),
+    "src/qualified_fields.rs",
+    ["fn same("],
+    []
   )
 }
 
 test fn qualified_nodes_still_refuse_direct_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: equality_fixture(source: "module qualified_root\nfn same(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool { a == b }\n"),
-    classes: ["EqualityOnInadmissibleType"],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.qualified_imports.equality_witness.equality_fixture(source: "module qualified_root\nfn same(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool { a == b }\n"),
+    "src/qualified_root.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EqualityOnInadmissibleType", subject: "Node")]
   )
 }
 
 test fn a_local_node_does_not_inherit_the_other_nodes_comparison_rule() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: equality_fixture(source: "module unrelated_node\ntype Node { value: Int }\ntype Carrier { local: Node, foreign: v2.std.node.Node }\nfn same(a: Node, b: Node) -> Bool { a == b }\nfn same_carrier(a: Carrier, b: Carrier) -> Bool { a == b }\n"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.qualified_imports.equality_witness.equality_fixture(source: "module unrelated_node\ntype Node { value: Int }\ntype Carrier { local: Node, foreign: v2.std.node.Node }\nfn same(a: Node, b: Node) -> Bool { a == b }\nfn same_carrier(a: Carrier, b: Carrier) -> Bool { a == b }\n"),
+    "src/unrelated_node.rs",
+    ["fn same(", "fn same_carrier("],
+    []
   )
 }
