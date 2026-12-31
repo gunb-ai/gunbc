@@ -1349,13 +1349,12 @@ fn parse_module_heads_tolerant(rel: &str, content: &str) -> Option<Rc<crate::v1_
 }
 
 pub(crate) struct ParsedFileReferences {
-    pub(crate) bare: std::collections::HashSet<String>,
     pub(crate) chains: Vec<Vec<String>>,
     pub(crate) positions: super::BarePositions,
     /// Type names at the AUTHORED type positions of the raw parse, which `collect_node_refs`
     /// does not read because it was written for the prepared tree: there a parameter's type is
     /// its `type_annotation`, while the parser puts it in the parameter's children and puts a
-    /// return or field type in `inferred: Resolved`. Kept apart from `bare` so the reference-edge
+    /// return or field type in `inferred: Resolved`. Kept apart from bare names so the reference-edge
     /// producer's population is unchanged by this reader.
     pub(crate) authored_types: std::collections::HashSet<String>,
     /// A cast needs the declaration carrying its representation at run time.
@@ -1520,18 +1519,15 @@ pub(super) fn parsed_file_references_in_tree(
     tree: &Rc<crate::v1_std_core::Node>,
     lines: &Rc<NewlineIndex>,
 ) -> Result<ParsedFileReferences, String> {
-    let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut chains: Vec<Vec<String>> = Vec::new();
-    // `collect_node_refs` recovers a lambda parameter's name from its authored span, so the
-    // file's newline index rides beside the tree; a missing index would leave those names unbound
-    // and let them resolve as references.
-    let file_indices = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
     let mut classify = ExprVarClassification {
+        // The lambda parameter reader resolves authored names through the file's line index.
+        source_indices: Rc::new(im::hashmap! {lines.file.clone() => lines.clone()}),
+        chains: Vec::new(),
         module_exists,
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
         tally: BTreeMap::new(),
-        module: self_module.to_string(),
+        module: self_module,
         occurrences: 0,
         free_reference_edges: 0,
         bound_occurrences_suppressed: 0,
@@ -1539,8 +1535,9 @@ pub(super) fn parsed_file_references_in_tree(
         refusals: Vec::new(),
         bare_positions: Default::default(),
     };
+    let mut bound = Vec::new();
     for item in tree.children.iter() {
-        collect_node_refs(item, &mut bare, &mut chains, &file_indices, &mut classify);
+        classify.collect_node_refs(item, ReferenceSlot::Expression, &mut bound);
     }
     // TWO CAUSES, NOT ONE, because they have different remedies: a binder refusal names a
     // syntax the collector must learn, and a reconciliation miss names an accounting defect in
@@ -1559,7 +1556,6 @@ pub(super) fn parsed_file_references_in_tree(
             detail.join(", ")
         ));
     }
-    let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
     let mut cast_targets = BTreeSet::new();
     raw_parse_authored_type_names(tree, &mut authored_types, &mut cast_targets);
@@ -1571,9 +1567,8 @@ pub(super) fn parsed_file_references_in_tree(
         .map(|edge| edge.name.split('.').map(str::to_string).collect())
         .collect();
     Ok(ParsedFileReferences {
-        bare,
-        chains,
-        positions,
+        chains: classify.chains,
+        positions: classify.bare_positions,
         authored_types,
         cast_targets,
         imports,
@@ -1615,7 +1610,7 @@ pub(crate) fn reference_edges_for_file(
     let self_module = extract_module_path(content).ok_or_else(|| "no-module-line".to_string())?;
     let refs = parsed_file_references(rel, content, &self_module, &names.module_names)?;
     let ParsedFileReferences {
-        bare,
+        positions,
         chains,
         imports,
         authored_types,
@@ -1658,7 +1653,7 @@ pub(crate) fn reference_edges_for_file(
             }
         }
     }
-    for name in bare.iter().chain(bare_type_names.iter()) {
+    for name in positions.names().chain(bare_type_names.iter()) {
         // A kernel or container spelling binds no module (`is_substrate_vocabulary`), so
         // it is never an edge: `String` in `std.primitives` once resolved UniqueBare to
         // std.string_type, a module the resolver never loads for that spelling.

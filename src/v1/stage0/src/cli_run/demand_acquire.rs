@@ -898,11 +898,9 @@ impl DeclarationWork {
                     }
                 }
                 references = refs
-                    .bare
-                    .iter()
+                    .positions
+                    .names()
                     .chain(refs.authored_types.iter())
-                    .chain(refs.positions.undotted.iter())
-                    .chain(refs.positions.dotted_heads.iter())
                     .cloned()
                     .collect();
                 let declared = local_names.keys().cloned().collect();

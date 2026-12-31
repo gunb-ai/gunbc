@@ -3015,10 +3015,9 @@ fn for_each_reference_target(
     // `holds` may read the source layout. Order the set-derived names before
     // the first probe, since collecting the answers in order is too late.
     let mut dotted_names: Vec<_> = refs
-        .bare
-        .iter()
+        .positions
+        .names()
         .chain(refs.authored_types.iter())
-        .chain(refs.positions.undotted.iter())
         .filter(|name| name.contains('.'))
         .collect();
     dotted_names.sort_unstable();
@@ -3026,7 +3025,7 @@ fn for_each_reference_target(
     let dotted_names = dotted_names
         .into_iter()
         .map(|name| name.split('.').map(str::to_string).collect::<Vec<_>>());
-    // The walk records only maximal field chains (`collect_node_refs_inner`), so no recorded
+    // The walk records only maximal field chains (`collect_node_refs`), so no recorded
     // chain is a receiver prefix naming a parent module the file never referenced.
     refs.positions
         .free_chains
@@ -10244,17 +10243,15 @@ pub(crate) fn is_substrate_vocabulary(name: &str) -> bool {
 
 /// Read a dotted field or method chain and its head variable in one pass.
 /// A computed base such as `f(x).field` has no qualified name.
-fn ref_field_chain(
-    node: &Rc<crate::v1_std_core::Node>,
-) -> Option<(Vec<String>, Rc<crate::v1_std_core::Node>)> {
+fn ref_field_chain(node: &Rc<Node>) -> Option<(Vec<String>, &Rc<Node>)> {
     use crate::v1_std_core::ExprData;
     let mut segs: Vec<String> = vec![node.name.clone()];
-    let mut cur = node.children.get(0).cloned()?;
+    let mut cur = node.children.get(0)?;
     loop {
         match &*cur.expr_data {
             ExprData::ExprFieldAccess { .. } => {
                 segs.push(cur.name.clone());
-                cur = cur.children.get(0).cloned()?;
+                cur = cur.children.get(0)?;
             }
             ExprData::ExprVar { .. } => {
                 segs.push(cur.name.clone());
@@ -10270,88 +10267,18 @@ fn ref_field_chain(
     Some((segs, cur))
 }
 
-/// `collect_type_ref_names`, recording each name as an undotted position as well.
-fn collect_type_ref_names_positioned(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-    classify: &mut ExprVarClassification<'_>,
-) {
-    let mut names = std::collections::HashSet::new();
-    collect_type_ref_names(node, &mut names);
-    classify
-        .bare_positions
-        .undotted
-        .extend(names.iter().cloned());
-    bare.extend(names);
-}
-
-/// Walk a type subtree collecting identifier names at type positions (type constructors, type
-/// parameters referenced in signatures). Used for import-less reference edges; over-collects local
-/// type-param binders, which is safe for the loader and tolerated at the strict selection tier.
-fn collect_type_ref_names(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-) {
+fn collect_type_ref_names(node: &Rc<Node>, names: &mut BTreeSet<String>) {
     if !node.name.is_empty() {
-        bare.insert(node.name.clone());
+        names.insert(node.name.clone());
     }
-    for c in node.children.iter() {
-        collect_type_ref_names(c, bare);
+    for child in node
+        .children
+        .iter()
+        .chain(node.params.iter())
+        .chain(node.type_annotation.iter())
+    {
+        collect_type_ref_names(child, names);
     }
-    for p in node.params.iter() {
-        collect_type_ref_names(p, bare);
-    }
-    if let Some(t) = &node.type_annotation {
-        collect_type_ref_names(t, bare);
-    }
-}
-
-/// Walk a declaration subtree collecting cross-module reference use sites: value calls/vars,
-/// variant constructors, qualified-name chains, and type-annotation identifiers. Binders (params,
-/// `let` bindings, lambda parameters, match-pattern fields, record-literal labels) are excluded,
-/// because the liberal `node.name` scan this replaced was attributing local names like `items`
-/// and `r` to unrelated extdeps modules.
-///
-/// EXCLUDING BINDERS BY BINDING KIND WAS THE DEFECT, AND IT FAILED SILENTLY FOR THE LIFETIME OF
-/// THE FUNCTION. The previous form kept an `ExprVar` only when its `binding_kind` was
-/// `Some(FunctionValueBinding)`, which reads as "keep the references, drop the locals" and does
-/// nothing at all: `binding_kind` is stamped by `infer_var_binding_kind` on inference's own
-/// representation and is `None` on every node of the PREPARED tree this walk reads. Measured on
-/// the prepared corpus: 205,609 `ExprVar` nodes, 205,609 of them unstamped, zero of any other
-/// kind. So the predicate matched nothing, no bare variable reference ever produced a reference
-/// edge, and every edge this index has ever carried came from `ExprCall`, `ExprRecordLit`, field
-/// chains and type annotations.
-///
-/// THE FAILURE DIRECTION IS WHAT MADE IT INVISIBLE. A predicate matching on a field its input
-/// never populates is indistinguishable from a correct one by reading, by typecheck and by grep;
-/// it does not refuse, it returns an empty set. The consumer gets a smaller closure and the
-/// damage surfaces as a runtime throw somewhere else entirely — measured on floor run
-/// 32621117917, 170 enrolled claims that threw `no such function: <a data row in another module>`
-/// instead of reaching a verdict.
-///
-/// SO THE SEPARATION IS STRUCTURAL, because the stamp carries no information here. `bound` holds
-/// the names an enclosing binder introduced and a name in it is never a reference. The remaining
-/// failure directions are deliberately asymmetric: over-binding drops an edge and silently
-/// reproduces exactly the defect above, while under-binding admits a local name and widens
-/// the acquired closure.
-fn collect_node_refs(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-    chains: &mut Vec<Vec<String>>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    classify: &mut ExprVarClassification<'_>,
-) {
-    let mut bound: Vec<(String, ExprVarClass)> = Vec::new();
-    collect_node_refs_inner(
-        node,
-        bare,
-        chains,
-        false,
-        false,
-        &mut bound,
-        source_indices,
-        classify,
-    );
 }
 
 /// Account for every variable before resolution. A lexical binder takes precedence
@@ -10377,6 +10304,8 @@ enum ExprVarClass {
 
 /// The collector must reconcile every occurrence before publishing the reading.
 struct ExprVarClassification<'a> {
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    chains: Vec<Vec<String>>,
     occurrences: usize,
     free_reference_edges: usize,
     bound_occurrences_suppressed: usize,
@@ -10393,10 +10322,7 @@ struct ExprVarClassification<'a> {
     /// walked, so they live here and never in the `BarePositions` a reading retains.
     dotted_head_nodes: std::collections::HashSet<*const crate::v1_std_core::Node>,
     tally: BTreeMap<ExprVarClass, usize>,
-    /// Module name for diagnostics from this reference walk.
-    module: String,
-    /// Where each free name of `bare` stood, for the bare-provider gate
-    /// (`parsed_bare_candidates`), which asks a narrower question than the union does.
+    module: &'a str,
     bare_positions: BarePositions,
 }
 
@@ -10410,6 +10336,12 @@ pub(crate) struct BarePositions {
     /// Unbound callee names (`f` in `f(x)`).
     pub(crate) callees: BTreeSet<String>,
     pub(crate) free_chains: Vec<Vec<String>>,
+}
+
+impl BarePositions {
+    fn names(&self) -> impl Iterator<Item = &String> {
+        self.undotted.union(&self.dotted_heads)
+    }
 }
 
 impl ExprVarClassification<'_> {
@@ -10448,17 +10380,13 @@ impl ExprVarClassification<'_> {
     }
 }
 
-/// The names one node's own binder introduces, in the shapes the prepared tree uses: a
-/// declaration's or lambda's parameters, and a match arm's pattern bindings. A `let` is NOT here
-/// — it binds over its later SIBLINGS rather than over its own subtree, so it is handled where
-/// the child list is walked.
+/// Parameters and pattern bindings are in scope throughout the node's subtree.
 fn binder_names_of(
-    node: &Rc<crate::v1_std_core::Node>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    node: &Rc<Node>,
     classify: &mut ExprVarClassification<'_>,
-) -> Vec<(String, ExprVarClass)> {
+    out: &mut Vec<(String, ExprVarClass)>,
+) {
     use crate::v1_std_core::ExprData;
-    let mut out: Vec<(String, ExprVarClass)> = Vec::new();
     for p in node.params.iter() {
         if p.name.is_empty() {
             classify.refuse_binder("parameter", "declared parameter carries no name");
@@ -10466,13 +10394,10 @@ fn binder_names_of(
         }
         out.push((p.name.clone(), ExprVarClass::BoundByParameter));
     }
-    // A LAMBDA'S PARAMETERS ARE ITS CHILDREN, NOT ITS `params`. `lambda_param_names_at` reads
-    // them as children[1..] with the body at child 0, and recovers each name from its authored
-    // span — so the same producer the compiler uses answers here rather than a second reading of
-    // the shape.
+    // The body occupies child zero. Recover each parameter name from its authored span.
     if matches!(&*node.expr_data, ExprData::ExprLambda) {
         for n in node.children.iter().skip(1) {
-            let name = authored_name_at(source_indices.clone(), n.clone());
+            let name = authored_name_at(classify.source_indices.clone(), n.clone());
             if name.is_empty() {
                 classify.refuse_binder(
                     "lambda parameter",
@@ -10484,25 +10409,17 @@ fn binder_names_of(
         }
     }
     if let Some(mp) = &node.match_pattern {
-        pattern_binder_names(mp.clone(), classify, &mut out);
+        pattern_binder_names(mp, classify, out);
     }
-    out
 }
 
-/// A match pattern binds names at every depth, so the binder walk is a recursion over the
-/// pattern tree rather than a single level of it. A `VariantPattern`'s `field_bindings` carry
-/// the FIELD name on the node and the actual binder in that node's own `match_pattern` — for
-/// `Present { value: v }` the node is named `value` and its nested pattern is `Bind { v }`, and
-/// for the shorthand `Present { value }` the parser synthesises `Bind { value }`. Reading the
-/// field name as the binder therefore binds the wrong name in the general case and misses the
-/// real one; nested patterns of any depth are handled by the same recursion. A field binding
-/// with no nested pattern at all is not a shape this walk understands, so it refuses.
+/// The field name labels the pattern. The actual binding lies in its nested pattern.
 fn pattern_binder_names(
-    pattern: Rc<MatchPattern>,
+    pattern: &MatchPattern,
     classify: &mut ExprVarClassification<'_>,
     out: &mut Vec<(String, ExprVarClass)>,
 ) {
-    match &*pattern {
+    match pattern {
         MatchPattern::Bind { declaration } => {
             if declaration.name.is_empty() {
                 classify.refuse_binder("match binding pattern", "binding carries no name");
@@ -10513,7 +10430,7 @@ fn pattern_binder_names(
         MatchPattern::VariantPattern { field_bindings, .. } => {
             for fb in field_bindings.iter() {
                 match &fb.match_pattern {
-                    Some(nested) => pattern_binder_names(nested.clone(), classify, out),
+                    Some(nested) => pattern_binder_names(nested, classify, out),
                     None => classify.refuse_binder(
                         "variant field binding",
                         "field binding node carries no nested pattern",
@@ -10525,251 +10442,164 @@ fn pattern_binder_names(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect_node_refs_inner(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-    chains: &mut Vec<Vec<String>>,
-    skip_bare_name: bool,
-    // `chain_receiver`: true when this node is the receiver position of an enclosing dotted
-    // chain that the scan above already recorded WHOLE. It propagates down the receiver spine
-    // only, so the head `ExprVar` it terminates at is classified as the chain head it is rather
-    // than as a bare name the module fails to declare.
-    chain_receiver: bool,
-    bound: &mut Vec<(String, ExprVarClass)>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    classify: &mut ExprVarClassification<'_>,
-) {
-    use crate::v1_std_core::{ExprData, MatchPattern};
-    let mut receiver_spine = false;
-    if let ExprData::ExprFieldAccess { .. } = &*node.expr_data {
-        if let Some((chain, head)) = ref_field_chain(node) {
-            if longest_declared_module_prefix(&chain, &mut *classify.module_exists).is_some() {
-                classify.module_path_heads.insert(Rc::as_ptr(&head));
-            }
-            classify.dotted_head_nodes.insert(Rc::as_ptr(&head));
-            // ONLY THE MAXIMAL CHAIN IS A REFERENCE. On the receiver spine of a chain the
-            // enclosing field access already recorded whole, this node's chain is a strict
-            // prefix of that one: `a.b.c.d` also reaches here as `a.b.c` and `a.b`, and a prefix
-            // resolved by longest declared module names the PARENT module (`a.b`), which the
-            // source never referenced. Every consumer of `chains` resolves chains that way, so
-            // the prefix is withheld here, once, rather than filtered by each reader.
-            if !chain_receiver {
-                if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                    classify.bare_positions.free_chains.push(chain.clone());
+/// Record field labels and receiver prefixes are carried on the same nodes as names.
+/// A label introduces no reference. A receiver extends the chain already recorded.
+enum ReferenceSlot {
+    Expression,
+    RecordField,
+    Receiver,
+}
+
+impl ExprVarClassification<'_> {
+    /// The parsed tree predates inference, so binding_kind cannot tell a lexical
+    /// variable from a free reference. Keep the enclosing binders in scope while
+    /// visiting the subtree, then restore the caller's scope.
+    fn collect_node_refs(
+        &mut self,
+        node: &Rc<Node>,
+        slot: ReferenceSlot,
+        bound: &mut Vec<(String, ExprVarClass)>,
+    ) {
+        use crate::v1_std_core::ExprData;
+        use ReferenceSlot::*;
+
+        let expr = &*node.expr_data;
+        let mut receiver_spine = false;
+        match expr {
+            ExprData::ExprFieldAccess { .. } => {
+                if let Some((chain, head)) = ref_field_chain(node) {
+                    if longest_declared_module_prefix(&chain, &mut *self.module_exists).is_some() {
+                        self.module_path_heads.insert(Rc::as_ptr(head));
+                    }
+                    self.dotted_head_nodes.insert(Rc::as_ptr(head));
+                    // Only maximal chains denote edges. A receiver prefix might
+                    // otherwise resolve independently to an unrelated parent.
+                    if !matches!(slot, Receiver) {
+                        if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                            self.bare_positions.free_chains.push(chain.clone());
+                        }
+                        self.chains.push(chain);
+                    }
+                    receiver_spine = true;
                 }
-                chains.push(chain);
             }
-            receiver_spine = true;
-        }
-    }
-    if let ExprData::ExprMethodCall { .. } = &*node.expr_data {
-        // A METHOD NAME IS NOT A BARE REFERENCE. `xs.length()` and `xs |> filter(f)` parse to
-        // the same node, and infer resolves its name through the RECEIVER's type -- a structural
-        // (algebra) method, else a service operation (`resolve_known_method_node`) -- never through
-        // a bare free-function lookup, so no import could ever be owed for it. Only the chain is
-        // kept, for the services-prefix lookup.
-        if let Some((chain, _)) = ref_field_chain(node) {
-            if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                classify.bare_positions.free_chains.push(chain);
+            ExprData::ExprMethodCall { .. } => {
+                // Method names resolve through the receiver. Keep the chain for
+                // service lookup without recording the method as a free callee.
+                if let Some((chain, _)) = ref_field_chain(node) {
+                    if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                        self.bare_positions.free_chains.push(chain);
+                    }
+                }
+                if let Some(receiver) = node.children.get(0) {
+                    if matches!(&*receiver.expr_data, ExprData::ExprVar { .. }) {
+                        self.dotted_head_nodes.insert(Rc::as_ptr(receiver));
+                    }
+                }
             }
+            _ => {}
         }
-        if let Some(receiver) = node.children.get(0) {
-            if let ExprData::ExprVar { .. } = &*receiver.expr_data {
-                classify.dotted_head_nodes.insert(Rc::as_ptr(receiver));
-            }
-        }
-    }
-    // This node's own binder — parameters and match-pattern bindings — is in scope for
-    // everything below it and is popped on the way out.
-    let introduced = binder_names_of(node, source_indices, classify);
-    let restore_to = bound.len();
-    bound.extend(introduced);
-    if !skip_bare_name {
-        match &*node.expr_data {
-            ExprData::ExprVar { .. } => {
-                if !node.name.is_empty() {
-                    let bound_as = bound
+
+        let restore_to = bound.len();
+        binder_names_of(node, self, bound);
+        if !matches!(slot, RecordField) {
+            match expr {
+                ExprData::ExprVar { .. } if !node.name.is_empty() => {
+                    let binding = bound
                         .iter()
                         .rev()
                         .find(|(n, _)| n == &node.name)
                         .map(|(_, class)| *class);
-                    let module_path_head =
-                        chain_receiver && classify.module_path_heads.contains(&Rc::as_ptr(node));
-                    if classify.classify(bound_as, module_path_head) {
-                        bare.insert(node.name.clone());
-                        let dotted_head = classify.dotted_head_nodes.contains(&Rc::as_ptr(node));
-                        let positions = &mut classify.bare_positions;
-                        if dotted_head {
-                            positions.dotted_heads.insert(node.name.clone());
+                    let head = matches!(slot, Receiver)
+                        && self.module_path_heads.contains(&Rc::as_ptr(node));
+                    if self.classify(binding, head) {
+                        if self.dotted_head_nodes.contains(&Rc::as_ptr(node)) {
+                            self.bare_positions.dotted_heads.insert(node.name.clone());
                         } else {
-                            positions.undotted.insert(node.name.clone());
+                            self.bare_positions.undotted.insert(node.name.clone());
                         }
                     }
                 }
-            }
-            ExprData::ExprCall { .. } => {
-                if !node.name.is_empty() {
-                    // A call through a parameter or a local binding needs no module edge.
-                    let bound_as = bound.iter().rev().find(|(n, _)| n == &node.name);
-                    if bound_as.is_none() {
-                        bare.insert(node.name.clone());
-                        let positions = &mut classify.bare_positions;
-                        positions.undotted.insert(node.name.clone());
-                        positions.callees.insert(node.name.clone());
+                ExprData::ExprCall { .. } if !node.name.is_empty() => {
+                    if !bound.iter().any(|(n, _)| n == &node.name) {
+                        self.bare_positions.undotted.insert(node.name.clone());
+                        self.bare_positions.callees.insert(node.name.clone());
                     }
                 }
+                ExprData::ExprRecordLit { .. } => {
+                    if !node.name.is_empty() {
+                        self.bare_positions.undotted.insert(node.name.clone());
+                    }
+                    for field in node.children.iter().chain(node.properties.iter()) {
+                        self.collect_node_refs(field, RecordField, bound);
+                    }
+                    bound.truncate(restore_to);
+                    return;
+                }
+                _ => {}
             }
-            ExprData::ExprRecordLit { .. } => {
-                if !node.name.is_empty() {
-                    bare.insert(node.name.clone());
-                    classify.bare_positions.undotted.insert(node.name.clone());
-                }
-                for c in node.children.iter() {
-                    collect_node_refs_inner(
-                        c,
-                        bare,
-                        chains,
-                        true,
-                        false,
-                        bound,
-                        source_indices,
-                        classify,
-                    );
-                }
-                for pr in node.properties.iter() {
-                    collect_node_refs_inner(
-                        pr,
-                        bare,
-                        chains,
-                        true,
-                        false,
-                        bound,
-                        source_indices,
-                        classify,
-                    );
-                }
-                bound.truncate(restore_to);
-                return;
-            }
-            _ => {}
-        }
-        if let Some(mp) = &node.match_pattern {
-            if let MatchPattern::VariantPattern { name, .. } = &**mp {
+            if let Some(MatchPattern::VariantPattern { name, .. }) = node.match_pattern.as_deref() {
                 if !name.is_empty() {
-                    bare.insert(name.clone());
-                    classify.bare_positions.undotted.insert(name.clone());
+                    self.bare_positions.undotted.insert(name.clone());
                 }
             }
         }
-    }
-    // A `let` BINDS OVER ITS LATER SIBLINGS, WHICH IS WHY THIS LOOP IS NOT A PLAIN `for`.
-    // On the prepared tree a block is a child list and a `let` is one of its members, carrying
-    // its bound name on the node and its VALUE as its only child. So the value is walked in the
-    // scope that precedes the binding — `let x = x` reads the outer `x`, as it must — and the
-    // name enters scope for the members that follow it. A `for` binds the same way over its
-    // body, the member after its collection.
-    let foreach_variable = matches!(&*node.expr_data, ExprData::ExprForEach)
-        .then(|| crate::v1_std_core::foreach_variable_at(node.clone(), source_indices.clone()));
-    let siblings_restore_to = bound.len();
-    for (idx, c) in node.children.iter().enumerate() {
-        let child_is_receiver = receiver_spine && idx == 0;
-        collect_node_refs_inner(
-            c,
-            bare,
-            chains,
-            false,
-            child_is_receiver,
-            bound,
-            source_indices,
-            classify,
-        );
-        if matches!(&*c.expr_data, ExprData::ExprLet) {
-            if c.name.is_empty() {
-                classify.refuse_binder("let binding", "binding carries no name");
+
+        // A let binds over later siblings. Its value still reads the outer
+        // scope. A loop variable likewise enters scope after the collection.
+        let siblings_restore_to = bound.len();
+        for (idx, child) in node.children.iter().enumerate() {
+            let slot = if receiver_spine && idx == 0 {
+                Receiver
             } else {
-                bound.push((c.name.clone(), ExprVarClass::BoundByLet));
+                Expression
+            };
+            self.collect_node_refs(child, slot, bound);
+            if matches!(&*child.expr_data, ExprData::ExprLet) {
+                if child.name.is_empty() {
+                    self.refuse_binder("let binding", "binding carries no name");
+                } else {
+                    bound.push((child.name.clone(), ExprVarClass::BoundByLet));
+                }
+            }
+            if idx == 0 && matches!(expr, ExprData::ExprForEach) {
+                let name = crate::v1_std_core::foreach_variable_at(
+                    node.clone(),
+                    self.source_indices.clone(),
+                );
+                if name.is_empty() {
+                    self.refuse_binder("for binding", "no authored name recoverable from its span");
+                } else {
+                    bound.push((name, ExprVarClass::BoundByForEach));
+                }
             }
         }
-        if let (0, Some(variable)) = (idx, &foreach_variable) {
-            if variable.is_empty() {
-                classify.refuse_binder("for binding", "no authored name recoverable from its span");
-            } else {
-                bound.push((variable.clone(), ExprVarClass::BoundByForEach));
+        bound.truncate(siblings_restore_to);
+        for p in node.params.iter() {
+            if let Some(t) = &p.type_annotation {
+                collect_type_ref_names(t, &mut self.bare_positions.undotted);
+            }
+            // Defaults resolve at module scope, outside the parameter bindings.
+            if let Some(default) = crate::v1_std_core::param_node_default_value(p.clone()) {
+                self.collect_node_refs(&default, Expression, &mut Vec::new());
             }
         }
-    }
-    bound.truncate(siblings_restore_to);
-    for p in node.params.iter() {
-        if let Some(t) = &p.type_annotation {
-            collect_type_ref_names_positioned(t, bare, classify);
+        if let Some(body) = &node.body {
+            self.collect_node_refs(body, Expression, bound);
         }
-        if let Some(default) = crate::v1_std_core::param_node_default_value(p.clone()) {
-            let mut module_scope: Vec<(String, ExprVarClass)> = Vec::new();
-            collect_node_refs_inner(
-                &default,
-                bare,
-                chains,
-                false,
-                false,
-                &mut module_scope,
-                source_indices,
-                classify,
-            );
+        if let Some(t) = &node.type_annotation {
+            collect_type_ref_names(t, &mut self.bare_positions.undotted);
         }
+        for child in node
+            .uses
+            .iter()
+            .chain(node.properties.iter())
+            .chain(node.transport.iter())
+        {
+            self.collect_node_refs(child, Expression, bound);
+        }
+        bound.truncate(restore_to);
     }
-    if let Some(b) = &node.body {
-        collect_node_refs_inner(
-            b,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
-    }
-    if let Some(t) = &node.type_annotation {
-        collect_type_ref_names_positioned(t, bare, classify);
-    }
-    for u in node.uses.iter() {
-        collect_node_refs_inner(
-            u,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
-    }
-    for pr in node.properties.iter() {
-        collect_node_refs_inner(
-            pr,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
-    }
-    if let Some(tr) = &node.transport {
-        collect_node_refs_inner(
-            tr,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
-    }
-    bound.truncate(restore_to);
 }
 
 fn pick_importless_bare<'a>(
@@ -12777,37 +12607,25 @@ mod reference_collector_binder_fixtures {
     fn free_names_under(source: &str, policy: BinderPolicy, modules: &[&str]) -> BTreeSet<String> {
         let (tree, lines) = parse_module_node_located("fixture/binder_fixture.dag", source)
             .expect("fixture parses");
-        let bare = parsed_file_references_in_tree(
+        let refs = parsed_file_references_in_tree(
             "fixture",
             &mut |name| modules.contains(&name),
             &tree,
             &lines,
         )
-        .expect("supported binders and reconciled occurrences")
-        .bare;
-        // THE MUTATION IS APPLIED TO THE RESULT, NOT TO THE PRODUCTION PATH. Forcing the answer
-        // here rather than behind a flag inside `collect_node_refs` keeps the shipped collector
-        // free of a test-only mode — a toggle whose only effect is "classify differently" is the
-        // escape hatch gunbc.design_argument::fail_closed forbids, and it would be reachable in production.
-        let bare: std::collections::HashSet<String> = match policy {
-            BinderPolicy::Real => bare,
-            // Everything bound: no occurrence is ever an edge.
-            BinderPolicy::EverythingBound => std::collections::HashSet::new(),
-            // Everything free: every occurrence is an edge, binders ignored.
-            BinderPolicy::EverythingFree => {
-                let mut all: std::collections::HashSet<String> = bare;
-                collect_every_var_name(&tree, &mut all);
-                all
-            }
-        };
-        bare.into_iter().collect()
+        .expect("supported binders and reconciled occurrences");
+        // Keep the two mutations in the fixture, outside the production walk.
+        let mut names: BTreeSet<_> = refs.positions.names().cloned().collect();
+        match policy {
+            BinderPolicy::Real => {}
+            BinderPolicy::EverythingBound => names.clear(),
+            BinderPolicy::EverythingFree => collect_every_var_name(&tree, &mut names),
+        }
+        names
     }
 
     /// Every `ExprVar` name in the tree, binders ignored — the "everything free" mutation.
-    fn collect_every_var_name(
-        node: &Rc<crate::v1_std_core::Node>,
-        out: &mut std::collections::HashSet<String>,
-    ) {
+    fn collect_every_var_name(node: &Rc<crate::v1_std_core::Node>, out: &mut BTreeSet<String>) {
         if let crate::v1_std_core::ExprData::ExprVar { .. } = &*node.expr_data {
             if !node.name.is_empty() {
                 out.insert(node.name.clone());
