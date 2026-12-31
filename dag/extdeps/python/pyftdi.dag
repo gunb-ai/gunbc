@@ -1,0 +1,106 @@
+module extdeps.python.pyftdi
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/eblot/pyftdi/tree/ea383cf09a407f72c003c1267e4ad731c9d9ccba"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.python.pyftdi",
+      decl_name: "pyftdi_0_52_9",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type PinDriver
+  = DrivenByHost
+  | ReadByHost
+
+type UartSignal
+  = TransmitData
+  | ReceiveData
+  | RequestToSend
+  | ClearToSend
+  | DataTerminalReady
+  | DataSetReady
+  | DataCarrierDetect
+  | RingIndicator
+
+type UartPin {
+  pin: std.nat.Nat
+  signal: UartSignal
+  driver: PinDriver
+}
+
+type I2cPins {
+  clock: std.nat.Nat
+  data_out: std.nat.Nat
+  data_in: std.nat.Nat
+}
+
+type Ft4232hPorts {
+  interfaces: std.nat.Nat
+  mpsse_interfaces: std.nat.Nat
+}
+
+type PyftdiRelease {
+  version: std.types.NonEmptyStr
+  first_interface: std.nat.Nat
+  default_interface: std.nat.Nat
+  i2c: I2cPins
+  uart: std.types.List<UartPin>
+  ft4232h: Ft4232hPorts
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data pyftdi_0_52_9: PyftdiRelease = PyftdiRelease {
+  version: "0.52.9",
+  first_interface: 1,
+  default_interface: 1,
+  i2c: I2cPins { clock: 0, data_out: 1, data_in: 2 },
+  uart: [
+    UartPin { pin: 0, signal: TransmitData, driver: DrivenByHost },
+    UartPin { pin: 1, signal: ReceiveData, driver: ReadByHost },
+    UartPin { pin: 2, signal: RequestToSend, driver: DrivenByHost },
+    UartPin { pin: 3, signal: ClearToSend, driver: ReadByHost },
+    UartPin { pin: 4, signal: DataTerminalReady, driver: DrivenByHost },
+    UartPin { pin: 5, signal: DataSetReady, driver: ReadByHost },
+    UartPin { pin: 6, signal: DataCarrierDetect, driver: ReadByHost },
+    UartPin { pin: 7, signal: RingIndicator, driver: ReadByHost },
+  ],
+  ft4232h: Ft4232hPorts { interfaces: 4, mpsse_interfaces: 2 },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+fn interface_exists(library: PyftdiRelease, interface: std.nat.Nat) -> Bool {
+  interface >= library.first_interface && interface < library.first_interface + library.ft4232h.interfaces
+}
+
+fn interface_supports_mpsse(library: PyftdiRelease, interface: std.nat.Nat) -> Bool {
+  interface >= library.first_interface && interface < library.first_interface + library.ft4232h.mpsse_interfaces
+}
+
+fn uart_pins_driven_by_host(library: PyftdiRelease) -> std.types.List<std.nat.Nat> {
+  map(filter(library.uart, p => match p.driver {
+    DrivenByHost => true,
+    ReadByHost => false,
+  }), p => p.pin)
+}
+
+fn uart_transmit_pin(library: PyftdiRelease) -> std.nat.Nat? {
+  match filter(library.uart, p => match p.signal {
+    TransmitData => true,
+    _ => false,
+  }).first() {
+    std.optional.Present { value: p } => std.optional.Present { value: p.pin },
+    std.optional.Absent => std.optional.Absent,
+  }
+}

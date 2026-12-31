@@ -1,0 +1,60 @@
+module product.p4261.d1_spare
+
+fn d1_spare_photo(file: std.types.NonEmptyStr, sha256: std.types.NonEmptyStr) -> product.electrical.continuity.EvidenceRef {
+  product.electrical.continuity.OperatorPhotograph {
+    citation: product.electrical.photograph.BytesNotInStore {
+      taken_on: "2026-12-31",
+      locator: "Drive folder 1sbcE8jEYfbL6UyUcPpE0SwSlMao6gG6s, file " + file + ", sha256 " + sha256,
+      obligation: "the frame is kept on Drive and is not a row of the photograph store; enrolling it there makes this citation checkable",
+    }
+  }
+}
+
+data d1_spare_label_photo: product.electrical.continuity.EvidenceRef = d1_spare_photo(file: "p4261_d1_s1582823810021_top_label_2026-12-31.jpg", sha256: "7e921ff775b8b6fed0ba6ba75d555f2fee329546c58e515f14d3cc042fa78152")
+
+type ReceivedCarrier {
+  asset: product.placement_supply.PhysicalAssetIdentity
+  revision: extdeps.nvidia.p4261.P4261AssemblyRevision
+  markings: std.types.List<product.p4261.carrier.BoardMarking>
+}
+
+data d1_spare: ReceivedCarrier = ReceivedCarrier {
+  asset: gunbc.fleet.fleet_asset_identity.p4261_d1_s1582823810021,
+  revision: extdeps.nvidia.p4261.p4261_d1,
+  markings: [
+    product.p4261.carrier.AssemblyLabel { model: "P4261", part_number: "694-24261-0000-200", revision: "D1", serial: "1582823810021", evidence: d1_spare_label_photo },
+    product.p4261.carrier.FabricationMark { text: "Made in USA", evidence: d1_spare_label_photo },
+    product.p4261.carrier.PcbCode { code: "180-14261-DAAF-B00", printed_beside: std.optional.Absent, evidence: d1_spare_label_photo },
+  ],
+}
+
+type WholeBoardInspection {
+  asset: product.placement_supply.PhysicalAssetIdentity
+  top: product.electrical.continuity.EvidenceRef
+  bottom: product.electrical.continuity.EvidenceRef
+  u4_heatsink_visible: Bool
+  lifting_visible: Bool
+  burning_visible: Bool
+  pads_or_joints_examined_closely: Bool
+}
+
+data d1_spare_overview: WholeBoardInspection = WholeBoardInspection {
+  asset: d1_spare.asset,
+  top: d1_spare_photo(file: "p4261_d1_s1582823810021_top_whole_2026-12-31.jpg", sha256: "b2c58ccb83ef25165897bcfebf07db479a839d7fbf7ea17ad12a5cc864ee2048"),
+  bottom: d1_spare_photo(file: "p4261_d1_s1582823810021_bottom_whole_2026-12-31.jpg", sha256: "804cee99afd5844803e3db5ef460a78d61cc90f9ce73d98a6e8ea9aeafb86ffa"),
+  u4_heatsink_visible: true,
+  lifting_visible: false,
+  burning_visible: false,
+  pads_or_joints_examined_closely: false,
+}
+
+fn received_carrier_serials(c: ReceivedCarrier) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(c.markings, m => match m {
+    product.p4261.carrier.AssemblyLabel { model: _, part_number: _, revision: _, serial, evidence: _ } => [serial]
+    _ => []
+  })
+}
+
+fn received_carrier_revision_standing(c: ReceivedCarrier) -> product.p4261.evidence.AssemblyRevisionStanding {
+  product.p4261.evidence.revision_standing_of(markings: c.markings, revision: c.revision)
+}

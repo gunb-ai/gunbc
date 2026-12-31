@@ -240,13 +240,3 @@ fn sol_capture_opens_with_banner(capture: String) -> Bool {
     std.optional.Absent => false
   }
 }
-
-fn held_lease_of_collector(observation: SolCollectorObservation) -> std.temporal_effect.HeldLeaseObservedState {
-  match observation {
-    SolCollectorHeld => std.temporal_effect.LeaseRunningExpected
-    SolCollectorExited { evidence: _ } => std.temporal_effect.LeaseRunningPastExpiry
-    SolCollectorUnrecorded => std.temporal_effect.LeaseAbsent
-    SolCollectorUnobservable { cause: _ } => std.temporal_effect.LeaseInaccessible
-    SolCollectorPathUnset => std.temporal_effect.LeaseInaccessible
-  }
-}

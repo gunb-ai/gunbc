@@ -252,12 +252,22 @@ test fn lookup_undeclared_importer_crossing_to_v2_is_denied_before_any_read() ->
 }
 
 test fn lookup_undeclared_v2_importer_crossing_to_dag_is_denied_before_any_read() -> Bool {
-  undeclared_namespace_denial_named(
-    lookup: v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: v2.std.cross_tree.import_model.V2Tree {}, from_module: "v2.undeclared.m", reference: "a.b.f", observed: [
-      v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }
+  v2.test.claim.source_layout_lookup.undeclared_namespace_denial_named(
+    lookup: v2.compiler.source_authority.resolve_reference_over(reader: v2.test.claim.source_layout_lookup.header_reader(), layout: v2.test.claim.source_layout_lookup.layout(), from_tree: v2.std.cross_tree.import_model.V2Tree {}, from_module: "v2.undeclared.m", reference: "a.b.c.f", observed: [
+      v2.compiler.source_authority.ModuleFilePresent { file: v2.test.claim.source_layout_lookup.dag_file(path: "a/b/c.dag"), content: "module a.b.c\n" }
     ]),
-    module: "a.b",
-    path: "a/b.dag"
+    module: "a.b.c",
+    path: "a/b/c.dag"
+  )
+}
+
+test fn lookup_undeclared_v2_importer_is_denied_at_the_longest_candidate() -> Bool {
+  v2.test.claim.source_layout_lookup.undeclared_namespace_denial_named(
+    lookup: v2.compiler.source_authority.resolve_reference_over(reader: v2.test.claim.source_layout_lookup.header_reader(), layout: v2.test.claim.source_layout_lookup.layout(), from_tree: v2.std.cross_tree.import_model.V2Tree {}, from_module: "v2.undeclared.m", reference: "a.b.f", observed: [
+      v2.compiler.source_authority.ModuleFilePresent { file: v2.test.claim.source_layout_lookup.dag_file(path: "a/b/f.dag"), content: "module a.b.f\n" }
+    ]),
+    module: "a.b.f",
+    path: "a/b/f.dag"
   )
 }
 

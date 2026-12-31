@@ -9,6 +9,7 @@ type ThermalGuardRole
   = SocJunction
   | DimmChannel
   | VoltageRegulator
+  | NetworkController
   | ChassisOutlet
 
 type GuardTrip
@@ -19,6 +20,7 @@ type FleetFanGuard {
   soc: GuardTrip
   dimm: GuardTrip
   vrd: GuardTrip
+  network: GuardTrip
   outlet: GuardTrip
 }
 
@@ -54,6 +56,10 @@ data fleet_fan_vrd_trip_standing: extdeps.external_authority.CitedFigureStanding
   read_obligation: "VRD-vendor operating-temperature ceiling for the VRDs the BMC names. The 90C trip is policy toward full cooling, not a cited wall against it.",
 }
 
+data fleet_fan_network_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Intel's maximum temperature for the X550. 90C is the critical alarm that ASRock Rack's own firmware sets for this chip on the ALTRAD8UD (platform_asrr.json of BMC firmware 3.22.00), not a figure of the chip's maker.",
+}
+
 data fleet_fan_outlet_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Chassis or BMC thermal documentation outlet-temperature limit. The 70C trip is policy toward full cooling, not a cited wall against it.",
 }
@@ -62,6 +68,7 @@ data fleet_fan_guard: FleetFanGuard = FleetFanGuard {
   soc: MarginBelowCeiling { margin: fleet_fan_soc_trip_margin, standing: fleet_fan_soc_margin_standing },
   dimm: AbsoluteTrip { trip: std.measure.celsius(85), standing: fleet_fan_dimm_trip_standing },
   vrd: AbsoluteTrip { trip: std.measure.celsius(90), standing: fleet_fan_vrd_trip_standing },
+  network: AbsoluteTrip { trip: std.measure.celsius(90), standing: fleet_fan_network_trip_standing },
   outlet: AbsoluteTrip { trip: std.measure.celsius(70), standing: fleet_fan_outlet_trip_standing },
 }
 
@@ -75,6 +82,7 @@ fn fleet_fan_guard_trip_for(guard: FleetFanGuard, role: ThermalGuardRole) -> Gua
     SocJunction => guard.soc
     DimmChannel => guard.dimm
     VoltageRegulator => guard.vrd
+    NetworkController => guard.network
     ChassisOutlet => guard.outlet
   }
 }
@@ -86,6 +94,13 @@ fn fleet_fan_trip_for(policy: FleetFanPolicy, role: ThermalGuardRole, component_
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: c } => std.optional.Present { value: std.measure.celsius(std.measure.celsius_count(c) - std.measure.celsius_delta_count(m)) }
     }
+  }
+}
+
+fn fleet_fan_full_speed_from(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: std.measure.Celsius?, kept_free: std.measure.CelsiusDelta) -> std.measure.Celsius? {
+  match fleet_fan_guard_trip_for(guard: policy.guard, role: role) {
+    AbsoluteTrip { trip: t, standing: _ } => std.optional.Present { value: std.measure.celsius(std.measure.celsius_count(t) - std.measure.celsius_delta_count(kept_free)) }
+    MarginBelowCeiling { margin: _, standing: _ } => fleet_fan_trip_for(policy: policy, role: role, component_ceiling: component_ceiling)
   }
 }
 

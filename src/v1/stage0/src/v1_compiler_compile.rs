@@ -3456,7 +3456,7 @@ pub fn compile_frontend_reusing(
                 } else {
                     Rc::new(vec![])
                 };
-                let declarations = crate::v1_compiler_infer::build_emit_declarations(
+                let declarations = crate::v1_compiler_infer_queries::build_emit_declarations(
                     typed.modules.clone(),
                     typed.item_registry.clone(),
                 );
