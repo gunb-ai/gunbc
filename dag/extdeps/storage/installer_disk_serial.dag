@@ -1,0 +1,132 @@
+module extdeps.storage.installer_disk_serial
+
+data installer_disk_udev_property_man_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "man7.org/linux/man-pages/man7/udev.7.html"
+  }
+}
+
+data installer_disk_fnmatchcase_man_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "docs.python.org/3/library/fnmatch.html#fnmatch.fnmatchcase"
+  }
+}
+
+data udevadm_program: std.types.NonEmptyStr = "udevadm"
+
+fn udevadm_info_query_property_argv(device: std.types.NonEmptyStr) -> std.types.List<String> {
+  [udevadm_program as String, "info", "--query=property", "--name", device as String]
+}
+
+data udev_package_name: std.types.NonEmptyStr = "udev"
+
+data dpkg_query_version_show_format: String = join(["-f=", "$", "{", "Version", "}"], "")
+
+fn dpkg_query_package_version_argv(package: std.types.NonEmptyStr) -> std.types.List<String> {
+  concat([extdeps.package_managers.dpkg.dpkg_query_program as String, "-W", dpkg_query_version_show_format as String], [package as String])
+}
+
+fn dpkg_query_udev_version_argv() -> std.types.List<String> {
+  dpkg_query_package_version_argv(package: udev_package_name)
+}
+
+type InstallerUdevDiskReading {
+  device: std.types.NonEmptyStr
+  id_serial: std.optional.Optional<String>
+  system: std.types.NonEmptyStr
+  udev_version: std.types.NonEmptyStr
+  read_at: extdeps.time.rfc3339.Rfc3339Timestamp
+}
+
+type InstallerDiskSerial
+  sole_constructor {
+    token: extdeps.storage.device_identification.DeviceIdentificationToken
+  }
+
+type InstallerDiskSerialRefusal
+  = ReadingIdSerialMissing { device: std.types.NonEmptyStr }
+  | ReadingIdSerialEmpty { device: std.types.NonEmptyStr }
+  | ReadingIdSerialOutsideTheRepertoire { device: std.types.NonEmptyStr, spelling: String }
+  | ReadingUdevVersionDiffersFromImage { device: std.types.NonEmptyStr, host_udev_version: String, image_udev_version: String }
+
+type InstallerDiskSerialAdmission
+  = Admitted { serial: InstallerDiskSerial }
+  | Refused { cause: InstallerDiskSerialRefusal }
+
+fn installer_disk_serial_admit(reading: InstallerUdevDiskReading, image_udev_version: std.types.NonEmptyStr) -> InstallerDiskSerialAdmission {
+  if ((reading.udev_version as String) != (image_udev_version as String)) {
+    Refused {
+      cause: ReadingUdevVersionDiffersFromImage {
+        device: reading.device as String,
+        host_udev_version: reading.udev_version as String,
+        image_udev_version: image_udev_version as String,
+      },
+    }
+  } else {
+    match reading.id_serial {
+      std.optional.Absent => Refused { cause: ReadingIdSerialMissing { device: reading.device as String } }
+      std.optional.Present { value } =>
+        if (value == "") {
+          Refused { cause: ReadingIdSerialEmpty { device: reading.device as String } }
+        } else {
+          match extdeps.storage.device_identification.admit_device_identification_token(spelling: value) {
+            extdeps.storage.device_identification.DeviceIdentificationAdmitted { token } =>
+              Admitted { serial: InstallerDiskSerial { token: token } }
+            extdeps.storage.device_identification.DeviceIdentificationRefused { spelling, cause } =>
+              match cause {
+                extdeps.storage.device_identification.DeviceIdentificationEmpty =>
+                  Refused { cause: ReadingIdSerialEmpty { device: reading.device as String } }
+                extdeps.storage.device_identification.DeviceIdentificationNothingReported =>
+                  Refused { cause: ReadingIdSerialMissing { device: reading.device as String } }
+                extdeps.storage.device_identification.DeviceIdentificationCharacterOutsideTheRepertoire =>
+                  Refused {
+                    cause: ReadingIdSerialOutsideTheRepertoire {
+                      device: reading.device as String,
+                      spelling: spelling,
+                    },
+                  }
+                extdeps.storage.device_identification.DeviceIdentificationEdgeWhitespace =>
+                  Refused {
+                    cause: ReadingIdSerialOutsideTheRepertoire {
+                      device: reading.device as String,
+                      spelling: spelling,
+                    },
+                  }
+              }
+          }
+        }
+    }
+  }
+}
+
+fn installer_disk_serial_text(serial: InstallerDiskSerial) -> String =
+  extdeps.storage.device_identification.device_identification_token_text(token: serial.token) as String
+
+fn installer_disk_serial_matches_id_serial(serial: InstallerDiskSerial, id_serial: String) -> Bool {
+  installer_disk_serial_text(serial: serial) == id_serial
+}
+
+fn installer_disk_serial_matching_disk_count(serial: InstallerDiskSerial, readings: std.types.List<InstallerUdevDiskReading>) -> Int {
+  count(
+    filter(readings, reading =>
+      match reading.id_serial {
+        std.optional.Present { value } => installer_disk_serial_matches_id_serial(serial: serial, id_serial: value)
+        std.optional.Absent => false
+      }
+    )
+  )
+}
+
+fn installer_disk_serial_names_exactly_one_disk(serial: InstallerDiskSerial, readings: std.types.List<InstallerUdevDiskReading>) -> Bool {
+  installer_disk_serial_matching_disk_count(serial: serial, readings: readings) == 1
+}
+
+data noble_24_04_3_live_server_amd64_release_directory: std.types.NonEmptyStr = "cdimage/releases/release/versions/24.04/AMDS64/latest"
+
+data noble_24_04_3_live_server_amd64_manifest_name: std.types.NonEmptyStr = "ubuntu-24.04.3-live-server-amd64.manifest"
+
+data noble_24_04_3_live_server_amd64_manifest_sha256: std.types.NonEmptyStr = "a530142e61ad17556b35756089f98828c08db631f661f18e8df9182f5ad78655"
+
+data noble_24_04_3_live_server_amd64_manifest_udev_package_version: std.types.NonEmptyStr = "255.4-1ubuntu8.10"
