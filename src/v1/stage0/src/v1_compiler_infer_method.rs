@@ -164,6 +164,59 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
     }
 }
 
+pub fn builtin_operands_close_over_the_result(name: String) -> bool {
+    match builtin_signature(name.clone()) {
+        std::option::Option::None => false,
+        Some(sig) => {
+            let operands_are_self = (((sig.params.clone().len() as i64) > 0) && {
+                let mut __all = true;
+                for p in sig.params.clone().iter().cloned() {
+                    if !(match (*p.ty.clone()).clone() {
+                        crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
+                        _ => false,
+                    }) {
+                        __all = false;
+                        break;
+                    }
+                }
+                __all
+            });
+            let result_is_self = match Rc::new({
+                let mut __result = Vec::new();
+                for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
+                    __result.extend(
+                        (*Rc::new({
+                            let mut __result = Vec::new();
+                            for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
+                                .iter()
+                                .cloned()
+                            {
+                                if (t.name.clone() == name.clone()) {
+                                    __result.push(t);
+                                }
+                            }
+                            __result
+                        }))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            })
+            .first()
+            .cloned()
+            {
+                Some(t) => match (*t.return_type.clone()).clone() {
+                    crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
+                    _ => false,
+                },
+                std::option::Option::None => false,
+            };
+            (operands_are_self.clone() && result_is_self.clone())
+        }
+    }
+}
+
 pub fn derived_signature_and_return(
     names: Rc<Vec<String>>,
     method: String,

@@ -1,0 +1,51 @@
+module test.claim.compute.restricted_compile_source_demand_witness
+
+
+fn w_prepared(path: String, checked_out: Bool) -> gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource {
+  let digest = std.content_hash.Sha256Digest { hex: std.content_hash.sha256_hex_of_text(text: path) as std.content_hash.Sha256DigestHex }
+  gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource {
+    subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: digest, build_manifest: digest, paths: [path] },
+    checked_out: checked_out,
+  }
+}
+
+fn w_stored() -> gunbc.compute.prerequisites.Lookup<gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource> {
+  gunbc.compute.prerequisites.Restored { product: w_prepared(path: "stored", checked_out: false) }
+}
+
+fn w_derive(asked: Bool) -> gunbc.compute.prerequisites.Production<gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
+  if asked { gunbc.compute.prerequisites.Produced { value: w_prepared(path: "derived", checked_out: true), note: "" } } else { gunbc.compute.prerequisites.Failed { error: w_response("not asked") } }
+}
+
+fn w_response(text: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.compute.restricted_compile_serve.restricted_compile_cannot_serve(text: text)
+}
+
+fn w_published(_: gunbc.compute.compute_producer_lease.ComputeProducerLeases, _: gunbc.compute.compute_producer_lease.ComputeProducerHold, _: gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource) -> gunbc.compute.restricted_compile_serve.RestrictedCompileSourcePublication {
+  gunbc.compute.restricted_compile_serve.SourcePublished
+}
+
+fn w_produced_paths(read: fn(Bool) -> gunbc.compute.prerequisites.Lookup<gunbc.compute.restricted_compile_serve.RestrictedCompilePreparedSource>, lease: fn(Bool) -> gunbc.compute.restricted_compile_serve.RestrictedCompileProducer) -> std.types.List<String> {
+  match gunbc.compute.restricted_compile_serve.restricted_compile_source_produced(read: read, lease: lease, derive: w_derive, publish: w_published, remaining: 0) {
+    gunbc.compute.prerequisites.Failed { error: _ } => ["failed"]
+    gunbc.compute.prerequisites.Produced { value, note: _ } => value.subject.paths
+  }
+}
+
+fn w_occupied(_: Bool) -> gunbc.compute.restricted_compile_serve.RestrictedCompileProducer {
+  gunbc.compute.restricted_compile_serve.RestrictedCompileProducerOccupied { response: w_response("not leased") }
+}
+
+fn w_unleased(_: Bool) -> gunbc.compute.restricted_compile_serve.RestrictedCompileProducer {
+  gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: w_response("not leased") }
+}
+
+test fn a_tree_another_request_holds_is_read_when_stored_and_never_derived_twice() -> Bool {
+  w_produced_paths(read: _ => w_stored(), lease: w_occupied) == ["stored"]
+    && w_produced_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: w_occupied) == ["failed"]
+}
+
+test fn an_unreadable_record_or_an_untaken_lease_stops_before_derivation() -> Bool {
+  w_produced_paths(read: _ => gunbc.compute.prerequisites.Refused { detail: "damaged" }, lease: w_occupied) == ["failed"]
+    && w_produced_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: w_unleased) == ["failed"]
+}
