@@ -397,7 +397,7 @@ let realized = v1_rt::concat(v1_rt::rc_list_push(v1_rt::concat(crate_files.clone
 })), tests.clone());
 Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizedOk {
     workspace: Rc::new(EmittedWorkspaceRealized {
-    files: v1_rt::rc_list_push(realized.clone(), crate::v1_compiler_emit_rust::emit_emitted_population_manifest(Rc::new({ let mut __result = Vec::new(); for f in realized.iter().cloned() { __result.push(f.path.clone()); } __result }))),
+    files: v1_rt::rc_list_push(realized.clone(), crate::v1_compiler_emit_rust::emit_emitted_population_manifest(Rc::new({ let mut __result = Vec::new(); for f in realized.iter() { __result.push(f.path.clone()); } __result }))),
     build: build.clone(),
     module_dir: emitted_workspace_module_dir(),
     registry_dependencies: registry_dependencies.clone(),

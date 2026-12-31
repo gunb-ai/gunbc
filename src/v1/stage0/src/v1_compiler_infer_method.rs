@@ -1256,7 +1256,7 @@ pub fn builtin_param_names(name: String) -> Rc<Vec<String>> {
     match builtin_signature(name) {
         Some(sig) => Rc::new({
             let mut __result = Vec::new();
-            for p in sig.params.clone().iter().cloned() {
+            for p in sig.params.clone().iter() {
                 __result.push(p.name.clone());
             }
             __result

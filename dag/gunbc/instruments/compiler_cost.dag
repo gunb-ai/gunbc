@@ -1,0 +1,51 @@
+module gunbc.instruments.compiler_cost
+
+type Observation {
+  workload: String
+  metric: String
+  baseline: Int
+  candidate: Int
+}
+
+fn cell_at(fields: List<String>, index: Int) -> String {
+  match fields[index] {
+    Present { value: cell } => cell
+    Absent => ""
+  }
+}
+
+fn observation(line: String) -> Observation? {
+  let fields = split(s: line, delimiter: "\t")
+  if count(fields) != 4 { return none }
+  let workload = cell_at(fields: fields, index: 0)
+  let metric = cell_at(fields: fields, index: 1)
+  let baseline = match parse_int(s: cell_at(fields: fields, index: 2)) { Present { value: n } => n Absent => -1 }
+  let candidate = match parse_int(s: cell_at(fields: fields, index: 3)) { Present { value: n } => n Absent => -1 }
+  if workload == "" || metric == "" || baseline < 0 || candidate < 0 { none }
+  else { Present { value: Observation { workload, metric, baseline, candidate } } }
+}
+
+fn cost_report(text: String) -> String? {
+  let lines = split(s: text, delimiter: "\n") |> filter(line => line != "")
+  let rows = lines |> flat_map(line => match observation(line: line) {
+    Present { value: row } => [row]
+    Absent => []
+  })
+  if count(rows) == 0 || count(rows) != count(lines) { return none }
+  if (rows |> any(row => count(rows |> filter(other => row.workload == other.workload && row.metric == other.metric)) != 1)) {
+    return none
+  }
+  let body = rows |> map(row => join([row.workload, row.metric, to_string(row.baseline), to_string(row.candidate), to_string(row.candidate - row.baseline)], "\t"))
+  Present { value: join(["workload\tmetric\tbaseline\tcandidate\tdelta", join(body, "\n"), ""], "\n") }
+}
+
+fn compare_costs(input: String, output: String) -> std.process.ProcessExit {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: input)
+  if !read.success { return std.process.exit_failure(reason: concat("Cannot read ", input)) }
+  match cost_report(text: read.content) {
+    Absent => std.process.exit_failure(reason: "Expected unique workload and metric pairs with two nonnegative integer measurements")
+    Present { value: report } =>
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: output, content: report)
+      if wrote.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("Cannot write ", output)) }
+  }
+}

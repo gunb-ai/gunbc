@@ -939,7 +939,7 @@ pub fn bind_module_headers(
             }),
             Rc::new({
                 let mut __result = Vec::new();
-                for reader in key_readers(owner).iter().cloned() {
+                for reader in key_readers(owner).iter() {
                     __result.push(reader.row.clone());
                 }
                 __result
