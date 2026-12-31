@@ -1583,7 +1583,7 @@ fn instance_move_switch_rehearsal_refusal(target: gunbc.live_deploy.release_pair
 
 fn instance_move_rehearsed(move: InstanceMove, rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: instance_move_rehearsal_report_path(target: move.target), content: instance_move_rehearsal_record(target: move.target, rehearsal: rehearsal))
-  instance_move_rehearsal_exit(rehearsal: rehearsal, report_written: written.success, scratch_root: move.row.instance.instance_root as String)
+  instance_move_rehearsal_exit(rehearsal: rehearsal, report_written: written.success, scratch_root: instance_move_state_dir(row: move.row))
 }
 
 fn instance_move_rehearsal_exit(rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal, report_written: Bool, scratch_root: String) -> std.process.ProcessExit {
@@ -1646,7 +1646,7 @@ fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.P
             if instance_move_rehearsal_already_admitted(target: target) { std.process.ExitSuccess }
             else {
               instance_move_rehearsed(move: move, rehearsal: gunbc.live_deploy.startup_rehearsal.rehearse_deployment_startup(
-                deployment: move.row, candidate: instance_move_rehearsal_candidate(target: target), scratch_root: move.row.instance.instance_root as String as std.types.NonEmptyStr,
+                deployment: move.row, candidate: instance_move_rehearsal_candidate(target: target), scratch_root: instance_move_state_dir(row: move.row) as std.types.NonEmptyStr,
               ))
             }
         }
@@ -1695,8 +1695,12 @@ fn instance_move_prepare_fixed(move: InstanceMove) -> std.optional.Optional<Stri
   )
 }
 
+fn instance_move_state_dir(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
+  gunbc.live_deploy.release_pair_delivery.release_pair_serving_dir(base_root: row.instance.instance_root as String)
+}
+
 fn instance_move_paused_path(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
-  join([row.instance.instance_root as String, "/", instance_move_paused_triggers_name], "")
+  join([instance_move_state_dir(row: row), "/", instance_move_paused_triggers_name], "")
 }
 
 type MoveUnitActivity
@@ -2506,15 +2510,34 @@ fn instance_move_instance_root_owner(root: String) -> String? {
   }
 }
 
-fn instance_move_root_owner_lines(root: String, owner: extdeps.posix.identity.PosixOwnerNames, observed: String?) -> std.types.List<String> {
+fn instance_move_owner_directory_line(dir: String, owner: extdeps.posix.identity.PosixOwnerNames) -> String {
+  join(["  test -d ", dir, " || sudo install -d -o ", owner.user as String, " -g ", owner.group as String, " -m 0755 ", dir], "")
+}
+
+fn instance_move_lease_lock_lines(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  match gunbc.live_deploy.spec.deployment_pair_root(mode: row.pair_delivery) {
+    std.optional.Absent => []
+    std.optional.Present { value: base } => {
+      let owner = row.instance.directory_owner
+      let lock = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(deployment_name: row.instance.deployment.name, instance_id: row.instance.instance_id, host_identity: row.instance.host_identity, base_root: base as String) as String
+      let binding = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_binding_row(host_identity: row.instance.host_identity, deployment_name: row.instance.deployment.name, instance_id: row.instance.instance_id, base_root: base as String) as String
+      [join(["  test -e ", lock, " || sudo sh -c 'umask 022; set -C; printf \"%s\\n\" \"$2\" > \"$1\" && chown \"$3\" \"$1\"' sh ", lock, " '", binding, "' ", owner.user as String, ":", owner.group as String], "")]
+    }
+  }
+}
+
+fn instance_move_root_owner_lines(row: gunbc.live_deploy.desired.DesiredDeployment, observed: String?) -> std.types.List<String> {
+  let owner = row.instance.directory_owner
+  let root = row.instance.instance_root as String
   match observed {
     std.optional.Present { value } =>
       if value == (owner.user as String) { [] }
-      else { [
-        join(["first, once, as root: the instance root ", root, " is owned by ", value, ", and the move writes its lease lock, its serving directory and its paused and approval records directly in it, so the directory itself (not its contents) becomes ", owner.user as String, "'s:"], ""),
-        join(["  sudo chown ", owner.user as String, ":", owner.group as String, " ", root], ""),
-      ] }
-    std.optional.Absent => [join(["the owner of the instance root ", root, " could not be read; read it before this step, because the move writes its lease lock, serving directory and records directly in it and needs it owned by ", owner.user as String], "")]
+      else { concat([
+        join(["first, once, as root: the instance root ", root, " is owned by ", value, " and stays so, because root helper trees live under it; the move writes only its releases, its serving directory and its execution lease lock at its top, so each is created for ", owner.user as String, " only if absent:"], ""),
+        instance_move_owner_directory_line(dir: gunbc.live_deploy.release_locus.release_locus_releases_dir(root: root), owner: owner),
+        instance_move_owner_directory_line(dir: gunbc.live_deploy.release_pair_delivery.release_pair_serving_dir(base_root: root), owner: owner),
+      ], instance_move_lease_lock_lines(row: row)) }
+    std.optional.Absent => [join(["the owner of the instance root ", root, " could not be read; read it before this step, because unless it is ", owner.user as String, " its releases, serving directory and execution lease lock must be created for ", owner.user as String, " first"], "")]
   }
 }
 
@@ -2529,7 +2552,7 @@ fn instance_move_root_step_text(move: InstanceMove, checkout: String, receipted:
     join(["observed: checkout ", row.instance.repo_root as String, " clean at ", move.current.head as String, "; fixed executable ", row.instance.serve_binary as String, " sha256 ", move.current.digest as String,
       "; selector ", gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root), " absent; fixed receipt ", receipt, if receipted { " present" } else { " absent" },
       "; admitted ref ", instance_move_admitted_ref(row: row) as String, " ", ref_head], ""),
-    concat(join(map(instance_move_root_owner_lines(root: root, owner: row.instance.directory_owner, observed: root_owner), l => concat(l, "\n")), ""),
+    concat(join(map(instance_move_root_owner_lines(row: row, observed: root_owner), l => concat(l, "\n")), ""),
       "it writes, each read back before the next, and refuses rather than overwrite anything that names another release:"),
     join(["  ", instance_move_admitted_ref(row: row) as String, " -> ", move.current.head as String, " (created only if absent)"], ""),
     join(["  ", receipt, " (the fixed receipt, created only if absent, from the verified checkout and executable)"], ""),
@@ -2993,13 +3016,13 @@ fn instance_move_settled_legs(move: InstanceMove, action: String, route: MoveRou
   }
 }
 
-fn instance_move_spent(root: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> std.process.ProcessExit {
+fn instance_move_spent(record_dir: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   match exit {
     std.process.ExitSuccess =>
-      if gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(instance_root: root) { std.process.ExitSuccess }
-      else { std.process.exit_failure(reason: concat("the move succeeded, but its spent approval record could not be removed: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(instance_root: root))) }
+      if gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: concat("the move succeeded, but its spent approval record could not be removed: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: record_dir))) }
     std.process.ExitFailure { code, reason } => {
-      let _retired = if code == 1 { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(instance_root: root) } else { false }
+      let _retired = if code == 1 { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) } else { false }
       std.process.ExitFailure { code: code, reason: reason }
     }
   }
@@ -3025,20 +3048,21 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
       legs: instance_move_approved_legs(move: move, action: action, route: route),
       file: fn(legs) {
         let root = move.row.instance.instance_root as String as std.types.NonEmptyStr
+        let record_dir = instance_move_state_dir(row: move.row) as std.types.NonEmptyStr
         match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(
           intent: gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
             instance_id: move.row.instance.instance_id, instance_root: root, action: action as std.types.NonEmptyStr,
             revision: move.target.head, digest: move.target.digest, legs: legs,
           ),
-          ports: gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(instance_root: root),
+          ports: gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: record_dir),
         ) {
           gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason } =>
             std.process.ExitFailure { code: gunbc.live_deploy.instance_move_approval.instance_move_approval_pending_exit, reason: reason }
           gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent } => {
-            let _retired = if spent { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(instance_root: root) } else { false }
+            let _retired = if spent { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) } else { false }
             std.process.exit_failure(reason: reason)
           }
-          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(root: root, exit: run(InstanceMove {
+          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(record_dir: record_dir, exit: run(InstanceMove {
             row: move.row, current: move.current, target: move.target, bootstrap: move.bootstrap, disposition: move.disposition,
             approval: MoveHoldsCapability { capability: capability },
           }))
