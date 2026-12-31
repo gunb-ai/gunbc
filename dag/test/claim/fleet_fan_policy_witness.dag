@@ -187,27 +187,3 @@ fn is_present_limits(v: extdeps.cpu.types.ProcessorThermalLimits?) -> Bool {
     std.optional.Absent => false
   }
 }
-
-fn designed_figures(limit: Int, warmer_when_quiet: Int) -> product.fleet_fan_policy.QuietFanFigures {
-  product.fleet_fan_policy.QuietFanFigures { limit: std.measure.celsius(limit), kept_free: std.measure.celsius_delta(5), warmer_when_quiet: std.measure.celsius_delta(warmer_when_quiet) }
-}
-
-fn duty_when_read(warmest: Int, fans_at: std.nat.Nat, figures: product.fleet_fan_policy.QuietFanFigures) -> std.nat.Nat {
-  std.measure.percent_count(product.fleet_fan_policy.quietest_comfortable_duty(
-    part: product.fleet_fan_policy.WarmestPart { warmest: std.measure.celsius(warmest), fans_at: std.measure.percent(fans_at) },
-    quiet: std.measure.percent(46),
-    figures: figures,
-  ))
-}
-
-test fn witness_the_fans_turn_as_slowly_as_keeps_the_part_the_kept_distance_below_its_limit() -> Bool {
-  let memory = designed_figures(limit: 85, warmer_when_quiet: 10)
-  map([60, 70, 76, 80, 89], t => duty_when_read(warmest: t, fans_at: 100, figures: memory)) == [46, 46, 79, 100, 100]
-    && map([60, 80, 82, 90, 91], t => duty_when_read(warmest: t, fans_at: 46, figures: memory)) == [46, 46, 57, 100, 100]
-}
-
-test fn witness_the_rule_follows_the_limit_and_the_warming_it_is_given() -> Bool {
-  duty_when_read(warmest: 90, fans_at: 100, figures: designed_figures(limit: 110, warmer_when_quiet: 10)) == 46
-    && duty_when_read(warmest: 90, fans_at: 100, figures: designed_figures(limit: 85, warmer_when_quiet: 10)) == 100
-    && duty_when_read(warmest: 90, fans_at: 100, figures: designed_figures(limit: 110, warmer_when_quiet: 30)) == 73
-}

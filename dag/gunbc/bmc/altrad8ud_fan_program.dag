@@ -3,7 +3,6 @@ module gunbc.bmc.altrad8ud_fan_program
 
 type FanProgram {
   full_duty: std.measure.Percent
-  dimm_full_at: std.measure.Celsius
   rising_hysteresis: Int
   falling_hysteresis: Int
   slew_per_second: Int
@@ -11,9 +10,8 @@ type FanProgram {
 
 data altrad8ud_fleet_fan_program: FanProgram = FanProgram {
   full_duty: std.measure.percent(count: 100),
-  dimm_full_at: std.measure.celsius(count: 85),
-  rising_hysteresis: 2,
-  falling_hysteresis: 3,
+  rising_hysteresis: 0,
+  falling_hysteresis: 1,
   slew_per_second: 3,
 }
 
@@ -153,22 +151,73 @@ fn indexed_json_map(values: std.types.List<Int>) -> extdeps.languages.json.emit.
   ))
 }
 
-fn emergency_stepwise_json(name: String, inputs: std.types.List<String>, full_at: std.measure.Celsius, resting: std.measure.Percent, program: FanProgram) -> extdeps.languages.json.emit.JsonValue {
+type PartFollowed {
+  label: String
+  sensors: std.types.List<String>
+  curve: product.zone_thermal_curve.ZoneCurve
+}
+
+type PartLimits {
+  processor: std.measure.Celsius
+  memory: std.measure.Celsius
+  regulators: std.measure.Celsius
+}
+
+data regulator_temperature_sensors: std.types.List<std.types.NonEmptyStr> = ["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR"]
+
+fn curve_below(limit: std.measure.Celsius, quiet: std.measure.Percent) -> product.zone_thermal_curve.ZoneCurve? {
+  let kept_free = gunbc.fleet.power_rule_figures.degrees_kept_free.figure as Int
+  let at = std.measure.celsius_count(limit)
+  match product.zone_thermal_curve.zone_curve(floor: quiet, flat_until: std.measure.celsius(count: at - kept_free - kept_free), full_at: std.measure.celsius(count: at - kept_free)) {
+    product.zone_thermal_curve.ZoneCurveReady { curve } => std.optional.Present { value: curve }
+    product.zone_thermal_curve.ZoneCurveRefused { causes: _ } => std.optional.Absent
+  }
+}
+
+fn followed(label: String, sensors: std.types.List<String>, limit: std.measure.Celsius, quiet: std.measure.Percent) -> PartFollowed? {
+  match curve_below(limit: limit, quiet: quiet) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: curve } => if count(sensors) == 0 { std.optional.Absent } else { std.optional.Present { value: PartFollowed { label: label, sensors: sensors, curve: curve } } }
+  }
+}
+
+fn part_followed(part: gunbc.fleet.fleet_fan_reach.CooledPart, dimms: std.types.List<std.types.NonEmptyStr>, limits: PartLimits, quiet: std.measure.Percent) -> PartFollowed? {
+  match part {
+    gunbc.fleet.fleet_fan_reach.ProcessorInReach => followed(label: "TEMP_SOC", sensors: ["TEMP_SOC"], limit: limits.processor, quiet: quiet)
+    gunbc.fleet.fleet_fan_reach.MemoryInReach => followed(label: "TEMP_DIMM", sensors: map(dimms, d => dimm_sensor_name(slot: d)), limit: limits.memory, quiet: quiet)
+    gunbc.fleet.fleet_fan_reach.PowerRegulatorsInReach => followed(label: "TEMP_VRD", sensors: map(regulator_temperature_sensors, n => n as String), limit: limits.regulators, quiet: quiet)
+    gunbc.fleet.fleet_fan_reach.CardInReach { board: _, model: _ } => std.optional.Absent
+  }
+}
+
+fn every_part_followed(parts: std.types.List<gunbc.fleet.fleet_fan_reach.CooledPart>, dimms: std.types.List<std.types.NonEmptyStr>, limits: PartLimits, quiet: std.measure.Percent) -> std.types.List<PartFollowed>? {
+  let readable = filter(parts, p => gunbc.fleet.fleet_fan_reach.is_followed(part: p, by: gunbc.fleet.fleet_fan_reach.SensorsOfTheBoard))
+  let found = flat_map(readable, p => match part_followed(part: p, dimms: dimms, limits: limits, quiet: quiet) { std.optional.Absent => []  std.optional.Present { value: f } => [f] })
+  if count(readable) == 0 || count(found) != count(readable) { std.optional.Absent } else { std.optional.Present { value: found } }
+}
+
+fn degrees_from(at: Int, up_to: Int) -> std.types.List<Int> {
+  if at > up_to { [] } else { concat([at], degrees_from(at: at + 1, up_to: up_to)) }
+}
+
+fn curve_readings(curve: product.zone_thermal_curve.ZoneCurve) -> std.types.List<Int> {
+  concat([0], degrees_from(at: std.measure.celsius_count(curve.flat_until) + 1, up_to: std.measure.celsius_count(curve.full_at)))
+}
+
+fn stepwise_json(name: String, follows: PartFollowed, resting: std.measure.Percent, program: FanProgram) -> extdeps.languages.json.emit.JsonValue {
+  let readings = curve_readings(curve: follows.curve)
   extdeps.languages.json.emit.json_object(members: [
     extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
     extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "stepwise")),
-    extdeps.languages.json.emit.json_kv(key: "inputs", value: extdeps.languages.json.emit.json_array(elements: inputs |> map(i => extdeps.languages.json.emit.json_string(s: i)))),
+    extdeps.languages.json.emit.json_kv(key: "inputs", value: extdeps.languages.json.emit.json_array(elements: follows.sensors |> map(i => extdeps.languages.json.emit.json_string(s: i)))),
     extdeps.languages.json.emit.json_kv(key: "setpoint", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(resting))),
     extdeps.languages.json.emit.json_kv(key: "pid", value: extdeps.languages.json.emit.json_object(members: [
       extdeps.languages.json.emit.json_kv(key: "samplePeriod", value: extdeps.languages.json.emit.json_int(n: 1)),
       extdeps.languages.json.emit.json_kv(key: "positiveHysteresis", value: extdeps.languages.json.emit.json_int(n: program.rising_hysteresis)),
       extdeps.languages.json.emit.json_kv(key: "negativeHysteresis", value: extdeps.languages.json.emit.json_int(n: program.falling_hysteresis)),
       extdeps.languages.json.emit.json_kv(key: "isCeiling", value: extdeps.languages.json.emit.json_bool(b: false)),
-      extdeps.languages.json.emit.json_kv(key: "reading", value: indexed_json_map(values: [0, std.measure.celsius_count(full_at)])),
-      extdeps.languages.json.emit.json_kv(key: "output", value: indexed_json_map(values: [
-        std.measure.percent_count(resting) as Int,
-        std.measure.percent_count(program.full_duty) as Int,
-      ])),
+      extdeps.languages.json.emit.json_kv(key: "reading", value: indexed_json_map(values: readings)),
+      extdeps.languages.json.emit.json_kv(key: "output", value: indexed_json_map(values: map(readings, r => std.measure.percent_count(product.zone_thermal_curve.zone_curve_duty(curve: follows.curve, t: std.measure.celsius(count: r))) as Int))),
     ])),
   ])
 }
@@ -201,8 +250,30 @@ type FanZone {
   headers: std.types.List<std.types.NonEmptyStr>
   own_duty: std.measure.Percent
   lost_reading: product.fleet_fan_policy.LostReadingResponse
-  soc_step: String
-  cools_the_dimms: Bool
+  follows: std.types.List<PartFollowed>
+}
+
+type GroupParts {
+  cpu: std.types.List<gunbc.fleet.fleet_fan_reach.CooledPart>
+  chassis: std.types.List<gunbc.fleet.fleet_fan_reach.CooledPart>
+}
+
+type GroupsFollow {
+  cpu: std.types.List<PartFollowed>
+  chassis: std.types.List<PartFollowed>
+}
+
+fn groups_follow(parts: GroupParts, dimms: std.types.List<std.types.NonEmptyStr>, limits: PartLimits, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> GroupsFollow? {
+  match every_part_followed(parts: parts.cpu, dimms: dimms, limits: limits, quiet: duties.cpu) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: cpu } => match duties.chassis {
+      std.optional.Absent => std.optional.Present { value: GroupsFollow { cpu: cpu, chassis: [] } }
+      std.optional.Present { value: quiet } => match every_part_followed(parts: parts.chassis, dimms: dimms, limits: limits, quiet: quiet) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: chassis } => std.optional.Present { value: GroupsFollow { cpu: cpu, chassis: chassis } }
+      }
+    }
+  }
 }
 
 type GroupsLostReading {
@@ -217,27 +288,30 @@ fn duty_without_a_reading(response: product.fleet_fan_policy.LostReadingResponse
   }
 }
 
-fn fan_zones(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading) -> std.types.List<FanZone> {
+fn fan_zones(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading, follow: GroupsFollow) -> std.types.List<FanZone> {
   let chassis = match duties.chassis {
     std.optional.Absent => []
-    std.optional.Present { value: duty } => [FanZone { id: 1, controller: "CHASSIS", headers: duties.chassis_headers, own_duty: duty, lost_reading: lost_reading.chassis, soc_step: "TEMP_SOC_CHASSIS", cools_the_dimms: true }]
+    std.optional.Present { value: duty } => [FanZone { id: 1, controller: "CHASSIS", headers: duties.chassis_headers, own_duty: duty, lost_reading: lost_reading.chassis, follows: follow.chassis }]
   }
   let cpu = if count(duties.cpu_headers) == 0 {
     []
   } else {
-    [FanZone { id: 0, controller: "CPU", headers: duties.cpu_headers, own_duty: duties.cpu, lost_reading: lost_reading.cpu, soc_step: "TEMP_SOC", cools_the_dimms: count(chassis) == 0 }]
+    [FanZone { id: 0, controller: "CPU", headers: duties.cpu_headers, own_duty: duties.cpu, lost_reading: lost_reading.cpu, follows: follow.cpu }]
   }
   concat(cpu, chassis)
 }
 
-fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std.types.NonEmptyStr>, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading, soc_full_at: std.measure.Celsius) -> extdeps.languages.json.emit.JsonValue {
-  let dimm_names = dimms |> map(d => dimm_sensor_name(slot: d))
-  let zones = fan_zones(duties: duties, lost_reading: lost_reading)
+fn sensors_followed(zones: std.types.List<FanZone>) -> std.types.List<String> {
+  fold(flat_map(zones, z => flat_map(z.follows, f => f.sensors)), init: [], f: (acc, n) => if any(acc, m => m == n) { acc } else { acc.append(n) })
+}
+
+fn altrad8ud_fan_program_document(program: FanProgram, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading, follow: GroupsFollow) -> extdeps.languages.json.emit.JsonValue {
+  let zones = fan_zones(duties: duties, lost_reading: lost_reading, follow: follow)
   let driven = altrad8ud_header_outputs |> filter(row => zones |> any(z => z.headers |> any(h => h == row.header)))
   extdeps.languages.json.emit.json_object(members: [
     extdeps.languages.json.emit.json_kv(key: "sensors", value: extdeps.languages.json.emit.json_array(elements: concat(
       driven |> map(row => fan_sensor_json(row: row)),
-      concat(["TEMP_SOC"], dimm_names) |> map(n => temp_sensor_json(name: n)),
+      sensors_followed(zones: zones) |> map(n => temp_sensor_json(name: n)),
     ))),
     extdeps.languages.json.emit.json_kv(key: "zones", value: extdeps.languages.json.emit.json_array(elements: zones |> map(z => fan_zone_json(
       id: z.id,
@@ -245,10 +319,7 @@ fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std
       headers: z.headers,
       own_duty: z.own_duty,
       without_a_reading: duty_without_a_reading(response: z.lost_reading, own_duty: z.own_duty, program: program),
-      steps: concat(
-        [emergency_stepwise_json(name: z.soc_step, inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: z.own_duty, program: program)],
-        if z.cools_the_dimms { [emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: z.own_duty, program: program)] } else { [] },
-      ),
+      steps: z.follows |> map(f => stepwise_json(name: join([z.controller, f.label], "_"), follows: f, resting: z.own_duty, program: program)),
       program: program,
     )))),
   ])
@@ -274,26 +345,62 @@ fn groups_lost_reading(host: product.host_identity.HostIdentity, duties: gunbc.f
   }
 }
 
-fn fan_program_under(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> extdeps.languages.json.emit.JsonValue? {
-  match groups_lost_reading(host: host, duties: duties, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) {
+fn altrad8ud_part_limits(host: product.host_identity.HostIdentity) -> PartLimits? {
+  match product.fleet_fan_policy.fleet_fan_trip_for(policy: product.fleet_fan_policy.fleet_fan_policy, role: product.fleet_fan_policy.DimmChannel, component_ceiling: std.optional.Absent) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: lost_reading } => fan_program_answering(host: host, duties: duties, lost_reading: lost_reading)
+    std.optional.Present { value: memory } => match product.fleet_fan_policy.fleet_fan_trip_for(policy: product.fleet_fan_policy.fleet_fan_policy, role: product.fleet_fan_policy.VoltageRegulator, component_ceiling: std.optional.Absent) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: regulators } => std.optional.Present { value: PartLimits { processor: soc_backstop_temperature(backstop: soc_backstop_for(host: host)), memory: memory, regulators: regulators } }
+    }
   }
 }
 
-fn fan_program_answering(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading) -> extdeps.languages.json.emit.JsonValue? {
-  let dimms = populated_dimm_slots(host: host)
+fn host_group_parts(host: product.host_identity.HostIdentity) -> GroupParts {
+  GroupParts {
+    cpu: gunbc.fleet.fleet_fan_reach.parts_cooled_by(host: host, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans),
+    chassis: gunbc.fleet.fleet_fan_reach.parts_cooled_by(host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans),
+  }
+}
+
+fn quiet_duties_over(parts: GroupParts, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties? {
+  match gunbc.fleet.fleet_fan_reach.quiet_duty_over(parts: parts.cpu, by: gunbc.fleet.fleet_fan_reach.SensorsOfTheBoard, quiet: duties.cpu) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: cpu } => match duties.chassis {
+      std.optional.Absent => std.optional.Present { value: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: duties.cpu_headers, cpu: cpu, chassis_headers: duties.chassis_headers, chassis: std.optional.Absent } }
+      std.optional.Present { value: quiet } => match gunbc.fleet.fleet_fan_reach.quiet_duty_over(parts: parts.chassis, by: gunbc.fleet.fleet_fan_reach.SensorsOfTheBoard, quiet: quiet) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: chassis } => std.optional.Present { value: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: duties.cpu_headers, cpu: cpu, chassis_headers: duties.chassis_headers, chassis: std.optional.Present { value: chassis } } }
+      }
+    }
+  }
+}
+
+fn fan_program_over(parts: GroupParts, dimms: std.types.List<std.types.NonEmptyStr>, limits: PartLimits, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading) -> extdeps.languages.json.emit.JsonValue? {
+  match quiet_duties_over(parts: parts, duties: duties) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: quiet } => match groups_follow(parts: parts, dimms: dimms, limits: limits, duties: quiet) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: follow } => fan_program_answering(duties: quiet, lost_reading: lost_reading, follow: follow)
+    }
+  }
+}
+
+fn fan_program_under(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> extdeps.languages.json.emit.JsonValue? {
+  match groups_lost_reading(host: host, duties: duties, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: lost_reading } => match altrad8ud_part_limits(host: host) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: limits } => fan_program_over(parts: host_group_parts(host: host), dimms: populated_dimm_slots(host: host), limits: limits, duties: duties, lost_reading: lost_reading)
+    }
+  }
+}
+
+fn fan_program_answering(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading, follow: GroupsFollow) -> extdeps.languages.json.emit.JsonValue? {
   let unknown = concat(duties.cpu_headers, duties.chassis_headers) |> filter(h => !(altrad8ud_header_outputs |> any(row => row.header == h)))
-  if count(fan_zones(duties: duties, lost_reading: lost_reading)) == 0 || count(dimms) == 0 || count(unknown) != 0 {
+  if count(fan_zones(duties: duties, lost_reading: lost_reading, follow: follow)) == 0 || count(unknown) != 0 {
     std.optional.Absent
   } else {
-    std.optional.Present { value: altrad8ud_fan_program_document(
-      program: altrad8ud_fleet_fan_program,
-      dimms: dimms,
-      duties: duties,
-      lost_reading: lost_reading,
-      soc_full_at: soc_backstop_temperature(backstop: soc_backstop_for(host: host)),
-    ) }
+    std.optional.Present { value: altrad8ud_fan_program_document(program: altrad8ud_fleet_fan_program, duties: duties, lost_reading: lost_reading, follow: follow) }
   }
 }
 
@@ -311,7 +418,7 @@ fn fan_host_program(host: product.host_identity.HostIdentity) -> String? {
   }
 }
 
-data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties), no populated memory slot of it is on file (gunbc.fleet.fleet_dimm_slots), or the fans of one group have no one answer for a lost reading, of which this program can hold one per zone (gunbc.fleet.fleet_fan_lost_readings)"
+data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties), no row says what one of its fan groups cools (gunbc.fleet.fleet_fan_reach fleet_air_reaches), no populated memory slot of it is on file (gunbc.fleet.fleet_dimm_slots), or the fans of one group have no one answer for a lost reading, of which this program can hold one per zone (gunbc.fleet.fleet_fan_lost_readings)"
 
 type FanSession
   = FanSessionOpen { session: extdeps.ssh.password_session.PasswordSshSession }

@@ -89,30 +89,6 @@ fn fleet_fan_trip_for(policy: FleetFanPolicy, role: ThermalGuardRole, component_
   }
 }
 
-type WarmestPart {
-  warmest: std.measure.Celsius
-  fans_at: std.measure.Percent
-}
-
-type QuietFanFigures {
-  limit: std.measure.Celsius
-  kept_free: std.measure.CelsiusDelta
-  warmer_when_quiet: std.measure.CelsiusDelta
-}
-
-fn stays_comfortable(part: WarmestPart, duty: std.nat.Nat, quiet: std.measure.Percent, figures: QuietFanFigures) -> Bool {
-  let above_comfortable = std.measure.celsius_count(part.warmest) + std.measure.celsius_delta_count(figures.kept_free) - std.measure.celsius_count(figures.limit)
-  let slower_by = (std.measure.percent_count(part.fans_at) as Int) - (duty as Int)
-  above_comfortable * (100 - (std.measure.percent_count(quiet) as Int)) + std.measure.celsius_delta_count(figures.warmer_when_quiet) * slower_by <= 0
-}
-
-fn quietest_comfortable_duty(part: WarmestPart, quiet: std.measure.Percent, figures: QuietFanFigures) -> std.measure.Percent {
-  match filter(std.nat.nat_range_inclusive(lo: std.measure.percent_count(quiet), hi: 100), d => stays_comfortable(part: part, duty: d, quiet: quiet, figures: figures)).first() {
-    std.optional.Absent => std.measure.percent(100)
-    std.optional.Present { value: d } => std.measure.percent(d)
-  }
-}
-
 type FleetFanGuardVerdict
   = GuardHolds
   | GuardActs { cause: GuardCause }

@@ -58,13 +58,68 @@ fn designed(cpu: std.nat.Nat, chassis_headers: std.types.List<std.types.NonEmpty
 }
 
 fn designed_answering(cpu: std.nat.Nat, chassis_headers: std.types.List<std.types.NonEmptyStr>, chassis: std.measure.Percent?, lost_reading: gunbc.bmc.altrad8ud_fan_program.GroupsLostReading) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
-  decoded(document: std.optional.Present { value: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_program_document(
-    program: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fleet_fan_program,
+  designed_over(
+    parts: match chassis {
+      std.optional.Absent => gunbc.bmc.altrad8ud_fan_program.GroupParts { cpu: every_part, chassis: [] }
+      std.optional.Present { value: _ } => gunbc.bmc.altrad8ud_fan_program.GroupParts { cpu: [gunbc.fleet.fleet_fan_reach.ProcessorInReach], chassis: every_part }
+    },
+    cpu: cpu,
+    chassis_headers: chassis_headers,
+    chassis: chassis,
+    lost_reading: lost_reading,
+  )
+}
+
+data every_part: std.types.List<gunbc.fleet.fleet_fan_reach.CooledPart> = [gunbc.fleet.fleet_fan_reach.ProcessorInReach, gunbc.fleet.fleet_fan_reach.MemoryInReach, gunbc.fleet.fleet_fan_reach.PowerRegulatorsInReach]
+
+data a_card: gunbc.fleet.fleet_fan_reach.CooledPart = gunbc.fleet.fleet_fan_reach.CardInReach { board: gunbc.fleet.fleet_asset_identity.gpu_board_19, model: "designed" as std.types.NonEmptyStr }
+
+fn designed_over(parts: gunbc.bmc.altrad8ud_fan_program.GroupParts, cpu: std.nat.Nat, chassis_headers: std.types.List<std.types.NonEmptyStr>, chassis: std.measure.Percent?, lost_reading: gunbc.bmc.altrad8ud_fan_program.GroupsLostReading) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
+  decoded(document: gunbc.bmc.altrad8ud_fan_program.fan_program_over(
+    parts: parts,
     dimms: ["A1", "E1"],
+    limits: gunbc.bmc.altrad8ud_fan_program.PartLimits { processor: std.measure.celsius(count: 105), memory: std.measure.celsius(count: 85), regulators: std.measure.celsius(count: 90) },
     duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: ["FAN1"], cpu: std.measure.percent(count: cpu), chassis_headers: chassis_headers, chassis: chassis },
     lost_reading: lost_reading,
-    soc_full_at: std.measure.celsius(count: 105),
-  ) })
+  ))
+}
+
+fn designed_with_case_fans_over(parts: std.types.List<gunbc.fleet.fleet_fan_reach.CooledPart>) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
+  designed_over(
+    parts: gunbc.bmc.altrad8ud_fan_program.GroupParts { cpu: [gunbc.fleet.fleet_fan_reach.ProcessorInReach], chassis: parts },
+    cpu: 22,
+    chassis_headers: ["FAN2", "FAN4"],
+    chassis: std.optional.Present { value: std.measure.percent(count: 46) },
+    lost_reading: both_own_duty,
+  )
+}
+
+fn wire(d: std.decimal.ExactDecimal) -> String { std.decimal.exact_decimal_wire(d: d) }
+
+fn curve_of(program: extdeps.bmc.pid_control_program.BmcFanControlProgram, controller: String) -> std.types.List<String> {
+  flat_map(program.zones, z => flat_map(filter(z.thermal_demand_controllers, t => (t.name as String) == controller), t =>
+    map(t.curve, p => join([wire(d: p.reading.count), wire(d: p.output.magnitude)], ":"))))
+}
+
+test fn w_the_case_fans_stay_quiet_while_a_part_is_cool_and_are_full_five_degrees_below_its_limit() -> Bool {
+  let programs = designed_with_case_fans_over(parts: every_part)
+  count(programs) == 1 && all(programs, p =>
+    curve_of(program: p, controller: "CHASSIS_TEMP_DIMM") == ["0:46", "76:56", "77:67", "78:78", "79:89", "80:100"]
+      && curve_of(program: p, controller: "CHASSIS_TEMP_VRD") == ["0:46", "81:56", "82:67", "83:78", "84:89", "85:100"]
+      && curve_of(program: p, controller: "CPU_TEMP_SOC") == ["0:22", "96:37", "97:53", "98:68", "99:84", "100:100"])
+}
+
+fn case_zone_own_duty(programs: std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram>) -> std.types.List<String> {
+  flat_map(programs, p => map(filter(p.zones, z => z.id == 1), z => wire(d: z.minimum_thermal_output.magnitude)))
+}
+
+test fn w_case_fans_over_a_card_the_board_cannot_read_always_turn_at_full() -> Bool {
+  case_zone_own_duty(programs: designed_with_case_fans_over(parts: concat(every_part, [a_card]))) == ["100"]
+    && case_zone_own_duty(programs: designed_with_case_fans_over(parts: every_part)) == ["46"]
+}
+
+test fn w_case_fans_that_cool_nothing_on_record_get_no_program() -> Bool {
+  count(designed_with_case_fans_over(parts: [])) == 0
 }
 
 test fn w_every_zone_of_a_program_fails_to_its_own_duty() -> Bool {
@@ -107,8 +162,10 @@ test fn w_an_input_without_a_fan_or_a_memory_module_is_not_in_the_program() -> B
   count(programs) == 1 && all(programs, p =>
     sensors_of(program: p, role: extdeps.bmc.pid_control_program.FanTachometerSensor) == ["FAN1", "FAN2", "FAN4"]
       && driven_headers(program: p) == ["FAN1", "FAN2", "FAN4"]
-      && sensors_of(program: p, role: extdeps.bmc.pid_control_program.TemperatureSensor) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
+      && sensors_of(program: p, role: extdeps.bmc.pid_control_program.TemperatureSensor) == concat(["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"], regulators))
 }
+
+data regulators: std.types.List<std.types.NonEmptyStr> = ["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR"]
 
 fn step_inputs(program: extdeps.bmc.pid_control_program.BmcFanControlProgram, zone: Int) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(filter(program.zones, z => z.id == zone), z => flat_map(z.thermal_demand_controllers, t => t.inputs))
@@ -116,12 +173,12 @@ fn step_inputs(program: extdeps.bmc.pid_control_program.BmcFanControlProgram, zo
 
 test fn w_the_memory_drives_the_case_fans_and_not_the_cooler() -> Bool {
   let programs = designed(cpu: 22, chassis_headers: ["FAN2", "FAN4"], chassis: std.optional.Present { value: std.measure.percent(count: 46) })
-  count(programs) == 1 && all(programs, p => step_inputs(program: p, zone: 0) == ["TEMP_SOC"] && step_inputs(program: p, zone: 1) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
+  count(programs) == 1 && all(programs, p => step_inputs(program: p, zone: 0) == ["TEMP_SOC"] && step_inputs(program: p, zone: 1) == concat(["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"], regulators))
 }
 
 test fn w_the_memory_drives_the_cooler_where_there_are_no_case_fans() -> Bool {
   let programs = designed(cpu: 47, chassis_headers: [], chassis: std.optional.Absent)
-  count(programs) == 1 && all(programs, p => count(p.zones) == 1 && step_inputs(program: p, zone: 0) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
+  count(programs) == 1 && all(programs, p => count(p.zones) == 1 && step_inputs(program: p, zone: 0) == concat(["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"], regulators))
 }
 
 type PolicyGroup {

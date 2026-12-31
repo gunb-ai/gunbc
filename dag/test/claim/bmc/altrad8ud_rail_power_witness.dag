@@ -129,7 +129,7 @@ fn rails_at(dimm_a1: Int, soc: Int) -> gunbc.bmc.altrad8ud_rail_power.HostRailPo
 }
 
 fn regulators_with_soc_vrd(soc_vrd: Int) -> std.types.List<gunbc.bmc.altrad8ud_rail_power.RegulatorTemperatureResult> {
-  gunbc.bmc.altrad8ud_rail_power.regulator_temperature_sensors |> map(s => gunbc.bmc.altrad8ud_rail_power.RegulatorTemperatureResult {
+  gunbc.bmc.altrad8ud_fan_program.regulator_temperature_sensors |> map(s => gunbc.bmc.altrad8ud_rail_power.RegulatorTemperatureResult {
     sensor: s,
     result: extdeps.bmc.openbmc_fan_control.OpenBmcSensorValueObserved { value: if (s as String) == "TEMP_SOC_VRD" { soc_vrd } else { 50 } },
   })
@@ -187,7 +187,7 @@ fn only_refused_path(rails: gunbc.bmc.altrad8ud_rail_power.HostRailPowerObservat
 }
 
 test fn an_unread_regulator_rail_or_clock_aborts_the_sample_by_name() -> Bool {
-  let missing_regulator = gunbc.bmc.altrad8ud_rail_power.regulator_temperature_sensors |> map(s => gunbc.bmc.altrad8ud_rail_power.RegulatorTemperatureResult {
+  let missing_regulator = gunbc.bmc.altrad8ud_fan_program.regulator_temperature_sensors |> map(s => gunbc.bmc.altrad8ud_rail_power.RegulatorTemperatureResult {
     sensor: s,
     result: if (s as String) == "TEMP_DIMM_VRD" { extdeps.bmc.openbmc_fan_control.OpenBmcSensorValueAbsent } else { extdeps.bmc.openbmc_fan_control.OpenBmcSensorValueObserved { value: 50 } },
   })
