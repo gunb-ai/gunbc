@@ -1779,7 +1779,7 @@ fn resolve_atom_unbound(ctx: ResolveContext, n: v2.std.node.Node, identity: v2.s
 }
 
 fn resolve_atom_admitted_by_grammar(node: v2.std.node.Node, identity: v2.std.node.Symbol) -> Bool {
-  v2.compiler.reference_site_collector.is_grammar_made_atom(head: node)
+  v2.std.grammar.is_grammar_made_atom(head: node)
     || (identity == ^dag_token_kw_true)
     || (identity == ^dag_token_kw_false)
 }
@@ -1792,8 +1792,8 @@ fn resolve_atom_unbound_after_declarer(ctx: ResolveContext, n: v2.std.node.Node,
         rejected: v2.std.diagnostic.diagnostics_singleton(d: anonymous_parameter_referenced_diagnostic(n: n))
       )
     }
-  } else if (resolve_atom_admitted_by_grammar(node: n, identity: identity)
-    && resolve_grammar_token_class_holds(ctx: ctx, identity: identity)) {
+  } else if (v2.compiler.resolve.resolve_atom_admitted_by_grammar(node: n, identity: identity)
+    && v2.compiler.resolve.resolve_grammar_token_class_holds(ctx: ctx, identity: identity)) {
     v2.std.diagnostic.Accepted {
       value: resolved_atom_recorded(
         node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
@@ -1802,8 +1802,8 @@ fn resolve_atom_unbound_after_declarer(ctx: ResolveContext, n: v2.std.node.Node,
       ),
       diagnostics: pending
     }
-  } else if (resolve_atom_admitted_by_grammar(node: n, identity: identity)
-    && resolve_language_model_mint_holds(identity: identity)) {
+  } else if (v2.compiler.resolve.resolve_atom_admitted_by_grammar(node: n, identity: identity)
+    && v2.compiler.resolve.resolve_language_model_mint_holds(identity: identity)) {
     v2.std.diagnostic.Accepted {
       value: resolved_atom_recorded(
         node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
@@ -2095,8 +2095,8 @@ fn resolve_language_model_mint_holds(identity: v2.std.node.Symbol) -> Bool {
 }
 
 fn resolve_atom_grammar_or_unbound(ctx: ResolveContext, n: v2.std.node.Node, identity: v2.std.node.Symbol, pending: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Outcome<ResolvedAtom> {
-  if (resolve_atom_admitted_by_grammar(node: n, identity: identity)
-    && resolve_grammar_token_class_holds(ctx: ctx, identity: identity)) {
+  if (v2.compiler.resolve.resolve_atom_admitted_by_grammar(node: n, identity: identity)
+    && v2.compiler.resolve.resolve_grammar_token_class_holds(ctx: ctx, identity: identity)) {
     v2.std.diagnostic.Accepted {
       value: resolved_atom_recorded(
         node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
@@ -2105,8 +2105,8 @@ fn resolve_atom_grammar_or_unbound(ctx: ResolveContext, n: v2.std.node.Node, ide
       ),
       diagnostics: pending
     }
-  } else if (resolve_atom_admitted_by_grammar(node: n, identity: identity)
-    && resolve_language_model_mint_holds(identity: identity)) {
+  } else if (v2.compiler.resolve.resolve_atom_admitted_by_grammar(node: n, identity: identity)
+    && v2.compiler.resolve.resolve_language_model_mint_holds(identity: identity)) {
     v2.std.diagnostic.Accepted {
       value: resolved_atom_recorded(
         node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
@@ -2224,7 +2224,7 @@ fn resolve_surface_operator_atom(
   identity: v2.std.node.Symbol,
   position: v2.extdeps.languages.dag.SurfaceOperatorPosition
 ) -> v2.std.diagnostic.Outcome<ResolvedAtom> {
-  if !v2.compiler.reference_site_collector.is_grammar_made_atom(head: n) {
+  if !v2.std.grammar.is_grammar_made_atom(head: n) {
     v2.compiler.resolve.resolve_atom_answer(ctx: ctx, n: n, identity: identity)
   } else {
     match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_lookup(lm: ctx.lm, surface_token: identity, position: position) {
