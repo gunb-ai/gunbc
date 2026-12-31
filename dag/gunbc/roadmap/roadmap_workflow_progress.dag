@@ -396,7 +396,7 @@ fn workflow_worker_run_judgement_from_evidence(
 ) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
   match evidence.modeled_state {
     gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateUnreadable { cause } =>
-      WorkflowRunJudgement {
+      gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
         provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
           activity: "attempt standing unknown",
           detail: join(["this attempt's current-attempt-key pointer could not be read, so whether it predates modeled admission is unknown and supersession is refused: ", cause], ""),
@@ -404,7 +404,7 @@ fn workflow_worker_run_judgement_from_evidence(
         process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
       }
     gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent =>
-      WorkflowRunJudgement {
+      gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
         provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
           activity: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_label,
           detail: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_detail,
@@ -413,7 +413,7 @@ fn workflow_worker_run_judgement_from_evidence(
       }
     gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved =>
       if !evidence.admission_receipt_readable {
-        WorkflowRunJudgement {
+        gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
           provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
             activity: "attempt state refused",
             detail: "current attempt pointer exists but its admission receipt is unreadable",
@@ -421,7 +421,7 @@ fn workflow_worker_run_judgement_from_evidence(
           process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
         }
       } else if !gunbc.roadmap.roadmap_workflow_progress.receipt_records_admission(receipt: evidence.admission_receipt) {
-        WorkflowRunJudgement {
+        gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
           provider: gunbc.roadmap.roadmap_workflow_progress.admission_receipt_refusal(receipt: evidence.admission_receipt),
           process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
         }
