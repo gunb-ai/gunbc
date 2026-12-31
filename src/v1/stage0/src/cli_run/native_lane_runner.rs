@@ -3711,18 +3711,11 @@ impl NativeServeTimeouts for std::os::unix::net::UnixStream {
 /// host's own uid rather than any connection.
 fn native_serve_host_account() -> Result<String, String> {
     let uid = unsafe { libc::geteuid() };
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut buf = vec![0 as libc::c_char; 4096];
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
-    if rc != 0 || result.is_null() {
-        return Err(format!(
+    super::http_ingress_host::account_name(uid).ok_or_else(|| {
+        format!(
             "NATIVE-SERVE REFUSAL cause=HostAccountUnresolved — uid {uid} resolves to no account"
-        ));
-    }
-    Ok(unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
-        .to_string_lossy()
-        .into_owned())
+        )
+    })
 }
 
 /// EMIT, BUILD, START AND EXCHANGE WITH ONE `NativeIngressDriver` ENTRY. Preparation is the same

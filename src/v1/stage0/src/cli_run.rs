@@ -7395,6 +7395,19 @@ fn main() -> String {{ pc.{owner}.read_value() }}
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
+/// Bind names for host calls. Each caller interprets failures in its own context.
+fn evaluate_named(
+    ctx: &v1_interpreter::InterpContext,
+    name: &str,
+    args: Vec<(&str, Value)>,
+) -> v1_interpreter::InterpResult<Value> {
+    let named: Vec<_> = args
+        .into_iter()
+        .map(|(k, v)| (Some(k.to_owned()), v))
+        .collect();
+    v1_interpreter::evaluate_entry(ctx, name, &named)
+}
+
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
 /// stored program, the resolve phases for a resolved one. Shared by [`load_entry_for_functions`] and
 /// [`load_entry_from_binary_slice`], so both origins report one receipt shape.
@@ -8680,22 +8693,18 @@ mod run_route_mode_tests {
     }
 }
 
-#[allow(clippy::disallowed_macros)]
 fn report_pre_entry_phases(
     resolve_inclusive: std::time::Duration,
     source_roots: &[String],
     closure_files: Option<usize>,
 ) {
-    use pre_entry_phase::{record, take_lines, PhaseScale};
+    use pre_entry_phase::{record, PhaseScale};
     record(
         "resolve_entry_graph_inclusive",
         PhaseScale::Closure,
         resolve_inclusive,
     );
-    for line in take_lines() {
-        eprintln!("{line}");
-    }
-    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+    emit_pre_entry_receipt(source_roots, closure_files);
 }
 
 /// THE REUSE ARM'S PRE-ENTRY RECEIPT: the same shape as the resolve arm's -- its phase lines, its
@@ -8707,32 +8716,28 @@ fn report_pre_entry_phases(
 /// load`: handing that graph to the evaluator. Nothing else is recorded, because nothing else
 /// happened: no closure stage ran and no typecheck computed. The names a restart must NOT carry
 /// (`resolve_entry_graph_inclusive`, `closure_typecheck`) are absent by construction, not by erasure.
-#[allow(clippy::disallowed_macros)]
 fn report_reuse_pre_entry_phases(
     lookup_inclusive: std::time::Duration,
     load_inclusive: std::time::Duration,
     source_roots: &[String],
     closure_files: Option<usize>,
 ) {
-    use pre_entry_phase::{record, take_lines, PhaseScale};
+    use pre_entry_phase::{record, PhaseScale};
     record(
         "stored_program_lookup",
         PhaseScale::Closure,
         lookup_inclusive,
     );
     record("stored_program_load", PhaseScale::Closure, load_inclusive);
-    for line in take_lines() {
-        eprintln!("{line}");
-    }
-    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+    emit_pre_entry_receipt(source_roots, closure_files);
 }
 
-/// THE TAIL EVERY PRE-ENTRY RECEIPT CARRIES, shared by the resolve arm and the reuse arm so the two
-/// arms of one comparison differ only in the phases they record: the populations (the indexed pool,
-/// the demand-acquired set, the resolved graph's source-index size) and the process's own CPU and
-/// peak RSS at this sampling point (getrusage RUSAGE_SELF -- a peak, not a resting size).
+/// Both routes drain their distinct phases before sampling population, CPU and peak RSS.
 #[allow(clippy::disallowed_macros)]
-fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: Option<usize>) {
+fn emit_pre_entry_receipt(source_roots: &[String], closure_files: Option<usize>) {
+    for line in pre_entry_phase::take_lines() {
+        eprintln!("{line}");
+    }
     // POPULATIONS beside the times: `pool_modules` is the whole-tree indexed pool
     // (or `refused` when that index was never built — demand-acquired `gunbc run`
     // does not walk it). `demand_acquired_modules` is the layout-closure set.

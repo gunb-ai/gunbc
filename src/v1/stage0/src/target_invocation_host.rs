@@ -646,11 +646,7 @@ impl<'a> InstrumentReader<'a> {
             .functions
             .get(name)
             .ok_or_else(|| format!("{}: {name} was not requested", self.path))?;
-        let args: Vec<_> = args
-            .into_iter()
-            .map(|(k, v)| (Some(k.to_owned()), v))
-            .collect();
-        crate::v1_interpreter::evaluate_entry(&self.ctx, function, &args)
+        super::evaluate_named(&self.ctx, function, args)
             .map_err(|cause| format!("{} {name} failed: {cause}", self.path))
     }
 
