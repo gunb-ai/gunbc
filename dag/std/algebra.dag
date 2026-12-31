@@ -1137,6 +1137,25 @@ fn list_at_optional<T>(xs: FreeMonoid<T>, index: Int) -> std.optional.Optional<T
   list_at_primitive_delegate(xs: xs, index: index)
 }
 
+fn sorted_int_lower_bound(xs: FreeMonoid<Int>, key: Int) -> Int {
+  sorted_int_lower_bound_in(xs: xs, key: key, lo: 0, hi: length(xs: xs))
+}
+
+fn sorted_int_lower_bound_in(xs: FreeMonoid<Int>, key: Int, lo: Int, hi: Int) -> Int {
+  if lo >= hi { lo } else {
+    let mid = lo + (hi - lo) / 2
+    match list_at_optional(xs: xs, index: mid) {
+      std.optional.Present { value: x } =>
+        if x < key {
+          sorted_int_lower_bound_in(xs: xs, key: key, lo: mid + 1, hi: hi)
+        } else {
+          sorted_int_lower_bound_in(xs: xs, key: key, lo: lo, hi: mid)
+        }
+      std.optional.Absent => hi
+    }
+  }
+}
+
 type ListAtLookup<T>
   = ListAtMissing { remaining: Int }
   | ListAtFound { value: T }

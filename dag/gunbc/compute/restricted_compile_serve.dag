@@ -1133,7 +1133,7 @@ fn restricted_compile_keyed(bundle: gunbc.compute.restricted_compile_units.Restr
       if !(paths |> any(path => path == "Cargo.lock")) { RestrictedCompileSubjectRefused { text: "the submitted tree has no Cargo.lock" } } else {
         let lock = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(src, "/Cargo.lock"))
         if !lock.success { RestrictedCompileSubjectCannotServe { text: concat("the submitted Cargo.lock could not be read: ", lock.error) } } else {
-          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: bundle.external_packages_sha256, lock_text: lock.content) {
+          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: lock.content)) {
             std.optional.Present { value: why } => RestrictedCompileSubjectRefused { text: why }
             std.optional.Absent =>
               match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: digests) {

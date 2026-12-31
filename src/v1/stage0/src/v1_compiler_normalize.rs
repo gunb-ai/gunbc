@@ -95,30 +95,26 @@ pub fn check_bare_containers(
         let child_diags = Rc::new({
             let mut __result = Vec::new();
             for c in n.children.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        c.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in
+                    (*check_bare_containers(c.clone(), module_name.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let param_diags = Rc::new({
             let mut __result = Vec::new();
             for p in n.params.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        p.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in
+                    (*check_bare_containers(p.clone(), module_name.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -154,30 +150,26 @@ pub fn check_bare_containers(
         let uses_diags = Rc::new({
             let mut __result = Vec::new();
             for u in n.uses.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        u.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in
+                    (*check_bare_containers(u.clone(), module_name.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let prop_diags = Rc::new({
             let mut __result = Vec::new();
             for p in n.properties.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        p.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in
+                    (*check_bare_containers(p.clone(), module_name.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -196,7 +188,9 @@ pub fn check_bare_containers(
             .iter()
             .cloned()
             {
-                __result.extend((*d.clone()).iter().cloned());
+                for __item in (*d.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -216,15 +210,16 @@ pub fn normalize_module_diagnostics(
                 .iter()
                 .cloned()
             {
-                __result.extend(
-                    (*check_bare_containers(
-                        item.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*check_bare_containers(
+                    item.clone(),
+                    module_name.clone(),
+                    source_indices.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -239,11 +234,12 @@ pub fn normalize_graph(
         let diags = Rc::new({
             let mut __result = Vec::new();
             for m in graph.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*normalize_module_diagnostics(m.clone(), source_indices.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*normalize_module_diagnostics(m.clone(), source_indices.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });

@@ -73,9 +73,10 @@ fn proposed_bundles(approved: gunbc.compute.restricted_compile_units.RestrictedC
     std.optional.Present { value: set } =>
       if !std.types.commit_sha_text_holds(head: revision) { ProposedBundlesRefused { reason: concat("the revision must be a full commit id: ", revision) } }
       else {
-        match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: set.external_packages_sha256, lock_text: lock_text) {
-          std.optional.Absent => ProposedBundlesRefused { reason: "the approved bundles already serve this Cargo.lock" }
-          std.optional.Present { value: _ } =>
+        match gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: set.external_packages_sha256, lock_text: lock_text) {
+          gunbc.compute.restricted_compile_units.ExternalPackagesApproved => ProposedBundlesRefused { reason: "the approved bundles already serve this Cargo.lock" }
+          gunbc.compute.restricted_compile_units.ExternalPackagesUnreadable { reason: why } => ProposedBundlesRefused { reason: concat("Cargo.lock could not be read: ", why) }
+          gunbc.compute.restricted_compile_units.ExternalPackagesDiffer { observed: _, approved: _ } =>
             match lock_digests(lock_text: lock_text) {
               std.optional.Absent => ProposedBundlesRefused { reason: "Cargo.lock could not be read" }
               std.optional.Present { value: digests } => {

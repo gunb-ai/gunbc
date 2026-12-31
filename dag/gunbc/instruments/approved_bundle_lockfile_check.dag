@@ -17,13 +17,15 @@ fn lockfile_verdict(approved: gunbc.compute.restricted_compile_units.RestrictedC
     std.optional.Absent => std.process.exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
     std.optional.Present { value: bundle } =>
       match read {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read, so its external packages are unknown: ", error], ""))
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
-          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: bundle.external_packages_sha256, lock_text: content) {
+          let packages = gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: content)
+          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: packages) {
             std.optional.Absent => std.process.ExitSuccess
-            std.optional.Present { value: why } => std.process.exit_failure(reason: join([
-              why, ". ", lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", ")),
-            ], ""))
+            std.optional.Present { value: why } => std.process.exit_failure(reason: match packages {
+              gunbc.compute.restricted_compile_units.ExternalPackagesDiffer { observed: _, approved: _ } => join([why, ". ", lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", "))], "")
+              _ => why
+            })
           }
         }
       }

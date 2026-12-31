@@ -82,7 +82,7 @@ test fn a_local_package_does_not_stand_in_for_an_external_one() -> Bool {
 }
 
 test fn a_lockfile_the_reader_does_not_know_refuses() -> Bool {
-  let why = "Cargo.lock could not be read: "
+  let why = "Cargo.lock could not be read, so its external packages are unknown: "
   w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[patch.unused]]\nname = \"beta\"\nversion = \"9.0.0\"\n"]), why: why)
     && w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[package]]\nname = \"gamma\"\nversion = \"1.0.0\"\nsource = \"git+https://example.org/gamma#1\"\n"]), why: why)
     && w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[package]]\nname = \"gamma\"\nversion = \"1.0.0\"\n source = \"x\"\n"]), why: why)
@@ -90,6 +90,15 @@ test fn a_lockfile_the_reader_does_not_know_refuses() -> Bool {
     && w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[package]]\nname = \"gamma\"\nversion = \"1.0.0\"\ndependencies = [\n"]), why: why)
     && w_refused_for(text: concat(w_alpha, w_beta), why: why)
     && w_refused_for(text: "", why: why)
+}
+
+test fn the_order_of_packages_does_not_matter() -> Bool {
+  w_holds(text: w_lock(packages: [w_beta, w_local(name: "ours"), w_alpha]))
+}
+
+test fn an_unreadable_lockfile_is_not_told_to_build_a_bundle() -> Bool {
+  let v = gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "" })
+  !verdict_held(v: v) && !std.algebra.string_contains(s: verdict_reason(v: v), pattern: "new approved bundles")
 }
 
 test fn a_refusal_says_a_new_bundle_comes_first() -> Bool {
