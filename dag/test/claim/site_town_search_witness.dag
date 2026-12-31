@@ -11,11 +11,6 @@ fn spot(latitude_micro: Int, longitude_micro: Int) -> extdeps.census.town_positi
   extdeps.census.town_positions_2020.TownPosition { county: northampton(), town: "Sample", latitude_micro: latitude_micro, longitude_micro: longitude_micro }
 }
 
-fn standing_of(county: std.types.NonEmptyStr, region_code: std.types.NonEmptyStr, town: std.types.NonEmptyStr) -> String {
-  let place = extdeps.census.town_positions_2020.TownPosition { county: extdeps.land_use.types.County { name: county, region_code: region_code }, town: town, latitude_micro: 40000000, longitude_micro: -75000000 }
-  gunbc.site_town_search.standing_text(standing: gunbc.site_town_search.town_standing(place: place, ask: gunbc.site_county_survey.designed_site()))
-}
-
 test fn one_degree_north_is_sixty_nine_miles() -> Bool {
   let metres = gunbc.site_town_search.metres_apart(a: spot(latitude_micro: 40000000, longitude_micro: -75000000), b: spot(latitude_micro: 41000000, longitude_micro: -75000000))
   metres > 111000 && metres < 111400
@@ -27,27 +22,35 @@ test fn one_degree_east_shrinks_with_latitude() -> Bool {
 }
 
 test fn a_small_radius_keeps_the_next_town_and_drops_a_far_one() -> Bool {
-  let text = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 8), ask: gunbc.site_county_survey.designed_site())
+  let text = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 8))
   text.contains("Lower Saucon township, Northampton PA") && text.contains("West Easton borough") && !text.contains("Kutztown borough")
 }
 
 test fn a_starting_town_the_census_does_not_have_searches_nothing() -> Bool {
-  match gunbc.site_town_search.search(policy: policy(town: "Nowhere borough", miles: 8), ask: gunbc.site_county_survey.designed_site()) {
+  match gunbc.site_town_search.search(policy: policy(town: "Nowhere borough", miles: 8)) {
     gunbc.site_town_search.OriginNotFound => true
     gunbc.site_town_search.SearchFound { findings: _ } => false
   }
 }
 
-test fn standings_follow_what_was_read() -> Bool {
-  standing_of(county: "Berks", region_code: "PA", town: "Kutztown borough").contains("CLEAREST")
-    && standing_of(county: "Northampton", region_code: "PA", town: "Wilson borough").contains("NO DATA CENTER RULE")
-    && standing_of(county: "Northampton", region_code: "PA", town: "Easton city").contains("DRAFT RULE")
-    && standing_of(county: "Northampton", region_code: "PA", town: "Forks township").contains("NOT READ")
-    && standing_of(county: "Northampton", region_code: "PA", town: "Bethlehem township").contains("CLEAREST")
+fn lines_of(county: std.types.NonEmptyStr, region_code: std.types.NonEmptyStr, town: std.types.NonEmptyStr) -> String {
+  let place = extdeps.census.town_positions_2020.TownPosition { county: extdeps.land_use.types.County { name: county, region_code: region_code }, town: town, latitude_micro: 40000000, longitude_micro: -75000000 }
+  join(gunbc.site_town_search.finding_lines(f: gunbc.site_town_search.finding(place: place, metres: 0)), "\n")
 }
 
-test fn a_same_named_town_in_another_county_does_not_borrow_the_answer() -> Bool {
-  !standing_of(county: "Lehigh", region_code: "PA", town: "Kutztown borough").contains("CLEAREST")
+test fn a_town_lists_the_zones_that_allow_each_use() -> Bool {
+  let text = lines_of(county: "Northampton", region_code: "PA", town: "West Easton borough")
+  text.contains("office: RS, LI, HI") && !text.contains("home office:") && !text.contains("computing as the business:")
+}
+
+test fn data_processing_by_right_is_listed_and_a_reported_ban_is_not() -> Bool {
+  lines_of(county: "Hunterdon", region_code: "NJ", town: "Clinton Township").contains("computing as the business: ROM-1, ROM-2")
+    && !lines_of(county: "Warren", region_code: "NJ", town: "Franklin Township").contains("computing as the business:")
+}
+
+test fn same_named_towns_keep_their_own_zones() -> Bool {
+  lines_of(county: "Warren", region_code: "NJ", town: "Franklin Township") != lines_of(county: "Hunterdon", region_code: "NJ", town: "Franklin Township")
+    && !lines_of(county: "Lehigh", region_code: "PA", town: "Kutztown borough").contains("office:")
 }
 
 fn ring_edges(nearer: std.types.List<extdeps.units.statute_mile.StatuteMile>) -> String {

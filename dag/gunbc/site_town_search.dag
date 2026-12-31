@@ -36,84 +36,20 @@ fn tenths_of_miles(metres: Int) -> Int { metres * 10000 / extdeps.units.statute_
 
 fn radius_metres(radius: extdeps.units.statute_mile.StatuteMile) -> Int { radius.tenths * extdeps.units.statute_mile.millimetres_per_mile / 10000 }
 
-type TownStanding
-  = OwnRoomClear
-  | NoRuleFound
-  | DraftRuleOnly
-  | NoRuleOnRecord
-  | OwnRoomUnsettled
-  | RuleNotRead
-  | OwnRoomCovered
-
-data standings_best_first: std.types.List<TownStanding> = [OwnRoomClear, NoRuleFound, DraftRuleOnly, NoRuleOnRecord, OwnRoomUnsettled, RuleNotRead, OwnRoomCovered]
-
-fn standing_text(standing: TownStanding) -> String {
-  match standing {
-    OwnRoomClear => "CLEAREST: the town's definition leaves out a room for your own work"
-    NoRuleFound => "NO DATA CENTER RULE: the state tracker looked and found none, so ordinary zoning decides"
-    DraftRuleOnly => "DRAFT RULE: only a draft is on record, so today's zoning decides until the town adopts it"
-    NoRuleOnRecord => "NOTHING ON RECORD: no list we have names a rule, which is not proof there is none"
-    OwnRoomUnsettled => "ASK: the definition does not settle a room for your own work"
-    RuleNotRead => "NOT READ: there is a rule whose definition we have not read"
-    OwnRoomCovered => "AVOID: the rule covers even a room for your own work"
-  }
-}
-
 type TownFinding {
   place: extdeps.census.town_positions_2020.TownPosition
   distance_tenths: Int
-  standing: TownStanding
-  sellable: gunbc.site_county_survey.Sellable?
-  zones_read: Bool
+  districts: std.types.List<extdeps.land_use.district_uses.DistrictUse>
 }
 
 fn same_place(a: extdeps.land_use.types.County, a_town: std.types.NonEmptyStr, b: extdeps.land_use.types.County, b_town: std.types.NonEmptyStr) -> Bool {
   (a_town as String) == (b_town as String) && extdeps.land_use.types.county_eq(a: a, b: b)
 }
 
-fn definition_of(place: extdeps.census.town_positions_2020.TownPosition) -> extdeps.land_use.types.DataCenterDefinition? {
-  first(filter(gunbc.site_county_survey.all_definitions(), d => same_place(a: d.county, a_town: d.municipality, b: place.county, b_town: place.town)))
-}
-
-fn own_room(ask: gunbc.site_county_survey.SiteAsk) -> gunbc.site_county_survey.EquipmentUse {
-  gunbc.site_county_survey.EquipmentUse { serves: gunbc.site_county_survey.OwnWork, placement: gunbc.site_county_survey.InsideMainBuilding, floor_area: ask.floor_area, main_building: gunbc.site_county_survey.example_main_building }
-}
-
-fn undefined_standing(place: extdeps.census.town_positions_2020.TownPosition, ask: gunbc.site_county_survey.SiteAsk) -> TownStanding {
-  match first(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => same_place(a: r.county, a_town: r.town, b: place.county, b_town: place.town))) {
-    std.optional.Present { value: r } => match r.status {
-      extdeps.land_use.pa_data_center_tracker.NoRuleFound => NoRuleFound
-      extdeps.land_use.pa_data_center_tracker.RuleProposed => DraftRuleOnly
-      _ => RuleNotRead
-    }
-    std.optional.Absent => {
-      let rules = filter(gunbc.site_county_survey.town_rules(county: place.county), r => (r.municipality as String) == (place.town as String))
-      if (rules |> count) == 0 { NoRuleOnRecord } else {
-        if rules.any(r => gunbc.site_county_survey.is_closed(rule: r, ask: ask)) { OwnRoomCovered } else { RuleNotRead }
-      }
-    }
-  }
-}
-
-fn town_standing(place: extdeps.census.town_positions_2020.TownPosition, ask: gunbc.site_county_survey.SiteAsk) -> TownStanding {
-  match definition_of(place: place) {
-    std.optional.Present { value: d } => match gunbc.site_county_survey.definition_verdict(definition: d, use: own_room(ask: ask)) {
-      gunbc.site_county_survey.OutsideDefinition => OwnRoomClear
-      gunbc.site_county_survey.InsideDefinition => OwnRoomCovered
-      gunbc.site_county_survey.DefinitionUnclear => OwnRoomUnsettled
-    }
-    std.optional.Absent => undefined_standing(place: place, ask: ask)
-  }
-}
-
-fn finding(place: extdeps.census.town_positions_2020.TownPosition, metres: Int, ask: gunbc.site_county_survey.SiteAsk) -> TownFinding {
+fn finding(place: extdeps.census.town_positions_2020.TownPosition, metres: Int) -> TownFinding {
   TownFinding {
-    place: place, distance_tenths: tenths_of_miles(metres: metres), standing: town_standing(place: place, ask: ask),
-    sellable: match definition_of(place: place) {
-      std.optional.Present { value: d } => std.optional.Present { value: gunbc.site_county_survey.sellable(definition: d, ask: ask) }
-      std.optional.Absent => none
-    },
-    zones_read: gunbc.site_address_report.town_districts.any(t => same_place(a: t.county, a_town: t.town, b: place.county, b_town: place.town)),
+    place: place, distance_tenths: tenths_of_miles(metres: metres),
+    districts: flat_map(filter(gunbc.site_address_report.town_districts, t => same_place(a: t.county, a_town: t.town, b: place.county, b_town: place.town)), t => t.districts),
   }
 }
 
@@ -121,13 +57,13 @@ type SearchResult
   = SearchFound { findings: std.types.List<TownFinding> }
   | OriginNotFound
 
-fn search(policy: SearchPolicy, ask: gunbc.site_county_survey.SiteAsk) -> SearchResult {
+fn search(policy: SearchPolicy) -> SearchResult {
   match first(filter(extdeps.census.town_positions_2020.town_positions, p => same_place(a: p.county, a_town: p.town, b: policy.county, b_town: policy.town))) {
     std.optional.Absent => OriginNotFound
     std.optional.Present { value: origin } => SearchFound {
       findings: flat_map(extdeps.census.town_positions_2020.town_positions, p => {
         let metres = metres_apart(a: origin, b: p)
-        if metres <= radius_metres(radius: policy.radius) { [finding(place: p, metres: metres, ask: ask)] } else { [] }
+        if metres <= radius_metres(radius: policy.radius) { [finding(place: p, metres: metres)] } else { [] }
       }) |> sort_by(f => f.distance_tenths)
     }
   }
@@ -135,21 +71,19 @@ fn search(policy: SearchPolicy, ask: gunbc.site_county_survey.SiteAsk) -> Search
 
 fn miles_text(tenths: Int) -> String { join([to_string(tenths / 10), ".", to_string(tenths - tenths / 10 * 10), " mi"], "") }
 
-fn finding_text(f: TownFinding) -> String {
-  let selling = match f.sellable {
-    std.optional.Present { value: s } => match s {
-      gunbc.site_county_survey.SellingLooksOutside => "; selling looks fine"
-      gunbc.site_county_survey.SellingLooksCovered => "; not for selling"
-      gunbc.site_county_survey.SellingUnsettled => "; ask about selling"
-    }
-    std.optional.Absent => ""
-  }
-  join(["  ", miles_text(tenths: f.distance_tenths), "  ", f.place.town as String, ", ", f.place.county.name as String, " ", f.place.county.region_code as String, selling, if f.zones_read { "; zone rules read" } else { "" }], "")
+fn town_text(f: TownFinding) -> String { join([f.place.town as String, ", ", f.place.county.name as String, " ", f.place.county.region_code as String], "") }
+
+fn allowed_in(label: String, f: TownFinding, use: fn(extdeps.land_use.district_uses.DistrictUse) -> extdeps.land_use.district_uses.UseStanding) -> std.types.List<String> {
+  let zones = filter(f.districts, d => match gunbc.site_address_report.use_answer(use: use(d)) { gunbc.site_address_report.UseYes => true, _ => false })
+  if (zones |> count) == 0 { [] } else { [join(["      ", label, ": ", join(map(zones, d => d.district as String), ", ")], "")] }
 }
 
-fn group_text(findings: std.types.List<TownFinding>, standing: TownStanding) -> std.types.List<String> {
-  let group = filter(findings, f => standing_text(standing: f.standing) == standing_text(standing: standing))
-  if (group |> count) == 0 { [] } else { concat(["", join([standing_text(standing: standing), " (", to_string(group |> count), ")"], "")], map(group, f => finding_text(f: f))) }
+fn finding_lines(f: TownFinding) -> std.types.List<String> {
+  concat([join(["  ", miles_text(tenths: f.distance_tenths), "  ", town_text(f: f)], "")], flat_map([
+    allowed_in(label: "office", f: f, use: d => d.office),
+    allowed_in(label: "home office", f: f, use: d => d.home_office),
+    allowed_in(label: "computing as the business", f: f, use: d => d.data_center),
+  ], xs => xs))
 }
 
 type Ring { inner_tenths: Int, outer_tenths: Int }
@@ -174,22 +108,24 @@ fn in_ring(f: TownFinding, ring: Ring) -> Bool {
 
 fn ring_text(findings: std.types.List<TownFinding>, ring: Ring) -> std.types.List<String> {
   let here = filter(findings, f => in_ring(f: f, ring: ring))
+  let read = filter(here, f => (f.districts |> count) > 0)
+  let unread = filter(here, f => (f.districts |> count) == 0)
   concat(
-    ["", join(["== ", miles_text(tenths: ring.inner_tenths), " to ", miles_text(tenths: ring.outer_tenths), ": ", to_string(here |> count), " towns"], "")],
-    flat_map(standings_best_first, s => group_text(findings: here, standing: s)),
+    ["", join(["== ", miles_text(tenths: ring.inner_tenths), " to ", miles_text(tenths: ring.outer_tenths), ": ", to_string(here |> count), " towns, zone rules read for ", to_string(read |> count)], "")],
+    concat(flat_map(read, f => finding_lines(f: f)), if (unread |> count) == 0 { [] } else { [concat("  not read: ", join(map(unread, f => town_text(f: f)), "; "))] }),
   )
 }
 
-fn search_text(policy: SearchPolicy, ask: gunbc.site_county_survey.SiteAsk) -> String {
-  match search(policy: policy, ask: ask) {
+fn search_text(policy: SearchPolicy) -> String {
+  match search(policy: policy) {
     OriginNotFound => "the starting town is not in the census list, so nothing was searched"
     SearchFound { findings: found } => join(concat(
-      [join([to_string(found |> count), " towns within ", miles_text(tenths: policy.radius.tenths), " of ", policy.town as String, ", straight line between town centers"], "")],
+      [join([to_string(found |> count), " towns within ", miles_text(tenths: policy.radius.tenths), " of ", policy.town as String, ", straight line between town centers; zones listed allow the use without special conditions"], "")],
       flat_map(rings(policy: policy), r => ring_text(findings: found, ring: r)),
     ), "\n")
   }
 }
 
 fn search_response(policy: SearchPolicy) -> gunbc.cli_wire.CliWireResponse {
-  gunbc.cli_wire.CliWirePrintable { bytes: search_text(policy: policy, ask: gunbc.site_county_survey.designed_site()), exit: std.process.ExitSuccess }
+  gunbc.cli_wire.CliWirePrintable { bytes: search_text(policy: policy), exit: std.process.ExitSuccess }
 }
