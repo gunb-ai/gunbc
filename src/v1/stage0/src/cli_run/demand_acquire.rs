@@ -1860,14 +1860,6 @@ impl DemandAcquisition {
         &self,
         path: &str,
         functions: &[impl AsRef<str>],
-    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        self.resolve_path_checking(path, functions, None)
-    }
-
-    pub(super) fn resolve_path_checking(
-        &self,
-        path: &str,
-        functions: &[impl AsRef<str>],
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;

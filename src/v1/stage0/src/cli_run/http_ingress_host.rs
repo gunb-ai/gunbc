@@ -85,11 +85,7 @@ pub fn ingress_answer(value: &Value, ctx: &InterpContext) -> IngressAnswer {
 
 /// Evaluate one fold of the loaded program with named arguments.
 fn fold(ctx: &InterpContext, name: &str, args: Vec<(&str, Value)>) -> Result<Value, String> {
-    let named: Vec<(Option<String>, Value)> = args
-        .into_iter()
-        .map(|(n, v)| (Some(n.to_string()), v))
-        .collect();
-    v1_interpreter::evaluate_entry(ctx, name, &named).map_err(|e| format!("{name}: {e}"))
+    super::evaluate_named(ctx, name, args).map_err(|e| format!("{name}: {e}"))
 }
 
 fn fold_int(ctx: &InterpContext, name: &str, binding: &Value) -> Result<i64, String> {
@@ -320,18 +316,26 @@ fn peer_uid(_s: &std::os::unix::net::UnixStream) -> std::io::Result<libc::uid_t>
 
 fn peer_user(s: &std::os::unix::net::UnixStream) -> std::io::Result<String> {
     let uid = peer_uid(s)?;
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut buf = vec![0 as libc::c_char; 4096];
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
-    if rc != 0 || result.is_null() {
-        return Err(std::io::Error::new(
+    account_name(uid).ok_or_else(|| {
+        std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("peer uid {uid} resolves to no account"),
-        ));
+        )
+    })
+}
+
+/// Resolve a kernel-supplied uid the same way for the peer and the native driver.
+pub(super) fn account_name(uid: libc::uid_t) -> Option<String> {
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut buf = vec![0 as libc::c_char; 4096];
+    let mut result = std::ptr::null_mut();
+    // SAFETY: pwd and buf are writable. Copy the name before dropping its backing buffer.
+    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
+    if rc != 0 || result.is_null() {
+        return None;
     }
     let name = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) };
-    Ok(name.to_string_lossy().into_owned())
+    Some(name.to_string_lossy().into_owned())
 }
 
 /// One line of the request head, terminators stripped, charged against the head budget. `Ok(None)`
@@ -399,11 +403,7 @@ fn eval(
     name: &str,
     args: Vec<(&str, Value)>,
 ) -> Result<Value, RequestFailure> {
-    let named: Vec<(Option<String>, Value)> = args
-        .into_iter()
-        .map(|(n, v)| (Some(n.to_string()), v))
-        .collect();
-    v1_interpreter::evaluate_entry(ctx, name, &named).map_err(|e| {
+    super::evaluate_named(ctx, name, args).map_err(|e| {
         if serve_budget_refusal::serve_budget_refusal_from_exceeded(&e).is_some() {
             RequestFailure::Budget(e)
         } else {
@@ -524,7 +524,13 @@ fn evaluate_request(
             Ok(body) => answer_with_handler(ctx, binding, facts, handler, head, body, peer)?,
         }
     };
-    render_response_in(ctx, response)
+    let outgoing = eval(ctx, "http_ingress_outgoing", vec![("r", response)])?;
+    response_bytes(outgoing, |args| {
+        match &eval(ctx, "http_ingress_wire_head", args)? {
+            Value::Str(s) => Ok(s.to_string()),
+            other => Err(format!("http_ingress_wire_head answered {other}").into()),
+        }
+    })
 }
 
 /// The handler's named arguments, as the arguments fold planned them. Each arm unwraps to its value;
@@ -554,48 +560,28 @@ fn handler_args(arguments: &Value) -> Result<Vec<(Option<String>, Value)>, Strin
 /// Render a response's bytes: the outgoing fold judges it, the head fold renders the head, and the
 /// host appends the body's octets.
 fn render_response(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, String> {
-    fold(ctx, "http_ingress_outgoing", vec![("r", response)]).and_then(|outgoing| {
-        let body = match &outgoing {
-            Value::Record { fields, .. } => match fields_get(fields, "body") {
-                Some(Value::Str(s)) => s.to_string(),
-                _ => return Err("NativeServeOutgoing carries no body".to_string()),
-            },
-            other => return Err(format!("http_ingress_outgoing answered {other}")),
-        };
-        let head = fold_text(
-            ctx,
-            "http_ingress_wire_head",
-            vec![
-                ("o", outgoing),
-                ("body_octets", Value::Int(body.len() as i64)),
-            ],
-        )?;
-        let mut bytes = head.into_bytes();
-        bytes.extend_from_slice(body.as_bytes());
-        Ok(bytes)
+    let outgoing = fold(ctx, "http_ingress_outgoing", vec![("r", response)])?;
+    response_bytes(outgoing, |args| {
+        fold_text(ctx, "http_ingress_wire_head", args)
     })
 }
 
-fn render_response_in(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, RequestFailure> {
-    let outgoing = eval(ctx, "http_ingress_outgoing", vec![("r", response)])?;
+// Keep the request's budget failure typed while sharing the exact wire bytes with startup.
+fn response_bytes<E: From<String>>(
+    outgoing: Value,
+    wire_head: impl FnOnce(Vec<(&str, Value)>) -> Result<String, E>,
+) -> Result<Vec<u8>, E> {
     let body = match &outgoing {
         Value::Record { fields, .. } => match fields_get(fields, "body") {
-            Some(Value::Str(s)) => s.to_string(),
+            Some(Value::Str(s)) => s.clone(),
             _ => return Err("NativeServeOutgoing carries no body".to_string().into()),
         },
         other => return Err(format!("http_ingress_outgoing answered {other}").into()),
     };
-    let head = match &eval(
-        ctx,
-        "http_ingress_wire_head",
-        vec![
-            ("o", outgoing),
-            ("body_octets", Value::Int(body.len() as i64)),
-        ],
-    )? {
-        Value::Str(s) => s.to_string(),
-        other => return Err(format!("http_ingress_wire_head answered {other}").into()),
-    };
+    let head = wire_head(vec![
+        ("o", outgoing),
+        ("body_octets", Value::Int(body.len() as i64)),
+    ])?;
     let mut bytes = head.into_bytes();
     bytes.extend_from_slice(body.as_bytes());
     Ok(bytes)
