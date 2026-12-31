@@ -133,7 +133,7 @@ fn deployments() -> std.types.List<Bench> { filter(concat(benches, second_cards)
 
 fn command(login: String, argv: std.types.List<String>) -> Step { Step { login: login, argv: argv, payload: "" } }
 
-data router_set: String = "import fcntl,json,os,sys\np=os.path.expanduser('~/router/upstreams.json')\nlock=open(p+'.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)\nd=json.load(open(p))\nr=[u for u in d if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nwant=sys.argv[2]=='in'\nassert want or r[0]['in_service'],'row already out'\nr[0]['in_service']=want\nif len(sys.argv)>3: r[0]['cap']=int(sys.argv[3])\nif len(sys.argv)>4: r[0]['retain']=int(sys.argv[4])\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(sys.argv[1],sys.argv[2])\n"
+data router_set: String = "import fcntl,json,os,sys\np=os.path.expanduser('~/router/upstreams.json')\nlock=open(p+'.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)\nd=json.load(open(p))\nr=[u for u in d if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nstate=sys.argv[2]\nassert state in ('in','out','hold','keep'),'state'\nassert state!='out' or r[0]['in_service'],'row already out'\nif state!='keep': r[0]['in_service']=state=='in'\nif len(sys.argv)>3: r[0]['cap']=int(sys.argv[3])\nif len(sys.argv)>4: r[0]['retain']=int(sys.argv[4])\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(sys.argv[1],sys.argv[2])\n"
 
 data router_cap: String = "import json,os,sys\nr=[u for u in json.load(open(os.path.expanduser('~/router/upstreams.json'))) if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nprint(r[0]['cap'],r[0]['retain'])\n"
 
@@ -239,19 +239,41 @@ fn power_limits_of(report: String) -> std.types.List<String> {
   map(filter(split(s: report, delimiter: "\n"), l => string_contains(s: l, pattern: " W") && !string_contains(s: l, pattern: "[W]")), l => match first(split(s: std.algebra.trim(s: l), delimiter: ".")) { std.optional.Present { value: w } => w, std.optional.Absent => "" })
 }
 
-fn verify(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+type Compared
+  = Same { facts: String }
+  | OnlySeatsDiffer { reason: String }
+  | Differs { reason: String }
+  | NotRead { step: String, reason: String }
+
+fn only_seats(engine: std.types.List<String>) -> Bool {
+  count(engine) == 1 && all(engine, l => starts_with(s: l, prefix: "seats declared ") && !string_contains(s: l, pattern: "reported unreported") && !string_contains(s: l, pattern: "reported missing"))
+}
+
+fn compare(act: fn(Step) -> Outcome, b: Bench) -> Compared {
   match act(engine_step(login: b.login, as_owner: b.as_owner, engine: b.measured, act: gunbc.serving.benchmark_engine.print_facts)) {
-    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Stopped { step: s, reason: r } => NotRead { step: s, reason: r }
     Done { output: facts } => match act(power_limit_read(b: b)) {
-      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Stopped { step: s, reason: r } => NotRead { step: s, reason: r }
       Done { output: limits } => {
         let engine = gunbc.serving.benchmark_engine.disagreements(declared: b.setup.configuration, reported: facts)
         let power = if power_limits_of(report: limits) == map(b.setup.power_limits, w => to_string(w)) { [] } else { [concat("power limits reported ", join(power_limits_of(report: limits), " "))] }
-        if count(engine) + count(power) == 0 { Done { output: join([facts, limits], "\n") } } else { Stopped { step: "the running setup is not the declared one", reason: join(concat(engine, power), "\n") } }
+        let reason = join(concat(engine, power), "\n")
+        if count(engine) + count(power) == 0 { Same { facts: join([facts, limits], "\n") } } else if count(power) == 0 && only_seats(engine: engine) { OnlySeatsDiffer { reason: reason } } else { Differs { reason: reason } }
       }
     }
   }
 }
+
+fn verify(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+  match compare(act: act, b: b) {
+    Same { facts: f } => Done { output: f }
+    OnlySeatsDiffer { reason: r } => Stopped { step: "the running setup is not the declared one", reason: r }
+    Differs { reason: r } => Stopped { step: "the running setup is not the declared one", reason: r }
+    NotRead { step: s, reason: r } => Stopped { step: s, reason: r }
+  }
+}
+
+fn router_read(b: Bench) -> Step { Step { login: b.router.login, argv: ["python3", "-", b.router.row], payload: router_cap } }
 
 fn router_agrees(row: String, requests: std.nat.Nat) -> Bool {
   let counts = map(split(s: std.algebra.trim(s: row), delimiter: " "), w => match parse_int(s: w) { std.optional.Present { value: n } => n, std.optional.Absent => 0 })
@@ -274,7 +296,7 @@ fn converged(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
       Done { output: _ } => match verify(act: act, b: b) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: facts } => match if b.router.row == "" { Done { output: join([to_string(b.setup.configuration.seats), to_string(b.setup.configuration.seats)], " ") } } else { act(Step { login: b.router.login, argv: ["python3", "-", b.router.row], payload: router_cap }) } {
+        Done { output: facts } => match if b.router.row == "" { Done { output: join([to_string(b.setup.configuration.seats), to_string(b.setup.configuration.seats)], " ") } } else { act(router_read(b: b)) } {
           Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
           Done { output: row } => if router_agrees(row: row, requests: b.setup.configuration.seats) { Done { output: facts } } else {
             Stopped { step: "the router does not fit the engine", reason: join(["the router's limit and kept conversations are ", std.algebra.trim(s: row), " and the engine takes ", to_string(b.setup.configuration.seats)], "") }
@@ -543,50 +565,65 @@ fn change_steps(b: Bench, requests: std.nat.Nat) -> std.types.List<Step> {
   ], restart_steps(b: b))
 }
 
-fn undo_steps(b: Bench) -> std.types.List<Step> {
-  concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.put_requests_back, words: [])], concat(restart_steps(b: b), router_steps(b: b, state: "in")))
+type Seats {
+  engine: std.nat.Nat
+  router: std.nat.Nat
 }
 
-fn admit_requests(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat, before: std.types.List<Step>) -> Outcome {
-  execute_all(act: act, steps: concat(before, router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: requests)))))
+fn undo_steps(b: Bench, former: std.types.List<String>) -> std.types.List<Step> {
+  concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.put_requests_back, words: [])], concat(restart_steps(b: b), router_change(b: b, change: concat(["in"], former))))
 }
 
-fn restart_with(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) -> Outcome {
-  let changed = match execute_all(act: act, steps: change_steps(b: b, requests: requests)) {
+fn undone(act: fn(Step) -> Outcome, steps: std.types.List<Step>, step: String, reason: String) -> Outcome {
+  match not_restored(o: execute_all(act: act, steps: steps)) {
+    Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, step, reason], "\n") }
+    Done { output: _ } => Stopped { step: concat("put back after: ", step), reason: reason }
+  }
+}
+
+fn restart_with(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Outcome {
+  let changed = match execute_all(act: act, steps: change_steps(b: b, requests: seats.engine)) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-    Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: requests))
+    Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: seats.engine))
   }
   match changed {
-    Done { output: _ } => admit_requests(act: act, b: b, requests: requests, before: [launch_step(b: b, program: gunbc.serving.benchmark_engine.keep_requests, words: [])])
-    Stopped { step: s, reason: r } => match not_restored(o: execute_all(act: act, steps: undo_steps(b: b))) {
-      Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, s, r], "\n") }
-      Done { output: _ } => Stopped { step: concat("put back after: ", s), reason: r }
+    Stopped { step: s, reason: r } => undone(act: act, steps: undo_steps(b: b, former: former), step: s, reason: r)
+    Done { output: _ } => match execute_all(act: act, steps: router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: seats.router)))) {
+      Stopped { step: s, reason: r } => undone(act: act, steps: concat(router_change(b: b, change: ["hold"]), concat([drain_step(b: b)], undo_steps(b: b, former: former))), step: s, reason: r)
+      Done { output: _ } => act(launch_step(b: b, program: gunbc.serving.benchmark_engine.keep_requests, words: []))
     }
   }
 }
 
-fn drain_and_restart(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) -> Outcome {
-  match execute_all(act: act, steps: router_steps(b: b, state: "out")) {
+fn former_limits(act: fn(Step) -> Outcome, b: Bench) -> Outcome { if b.router.row == "" { Done { output: "" } } else { act(router_read(b: b)) } }
+
+fn drain_and_restart(act: fn(Step) -> Outcome, b: Bench, seats: Seats) -> Outcome {
+  match former_limits(act: act, b: b) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-    Done { output: _ } => match act(drain_step(b: b)) {
-      Done { output: _ } => restart_with(act: act, b: b, requests: requests)
-      Stopped { step: _, reason: r } => match not_restored(o: execute_all(act: act, steps: router_steps(b: b, state: "in"))) {
-        Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, r], "\n") }
-        Done { output: _ } => Stopped { step: "still working, so its engine was left running", reason: r }
+    Done { output: row } => match execute_all(act: act, steps: router_steps(b: b, state: "out")) {
+      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Done { output: _ } => match act(drain_step(b: b)) {
+        Done { output: _ } => restart_with(act: act, b: b, seats: seats, former: filter(split(s: std.algebra.trim(s: row), delimiter: " "), w => w != ""))
+        Stopped { step: _, reason: r } => match not_restored(o: execute_all(act: act, steps: router_steps(b: b, state: "in"))) {
+          Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, r], "\n") }
+          Done { output: _ } => Stopped { step: "still working, so its engine was left running", reason: r }
+        }
       }
     }
   }
 }
 
-fn change_requests(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) -> Outcome {
+fn change_requests(act: fn(Step) -> Outcome, b: Bench, seats: Seats) -> Outcome {
   if b.bench_unit != b.serving_unit || !starts_with(s: b.serving.launch, prefix: "/") { Stopped { step: "this setup has no launch file of its own", reason: b.setup.name as String } } else {
     match no_earlier_hold(act: act, b: b) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
       Done { output: _ } => match execute_all(act: act, steps: b.checks) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: _ } => match verify(act: act, b: with_requests(b: b, requests: requests)) {
-          Done { output: _ } => admit_requests(act: act, b: b, requests: requests, before: [])
-          Stopped { step: _, reason: _ } => drain_and_restart(act: act, b: b, requests: requests)
+        Done { output: _ } => match compare(act: act, b: with_requests(b: b, requests: seats.engine)) {
+          Same { facts: _ } => execute_all(act: act, steps: router_change(b: b, change: concat(["keep"], router_limits(kind: b.serving.kind, requests: seats.router))))
+          OnlySeatsDiffer { reason: _ } => drain_and_restart(act: act, b: b, seats: seats)
+          Differs { reason: r } => Stopped { step: "more than the number of requests differs, so nothing was changed", reason: r }
+          NotRead { step: s, reason: r } => Stopped { step: s, reason: r }
         }
       }
     }
@@ -598,10 +635,6 @@ fn for_deployment(deployment: String, run: fn(Bench) -> Outcome) -> std.process.
     std.optional.Absent => std.process.exit_failure(reason: join(concat(["no such deployment; the deployments are"], map(deployments(), b => deployment_name(b: b))), "\n"))
     std.optional.Present { value: b } => exit_of(o: run(b))
   }
-}
-
-fn set_requests(deployment: String, requests: Int) -> std.process.ProcessExit {
-  if requests < 1 { std.process.exit_failure(reason: "at least one request") } else { for_deployment(deployment: deployment, run: b => with_known_hosts(run: act => change_requests(act: act, b: b, requests: requests))) }
 }
 
 fn sampler_check(b: Bench) -> Step {
@@ -649,21 +682,28 @@ fn publish_results(date: String, raw_runs: String, sha256: String) -> std.proces
 
 fn working_count(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.request_count.RequestCount { gunbc.serving.request_count.count_of(setup: setup, cells: gunbc.serving.request_count.measured_of(cells: cells_of(setup: setup))) }
 
-fn calculated(b: Bench) -> std.nat.Nat? { gunbc.serving.request_count.settled(c: working_count(setup: b.setup)) }
-
-fn at_calculated(b: Bench, run: fn(fn(Step) -> Outcome, std.nat.Nat) -> Outcome) -> Outcome {
-  match calculated(b: b) {
-    std.optional.Absent => Stopped { step: concat("no settled number for ", b.setup.name as String), reason: gunbc.serving.request_count.answer_text(c: working_count(setup: b.setup)) }
+fn at_published(b: Bench, run: fn(fn(Step) -> Outcome, std.nat.Nat) -> Outcome) -> Outcome {
+  let published = gunbc.serving.request_count.published(setup: b.setup)
+  match gunbc.serving.request_count.settled(c: published) {
+    std.optional.Absent => Stopped { step: concat("no settled number for ", b.setup.name as String), reason: gunbc.serving.request_count.answer_text(c: published) }
     std.optional.Present { value: n } => with_known_hosts(run: act => run(act, n))
   }
 }
 
 fn apply_requests(deployment: String) -> std.process.ProcessExit {
-  for_deployment(deployment: deployment, run: b => at_calculated(b: b, run: (act, n) => change_requests(act: act, b: b, requests: n)))
+  for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => change_requests(act: act, b: b, seats: Seats { engine: n, router: n })))
+}
+
+fn trial_requests(act: fn(Step) -> Outcome, b: Bench, requests: Int, published: std.nat.Nat) -> Outcome {
+  if requests < published { Stopped { step: "fewer than the router sends", reason: to_string(published) } } else { change_requests(act: act, b: b, seats: Seats { engine: requests, router: published }) }
+}
+
+fn try_requests(deployment: String, requests: Int) -> std.process.ProcessExit {
+  for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n)))
 }
 
 fn check_deployment(deployment: String) -> std.process.ProcessExit {
-  for_deployment(deployment: deployment, run: b => at_calculated(b: b, run: (act, n) => converged(act: act, b: with_requests(b: b, requests: n))))
+  for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => converged(act: act, b: with_requests(b: b, requests: n))))
 }
 
 fn request_counts() -> std.process.ProcessExit {

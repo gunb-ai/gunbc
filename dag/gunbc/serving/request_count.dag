@@ -40,7 +40,7 @@ type SpeedModel {
   reading: std.measure.Microsecond
   alone: std.measure.MilliTokensPerSecond
   batching: Batching
-  tested: std.types.List<std.nat.Nat>
+  tested: std.types.List<Speed>
 }
 
 type Sizing {
@@ -75,7 +75,18 @@ fn cost_between(fewer: Speed, more: Speed) -> StepCost {
   StepCost { once: std.measure.microsecond(count: std.nat.nat_saturating_sub(a: high, b: more.requests * each)), each: std.measure.microsecond(count: each) }
 }
 
+fn measured_speed(m: SpeedModel, requests: std.nat.Nat) -> std.measure.MilliTokensPerSecond? {
+  match first(filter(m.tested, s => s.requests == requests)) { std.optional.Present { value: s } => std.optional.Present { value: s.together }, std.optional.Absent => std.optional.Absent }
+}
+
 fn writing_speed(m: SpeedModel, requests: std.nat.Nat) -> std.measure.MilliTokensPerSecond {
+  match measured_speed(m: m, requests: requests) {
+    std.optional.Present { value: together } => together
+    std.optional.Absent => predicted_speed(m: m, requests: requests)
+  }
+}
+
+fn predicted_speed(m: SpeedModel, requests: std.nat.Nat) -> std.measure.MilliTokensPerSecond {
   match m.batching {
     SharesStep { cost: c } => if requests < 2 { m.alone } else { std.measure.milli_tokens_per_second(count: requests * 1000000000 / (std.measure.microsecond_count(m: c.once) + requests * std.measure.microsecond_count(m: c.each) + 1)) }
     _ => m.alone
@@ -125,7 +136,7 @@ fn model_of(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> 
     std.optional.Present { value: alone } => std.optional.Present { value: SpeedModel {
       prompt: prompt, reading: alone.reading, alone: alone.decode.every_round,
       batching: batching_of(alone: alone, more: filter(all_widths, d => d.width > 1)),
-      tested: map(all_widths, d => d.width),
+      tested: map(filter(all_widths, d => d.width == 1 || gunbc.serving.compute_benchmark_coverage.together(d: d.decode)), d => speed_of(d: d)),
     } }
   }
 }
@@ -139,7 +150,7 @@ fn sizings_of(m: SpeedModel, fit: std.nat.Nat, turns: RealTurns) -> std.types.Li
   map(filter(widths_considered, n => n == 1 || n <= most), n => Sizing {
     requests: n, turns_per_hour: turns_per_hour(m: m, requests: n, written: turns.written),
     each: std.measure.milli_tokens_per_second(count: rate(r: writing_speed(m: m, requests: n)) / (std.nat.nat_saturating_sub(a: n, b: 1) + 1)),
-    tested: any(m.tested, w => w == n),
+    tested: any(m.tested, s => s.requests == n),
   })
 }
 
@@ -191,7 +202,7 @@ fn answer_text(c: RequestCount) -> String {
 }
 
 fn sizings_text(c: RequestCount) -> String {
-  join(map(sizings(c: c), s => join([to_string(s.requests), ": ", to_string(s.turns_per_hour), " jobs/h, ", to_string(rate(r: s.each) / 1000), " tokens/s each", if s.tested { "" } else { ", calculated" }], "")), "; ")
+  join(map(sizings(c: c), s => join([to_string(s.requests), ": ", to_string(s.turns_per_hour), " warm jobs/h, ", to_string(rate(r: s.each) / 1000), " tokens/s each", if s.tested { "" } else { ", calculated" }], "")), "; ")
 }
 
 fn proven(c: RequestCount) -> Sizing? { best_of(sizings: filter(sizings(c: c), s => s.tested), slowest: slowest_reply()) }
