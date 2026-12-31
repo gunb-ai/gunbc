@@ -1,9 +1,9 @@
 module test.claim.build_cache_placement_observation
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn srv1_ci_instance_fixture() -> BuildCacheInstance {
-  ci_cache_instance(host: "srv1")
+fn srv1_ci_instance_fixture() -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+  gunbc.build_cache.build_cache_instance.ci_cache_instance(host: "srv1")
 }
 
 fn owner_fixture() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
@@ -14,8 +14,8 @@ fn owner_fixture() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
   }
 }
 
-fn observed_with_context(ctx: EndpointOwnerContext) -> BuildCacheEndpointObservation {
-  EndpointOwnerObserved {
+fn observed_with_context(ctx: gunbc.build_cache.build_cache_instance.EndpointOwnerContext) -> gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation {
+  gunbc.build_cache.build_cache_instance.EndpointOwnerObserved {
     instance: srv1_ci_instance_fixture(),
     owner: owner_fixture(),
     executable: "/usr/local/bin/sccache" as std.types.NonEmptyStr,
@@ -26,9 +26,9 @@ fn observed_with_context(ctx: EndpointOwnerContext) -> BuildCacheEndpointObserva
   }
 }
 
-fn observed_in_slot(slot: RunnerSlotIdentity, lifecycle: RunnerSlotLifecycle) -> BuildCacheEndpointObservation {
+fn observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, lifecycle: gunbc.build_cache.build_cache_instance.RunnerSlotLifecycle) -> gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation {
   observed_with_context(
-    ctx: OwnerInRunnerSlot {
+    ctx: gunbc.build_cache.build_cache_instance.OwnerInRunnerSlot {
       slot: slot,
       lifecycle: lifecycle,
       observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-10.service" as std.types.NonEmptyStr,
@@ -36,9 +36,9 @@ fn observed_in_slot(slot: RunnerSlotIdentity, lifecycle: RunnerSlotLifecycle) ->
   )
 }
 
-fn observed_owned_by_unit(unit: std.types.NonEmptyStr) -> BuildCacheEndpointObservation {
+fn observed_owned_by_unit(unit: std.types.NonEmptyStr) -> gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation {
   observed_with_context(
-    ctx: OwnerInSystemdUnit {
+    ctx: gunbc.build_cache.build_cache_instance.OwnerInSystemdUnit {
       unit: unit,
       observed_cgroup: "/system.slice/some.service" as std.types.NonEmptyStr,
     },
@@ -46,7 +46,7 @@ fn observed_owned_by_unit(unit: std.types.NonEmptyStr) -> BuildCacheEndpointObse
 }
 
 test fn witness_retired_slot_owner_is_runner_owned_and_retired() -> Bool {
-  match placement_of_endpoint_observation(observed: observed_in_slot(slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot)) {
+  match gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot)) {
     ServerRunnerOwned { slot: s, lifecycle: lc } =>
       match lc {
         RetiredRunnerSlot => s.slot_index == 10
@@ -60,7 +60,7 @@ test fn witness_retired_slot_owner_is_runner_owned_and_retired() -> Bool {
 }
 
 test fn witness_active_slot_owner_also_refuses() -> Bool {
-  match placement_of_endpoint_observation(observed: observed_in_slot(slot: RunnerSlotIdentity { host: "srv1", slot_index: 5 }, lifecycle: DesiredRunnerSlot)) {
+  match gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 5 }, lifecycle: gunbc.build_cache.build_cache_instance.DesiredRunnerSlot)) {
     ServerRunnerOwned { slot: _, lifecycle: lc } =>
       match lc {
         DesiredRunnerSlot => true
@@ -74,12 +74,12 @@ test fn witness_active_slot_owner_also_refuses() -> Bool {
 }
 
 test fn witness_both_runner_lifecycles_refuse_at_the_verdict() -> Bool {
-  refuses(placement: placement_of_endpoint_observation(observed: observed_in_slot(slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot)))
-    && refuses(placement: placement_of_endpoint_observation(observed: observed_in_slot(slot: RunnerSlotIdentity { host: "srv1", slot_index: 5 }, lifecycle: DesiredRunnerSlot)))
+  refuses(placement: gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot)))
+    && refuses(placement: gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 5 }, lifecycle: gunbc.build_cache.build_cache_instance.DesiredRunnerSlot)))
 }
 
-fn refuses(placement: BuildCacheServerPlacement) -> Bool {
-  match gunbc.build_cache.build_cache_provision_verdict.placement_verdict(catalog_id: sccache_local_id, stats_line: "stats", placement: placement) {
+fn refuses(placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement) -> Bool {
+  match gunbc.build_cache.build_cache_provision_verdict.placement_verdict(catalog_id: extdeps.cache.sccache.sccache_local_id, stats_line: "stats", placement: placement) {
     BuildCacheProvisionRefused { cause: _, reason: _ } => true
     BuildCacheProvisionConverged { catalog_id: _, stats_line: _ } => false
   }
@@ -87,14 +87,14 @@ fn refuses(placement: BuildCacheServerPlacement) -> Bool {
 
 test fn witness_managed_unit_owner_converges_only_on_the_intended_unit() -> Bool {
   let intended = srv1_ci_instance_fixture().intended_unit
-  let good = match placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: intended)) {
+  let good = match gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: intended)) {
     ServerManagedUnitOwned { unit: _ } => true
     ServerRunnerOwned { slot: _, lifecycle: _ } => false
     ServerUnsupervised { cgroup: _ } => false
     ServerPlacementAbsent => false
     ServerPlacementUnknown { detail: _ } => false
   }
-  let wrong = match placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: "some-other.service" as std.types.NonEmptyStr)) {
+  let wrong = match gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: "some-other.service" as std.types.NonEmptyStr)) {
     ServerUnsupervised { cgroup: _ } => true
     ServerManagedUnitOwned { unit: _ } => false
     ServerRunnerOwned { slot: _, lifecycle: _ } => false
@@ -105,7 +105,7 @@ test fn witness_managed_unit_owner_converges_only_on_the_intended_unit() -> Bool
 }
 
 test fn witness_absent_endpoint_is_absent_not_unknown() -> Bool {
-  match placement_of_endpoint_observation(observed: EndpointAbsent { instance: srv1_ci_instance_fixture() }) {
+  match gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: srv1_ci_instance_fixture() }) {
     ServerPlacementAbsent => true
     ServerPlacementUnknown { detail: _ } => false
     ServerManagedUnitOwned { unit: _ } => false
@@ -115,8 +115,8 @@ test fn witness_absent_endpoint_is_absent_not_unknown() -> Bool {
 }
 
 test fn witness_ambiguous_ownership_refuses() -> Bool {
-  let p = placement_of_endpoint_observation(
-    observed: EndpointOwnershipAmbiguous { instance: srv1_ci_instance_fixture(), candidate_count: 2 },
+  let p = gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(
+    observed: gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous { instance: srv1_ci_instance_fixture(), candidate_count: 2 },
   )
   match p {
     ServerPlacementUnknown { detail: _ } => refuses(placement: p)
@@ -128,10 +128,10 @@ test fn witness_ambiguous_ownership_refuses() -> Bool {
 }
 
 test fn witness_unreachable_host_is_unknown_never_absent() -> Bool {
-  let p = placement_of_endpoint_observation(
-    observed: EndpointObservationUnavailable {
+  let p = gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(
+    observed: gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable {
       instance: srv1_ci_instance_fixture(),
-      reason: ReachRefused { detail: "ssh 192.168.1.196: Permission denied (publickey)" as std.types.NonEmptyStr },
+      reason: gunbc.build_cache.build_cache_instance.ReachRefused { detail: "ssh 192.168.1.196: Permission denied (publickey)" as std.types.NonEmptyStr },
     },
   )
   match p {
@@ -145,9 +145,9 @@ test fn witness_unreachable_host_is_unknown_never_absent() -> Bool {
 
 test fn witness_undecided_owner_context_refuses_and_keeps_the_located_reason() -> Bool {
   let detail = "cgroup names actions-runner@srv1-XX.service; slot index did not parse" as std.types.NonEmptyStr
-  let p = placement_of_endpoint_observation(
+  let p = gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(
     observed: observed_with_context(
-      ctx: OwnerContextUndecided {
+      ctx: gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
         detail: detail,
         observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-XX.service" as std.types.NonEmptyStr,
       },
@@ -164,8 +164,8 @@ test fn witness_undecided_owner_context_refuses_and_keeps_the_located_reason() -
 }
 
 test fn witness_placement_is_indexed_by_owner_not_by_process_count() -> Bool {
-  let a = placement_of_endpoint_observation(observed: observed_in_slot(slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot))
-  let b = placement_of_endpoint_observation(observed: observed_in_slot(slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: RetiredRunnerSlot))
+  let a = gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot))
+  let b = gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observed_in_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 }, lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot))
   match a {
     ServerRunnerOwned { slot: sa, lifecycle: _ } =>
       match b {
