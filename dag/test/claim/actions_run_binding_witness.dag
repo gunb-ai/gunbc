@@ -14,36 +14,48 @@ fn expected_revision_fixture_binding() -> gunbc.actions_run_binding.ActionsRunBi
   }
 }
 
+fn never_reusable_fixture(dispatch_tip: String, plan_revision: String) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  gunbc.actions_run_binding.PlanRevisionNotReusable { cause: join(["fixture: ", dispatch_tip, " is not a descendant of ", plan_revision], "") }
+}
+
+fn reusable_fixture(dispatch_tip: String, plan_revision: String) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  gunbc.actions_run_binding.PlanRevisionReusable
+}
+
 test fn optional_expected_revision_has_three_arms() -> Bool {
   let b = expected_revision_fixture_binding()
   (match gunbc.actions_run_binding.admit_optional_expected_revision_given(
     read: (gunbc.actions_run_binding.ExpectedRevisionAbsent { variable: "RLM_EXPECTED_REVISION", detail: "unset" }),
     binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
   ) {
-    gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == expected_revision_fixture_sha
-    gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _ } => false
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: a } => a.revision == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+    gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _, descending_cause: _ } => false
   })
     && (match gunbc.actions_run_binding.admit_optional_expected_revision_given(
       read: (gunbc.actions_run_binding.ExpectedRevisionPresent { revision: expected_revision_fixture_sha }),
       binding: b,
+      descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
     ) {
-      gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == expected_revision_fixture_sha
-      gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _ } => false
+      gunbc.actions_run_binding.RunRevisionAdmitted { admitted: a } => a.revision == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+      gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _, descending_cause: _ } => false
     })
     && (match gunbc.actions_run_binding.admit_optional_expected_revision_given(
       read: (gunbc.actions_run_binding.ExpectedRevisionPresent { revision: expected_revision_other_sha }),
       binding: b,
+      descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
     ) {
-      gunbc.actions_run_binding.RunRevisionAdmitted { revision: _ } => false
-      gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } =>
+      gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+      gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } =>
         e == expected_revision_other_sha && o == expected_revision_fixture_sha
     })
     && (match gunbc.actions_run_binding.admit_optional_expected_revision_given(
       read: (gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: "RLM_EXPECTED_REVISION", value: "not-a-sha" }),
       binding: b,
+      descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
     ) {
-      gunbc.actions_run_binding.RunRevisionAdmitted { revision: _ } => false
-      gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } =>
+      gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+      gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } =>
         e == "not-a-sha" && o == expected_revision_fixture_sha
     })
 }
@@ -65,5 +77,65 @@ fn absent_detail(r: gunbc.actions_run_binding.ActionsVariableRead) -> String {
   match r {
     gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => join([v, " ", d], "")
     gunbc.actions_run_binding.ActionsVariablePresent { value: _ } => "present"
+  }
+}
+
+test fn descending_reuse_admits_the_plan_revision_the_checkout_holds() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionPresent { revision: test.claim.actions_run_binding_witness.expected_revision_other_sha }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: a } =>
+      a.revision == test.claim.actions_run_binding_witness.expected_revision_fixture_sha && a.binding.execution_revision == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+    gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _, descending_cause: _ } => false
+  }
+}
+
+test fn descending_reuse_refused_names_the_cause_it_was_handed() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionPresent { revision: test.claim.actions_run_binding_witness.expected_revision_other_sha }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
+      e == test.claim.actions_run_binding_witness.expected_revision_other_sha && o == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+        && (match c {
+          std.optional.Present { value: t } =>
+            t == join(["fixture: ", test.claim.actions_run_binding_witness.expected_revision_other_sha, " is not a descendant of ", test.claim.actions_run_binding_witness.expected_revision_fixture_sha], "")
+          std.optional.Absent => false
+        })
+  }
+}
+
+test fn equal_revisions_are_admitted_though_the_handed_function_would_refuse() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionPresent { revision: test.claim.actions_run_binding_witness.expected_revision_fixture_sha }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: a } => a.revision == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+    gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _, descending_cause: _ } => false
+  }
+}
+
+test fn malformed_equal_to_the_checkout_is_never_compared_and_stays_refused() -> Bool {
+  let b = test.claim.actions_run_binding_witness.expected_revision_fixture_binding()
+  match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: (gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: "RLM_EXPECTED_REVISION", value: test.claim.actions_run_binding_witness.expected_revision_fixture_sha }),
+    binding: b,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.actions_run_binding_witness.never_reusable_fixture(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+  ) {
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
+      e == test.claim.actions_run_binding_witness.expected_revision_fixture_sha && o == test.claim.actions_run_binding_witness.expected_revision_fixture_sha
+        && (match c {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
+        })
   }
 }
