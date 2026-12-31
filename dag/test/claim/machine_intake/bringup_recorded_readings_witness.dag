@@ -2,6 +2,25 @@ module test.claim.machine_intake.bringup_recorded_readings_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
+data foreign_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "OTHER-BOARD-0001" }
+
+data foreign_assembly: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
+  chassis_part_number: "CH-OTHER-0001",
+  components: [gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "A1", identity: "SPD-OTHER-A1" }],
+}
+
+data foreign_firmware: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
+  entries: [gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "9.99.9" }],
+  configuration_digests: [],
+}
+
+fn foreign_observed_subject() -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: foreign_unit, assembly: foreign_assembly, firmware: foreign_firmware),
+    attempt_id: "intake-20260913-bmc-secure" as gunbc.machine_intake.subject.IntakeAttemptId,
+  }
+}
+
 test fn w_a_committed_run_record_mints_a_secured_controller_row() -> Bool {
   match gunbc.machine_intake.bringup_recorded_readings.bringup_recorded_secured_controller_evidence(
     host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
@@ -12,6 +31,35 @@ test fn w_a_committed_run_record_mints_a_secured_controller_row() -> Bool {
     gunbc.machine_intake.bringup_recorded_readings.Recorded { row: row } => product.host_identity.host_identity_eq(a: row.host, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     gunbc.machine_intake.bringup_recorded_readings.PartMissing { host: _, which: _ } => false
     gunbc.machine_intake.bringup_recorded_readings.OtherUnit { host: _, secure_unit: _, observed_unit: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.StaleStanding { host: _, axes: _ } => false
+  }
+}
+
+test fn w_a_run_record_missing_its_access_reading_is_refused_by_name() -> Bool {
+  match gunbc.machine_intake.bringup_recorded_readings.bringup_recorded_secured_controller_evidence(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    access: std.optional.Absent,
+    secure: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_bmc_secure_standing(),
+    observed: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_intake_subject(),
+  ) {
+    gunbc.machine_intake.bringup_recorded_readings.PartMissing { host: _, which: gunbc.machine_intake.bringup_recorded_readings.MissingAccess } => true
+    gunbc.machine_intake.bringup_recorded_readings.Recorded { row: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.PartMissing { host: _, which: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.OtherUnit { host: _, secure_unit: _, observed_unit: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.StaleStanding { host: _, axes: _ } => false
+  }
+}
+
+test fn w_secured_evidence_of_another_unit_is_refused_by_name() -> Bool {
+  match gunbc.machine_intake.bringup_recorded_readings.bringup_recorded_secured_controller_evidence(
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    access: std.optional.Present { value: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_standing },
+    secure: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_bmc_secure_standing(),
+    observed: std.optional.Present { value: foreign_observed_subject() },
+  ) {
+    gunbc.machine_intake.bringup_recorded_readings.OtherUnit { host: _, secure_unit: _, observed_unit: _ } => true
+    gunbc.machine_intake.bringup_recorded_readings.Recorded { row: _ } => false
+    gunbc.machine_intake.bringup_recorded_readings.PartMissing { host: _, which: _ } => false
     gunbc.machine_intake.bringup_recorded_readings.StaleStanding { host: _, axes: _ } => false
   }
 }
