@@ -1,0 +1,32 @@
+module extdeps.county.greene_ny
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "greenecountyny.gov/departments/planning/"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.county.greene_ny",
+      decl_name: "greene_ny_reading",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data greene_ny_reading: gunbc.land_use.types.CountyReading = gunbc.land_use.types.CountyReading {
+  county: gunbc.land_use.types.County { name: "Greene", region_code: "NY" },
+  zoning: gunbc.land_use.types.SomeWithoutZoning { municipalities: ["Ashland", "Durham", "Hunter", "Prattsville"] },
+  zoning_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  local_rules: gunbc.land_use.types.LocalRulesUnread { obligation: "each municipality's zoning code, for a data center rule" },
+  local_rules_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the municipal codes" },
+  regional_limits: ["New York City watershed rules", "Catskill Park"],
+  utilities: [gunbc.land_use.types.UtilityArea { utility: "Central Hudson", area: "Hunter and Durham" }],
+  utility_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the utility's own service area map at the parcel" },
+}

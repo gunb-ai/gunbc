@@ -1,0 +1,84 @@
+module extdeps.land_use.anjec_data_center_tracker
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "anjec.org/ai-data-centers/"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.land_use.anjec_data_center_tracker",
+      decl_name: "anjec_rows",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type TrackerStatus
+  = TrackerPassed
+  | TrackerIntroduced
+  | TrackerNotPermittedToday
+  | TrackerRestricted
+
+type TrackerRow {
+  county: gunbc.land_use.types.County
+  status: TrackerStatus
+  municipalities: std.types.List<std.types.NonEmptyStr>
+}
+
+data anjec_tracker_as_of: std.types.NonEmptyStr = "2026-12-23"
+
+data anjec_names_without_municipal_type: std.types.List<gunbc.land_use.types.MunicipalRule> = [
+  anjec_passed_rule(county: gunbc.land_use.types.County { name: "Camden", region_code: "NJ" }, municipality: "Gloucester"),
+  anjec_passed_rule(county: gunbc.land_use.types.County { name: "Morris", region_code: "NJ" }, municipality: "Rockaway"),
+]
+
+fn anjec_passed_rule(county: gunbc.land_use.types.County, municipality: std.types.NonEmptyStr) -> gunbc.land_use.types.MunicipalRule {
+  gunbc.land_use.types.MunicipalRule {
+    county: county, municipality: municipality,
+    effect: gunbc.land_use.types.RestrictsUnread, reach: gunbc.land_use.types.ByDefinition,
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  }
+}
+
+data anjec_rows: std.types.List<TrackerRow> = [
+  TrackerRow { county: gunbc.land_use.types.County { name: "Atlantic", region_code: "NJ" }, status: TrackerIntroduced, municipalities: ["Atlantic City"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Atlantic", region_code: "NJ" }, status: TrackerNotPermittedToday, municipalities: ["Hammonton Town"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Atlantic", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Estell Manor City", "Hamilton Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Bergen", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Cresskill Borough", "East Rutherford Borough", "Leonia Borough", "Mahwah Township", "Ridgefield Park Village"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Burlington", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Bass River Township", "Burlington Township", "Chesterfield Township", "Delanco Township", "Edgewater Park Township", "Hainesport Township", "Mansfield Township", "Medford Township", "New Hanover Township", "North Hanover Township", "Pemberton Township", "Shamong Township", "Washington Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Camden", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Cherry Hill Township", "Clementon Borough", "Collingswood Borough", "Gloucester", "Waterford Township", "Winslow Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Cape May", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Upper Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Cumberland", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Commercial Township", "Deerfield Township", "Downe Township", "Millville City"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Essex", region_code: "NJ" }, status: TrackerIntroduced, municipalities: ["Belleville Township", "South Orange Village Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Essex", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Bloomfield Township", "East Orange City", "Maplewood Township", "Millburn Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Gloucester", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Clayton Borough", "East Greenwich Township", "Elk Township", "Franklin Township", "Glassboro Borough", "Harrison Township", "Logan Township", "Mantua Township", "Monroe Township", "Washington Township", "West Deptford Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Hudson", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Bayonne City", "Jersey City", "Secaucus Town"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Hunterdon", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Alexandria Township", "Bethlehem Township", "Clinton Township", "Delaware Township", "Holland Township", "Kingwood Township", "Lebanon Township", "Raritan Township", "Readington Township", "Clinton Town", "West Amwell Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Mercer", region_code: "NJ" }, status: TrackerIntroduced, municipalities: ["Ewing Township", "Lawrence Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Mercer", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Hopewell Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Middlesex", region_code: "NJ" }, status: TrackerIntroduced, municipalities: ["Edison Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Middlesex", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Cranbury Township", "East Brunswick Township", "Middlesex Borough", "Monroe Township", "North Brunswick Township", "Old Bridge Township", "South Plainfield Borough"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Middlesex", region_code: "NJ" }, status: TrackerRestricted, municipalities: ["New Brunswick City"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Monmouth", region_code: "NJ" }, status: TrackerNotPermittedToday, municipalities: ["Hazlet Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Monmouth", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Colts Neck Township", "Holmdel Township", "Howell Township", "Middletown Township", "Millstone Township", "Neptune Township", "Red Bank Borough", "Tinton Falls Borough"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Morris", region_code: "NJ" }, status: TrackerIntroduced, municipalities: ["Denville Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Morris", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Chatham Borough", "Hanover Township", "Madison Borough", "Parsippany-Troy Hills Township", "Randolph Township", "Rockaway"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Morris", region_code: "NJ" }, status: TrackerRestricted, municipalities: ["Morris Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Ocean", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Berkeley Township", "Brick Township", "Jackson Township", "Lacey Township", "Little Egg Harbor Township", "Manchester Township", "Plumsted Township", "Stafford Township", "Toms River Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Passaic", region_code: "NJ" }, status: TrackerPassed, municipalities: ["North Haledon Borough"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Salem", region_code: "NJ" }, status: TrackerNotPermittedToday, municipalities: ["Alloway Township", "Elmer Borough"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Salem", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Carneys Point Township", "Elsinboro Township", "Mannington Township", "Oldmans Township", "Pennsville Township", "Pilesgrove Township", "Pittsgrove Township", "Quinton Township", "Salem City", "Upper Pittsgrove Township", "WoodsTown Borough"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Somerset", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Bernards Township", "Bridgewater Township", "Franklin Township", "Montgomery Township", "North Plainfield Borough", "Peapack-Gladstone Borough", "Raritan Borough", "Warren Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Sussex", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Andover Borough", "Andover Township", "Green Township", "Hamburg Borough", "Hampton Township", "Hardyston Township", "Sparta Township", "Stanhope Borough", "Vernon Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Union", region_code: "NJ" }, status: TrackerNotPermittedToday, municipalities: ["Scotch Plains Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Union", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Berkeley Heights Township", "Clark Township", "Cranford Township", "Elizabeth City", "Linden City", "New Providence Borough", "Plainfield City", "Rahway City", "Roselle Park Borough", "Summit City", "Union Township", "Westfield Town"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Warren", region_code: "NJ" }, status: TrackerNotPermittedToday, municipalities: ["White Township"] },
+  TrackerRow { county: gunbc.land_use.types.County { name: "Warren", region_code: "NJ" }, status: TrackerPassed, municipalities: ["Allamuchy Township", "Alpha Borough", "Blairstown Township", "Belvidere Town", "Franklin Township", "Frelinghuysen Township", "Greenwich Township", "Hackettstown Town", "Knowlton Township", "Liberty Township", "Lopatcong Township", "Mansfield Township", "Phillipsburg Town", "Pohatcong Township", "Washington Borough", "Washington Township"] },
+]
