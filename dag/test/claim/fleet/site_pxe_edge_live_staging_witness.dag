@@ -978,15 +978,14 @@ test fn the_upload_question_asks_for_a_private_name_and_never_a_predictable_one(
   let run = staging_run(s: staging_clear(), observe: false)
   let route = staging_route_of(run: run)
   let ask = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mktemp_program().invocation as String), needle: "")
-  let template_of = fn(w: std.types.List<String>) -> String { staging_last_word(words: w) }
   length(ask) == 3
-    && all(xs: ask, predicate: w => staging_last_word(words: split(s: template_of(w), delimiter: ".")) == "XXXXXXXX")
+    && all(xs: ask, predicate: w => staging_last_word(words: split(s: staging_last_word(words: w), delimiter: ".")) == "XXXXXXXX")
     && any(xs: ask, predicate: w =>
-      starts_with(s: template_of(w), prefix: join([gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_dir as String, "/"], ""))
+      starts_with(s: staging_last_word(words: w), prefix: join([gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_dir as String, "/"], ""))
       && length(filter(w, t => t == (staging_record_path() as String) || t == (staging_receipt_path() as String))) == 0)
     && any(xs: ask, predicate: w =>
-      starts_with(s: template_of(w), prefix: join([staging_record_dir(), "/", staging_stage_prefix as String], ""))
-      && ends_with(s: template_of(w), suffix: join([staging_stage_prefix as String, "XXXXXXXX"], "")))
+      starts_with(s: staging_last_word(words: w), prefix: join([staging_record_dir(), "/", staging_stage_prefix as String], ""))
+      && ends_with(s: staging_last_word(words: w), suffix: join([staging_stage_prefix as String, "XXXXXXXX"], "")))
 }
 
 test fn a_temporary_file_changed_before_the_install_leaves_no_image() -> Bool {
