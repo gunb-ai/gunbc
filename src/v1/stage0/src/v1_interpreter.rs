@@ -60,10 +60,8 @@ pub mod bounded_shell_host_drain;
 #[derive(Debug, Clone, Copy, PartialOrd, Ord)]
 pub struct Symbol(&'static str);
 
-impl AsRef<str> for Symbol {
-    fn as_ref(&self) -> &str {
-        self.0
-    }
+pub fn symbol_text(symbol: &Symbol) -> &str {
+    symbol.0
 }
 
 impl PartialEq for Symbol {
@@ -615,8 +613,7 @@ fn hash_fields_commutative(fields: &[(Symbol, Value)]) -> u64 {
     acc
 }
 
-pub fn fields_get(fields: &[(Symbol, Value)], name: impl AsRef<str>) -> Option<&Value> {
-    let name = name.as_ref();
+pub fn fields_get<'a>(fields: &'a [(Symbol, Value)], name: &str) -> Option<&'a Value> {
     // Field identity is the canonical spelling, never the order in which one evaluation
     // frame encountered it. Keep the logarithmic path for values built through
     // `sorted_fields`, then scan as the total fallback for host-built values whose constructors
@@ -799,6 +796,11 @@ fn insert_map_entry(
     let inserted = map_value(parent.update(key.clone(), value.clone()));
     eval_recompute_extend_insert_hash(ctx, parent, &key, value, &inserted);
     inserted
+}
+
+#[cfg(feature = "test_hooks")]
+pub fn map_insert_calls(ctx: &InterpContext) -> u64 {
+    ctx.map_insert_calls.get()
 }
 
 fn optional_present(value: Value, ctx: &InterpContext) -> Value {
@@ -3173,27 +3175,9 @@ fn store_cross_claim_pure_memo(
 // happens to be in flight when a witness goes slow.
 #[cfg(test)]
 mod typed_module_index_tests {
-    use std::rc::Rc;
-
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
-    use super::{ExecutionMode, InterpContext};
-
-    fn ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
-
     #[test]
     fn module_lookup_walks_the_corpus_once_however_many_times_it_is_asked() {
-        let ctx = ctx();
+        let ctx = super::fresh_ctx();
         assert_eq!(
             ctx.typed_module_by_path_fill_count(),
             0,
@@ -3228,13 +3212,7 @@ mod cross_claim_memo_tests {
     };
 
     fn ctx_admitting(declaration: &Rc<crate::v1_std_core::Node>) -> InterpContext {
-        let graph = crate::v1_compiler_infer_items::ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        let mut indexes = InterpContext::build_scope_indexes(&graph, Rc::new(HashMap::new()));
+        let mut indexes = super::empty_scope_indexes();
         {
             let ix = Rc::get_mut(&mut indexes).expect("sole owner: fresh indexes");
             ix.fn_nodes.insert(
@@ -4441,7 +4419,7 @@ service pc.Probe {
             panic!("expected Record, got {served:?}");
         };
         for (name, want) in [("zeta", 1), ("alpha", 2), ("midfield", 3)] {
-            match fields_get(fields, ctx_b.sym(name)) {
+            match fields_get(fields, ctx_b.sym(name).0) {
                 Some(Value::Int(got)) => assert_eq!(*got, want, "{name}"),
                 other => panic!("field '{name}' must resolve via fields_get, got {other:?}"),
             }
@@ -6583,11 +6561,6 @@ impl InterpContext {
             m.non_portable_stores,
             m.bytes,
         )
-    }
-
-    #[cfg(feature = "test_hooks")]
-    pub fn map_insert_calls(&self) -> u64 {
-        self.map_insert_calls.get()
     }
 
     #[cfg(test)]
@@ -8865,7 +8838,7 @@ fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
     af.iter()
-        .filter_map(|(k, av)| fields_get(bf, *k).map(|bv| (av, bv)))
+        .filter_map(|(k, av)| fields_get(bf, k.0).map(|bv| (av, bv)))
         .filter(|(av, bv)| av != bv)
         .find_map(|(av, bv)| cross_representation_numeric_straddle(av, bv))
 }
@@ -10637,14 +10610,19 @@ fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Symbol {
 }
 
 #[cfg(test)]
-pub(crate) fn fresh_ctx() -> InterpContext {
+fn empty_scope_indexes() -> Rc<PreparedScopeIndexes> {
     let graph = ResolvedGraph {
         modules: Rc::new(im::vector![]),
         item_registry: Rc::new(im::HashMap::new()),
         item_leaf_owner_modules: Rc::new(im::HashMap::new()),
         diagnostics: Rc::new(im::vector![]),
     };
-    InterpContext::new(&graph, Rc::new(im::HashMap::new()), ExecutionMode::Hermetic)
+    InterpContext::build_scope_indexes(&graph, Rc::new(im::HashMap::new()))
+}
+
+#[cfg(test)]
+pub(crate) fn fresh_ctx() -> InterpContext {
+    InterpContext::over_scope_indexes(empty_scope_indexes(), ExecutionMode::Hermetic, None)
 }
 
 #[test]
@@ -10762,7 +10740,7 @@ fn match_pattern(
                         let pattern = field_binding_pattern(fb.clone());
                         bindings.extend(match_pattern(
                             &pattern,
-                            fields_get(fields, key).unwrap_or(&Value::Null),
+                            fields_get(fields, key.0).unwrap_or(&Value::Null),
                             ctx,
                         )?);
                     }
@@ -23324,7 +23302,7 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
     use EmitHostWorkspace::{Temporary, Warm};
     let ok = "/bin/true";
     let fail = "/bin/false";
-    let ctx = witness_carrier::test_ctx();
+    let ctx = fresh_ctx();
     let workspace = std::env::temp_dir().join(format!("emit-host-test-{}", std::process::id()));
     std::fs::create_dir(&workspace).unwrap();
     let marker = workspace.join(".native_ready");
@@ -25917,7 +25895,7 @@ mod map_shell_outputs_optional_stream_tests {
     }
 
     fn assert_optional_stream_field(exit_code: i32, from_key: &str, expected: Option<&str>) {
-        let ctx = super::witness_carrier::test_ctx();
+        let ctx = super::fresh_ctx();
         let span = no_span();
         let str_type = super::fixture_leaf("String", span.clone());
         let mut field = make_field_node(
@@ -25994,9 +25972,7 @@ mod wall_deadline_kill_tests {
     use std::rc::Rc;
     use std::time::Instant;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
+    use im::vector as im_vec;
 
     use super::{
         configure_shell_process_group_for_wall_kill, declared_shell_leg_ceiling,
@@ -26006,13 +25982,7 @@ mod wall_deadline_kill_tests {
     };
 
     fn wet_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Wet)
+        InterpContext::over_scope_indexes(super::empty_scope_indexes(), ExecutionMode::Wet, None)
     }
 
     #[test]
@@ -26688,20 +26658,10 @@ mod wall_deadline_kill_tests {
 mod emit_host_admission_flip_test {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{require_permitted_transport, ExecutionMode, InterpContext, Value};
 
     fn ctx_in(mode: ExecutionMode) -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), mode)
+        InterpContext::over_scope_indexes(super::empty_scope_indexes(), mode, None)
     }
 
     fn verdict(ctx: &InterpContext, variant: &str) -> Value {
@@ -26765,9 +26725,8 @@ mod emit_host_admission_flip_test {
 mod argv_arg_limit_test {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
-    use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_std_core::{make_text_part_node, no_span, shell_transport_node, Node};
 
     use super::{
@@ -26777,13 +26736,7 @@ mod argv_arg_limit_test {
     };
 
     fn argv_limit_test_context() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Wet)
+        InterpContext::over_scope_indexes(super::empty_scope_indexes(), ExecutionMode::Wet, None)
     }
 
     /// `shell.Exec.Check`-shaped argv: `sh -c "<command>"` as three literal tokens.
@@ -28230,20 +28183,7 @@ mod the_emitted_listing_producer_refuses_too {
 mod push_hash_extension_tests {
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
     use super::*;
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
-    fn test_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
 
     fn full_fold_hash(v: &Value) -> u64 {
         // A fresh memo: the reference is the whole fold, with nothing served from identity.
@@ -28272,7 +28212,7 @@ mod push_hash_extension_tests {
     /// together). And it must be demand-gated: an unkeyed parent is never extended.
     #[test]
     fn pushed_list_hash_is_the_full_fold_and_is_demand_gated() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let mut acc = list_value(Vec::<Value>::new());
         // Unkeyed parent: no entry may appear for the child.
         let Value::List(ref rc0) = acc.clone() else {
@@ -28340,7 +28280,7 @@ mod push_hash_extension_tests {
     /// and an unkeyed parent is never extended.
     #[test]
     fn inserted_map_hash_is_the_full_fold_under_insert_and_overwrite() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let empty = Value::Map(Rc::new(HamtMap::new()));
         let Value::Map(ref rc0) = empty.clone() else {
             unreachable!()
@@ -28414,7 +28354,7 @@ mod push_hash_extension_tests {
     /// unequal), so the recursion cannot degrade into "shares a part, therefore equal".
     #[test]
     fn memo_verification_equality_agrees_with_value_eq_and_descends_to_sharing() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let mut big = HamtMap::new();
         for i in 0..512 {
             big.insert(
@@ -29991,16 +29931,6 @@ mod witness_carrier {
         )
     }
 
-    pub(crate) fn test_ctx() -> InterpContext {
-        let graph = crate::v1_compiler_infer_items::ResolvedGraph {
-            modules: Rc::new(im::vector![]),
-            item_registry: Rc::new(im::HashMap::new()),
-            item_leaf_owner_modules: Rc::new(im::HashMap::new()),
-            diagnostics: Rc::new(im::vector![]),
-        };
-        InterpContext::new(&graph, Rc::new(im::HashMap::new()), ExecutionMode::Hermetic)
-    }
-
     pub(crate) fn ints(ks: &[i64]) -> Value {
         list_value(ks.iter().map(|k| Value::Int(*k)).collect::<Vec<_>>())
     }
@@ -30061,7 +29991,7 @@ mod witness_carrier {
             folds_before,
             "reading a carried entry must not re-fold: {ks:?}"
         );
-        let fresh = key_content(&test_ctx(), xs).expect("cold fold keyable");
+        let fresh = key_content(&fresh_ctx(), xs).expect("cold fold keyable");
         assert_eq!(
             carried, fresh,
             "carried evidence differs from a fresh derivation: {ks:?}"
@@ -30197,7 +30127,7 @@ mod derivation_rule_tests {
         // one fold and one entry; a member of another composite kind (a Set here) folds
         // through the frame stack, so the fold cannot be reduced to a scalar loop; a second
         // keying of equal contents costs no further fold.
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let mut members: Vec<Value> = (0..64i64).map(Value::Int).collect();
         let mut set: im::OrdSet<String> = im::OrdSet::new();
         set.insert("member".to_string());
@@ -30266,7 +30196,7 @@ mod key_evidence_producer_tests {
 
     #[test]
     fn the_push_arms_carry_evidence_equal_to_a_fresh_derivation() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let xs = ints(&[3, 4, 5]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
         // Free builtin arm.
@@ -30334,7 +30264,7 @@ mod key_evidence_producer_tests {
 
     #[test]
     fn the_drop_arms_carry_evidence_equal_to_a_fresh_derivation() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let xs = ints(&[3, 4, 5, 7, 11]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
         // `skip`: the k-member front-drop - the suffix walk's own step.
@@ -30383,7 +30313,7 @@ mod key_evidence_producer_tests {
 
     #[test]
     fn the_concat_arms_carry_evidence_equal_to_a_fresh_derivation() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let left = ints(&[1, 2]);
         let right = ints(&[3, 4, 5]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, left.clone())]);
@@ -30409,7 +30339,7 @@ mod key_evidence_producer_tests {
         // slice - must key equal to the literal. This is also the RRB-shape control: a
         // push-built vector and a from-iter built vector have different internal shapes
         // and must still key equal.
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let mut by_push = ints(&[3]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, by_push.clone())]);
         for k in [4i64, 5, 7] {
@@ -30481,7 +30411,7 @@ mod key_evidence_producer_tests {
 
     #[test]
     fn a_list_with_a_closure_member_stays_unkeyable_through_the_contract() {
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let closure = Value::Closure {
             params: vec![],
             body: node(),
@@ -30763,7 +30693,7 @@ mod suffix_witness_tests {
     fn concat_with_one_unpaid_side_carries_evidence_equal_to_a_fresh_derivation() {
         // Both one-sided arms, through every concat spelling that carries evidence, against the
         // cold fold of the same contents; and the unpaid side is not entered.
-        let ctx = test_ctx();
+        let ctx = fresh_ctx();
         let paid = ints(&[1, 2, 3]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, paid.clone())]);
         let fresh_right = ints(&[4]);
@@ -30872,10 +30802,6 @@ mod allocation_keyed_memo_test {
 
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-
     use super::{
         allocation_keyed_memo_get, allocation_keyed_memo_key, allocation_keyed_memo_put,
         AllocationKeyedMemoKey, ExecutionMode, InterpContext, Node, Value,
@@ -30894,13 +30820,7 @@ mod allocation_keyed_memo_test {
     }
 
     fn ctx_with_declarations(entries: &[(&str, Rc<Node>)]) -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        let mut indexes = InterpContext::build_scope_indexes(&graph, Rc::new(HashMap::new()));
+        let mut indexes = super::empty_scope_indexes();
         {
             let ix = Rc::get_mut(&mut indexes).expect("sole owner: fresh indexes");
             for (qualified, node) in entries {
@@ -31720,8 +31640,6 @@ mod hash_memo_expiry_tests {
         assert_eq!(DeadEntrySweep::shrink_target(40_001, 10_000), Some(20_000));
     }
 
-    use super::witness_carrier::test_ctx as plain_ctx;
-
     /// Key one composite through the context's memo, exactly as an argument key does.
     fn key(ctx: &InterpContext, v: &Value) -> u64 {
         let mut memo = ctx.eval_recompute_hash_memo.borrow_mut();
@@ -31754,7 +31672,7 @@ mod hash_memo_expiry_tests {
     /// sweep fails this.
     #[test]
     fn a_live_composite_keeps_its_evidence_across_sweeps() {
-        let ctx = plain_ctx();
+        let ctx = fresh_ctx();
         let kept = list_value((0..64).map(Value::Int).collect::<Vec<_>>());
         let h = key(&ctx, &kept);
         let ptr = list_ptr(&kept);
@@ -31798,7 +31716,7 @@ mod hash_memo_expiry_tests {
     /// its own included.
     #[test]
     fn a_released_composite_is_gone_after_the_next_sweep() {
-        let ctx = plain_ctx();
+        let ctx = fresh_ctx();
         let released = list_value((0..64).map(Value::Int).collect::<Vec<_>>());
         key(&ctx, &released);
         let ptr = list_ptr(&released);
@@ -31838,7 +31756,7 @@ mod hash_memo_expiry_tests {
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn an_all_live_memo_keeps_every_entry_and_sweeps_rarely() {
-        let ctx = plain_ctx();
+        let ctx = fresh_ctx();
         let n = 50_000;
         let held: Vec<Value> = (0..n as i64)
             .map(|i| {
@@ -31877,7 +31795,7 @@ mod hash_memo_expiry_tests {
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn a_large_request_then_small_ones_shrinks_the_table_once() {
-        let ctx = plain_ctx();
+        let ctx = fresh_ctx();
         let burst = 20_000usize;
         let large: Vec<Value> = (0..burst as i64)
             .map(|i| {

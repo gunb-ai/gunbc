@@ -32,7 +32,8 @@ use crate::instrument_registry_generated::{
     CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 use crate::v1_interpreter::{
-    fields_get, list_value, record_value, str_value, variant_value, InterpContext, Value,
+    fields_get, list_value, record_value, str_value, symbol_text, variant_value, InterpContext,
+    Value,
 };
 
 use crate::{
@@ -908,9 +909,9 @@ fn run_cardinality_realization() -> InvocationOutcome {
             else {
                 return Err(format!("{PLAN} route {route:?} is not a PlannedRoute"));
             };
-            let (rows, name) = if variant_name.as_ref() == "SeedRoute" {
+            let (rows, name) = if symbol_text(variant_name) == "SeedRoute" {
                 (&mut seed, "entry")
-            } else if variant_name.as_ref() == "NativeRoute" {
+            } else if symbol_text(variant_name) == "NativeRoute" {
                 (&mut native, "module")
             } else {
                 return Err(format!(
@@ -2577,7 +2578,7 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if variant_name.as_ref() == "ClaimEvalStepNeedsSubject" => {
+        } if symbol_text(variant_name) == "ClaimEvalStepNeedsSubject" => {
             let Some(Value::Str(path)) = fields_get(fields, "path") else {
                 return Err("a corpus-census subject path is not text".to_string());
             };
@@ -2602,7 +2603,7 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if variant_name.as_ref() == "ClaimEvalStepJudged" => {
+        } if symbol_text(variant_name) == "ClaimEvalStepJudged" => {
             match (fields_get(fields, "budget"), fields_get(fields, "blocks")) {
                 (Some(Value::Int(budget)), Some(Value::Bool(blocks))) => {
                     let budget_steps = *budget;
@@ -2619,7 +2620,7 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if variant_name.as_ref() == "ClaimEvalStepUnjudged" => Err(format!(
+        } if symbol_text(variant_name) == "ClaimEvalStepUnjudged" => Err(format!(
             "the budget policy refused the corpus-census allowance: {}",
             fields_get(fields, "reason")
                 .map(ToString::to_string)
@@ -5810,7 +5811,7 @@ mod registry_rows_identity_tests {
                 variant_name,
                 fields,
                 ..
-            }) if variant_name.as_ref() == "PackagePath" => {
+            }) if symbol_text(variant_name) == "PackagePath" => {
                 let Some(Value::List(segments)) = fields_get(fields, "segments") else {
                     panic!("PackagePath.segments missing")
                 };
@@ -5865,27 +5866,33 @@ mod registry_rows_identity_tests {
             else {
                 panic!("{label}: producer is not a variant")
             };
-            let (entry, function, fixture) = if variant_name.as_ref() == "CliWireProgramProducer" {
-                let Some(Value::Record { fields: target, .. }) = fields_get(producer, "target")
-                else {
-                    panic!("{label}: CliWire target missing")
+            let (entry, function, fixture) =
+                if symbol_text(variant_name) == "CliWireProgramProducer" {
+                    let Some(Value::Record { fields: target, .. }) = fields_get(producer, "target")
+                    else {
+                        panic!("{label}: CliWire target missing")
+                    };
+                    let Some(Value::Record {
+                        fields: declaration,
+                        ..
+                    }) = fields_get(target, "declaration")
+                    else {
+                        panic!("{label}: target declaration missing")
+                    };
+                    let module = text(declaration, "module_path").expect("declaration module");
+                    let name = text(declaration, "decl_name").expect("declaration name");
+                    let path = cli_run::source_layout_lookup::module_storage_relative(&module)
+                        .expect("repository entry path");
+                    (Some(path), Some(name), None)
+                } else {
+                    (text(producer, "entry"), None, text(producer, "fixture"))
                 };
-                let Some(Value::Record {
-                    fields: declaration,
-                    ..
-                }) = fields_get(target, "declaration")
-                else {
-                    panic!("{label}: target declaration missing")
-                };
-                let module = text(declaration, "module_path").expect("declaration module");
-                let name = text(declaration, "decl_name").expect("declaration name");
-                let path = cli_run::source_layout_lookup::module_storage_relative(&module)
-                    .expect("repository entry path");
-                (Some(path), Some(name), None)
-            } else {
-                (text(producer, "entry"), None, text(producer, "fixture"))
-            };
-            let reading = (variant_name.as_ref().to_owned(), entry, function, fixture);
+            let reading = (
+                symbol_text(variant_name).to_owned(),
+                entry,
+                function,
+                fixture,
+            );
             assert!(
                 rows.insert(label.clone(), reading).is_none(),
                 "duplicate row {label}"
@@ -7340,7 +7347,7 @@ mod admission_differential {
                     fields,
                 } => {
                     assert!(
-                        type_name.as_ref() == "TestBatchRoute",
+                        symbol_text(type_name) == "TestBatchRoute",
                         "the .dag answered the wrong type"
                     );
                     (variant_name, fields)
@@ -7350,24 +7357,24 @@ mod admission_differential {
             let count = |name: &str| -> i64 {
                 fields
                     .iter()
-                    .find(|(field, _)| field.as_ref() == name)
+                    .find(|(field, _)| symbol_text(field) == name)
                     .map(|(_, value)| match value {
                         Value::Int(i) => *i,
                         other => panic!("{name} answered {other:?}"),
                     })
                     .unwrap_or_else(|| panic!("{name} absent from the .dag's MixedBatch answer"))
             };
-            if variant_name.as_ref() == "NoOperandsSelected" {
+            if symbol_text(variant_name) == "NoOperandsSelected" {
                 admission::TestBatchRoute::NoOperandsSelected
-            } else if variant_name.as_ref() == "ClaimBatch" {
+            } else if symbol_text(variant_name) == "ClaimBatch" {
                 admission::TestBatchRoute::ClaimBatch
-            } else if variant_name.as_ref() == "NativeBatch" {
+            } else if symbol_text(variant_name) == "NativeBatch" {
                 admission::TestBatchRoute::NativeBatch
-            } else if variant_name.as_ref() == "InstrumentRegistryBatch" {
+            } else if symbol_text(variant_name) == "InstrumentRegistryBatch" {
                 admission::TestBatchRoute::InstrumentRegistryBatch {
                     exact: count("exact"),
                 }
-            } else if variant_name.as_ref() == "MixedBatch" {
+            } else if symbol_text(variant_name) == "MixedBatch" {
                 admission::TestBatchRoute::MixedBatch {
                     native: count("native"),
                     claim: count("claim"),
@@ -7394,7 +7401,7 @@ mod admission_differential {
                     fields,
                 } => {
                     assert!(
-                        type_name.as_ref() == "TestExecutionModeAdmission",
+                        symbol_text(type_name) == "TestExecutionModeAdmission",
                         "the .dag answered the wrong type"
                     );
                     (variant_name, fields)
@@ -7416,18 +7423,18 @@ mod admission_differential {
                     None => panic!("field {name} absent"),
                 }
             };
-            if variant_name.as_ref() == "TestExecutionModeGranted" {
+            if symbol_text(variant_name) == "TestExecutionModeGranted" {
                 let mode = match field_in(fields, "mode").as_ref() {
                     Some(Value::Variant {
                         type_name,
                         variant_name,
                         ..
-                    }) if type_name.as_ref() == "ExecutionMode" => {
-                        if variant_name.as_ref() == "Wet" {
+                    }) if symbol_text(type_name) == "ExecutionMode" => {
+                        if symbol_text(variant_name) == "Wet" {
                             ExecutionMode::Wet
-                        } else if variant_name.as_ref() == "Record" {
+                        } else if symbol_text(variant_name) == "Record" {
                             ExecutionMode::Record
-                        } else if variant_name.as_ref() == "Hermetic" {
+                        } else if symbol_text(variant_name) == "Hermetic" {
                             ExecutionMode::Hermetic
                         } else {
                             panic!("an ExecutionMode variant the host mirror cannot name")
@@ -7437,10 +7444,10 @@ mod admission_differential {
                 };
                 return TestExecutionModeAdmission::TestExecutionModeGranted { mode };
             }
-            if variant_name.as_ref() == "TestExecutionModeGrantedUnspelled" {
+            if symbol_text(variant_name) == "TestExecutionModeGrantedUnspelled" {
                 return TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled;
             }
-            if variant_name.as_ref() == "TestExecutionModeDenied" {
+            if symbol_text(variant_name) == "TestExecutionModeDenied" {
                 let cause_value = field_in(fields, "cause");
                 let (cause_sym, cause_fields) = match cause_value.as_ref() {
                     Some(Value::Variant {
@@ -7450,7 +7457,7 @@ mod admission_differential {
                     }) => (*variant_name, fields),
                     other => panic!("denied without a cause variant: {other:?}"),
                 };
-                let cause = match cause_sym.as_ref() {
+                let cause = match symbol_text(&cause_sym) {
                     "OptionOnOtherRoute" => {
                         let option = str_in(cause_fields, "option");
                         TestExecutionModeRefusal::OptionOnOtherRoute { option }

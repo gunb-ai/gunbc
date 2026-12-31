@@ -6,7 +6,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::v1_interpreter::{sorted_fields, str_value, InterpContext, Value};
+use crate::v1_interpreter::{sorted_fields, str_value, symbol_text, InterpContext, Value};
 use crate::v1_rt;
 use crate::v1_std_core::{param_node_name_at, Node};
 
@@ -387,13 +387,13 @@ fn value_to_fixture_json_shape(val: &Value) -> Result<serde_json::Value, Fixture
             let _fields = fixture_nesting(1, "")?;
             let mut obj = serde_json::Map::new();
             for (k, v) in fields.iter() {
-                let name = k.as_ref().to_owned();
+                let name = symbol_text(k).to_owned();
                 let _at = fixture_nesting(0, &format!(".{name}"))?;
                 obj.insert(name, value_to_fixture_json(v)?);
             }
-            let ty = type_name.as_ref();
+            let ty = symbol_text(type_name);
             Ok(if let Value::Variant { variant_name, .. } = val {
-                json!({ "__tag": "Variant", "__type": ty, "__variant": variant_name.as_ref(), "fields": obj })
+                json!({ "__tag": "Variant", "__type": ty, "__variant": symbol_text(variant_name), "fields": obj })
             } else {
                 json!({ "__tag": "Record", "__type": ty, "fields": obj })
             })

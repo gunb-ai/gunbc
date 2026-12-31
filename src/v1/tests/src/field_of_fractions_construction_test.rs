@@ -1,5 +1,5 @@
 use crate::helpers::interpreter_fixture;
-use v1_compiler::v1_interpreter::{self, fields_get, Value};
+use v1_compiler::v1_interpreter::{self, fields_get, symbol_text, Value};
 
 // FieldOfFractions has no scalar Rust representation. The seed must retain
 // both fields of the declared record through construction and evaluation.
@@ -20,13 +20,13 @@ fn field_of_fractions_pair_stays_boxed_record_not_native_collapse() {
     {
         match v1_interpreter::evaluate_entry(ctx, f, &[]) {
             Ok(Value::Record {
-                type_name,
+                ref type_name,
                 ref fields,
             }) => {
                 assert!(
-                    type_name.as_ref() == "FieldOfFractions",
+                    symbol_text(type_name) == "FieldOfFractions",
                     "{f}: expected type_name FieldOfFractions, got {}",
-                    type_name.as_ref()
+                    symbol_text(type_name)
                 );
                 match fields_get(fields, "num") {
                     Some(Value::Int(n)) if *n == expected_num => {}

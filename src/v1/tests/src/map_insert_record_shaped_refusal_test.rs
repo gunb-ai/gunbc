@@ -13,7 +13,7 @@
 
 use crate::helpers::interpreter_fixture;
 use v1_compiler::v1_interpreter::{
-    evaluate_entry, evaluator_steps, fields_get, InterpError, Value,
+    evaluate_entry, evaluator_steps, fields_get, map_insert_calls, symbol_text, InterpError, Value,
 };
 
 const PROBE: &str = r#"
@@ -63,13 +63,13 @@ fn native_inserts_take_the_hamt_arm_and_first_key_lookup_is_sublinear() {
     let lookup_steps = |n| {
         let ctx = interpreter_fixture(PROBE);
         let map = evaluate_entry(&ctx, &format!("map_size_{n}"), &[]).unwrap();
-        assert_eq!(ctx.map_insert_calls(), n, "one native insert per key");
+        assert_eq!(map_insert_calls(&ctx), n, "one native insert per key");
         assert!(matches!(&map, Value::Map(m) if m.len() as u64 == n));
         let before = evaluator_steps();
         let looked = evaluate_entry(&ctx, "lookup_zero", &[(Some("m".to_string()), map)]).unwrap();
         assert!(
             matches!(&looked, Value::Variant { variant_name, fields, .. }
-            if variant_name.as_ref() == "Present" && matches!(fields_get(fields, "value"), Some(Value::Int(0)))),
+            if symbol_text(variant_name) == "Present" && matches!(fields_get(fields, "value"), Some(Value::Int(0)))),
             "expected the first key with value 0, got {looked:?}"
         );
         evaluator_steps().saturating_sub(before)

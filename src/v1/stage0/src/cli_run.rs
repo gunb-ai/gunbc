@@ -14,7 +14,7 @@ use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
 use crate::v1_compiler_infer_types::node_declaration_identity;
 use crate::v1_interpreter;
-use crate::v1_interpreter::{fields_get, str_value, Value};
+use crate::v1_interpreter::{fields_get, str_value, symbol_text, Value};
 use crate::v1_rt;
 #[cfg(test)]
 use crate::v1_std_core::is_interpreter_blocking_diagnostic;
@@ -9020,14 +9020,14 @@ pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
             variant_name,
             fields,
         } => {
-            if type_name.as_ref() != "ProcessExit" {
+            if symbol_text(type_name) != "ProcessExit" {
                 return ExitClass::NotProcessExit {
-                    type_name: type_name.as_ref().to_owned(),
+                    type_name: symbol_text(type_name).to_owned(),
                 };
             }
-            if variant_name.as_ref() == "ExitSuccess" {
+            if symbol_text(variant_name) == "ExitSuccess" {
                 ExitClass::Success
-            } else if variant_name.as_ref() == "ExitFailure" {
+            } else if symbol_text(variant_name) == "ExitFailure" {
                 let code = match fields_get(fields, "code") {
                     Some(v1_interpreter::Value::Int(n)) => *n as i32,
                     _ => 1,
@@ -9039,7 +9039,7 @@ pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
                 ExitClass::Failure { code, reason }
             } else {
                 ExitClass::NotProcessExit {
-                    type_name: format!("ProcessExit::{}", variant_name.as_ref()),
+                    type_name: format!("ProcessExit::{}", symbol_text(variant_name)),
                 }
             }
         }
@@ -9092,12 +9092,12 @@ pub fn classify_cli_wire(val: &v1_interpreter::Value) -> CliWireClass {
             variant_name,
             fields,
         } => {
-            if type_name.as_ref() != "CliWireResponse" {
+            if symbol_text(type_name) != "CliWireResponse" {
                 return CliWireClass::NotCliWire {
-                    type_name: type_name.as_ref().to_owned(),
+                    type_name: symbol_text(type_name).to_owned(),
                 };
             }
-            if variant_name.as_ref() == "CliWirePrintable" {
+            if symbol_text(variant_name) == "CliWirePrintable" {
                 // A MISSING FIELD IS NOT AN EMPTY ANSWER. Defaulting `bytes` to "" here would
                 // print nothing and exit 0 — a fabricated plausible output (gunbc.design_argument::fail_closed) — so both
                 // fields must be present and of the declared shape or this is not a printable
@@ -9139,7 +9139,7 @@ pub fn classify_cli_wire(val: &v1_interpreter::Value) -> CliWireClass {
                     }
                 };
                 CliWireClass::Printable { bytes, exit }
-            } else if variant_name.as_ref() == "CliWireUnprintable" {
+            } else if symbol_text(variant_name) == "CliWireUnprintable" {
                 match fields_get(fields, "cause") {
                     Some(Value::Str(s)) if !s.is_empty() => CliWireClass::Unprintable {
                         cause: s.to_string(),
@@ -9152,7 +9152,7 @@ pub fn classify_cli_wire(val: &v1_interpreter::Value) -> CliWireClass {
                 }
             } else {
                 CliWireClass::MalformedCliWire {
-                    detail: format!("unknown variant {}", variant_name.as_ref()),
+                    detail: format!("unknown variant {}", symbol_text(variant_name)),
                 }
             }
         }
@@ -9753,15 +9753,15 @@ fn parse_reads_live_tree_disposition(val: &v1_interpreter::Value) -> Result<bool
             type_name,
             variant_name,
             ..
-        } if type_name.as_ref() == "LiveTreeDisposition" => {
-            if variant_name.as_ref() == "ReadsLiveTree" {
+        } if symbol_text(type_name) == "LiveTreeDisposition" => {
+            if symbol_text(variant_name) == "ReadsLiveTree" {
                 Ok(true)
-            } else if variant_name.as_ref() == "SubstrateInputsOnly" {
+            } else if symbol_text(variant_name) == "SubstrateInputsOnly" {
                 Ok(false)
             } else {
                 Err(format!(
                     "unknown LiveTreeDisposition variant `{}`",
-                    variant_name.as_ref()
+                    symbol_text(variant_name)
                 ))
             }
         }
@@ -9810,8 +9810,8 @@ fn parse_floor_discovery_producer_result(
             variant_name,
             fields,
             ..
-        } if type_name.as_ref() == "FloorDiscoveryProducerResult"
-            && variant_name.as_ref() == "FloorDiscoveryAccepted" =>
+        } if symbol_text(type_name) == "FloorDiscoveryProducerResult"
+            && symbol_text(variant_name) == "FloorDiscoveryAccepted" =>
         {
             let rows_val = fields_get(fields, "rows")
                 .ok_or_else(|| "FloorDiscoveryAccepted missing `rows`".to_string())?;
@@ -9838,8 +9838,8 @@ fn parse_floor_discovery_producer_result(
             variant_name,
             fields,
             ..
-        } if type_name.as_ref() == "FloorDiscoveryProducerResult"
-            && variant_name.as_ref() == "FloorDiscoveryRefused" =>
+        } if symbol_text(type_name) == "FloorDiscoveryProducerResult"
+            && symbol_text(variant_name) == "FloorDiscoveryRefused" =>
         {
             let reason = match fields_get(fields, "reason") {
                 Some(Value::Str(s)) => s.to_string(),
@@ -11563,7 +11563,7 @@ mod witness_layer_roots_compile_clean_tests {
             panic!("unexpected {function} result {result}");
         };
         assert!(
-            variant_name.as_ref() == expected,
+            symbol_text(variant_name) == expected,
             "expected {expected}, got {result}"
         );
         for &(field, want) in text {
@@ -11579,7 +11579,7 @@ mod witness_layer_roots_compile_clean_tests {
         if let Some(name) = kind {
             assert!(
                 matches!(fields_get(fields, "kind"), Some(Value::Variant { variant_name, .. })
-                if variant_name.as_ref() == name),
+                if symbol_text(variant_name) == name),
                 "expected {name}, got {result}"
             );
         }
@@ -12159,10 +12159,10 @@ fn is_arm_sent_as_null(
     else {
         return Ok(false);
     };
-    if !is_std_optional(type_name.as_ref(), variant_name.as_ref(), ctx)? {
+    if !is_std_optional(symbol_text(type_name), symbol_text(variant_name), ctx)? {
         return Ok(true);
     }
-    if variant_name.as_ref() == "Present" {
+    if symbol_text(variant_name) == "Present" {
         if let Some(payload) = fields_get(fields, "value") {
             return v1_interpreter::value_depth_guarded(|| is_arm_sent_as_null(payload, ctx));
         }
@@ -12241,7 +12241,7 @@ pub fn value_to_wire_json_at(
                 type_name,
                 variant_name,
                 ..
-            } => is_std_optional(type_name.as_ref(), variant_name.as_ref(), ctx)?,
+            } => is_std_optional(symbol_text(type_name), symbol_text(variant_name), ctx)?,
             _ => false,
         };
         let place = match place.optional_payload(ctx) {
@@ -12258,7 +12258,7 @@ pub fn value_to_wire_json_at(
                 variant_name,
                 fields,
                 ..
-            } if is_optional => match variant_name.as_ref() {
+            } if is_optional => match symbol_text(variant_name) {
                 "Absent" => Ok(serde_json::Value::Null),
                 "Present" => {
                     let v = fields_get(fields, "value")
@@ -12272,8 +12272,8 @@ pub fn value_to_wire_json_at(
                 variant_name,
                 fields,
             } => serialize_variant_to_wire_json(
-                type_name.as_ref(),
-                variant_name.as_ref(),
+                symbol_text(type_name),
+                symbol_text(variant_name),
                 fields,
                 ctx,
                 place,
@@ -12356,12 +12356,12 @@ pub fn value_to_wire_json_at(
                 Ok(serde_json::Value::Object(obj))
             }
             Value::Record { type_name, fields } => {
-                let record_type = type_name.as_ref();
-                let names: Vec<&str> = fields.iter().map(|(k, _)| k.as_ref()).collect();
+                let record_type = symbol_text(type_name);
+                let names: Vec<&str> = fields.iter().map(|(k, _)| symbol_text(k)).collect();
                 let _object = claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
                 for (k, v) in fields.iter() {
-                    let authored = k.as_ref();
+                    let authored = symbol_text(k);
                     let _at = claim_json_nesting(0, &format!(".{authored}"))?;
                     let (field_place, key) = match place.field(authored, ctx) {
                         Some(declared) => declared,
@@ -12413,7 +12413,7 @@ fn serialize_variant_to_wire_json(
                     let renames = |item: &Rc<crate::v1_std_core::Node>| {
                         let owner = v1_interpreter::WirePlace::at_declaration(item);
                         fields.iter().any(|(k, _)| {
-                            let name = k.as_ref();
+                            let name = symbol_text(k);
                             owner.arm_field(variant_name, name, ctx).1 != name
                         })
                     };
@@ -12470,7 +12470,7 @@ fn serialize_variant_to_wire_json(
         if arity <= 1 {
             let mut first = None;
             for (k, v) in payload {
-                let (field_place, _) = place.arm_field(variant_name, k.as_ref(), ctx);
+                let (field_place, _) = place.arm_field(variant_name, symbol_text(k), ctx);
                 // Validate even a malformed value carrying a surplus field.
                 first.get_or_insert(value_to_wire_json_at(v, ctx, field_place)?);
             }
@@ -12504,7 +12504,7 @@ fn serialize_variant_to_wire_json(
     };
     let _object = v1_interpreter::claim_json_nesting(1, "")?;
     for (k, v) in payload {
-        let name = k.as_ref();
+        let name = symbol_text(k);
         let _at = v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
         let (field_place, out_key) = place.arm_field(variant_name, name, ctx);
         let sent = value_to_wire_json_at(v, ctx, field_place)?;

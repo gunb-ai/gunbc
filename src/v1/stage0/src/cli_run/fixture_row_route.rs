@@ -3,7 +3,7 @@ use crate::gunbc_instruments_multi_module_compile_fixture::{
     self as fixture, CensusCmp, CompileExpectation, CompileFixtureCheck, CompileFixtureRow,
     FixtureAcquisition, RunnerFixtureBody, RunnerFixtureManifest,
 };
-use crate::v1_interpreter::{InterpContext, Value};
+use crate::v1_interpreter::{symbol_text, InterpContext, Value};
 
 fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtureRow, String> {
     let wire = super::value_to_wire_json(value, ctx)
@@ -27,7 +27,7 @@ fn wire_departure(value: &Value, wire: &serde_json::Value, place: &str) -> Optio
             |fields: &[(v1_interpreter::Symbol, Value)],
              sent: &serde_json::Map<String, serde_json::Value>| {
                 fields.iter().find_map(|(name, item)| {
-                    let name = name.as_ref();
+                    let name = symbol_text(name);
                     let at = format!("{place}.{name}");
                     match sent.get(name) {
                         Some(sent) => wire_departure(item, sent, &at),
@@ -66,7 +66,7 @@ fn wire_departure(value: &Value, wire: &serde_json::Value, place: &str) -> Optio
                 serde_json::Value::Object(sent),
             ) if fields.len() + 1 == sent.len()
                 && sent.get("_variant").and_then(|tag| tag.as_str())
-                    == Some(variant_name.as_ref()) =>
+                    == Some(symbol_text(variant_name)) =>
             {
                 in_fields(fields, sent)
             }
@@ -85,7 +85,7 @@ const COMPILE_FIXTURE_ROW_TYPE: &str = "CompileFixtureRow";
 /// Whether this evaluated claim value is a runner-compiled fixture row.
 pub(crate) fn is_compile_fixture_row(value: &Value) -> bool {
     match value {
-        Value::Record { type_name, .. } => type_name.as_ref() == COMPILE_FIXTURE_ROW_TYPE,
+        Value::Record { type_name, .. } => symbol_text(type_name) == COMPILE_FIXTURE_ROW_TYPE,
         _ => false,
     }
 }

@@ -85,6 +85,7 @@ data value_drop_binding_adaptation_seed_growth_justification: gunbc.seed_growth.
 data interpreter_argv_seed_growth: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "argv_field", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExtdepsParsedModule", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "parse_extdeps_source", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "shell_transport_for", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "host_string_from_members", field: std.decl_ref.WholeDeclaration },
@@ -99,15 +100,17 @@ data interpreter_argv_seed_growth: gunbc.seed_growth.SeedGrowthJustification = g
 data interpreter_insert_seed_growth: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "push_list_item", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "empty_scope_indexes", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "symbol_text", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "concat_lists", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "non_string_list", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "collection_len", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "insert_map_entry", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "map_insert_calls", field: std.decl_ref.WholeDeclaration },
   ],
-  reason: "The interpreter reads the size of a collection from its native carrier when possible. Both call forms and list addition must agree on the treatment of strings, lists and singleton appends within each primitive and preserve existing key evidence on insert, push and concatenation. The map fixture also counts actual insertions through the test_hooks feature.",
+  reason: "Field readers use the spelling already carried by each value without modifying the symbol table. The interpreter reads the size of a collection from its native carrier when possible. Both call forms and list addition must agree on the treatment of strings, lists and singleton appends within each primitive and preserve existing key evidence on insert, push and concatenation. The map fixture also counts actual insertions through the test_hooks feature. Tests start with isolated scope indexes before installing any declarations or observations.",
   owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
-  trigger: "Delete the collection readers and constructors with the seed interpreter and the test getter when the map insert cost control retires.",
+  trigger: "Delete the collection readers, constructors and scope fixture with the seed interpreter. Remove the test getter when the map insert cost control retires.",
   current_boundary: "src/v1/stage0/src/v1_interpreter.rs and the map_insert_record_shaped_refusal_test Cargo suite",
 }
 

@@ -21,7 +21,7 @@
 //! evaluation that would have rendered it is the one that was aborted (`serve_budget_refusal`).
 
 use super::serve_budget_refusal;
-use crate::v1_interpreter::{self, fields_get, InterpContext, Value};
+use crate::v1_interpreter::{self, fields_get, symbol_text, InterpContext, Value};
 use std::io::{BufRead, Read, Write};
 
 /// What an entry's answer says about ingress: not a binding at all, a refused binding, or a bound
@@ -51,10 +51,10 @@ pub fn ingress_answer(value: &Value, ctx: &InterpContext) -> IngressAnswer {
     else {
         return IngressAnswer::NotABinding;
     };
-    if type_name.as_ref() != INGRESS_COPRODUCT {
+    if symbol_text(type_name) != INGRESS_COPRODUCT {
         return IngressAnswer::NotABinding;
     }
-    let arm = variant_name.as_ref();
+    let arm = symbol_text(variant_name);
     let declarers = ctx.variant_arm_declarers(arm);
     let ours = (INGRESS_MODULE.to_string(), INGRESS_COPRODUCT.to_string());
     if !declarers.contains(&ours) {
@@ -155,7 +155,7 @@ fn bind_listener(listener: &Value) -> Result<IngressListener, String> {
     else {
         return Err(format!("listener {listener} is not a variant"));
     };
-    if variant_name.as_ref() == "HttpIngressTcp" {
+    if symbol_text(variant_name) == "HttpIngressTcp" {
         let host = match fields_get(fields, "host") {
             Some(Value::Str(s)) => s.to_string(),
             _ => return Err("HttpIngressTcp carries no host".to_string()),
@@ -492,7 +492,7 @@ fn evaluate_request(
     else {
         return Err(format!("http_ingress_frame answered {frame}").into());
     };
-    let response = if variant_name.as_ref() != "NativeServeFramed" {
+    let response = if symbol_text(variant_name) != "NativeServeFramed" {
         fields_get(fields, "response")
             .cloned()
             .ok_or_else(|| format!("http_ingress_frame answered {frame}"))?
@@ -682,9 +682,11 @@ pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
                 variant_name,
                 fields,
                 ..
-            } if variant_name.as_ref() == "HttpIngressFactsPlanned" => fields_get(fields, "facts")
-                .cloned()
-                .ok_or_else(|| "HttpIngressFactsPlanned carries no facts".to_string())?,
+            } if symbol_text(variant_name) == "HttpIngressFactsPlanned" => {
+                fields_get(fields, "facts")
+                    .cloned()
+                    .ok_or_else(|| "HttpIngressFactsPlanned carries no facts".to_string())?
+            }
             Value::Variant { fields, .. } => {
                 return Err(match fields_get(fields, "reason") {
                     Some(Value::Str(s)) => s.to_string(),
@@ -712,13 +714,13 @@ pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
                 variant_name,
                 fields,
                 ..
-            } if variant_name.as_ref() == "Present" => {
+            } if symbol_text(variant_name) == "Present" => {
                 return Err(match fields_get(fields, "value") {
                     Some(Value::Str(s)) => s.to_string(),
                     _ => refusal.to_string(),
                 })
             }
-            Value::Variant { variant_name, .. } if variant_name.as_ref() == "Absent" => {}
+            Value::Variant { variant_name, .. } if symbol_text(variant_name) == "Absent" => {}
             other => return Err(format!("http_ingress_listener_refusal answered {other}")),
         }
         let listener = bind_listener(&listener_value)?;
@@ -917,7 +919,7 @@ fn serve_wire_response_refusal(
     ctx: &v1_interpreter::InterpContext,
     type_name: v1_interpreter::Symbol,
 ) -> Option<String> {
-    let written = type_name.as_ref();
+    let written = symbol_text(&type_name);
     match v1_interpreter::wire_type_declaration(ctx, written) {
         v1_interpreter::WireTypeDeclaration::Found { module, item } => {
             let authored = crate::v1_std_core::authored_name_at(ctx.source_indices(), item);
