@@ -35,6 +35,13 @@ fn written_by_session(vouched: String, author: gunbc.roadmap.roadmap_event_log.E
   }
 }
 
+fn unrecorded_deliveries(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  filter(gunbc.roadmap.piece_history.strings(doc: gunbc.roadmap.piece_history.history(events: events).finish, key: "merges"), sha => !any(events, e => match e.event.kind {
+    gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } => (merge.merge_sha as String) == sha
+    _ => false
+  }))
+}
+
 data requirements_changed: String = "the piece's requirements changed after the acceptor referred it; have it checked again"
 
 fn names_the_referred_requirements(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, key: String, value: String) -> Bool {
@@ -109,7 +116,7 @@ fn refusal(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence } =>
       if !gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control) { none }
       else {
-        let judged = gunbc.roadmap.piece_switch.owns_verdicts(mode: mode)
+        let judged = gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || vouched != ""
         let merges = if judged { referred_merges(events: events) } else { recorded_merges(events: events) }
         let url = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_url(evidence: evidence)
         if !notes { Present { value: gunbc.roadmap.piece_switch.notes_held } }

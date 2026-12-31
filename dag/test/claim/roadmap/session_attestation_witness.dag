@@ -9,8 +9,8 @@ fn rows() -> std.types.List<gunbc.roadmap.session_attestation.Delegation> {
   [gunbc.roadmap.session_attestation.Delegation { delegate: "deep-ant-617", pieces: ["one-piece"] }]
 }
 
-fn held(c: gunbc.roadmap.session_attestation.NoteClaim, recorded: String, branches: std.types.List<String>) -> Bool {
-  match gunbc.roadmap.session_attestation.note_authority(claim: c, recorded: recorded, branches: branches, rows: rows()) {
+fn held(c: gunbc.roadmap.session_attestation.NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>) -> Bool {
+  match gunbc.roadmap.session_attestation.note_authority(claim: c, claimed: claimed, branches: branches, rows: rows()) {
     gunbc.roadmap.session_attestation.NoteAuthorityHeld { words: _ } => true
     gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason: _ } => false
   }
@@ -19,26 +19,27 @@ fn held(c: gunbc.roadmap.session_attestation.NoteClaim, recorded: String, branch
 data worker_branch: String = "session/eager-ant-688-names"
 
 test fn a_manager_or_a_delegate_accepts_with_a_note_and_no_other_session() -> Bool {
-  [held(claim(session: "calm-elk-1", manager: "calm-elk-1"), "", [worker_branch]),
-    held(claim(session: "deep-ant-617", manager: ""), "", [worker_branch]),
-    held(claim(session: "tidy-fox-2", manager: "calm-elk-1"), "", [worker_branch]),
-    held(gunbc.roadmap.session_attestation.NoteClaim { session: "deep-ant-617", worker: "eager-ant-688", manager: "", piece: "another-piece" }, "", [worker_branch])] == [true, true, false, false]
+  [held(claim(session: "calm-elk-1", manager: "calm-elk-1"), [], [worker_branch]),
+    held(claim(session: "deep-ant-617", manager: ""), [], [worker_branch]),
+    held(claim(session: "tidy-fox-2", manager: "calm-elk-1"), [], [worker_branch]),
+    held(gunbc.roadmap.session_attestation.NoteClaim { session: "deep-ant-617", worker: "eager-ant-688", manager: "", piece: "another-piece" }, [], [worker_branch])] == [true, true, false, false]
 }
 
 test fn the_session_that_did_the_work_never_accepts_it() -> Bool {
   let own = claim(session: "eager-ant-688", manager: "eager-ant-688")
   let helped = claim(session: "deep-ant-617", manager: "deep-ant-617")
-  [held(own, "", [worker_branch]), held(helped, "deep-ant-617", [worker_branch]), held(helped, "eager-ant-688", [worker_branch, "session/deep-ant-617-help"])] == [false, false, false]
+  [held(own, [], [worker_branch]), held(helped, ["deep-ant-617"], [worker_branch]), held(helped, ["eager-ant-688"], [worker_branch, "session/deep-ant-617-help"])] == [false, false, false]
 }
 
 test fn an_unknown_worker_is_left_to_the_operator() -> Bool {
   let c = claim(session: "deep-ant-617", manager: "")
-  [held(c, "", []),
-    held(c, "", ["test-defaults-remote"]),
-    held(c, "", [worker_branch, "test-defaults-remote"]),
-    held(c, "", [worker_branch, "session/tidy-fox-2"]),
-    held(c, "tidy-fox-2", [worker_branch]),
-    held(c, "eager-ant-688", ["test-defaults-remote"])] == [false, false, false, false, false, true]
+  [held(c, [], []),
+    held(c, [], ["test-defaults-remote"]),
+    held(c, [], [worker_branch, "test-defaults-remote"]),
+    held(c, [], [worker_branch, "session/tidy-fox-2"]),
+    held(c, ["tidy-fox-2"], [worker_branch]),
+    held(c, ["eager-ant-688", "tidy-fox-2"], [worker_branch]),
+    held(c, ["eager-ant-688"], ["test-defaults-remote"])] == [false, false, false, false, false, false, true]
 }
 
 test fn a_branch_names_its_session() -> Bool {
@@ -56,6 +57,35 @@ fn session_ref(name: String) -> gunbc.principal_projection.PrincipalRef {
   match gunbc.roadmap.session_attestation.session_principal(session: name) {
     Present { value: p } => p
     Absent => test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else()
+  }
+}
+
+fn claimed_by(name: String, reviewer: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: session_ref(name: name) }, return_to: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: session_ref(name: reviewer) }, grain: gunbc.roadmap.roadmap_model.Pathless }
+}
+
+test fn the_worker_is_who_claimed_the_piece_and_not_who_reviews_it() -> Bool {
+  let start = test.claim.roadmap.acceptance_before_starts_witness.claimed()
+  let events = [test.claim.roadmap.acceptance_before_starts_witness.after(previous: start, kind: claimed_by(name: "eager-ant-688", reviewer: "calm-elk-1"), at: "2026-12-11T09:01:00Z")]
+  gunbc.roadmap.session_attestation.claiming_sessions(events: events) == ["eager-ant-688"]
+}
+
+test fn a_delivery_missing_from_the_record_is_seen() -> Bool {
+  let w1 = test.claim.roadmap.roadmap_attested_acceptance_witness.merge_one
+  let w2 = test.claim.roadmap.roadmap_attested_acceptance_witness.merge_two
+  let one = test.claim.roadmap.roadmap_attested_acceptance_witness.delivery_event(url: "https://github.com/gunb-ai/gunbc/pull/1", commit: w1)
+  let two = test.claim.roadmap.roadmap_attested_acceptance_witness.delivery_event(url: "https://github.com/gunb-ai/gunbc/pull/2", commit: w2)
+  let part = test.claim.roadmap.roadmap_attested_acceptance_witness.referred_on(digest: "d", deliveries: [one], judged: [w1, w2])
+  let whole = test.claim.roadmap.roadmap_attested_acceptance_witness.referred_on(digest: "d", deliveries: [one, two], judged: [w1, w2])
+  gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: part) == [w2] && gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: whole) == []
+    && count(gunbc.roadmap.operator_attestation.referred_merges(events: whole)) == 2
+}
+
+test fn a_session_needs_a_referral_even_while_automatic_acceptance_is_off() -> Bool {
+  let event = test.claim.roadmap.roadmap_attested_acceptance_witness.attestation(note: "I ran it", by: session_ref(name: "deep-ant-617"))
+  match gunbc.roadmap.operator_attestation.refusal(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, notes: true, events: [], event: event, vouched: "deep-ant-617") {
+    Present { value: _ } => true
+    Absent => false
   }
 }
 

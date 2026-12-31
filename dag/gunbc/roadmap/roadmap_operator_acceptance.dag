@@ -494,12 +494,19 @@ fn roadmap_operator_close_matching_row(
   }
 }
 
+fn roadmap_operator_close_repeated(inputs: OperatorCloseInputs, first: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  let r = roadmap_operator_close_receipt(inputs: inputs)
+  if !gunbc.roadmap.roadmap_status.acceptance_is_attested(e: r.red_control) { r }
+  else { gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: r.identity, criteria_digest: r.criteria_digest, red_control: r.red_control, handback: r.handback, accepted_by: r.accepted_by, accepted_on: first.accepted_on } }
+}
+
 fn roadmap_operator_close_row_is_this_close(row: gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow, inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> Bool {
   match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: row.line) {
     std.optional.Absent => false
     std.optional.Present { value: receipt } =>
       receipt.identity == inputs.identity
-        && roadmap_operator_acceptance_receipt_line(receipt: receipt) == roadmap_operator_acceptance_receipt_line(receipt: roadmap_operator_close_receipt(inputs: inputs))
+        && roadmap_operator_acceptance_receipt_line(receipt: receipt) == roadmap_operator_acceptance_receipt_line(receipt: roadmap_operator_close_repeated(inputs: inputs, first: receipt))
         && row.pr_url == (facts.url as String)
         && row.merged_at == (facts.merged_at as String)
         && row.head_sha == (facts.head as String)

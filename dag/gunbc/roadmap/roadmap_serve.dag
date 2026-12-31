@@ -1162,13 +1162,13 @@ fn serve_verified_note(
       Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node))
       Present { value: identity } => match serve_history_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance), identity: identity)) {
         gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } => serve_fabric_refusal(status: 503, reason: join(["the piece's record is unread at ", step, ": ", reason], ""))
-        gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => match delivery_branches(urls: gunbc.roadmap.operator_attestation.referred_merges(events: envelopes), read: read) {
+        gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => if count(gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: envelopes)) > 0 { serve_fabric_refusal(status: 403, reason: "the piece's record does not name every pull request that delivered it; the operator decides it") } else { match delivery_branches(urls: gunbc.roadmap.operator_attestation.referred_merges(events: envelopes), read: read) {
           DeliveryBranchesUnread { reason } => serve_fabric_refusal(status: 502, reason: join(["a delivering pull request could not be read: ", reason], ""))
-          DeliveryBranchesRead { branches } => match gunbc.roadmap.session_attestation.note_authority(claim: claim, recorded: gunbc.roadmap.piece_history.worker(events: envelopes), branches: branches, rows: gunbc.roadmap.session_attestation.delegations) {
+          DeliveryBranchesRead { branches } => match gunbc.roadmap.session_attestation.note_authority(claim: claim, claimed: gunbc.roadmap.session_attestation.claiming_sessions(events: envelopes), branches: branches, rows: gunbc.roadmap.session_attestation.delegations) {
             gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason } => serve_fabric_refusal(status: 403, reason: reason)
             gunbc.roadmap.session_attestation.NoteAuthorityHeld { words } => serve_session_note(instance: instance, node: node, identity: identity, ticket: ticket, get: get, session: session, note: gunbc.roadmap.session_attestation.signed_note(words: words, note: get("note")), read: read)
           }
-        }
+        } }
       }
     }
   }

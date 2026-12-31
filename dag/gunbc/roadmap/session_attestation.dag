@@ -89,21 +89,31 @@ type NoteClaim {
   piece: String
 }
 
-fn worker_refusal(claim: NoteClaim, recorded: String, branches: std.types.List<String>) -> String? {
+fn claiming_sessions(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  flat_map(events, e => match e.event.kind {
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => match assignee {
+      gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => if session_name_holds(session: ref.subject as String) { [ref.subject as String] } else { [] }
+      gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => []
+    }
+    _ => []
+  })
+}
+
+fn worker_refusal(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>) -> String? {
   let named = map(branches, b => branch_session(branch: b))
   if !session_name_holds(session: claim.worker) { Present { value: "the note names no worker session" } }
-  else if claim.worker == claim.session || recorded == claim.session || any(named, n => n == claim.session) { Present { value: join(["session ", claim.session, " did this work, so it can't accept it"], "") } }
-  else if recorded != "" {
-    if recorded == claim.worker { none } else { Present { value: join(["the piece records ", recorded, " as its worker, not ", claim.worker], "") } }
+  else if claim.worker == claim.session || any(claimed, c => c == claim.session) || any(named, n => n == claim.session) { Present { value: join(["session ", claim.session, " did this work, so it can't accept it"], "") } }
+  else if count(claimed) > 0 {
+    if all(claimed, c => c == claim.worker) { none } else { Present { value: join(["the piece's record names another worker than ", claim.worker, "; the operator decides it"], "") } }
   }
   else if count(named) == 0 || any(named, n => n == "") { Present { value: "neither the piece's record nor the branch of every delivering pull request says who did this work; the operator decides it" } }
   else if any(named, n => n != claim.worker) { Present { value: join(["a delivering pull request came from another session than ", claim.worker, "; the operator decides it"], "") } }
   else { none }
 }
 
-fn note_authority(claim: NoteClaim, recorded: String, branches: std.types.List<String>, rows: std.types.List<Delegation>) -> NoteAuthority {
+fn note_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, rows: std.types.List<Delegation>) -> NoteAuthority {
   if !session_name_holds(session: claim.session) { NoteAuthorityRefused { reason: "the request names no session" } }
-  else { match worker_refusal(claim: claim, recorded: recorded, branches: branches) {
+  else { match worker_refusal(claim: claim, claimed: claimed, branches: branches) {
     Present { value: why } => NoteAuthorityRefused { reason: why }
     Absent =>
       if claim.manager == claim.session { NoteAuthorityHeld { words: join(["as manager of ", claim.worker], "") } }
