@@ -7545,154 +7545,150 @@ struct ProgramLoad<'a> {
     reuse: provider_acquire::CheckReuse,
 }
 
-impl LoadedProgram {
-    fn from_record(
-        record: resolved_program_store::ResolvedProgramRecord,
-        route: LoadRoute,
-    ) -> Self {
-        Self {
-            graph: record.graph,
-            source_indices: record.source_indices,
-            subject: record.subject,
-            omitted: record.omitted,
-            route,
+fn loaded_program_from_record(
+    record: resolved_program_store::ResolvedProgramRecord,
+    route: LoadRoute,
+) -> LoadedProgram {
+    LoadedProgram {
+        graph: record.graph,
+        source_indices: record.source_indices,
+        subject: record.subject,
+        omitted: record.omitted,
+        route,
+    }
+}
+
+/// A corrupt or denied entry refuses the run. Only a miss or an absent store resolves.
+#[allow(clippy::disallowed_macros)]
+fn lookup_program(
+    load: &mut ProgramLoad<'_>,
+    workspace: &Path,
+) -> Result<Option<LoadedProgram>, LoadEntryRefusal> {
+    use resolved_program_store::Lookup;
+    let Some((root, scope)) = &load.store else {
+        return Ok(None);
+    };
+    let result = match load.slice {
+        Some(slice) => resolved_program_store::lookup_addressed(root, scope, &slice.closure),
+        None => resolved_program_store::lookup_for_check(
+            root,
+            workspace,
+            scope,
+            Some(&mut load.reuse.previous),
+        ),
+    };
+    match result {
+        Lookup::Hit {
+            record,
+            key,
+            closure,
+            facts,
+        } => {
+            let detail = if load.slice.is_some() {
+                "origin=binary-slice".to_owned()
+            } else {
+                format!("read_set_facts={}", facts.len())
+            };
+            eprintln!(
+                "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
+                 {detail} path={}",
+                scope.compiler,
+                scope.scope,
+                resolved_program_store::program_path(root, &key).display()
+            );
+            if load.slice.is_none() {
+                demand_acquire::read_set_replay(&resolved_program_store::acquired_reads(facts));
+            }
+            eprintln!(
+                "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
+            );
+            #[cfg(feature = "interp_test_witness")]
+            if load.slice.is_none() {
+                demand_acquire::observe_graph("reuse", &record.graph);
+            }
+            Ok(Some(loaded_program_from_record(
+                record,
+                LoadRoute::Stored {
+                    lookup: load.started.elapsed(),
+                    key,
+                },
+            )))
+        }
+        Lookup::Corrupt { entry, cause } => Err(stored_entry_refusal(&entry, &cause)),
+        Lookup::Denied(mismatch) => Err(LoadEntryRefusal::WrongAccount(mismatch)),
+        Lookup::Miss => {
+            let detail = load.slice.map_or_else(String::new, |s| {
+                format!(" closure={} origin=binary-slice", s.closure)
+            });
+            eprintln!(
+                "[resolved-program] miss compiler={} scope={}{detail} store={}",
+                scope.compiler,
+                scope.scope,
+                root.display()
+            );
+            Ok(None)
         }
     }
 }
 
-impl ProgramLoad<'_> {
-    /// A corrupt or denied entry refuses the run. Only a miss or an absent store resolves.
-    #[allow(clippy::disallowed_macros)]
-    fn lookup(&mut self, workspace: &Path) -> Result<Option<LoadedProgram>, LoadEntryRefusal> {
-        use resolved_program_store::Lookup;
-        let Some((root, scope)) = &self.store else {
-            return Ok(None);
-        };
-        let result = match self.slice {
-            Some(slice) => resolved_program_store::lookup_addressed(root, scope, &slice.closure),
-            None => resolved_program_store::lookup_for_check(
-                root,
-                workspace,
-                scope,
-                Some(&mut self.reuse.previous),
-            ),
-        };
-        match result {
-            Lookup::Hit {
-                record,
-                key,
-                closure,
-                facts,
-            } => {
-                let detail = if self.slice.is_some() {
-                    "origin=binary-slice".to_owned()
-                } else {
-                    format!("read_set_facts={}", facts.len())
-                };
-                eprintln!(
-                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
-                     {detail} path={}",
-                    scope.compiler,
-                    scope.scope,
-                    resolved_program_store::program_path(root, &key).display()
-                );
-                if self.slice.is_none() {
-                    demand_acquire::read_set_replay(&resolved_program_store::acquired_reads(facts));
-                }
-                eprintln!(
-                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
-                );
-                #[cfg(feature = "interp_test_witness")]
-                if self.slice.is_none() {
-                    demand_acquire::observe_graph("reuse", &record.graph);
-                }
-                Ok(Some(LoadedProgram::from_record(
-                    record,
-                    LoadRoute::Stored {
-                        lookup: self.started.elapsed(),
-                        key,
-                    },
-                )))
-            }
-            Lookup::Corrupt { entry, cause } => Err(stored_entry_refusal(&entry, &cause)),
-            Lookup::Denied(mismatch) => Err(LoadEntryRefusal::WrongAccount(mismatch)),
-            Lookup::Miss => {
-                let detail = self.slice.map_or_else(String::new, |s| {
-                    format!(" closure={} origin=binary-slice", s.closure)
-                });
-                eprintln!(
-                    "[resolved-program] miss compiler={} scope={}{detail} store={}",
-                    scope.compiler,
-                    scope.scope,
-                    root.display()
-                );
-                Ok(None)
-            }
-        }
+fn resolve_program(
+    mut load: ProgramLoad<'_>,
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
+    functions: &[String],
+    workspace: &Path,
+) -> Result<LoadedProgram, LoadEntryRefusal> {
+    // Start only after any admission and export have succeeded. Take the
+    // collector even on a failed acquisition, before propagating its refusal.
+    if load.store.is_some() {
+        demand_acquire::read_set_collect_begin();
     }
-
-    fn resolve(
-        mut self,
-        session: &EntrySession<'_>,
-        entry: ProgramEntry<'_>,
-        functions: &[String],
-        workspace: &Path,
-    ) -> Result<LoadedProgram, LoadEntryRefusal> {
-        // Start only after any admission and export have succeeded. Take the
-        // collector even on a failed acquisition, before propagating its refusal.
-        if self.store.is_some() {
-            demand_acquire::read_set_collect_begin();
-        }
-        let resolved = session.acquisition().and_then(|acquisition| {
-            acquisition.replay_admission_facts();
-            let checking =
-                (self.store.is_some() && self.slice.is_none()).then_some(&mut self.reuse);
-            match entry {
-                ProgramEntry::Path(path) => acquisition.resolve_path(path, functions, checking),
-                ProgramEntry::Read { module, source } => {
-                    demand_acquire::read_set_record(
-                        "file",
-                        &workspace_relative_entry_path(&source.path),
-                    );
-                    acquisition.resolve_checking(module, source, functions, checking)
-                }
+    let resolved = session.acquisition().and_then(|acquisition| {
+        acquisition.replay_admission_facts();
+        let checking = (load.store.is_some() && load.slice.is_none()).then_some(&mut load.reuse);
+        match entry {
+            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions, checking),
+            ProgramEntry::Read { module, source } => {
+                demand_acquire::read_set_record(
+                    "file",
+                    &workspace_relative_entry_path(&source.path),
+                );
+                acquisition.resolve_checking(module, source, functions, checking)
             }
-        });
-        let recorded = self
-            .store
-            .as_ref()
-            .and_then(|_| demand_acquire::read_set_collect_take());
-        let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
-        let record = resolved_program_store::ResolvedProgramRecord {
-            checks: self.reuse.inputs,
-            subject: subject_digest_for_closure(&resolved.sources),
-            omitted: resolved.omitted,
-            graph: prepared_graph_without_typecheck_caches(&resolved.graph),
-            source_indices: resolved.source_indices,
-        };
-        #[cfg(feature = "interp_test_witness")]
-        if self.slice.is_none() {
-            demand_acquire::observe_graph("retain", &record.graph);
         }
-        let resolve = self.started.elapsed();
-        if let Some((root, scope)) = self.store {
-            report_store_commit(
-                root,
-                resolved_program_store::commit(
-                    root, workspace, &scope, self.slice, recorded, &record,
-                ),
-                if self.slice.is_some() {
-                    " origin=binary-slice"
-                } else {
-                    ""
-                },
-            );
-        }
-        Ok(LoadedProgram::from_record(
-            record,
-            LoadRoute::Resolved { resolve },
-        ))
+    });
+    let recorded = load
+        .store
+        .as_ref()
+        .and_then(|_| demand_acquire::read_set_collect_take());
+    let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    let record = resolved_program_store::ResolvedProgramRecord {
+        checks: load.reuse.inputs,
+        subject: subject_digest_for_closure(&resolved.sources),
+        omitted: resolved.omitted,
+        graph: prepared_graph_without_typecheck_caches(&resolved.graph),
+        source_indices: resolved.source_indices,
+    };
+    #[cfg(feature = "interp_test_witness")]
+    if load.slice.is_none() {
+        demand_acquire::observe_graph("retain", &record.graph);
     }
+    let resolve = load.started.elapsed();
+    if let Some((root, scope)) = load.store {
+        report_store_commit(
+            root,
+            resolved_program_store::commit(root, workspace, &scope, load.slice, recorded, &record),
+            if load.slice.is_some() {
+                " origin=binary-slice"
+            } else {
+                ""
+            },
+        );
+    }
+    Ok(loaded_program_from_record(
+        record,
+        LoadRoute::Resolved { resolve },
+    ))
 }
 
 /// Discovered claims arrive fully qualified. A bare command name is relative to
@@ -7724,10 +7720,10 @@ pub(crate) fn load_program(
         slice: None,
         reuse: provider_acquire::CheckReuse::default(),
     };
-    if let Some(loaded) = load.lookup(workspace_root)? {
+    if let Some(loaded) = lookup_program(&mut load, workspace_root)? {
         return Ok(loaded);
     }
-    load.resolve(session, entry, functions, workspace_root)
+    resolve_program(load, session, entry, functions, workspace_root)
 }
 
 /// The running binary's source slice, read from the object store of the checkout the process runs in
@@ -7849,7 +7845,7 @@ fn load_entry_from_binary_slice(
         slice: Some(slice),
         reuse: provider_acquire::CheckReuse::default(),
     };
-    if let Some(loaded) = load.lookup(repo)? {
+    if let Some(loaded) = lookup_program(&mut load, repo)? {
         return Ok(enter_loaded_program(
             loaded,
             source_roots,
@@ -7881,7 +7877,13 @@ fn load_entry_from_binary_slice(
         let entry = exported_entry_path(&exported, entry_file).map_err(|message| {
             LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing { message })
         })?;
-        load.resolve(&session, ProgramEntry::Path(&entry), functions, &exported)
+        resolve_program(
+            load,
+            &session,
+            ProgramEntry::Path(&entry),
+            functions,
+            &exported,
+        )
     })();
     resolved_program_store::remove_exported_slice(&exported);
     match resolved {

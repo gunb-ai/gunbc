@@ -2770,22 +2770,20 @@ pub(crate) enum ContentView<'a, T, L> {
     Function(&'a str),
 }
 
-impl<T, L> ContentView<'_, T, L> {
-    fn kind(&self) -> ContentKind {
-        match self {
-            ContentView::Null => ContentKind::Null,
-            ContentView::Unit => ContentKind::Unit,
-            ContentView::Bool(_) => ContentKind::Bool,
-            ContentView::Int(_) => ContentKind::Int,
-            ContentView::Float(_) => ContentKind::Float,
-            ContentView::Str(_) => ContentKind::Str,
-            ContentView::List(_) => ContentKind::List,
-            ContentView::Map(_) => ContentKind::Map,
-            ContentView::Set(_) => ContentKind::Set,
-            ContentView::Record(..) => ContentKind::Record,
-            ContentView::Variant(..) => ContentKind::Variant,
-            ContentView::Function(_) => ContentKind::Function,
-        }
+fn content_kind<T, L>(view: &ContentView<'_, T, L>) -> ContentKind {
+    match view {
+        ContentView::Null => ContentKind::Null,
+        ContentView::Unit => ContentKind::Unit,
+        ContentView::Bool(_) => ContentKind::Bool,
+        ContentView::Int(_) => ContentKind::Int,
+        ContentView::Float(_) => ContentKind::Float,
+        ContentView::Str(_) => ContentKind::Str,
+        ContentView::List(_) => ContentKind::List,
+        ContentView::Map(_) => ContentKind::Map,
+        ContentView::Set(_) => ContentKind::Set,
+        ContentView::Record(..) => ContentKind::Record,
+        ContentView::Variant(..) => ContentKind::Variant,
+        ContentView::Function(_) => ContentKind::Function,
     }
 }
 
@@ -2860,7 +2858,7 @@ pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
                 kind_label: "closure",
             });
         };
-        let kinds = x.kind().cmp(&y.kind());
+        let kinds = content_kind(&x).cmp(&content_kind(&y));
         if !kinds.is_eq() {
             return Ok(kinds);
         }
@@ -2956,43 +2954,56 @@ fn portable_value_cmp(a: &PortableValue, b: &PortableValue) -> std::cmp::Orderin
 
 /// A memo hit requires the original field sequence and float bits, including NaN
 /// payloads and signed zero. The canonical sort order can tie reordered fields.
-impl PartialEq for PortableValue {
-    fn eq(&self, other: &Self) -> bool {
-        use PortableValue::*;
-        value_depth_guarded(|| match (self, other) {
-            (Null, Null) | (Unit, Unit) => true,
-            (Bool(x), Bool(y)) => x == y,
-            (Int(x), Int(y)) => x == y,
-            (Float(x), Float(y)) => x.to_bits() == y.to_bits(),
-            (Str(x), Str(y)) => x == y,
-            (List(x), List(y)) => x == y,
-            (Map(x), Map(y)) => x == y,
-            (Set(x), Set(y)) => x == y,
-            (
-                Record {
-                    type_name: t,
-                    fields: x,
-                },
-                Record {
-                    type_name: u,
-                    fields: y,
-                },
-            ) => t == u && x == y,
-            (
-                Variant {
-                    type_name: t,
-                    variant_name: v,
-                    fields: x,
-                },
-                Variant {
-                    type_name: u,
-                    variant_name: w,
-                    fields: y,
-                },
-            ) => t == u && v == w && x == y,
-            _ => false,
-        })
-    }
+fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
+    use PortableValue::*;
+    value_depth_guarded(|| match (a, b) {
+        (Null, Null) | (Unit, Unit) => true,
+        (Bool(x), Bool(y)) => x == y,
+        (Int(x), Int(y)) => x == y,
+        (Float(x), Float(y)) => x.to_bits() == y.to_bits(),
+        (Str(x), Str(y)) => x == y,
+        (List(x), List(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| portable_value_eq(x, y))
+        }
+        (Map(x), Map(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((k, x), (l, y))| portable_value_eq(k, l) && portable_value_eq(x, y))
+        }
+        (Set(x), Set(y)) => x == y,
+        (
+            Record {
+                type_name: t,
+                fields: x,
+            },
+            Record {
+                type_name: u,
+                fields: y,
+            },
+        ) => t == u && portable_entries_eq(x, y),
+        (
+            Variant {
+                type_name: t,
+                variant_name: v,
+                fields: x,
+            },
+            Variant {
+                type_name: u,
+                variant_name: w,
+                fields: y,
+            },
+        ) => t == u && v == w && portable_entries_eq(x, y),
+        _ => false,
+    })
+}
+
+// Field names and argument labels must also match in their original order.
+fn portable_entries_eq<K: PartialEq>(x: &[(K, PortableValue)], y: &[(K, PortableValue)]) -> bool {
+    x.len() == y.len()
+        && x.iter()
+            .zip(y)
+            .all(|((k, x), (l, y))| k == l && portable_value_eq(x, y))
 }
 
 /// The full argument row in portable form, or `None` when any argument is not portable —
@@ -3375,7 +3386,10 @@ fn try_cross_claim_pure_memo(
         let portable_args = portable_args_from_ctx(args)?;
         bucket
             .iter()
-            .find(|entry| Rc::ptr_eq(&entry.producer, fn_node) && entry.args == portable_args)
+            .find(|entry| {
+                Rc::ptr_eq(&entry.producer, fn_node)
+                    && portable_entries_eq(&entry.args, &portable_args)
+            })
             .map(|entry| entry.served.clone())
     });
     #[cfg(test)]
@@ -3429,7 +3443,10 @@ fn store_cross_claim_pure_memo(
     let outcome = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(bucket) = m.map.get(&memo_key) {
-            if bucket.iter().any(|entry| entry.args == portable_args) {
+            if bucket
+                .iter()
+                .any(|entry| portable_entries_eq(&entry.args, &portable_args))
+            {
                 return CrossClaimStoreOutcome::AlreadyPresent;
             }
         }
