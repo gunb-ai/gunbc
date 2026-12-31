@@ -1,0 +1,35 @@
+module gunbc.recurring_failure_mode.an_address_assigned_at_start_is_copied_as_a_constant
+
+
+data an_address_assigned_at_start_is_copied_as_a_constant: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+
+  identity: "an_address_assigned_at_start_is_copied_as_a_constant" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "every file a board starts from is written by gunbc.host.board_start_files and delivered by the install and boot route, so a hand-made table that still holds such an address has no way onto a machine"
+    }
+  },
+
+  receipts: [
+    "**INVALID STATE: a value the firmware chooses anew at each start is read once, on one configuration, and written into a file as a constant. The file works until anything that feeds the firmware's choice changes, and then it is wrong without having been edited.**",
+
+    "SPECIMEN, 2026-12-31, lionel (operator_host_c33c42). Its corrected hardware table was a hand-made copy of the BIOS's own, and the copy kept the address at which the BIOS had put its data on 2026-12-26, with three cards fitted: 0xCFEB4064. With one card fewer the BIOS placed that data 128 MiB higher. The table read other memory, both PCI roots lost their 32-bit address ranges, and Linux froze 10 seconds into its start, twice. The fans stayed at full speed because the unit that quiets them never ran. The machine was down from 18:50:54Z to 19:20:32Z.",
+
+    "THE SAME COPY HELD A SECOND ONE: the address range added for the first PCI root had been sized for the one card in it, 32 GiB, and could not have held two T10s. It had not failed yet.",
+
+    "RECOGNITION RULE: a constant in a file for a machine, whose value was read from that machine. Ask which party chose it and when. If the firmware, the kernel or a bus scan chooses it at start, the file names the thing and looks the value up. If a board's limits decide it, it is calculated from those limits.",
+
+    "WHAT HOLDS IT NOW: gunbc.host.board_boot_fixes corrected_table replaces the one known address with a lookup by name and refuses a table that still names another memory address, or one it cannot read; root_ranges depends on the board's memory limit and not on the memory or cards fitted. A start that fails is not repeated (extdeps.bootloader.grub grub_config_render_recorded). Neither has started lionel yet: until its files come from here, the machine runs the hand-made table with the address already looked up by name.",
+  ],
+
+  evidence: [
+    std.decl_ref.DeclarationRef { module_path: "gunbc.host.board_boot_fixes", decl_name: "corrected_table", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.host.board_boot_fixes", decl_name: "root_ranges", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.design_ruling.firmware_peculiarities_belong_to_install_and_boot_2026_12_31", decl_name: "firmware_peculiarities_belong_to_install_and_boot_2026_12_31", field: WholeDeclaration },
+  ]
+}

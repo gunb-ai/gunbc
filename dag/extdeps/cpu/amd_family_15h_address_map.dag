@@ -1,0 +1,47 @@
+module extdeps.cpu.amd_family_15h_address_map
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.amd.com/content/dam/amd/en/documents/archived-tech-docs/programmer-references/42301_15h_Mod_00h-0Fh_BKDG.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.cpu.amd_family_15h_address_map",
+      decl_name: "MmioRange",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data reserved_from: Int = 253 * 4294967296
+
+data address_map_function: Int = 1
+
+type MmioRange {
+  number: Int
+  node: Int
+  link: Int
+  first: Int
+  last: Int
+}
+
+type RegisterValue { register: Int, value: Int }
+
+fn mmio_limit_low(r: MmioRange) -> RegisterValue {
+  RegisterValue { register: 132 + r.number * 8, value: (r.last / 65536) * 256 + r.link * 16 + r.node }
+}
+
+fn mmio_base_low(r: MmioRange) -> RegisterValue {
+  RegisterValue { register: 128 + r.number * 8, value: (r.first / 65536) * 256 + 3 }
+}
+
+fn mmio_range_values(r: MmioRange) -> std.types.List<RegisterValue> { [mmio_limit_low(r: r), mmio_base_low(r: r)] }
+
+fn northbridge_device(node: Int) -> Int { 24 + node }
