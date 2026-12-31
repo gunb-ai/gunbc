@@ -1216,10 +1216,6 @@ fn staging_exact_flush(route: std.types.List<v2.std.operation_realization.Dispat
   staging_exact_files_flush(route: route) && staging_exact_dir_flush(route: route)
 }
 
-fn staging_word_at_or_empty(words: std.types.List<String>, wanted: Int) -> String {
-  if wanted < length(words) { staging_word_at(words: words, wanted: wanted) } else { "" }
-}
-
 fn staging_flushed_paths(words: std.types.List<String>) -> std.types.List<String> {
   if staging_words_contain(words: words, wanted: (extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)) {
     filter(
@@ -1314,6 +1310,26 @@ fn staging_nothing_to_write(o: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdg
 
 fn staging_would_write(o: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome) -> Bool {
   match o { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingWouldWrite { image_path: _, observed: _ } => true _ => false }
+}
+
+test fn the_two_flushes_are_asked_with_sudo_and_end_of_options() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let flushes = staging_words_of(route: route, tool: staging_sync_tool(), needle: "")
+  length(flushes) == 2
+    && all(xs: flushes, predicate: w => staging_exact_sync_invocation(words: w))
+}
+
+test fn the_files_flush_names_the_three_private_files_and_their_directory() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  staging_exact_files_flush(route: route)
+}
+
+test fn the_directory_flush_names_only_the_content_directory() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  staging_exact_dir_flush(route: route)
 }
 
 test fn the_copy_is_measured_then_digest_then_the_records_then_the_image_is_linked_last() -> Bool {
@@ -2046,20 +2062,6 @@ fn staging_publication_unmeasured() -> gunbc.provisioning.seeded_install_media_p
   }
 }
 
-fn staging_publication_of() -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication? {
-  match staging_fixture_of() {
-    std.optional.Present { value: f } => std.optional.Present { value: f.publication }
-    std.optional.Absent => std.optional.Absent
-  }
-}
-
-fn staging_receipt_of() -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
-  match staging_fixture_of() {
-    std.optional.Present { value: f } => std.optional.Present { value: f.receipt }
-    std.optional.Absent => std.optional.Absent
-  }
-}
-
 fn staging_install_tool() -> String { staging_basename(program: extdeps.tools.gnu_coreutils.install_program().invocation as String) }
 
 fn staging_cat_tool() -> String { staging_basename(program: extdeps.tools.gnu_coreutils.cat_program().invocation as String) }
@@ -2119,14 +2121,6 @@ fn staging_base(
   )
 }
 
-fn staging_plain() -> SitePxeEdgeLiveStagingScenario {
-  staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: false, live_state: "present", cas_state: "present", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String)
-}
-
-fn staging_standing_image() -> SitePxeEdgeLiveStagingScenario {
-  staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: true, live_state: "present", cas_state: "present", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String)
-}
-
 fn staging_leftovers_of(o: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome) -> std.types.List<String> {
   match o {
     gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: _, record_path: _, receipt_path: _, size: _, leftovers: l, cause: _ } => l
@@ -2140,10 +2134,6 @@ fn staging_shell_words(route: std.types.List<v2.std.operation_realization.Dispat
     empty: [],
     cons: fn(acc, r) { if staging_route_service(record: r) == "shell.Exec" { concat(acc, staging_full_words(record: r)) } else { acc } },
   )
-}
-
-fn staging_all_words(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
-  std.algebra.fold_list(xs: route, empty: [], cons: fn(acc, r) { concat(acc, staging_full_words(record: r)) })
 }
 
 fn staging_words_are_portable(words: std.types.List<String>) -> Bool {
