@@ -277,7 +277,7 @@ pub fn decimal_digit_advance(d: DecimalDigit) -> DecimalDigit {
 
 pub fn int_to_decimal_string(value: i64) -> String {
     if (value.clone() < 0) {
-        v1_rt::concat("-".to_string(), int_digits_to_decimal_string(value.clone()))
+        ["-", (int_digits_to_decimal_string(value.clone())).as_str()].concat()
     } else {
         int_digits_to_decimal_string(value.clone())
     }
@@ -293,7 +293,11 @@ pub fn int_digits_to_decimal_string(value: i64) -> String {
         if (rest.clone() == 0) {
             digit.clone()
         } else {
-            v1_rt::concat(int_digits_to_decimal_string(rest.clone()), digit.clone())
+            [
+                (int_digits_to_decimal_string(rest.clone())).as_str(),
+                (digit).as_str(),
+            ]
+            .concat()
         }
     })
 }

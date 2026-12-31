@@ -14,54 +14,54 @@ fn public_nocloud_seed_meta_data(seed: PublicNoCloudSeed) -> String { seed.meta_
 type PublicSeedSchema
   = SeedMappingOf { fields: std.types.List<PublicSeedField> }
   | SeedSequenceOf { element: PublicSeedSchema }
+  | SeedNonEmptySequenceOf { element: PublicSeedSchema }
   | SeedEmptySequence
   | SeedBoolExactly { value: Bool }
-  | SeedBoolAny
   | SeedIntExactly { lexeme: String }
   | SeedStringOneOf { values: std.types.List<String> }
   | SeedPublicKeyLine
-  | SeedPosixName
   | SeedDeviceIdentityToken
 
 type PublicSeedField {
   key: String
   schema: PublicSeedSchema
+  required: Bool
 }
 
-data public_seed_public_keys: PublicSeedSchema = SeedSequenceOf { element: SeedPublicKeyLine }
+data public_seed_public_keys: PublicSeedSchema = SeedNonEmptySequenceOf { element: SeedPublicKeyLine }
 
 data public_seed_user_schema: PublicSeedSchema = SeedMappingOf { fields: [
-  PublicSeedField { key: "name", schema: SeedPosixName },
-  PublicSeedField { key: "lock_passwd", schema: SeedBoolExactly { value: true } },
-  PublicSeedField { key: "ssh_authorized_keys", schema: public_seed_public_keys },
-  PublicSeedField { key: "shell", schema: SeedStringOneOf { values: ["/bin/bash", "/bin/sh"] } },
-  PublicSeedField { key: "sudo", schema: SeedStringOneOf { values: ["ALL=(ALL) NOPASSWD:ALL"] } },
+  PublicSeedField { key: "name", schema: SeedStringOneOf { values: [gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String] }, required: true },
+  PublicSeedField { key: "lock_passwd", schema: SeedBoolExactly { value: true }, required: false },
+  PublicSeedField { key: "ssh_authorized_keys", schema: public_seed_public_keys, required: true },
+  PublicSeedField { key: "shell", schema: SeedStringOneOf { values: ["/bin/bash", "/bin/sh"] }, required: false },
+  PublicSeedField { key: "sudo", schema: SeedStringOneOf { values: ["ALL=(ALL) NOPASSWD:ALL"] }, required: false },
 ] }
 
 data public_seed_user_data_schema: PublicSeedSchema = SeedMappingOf { fields: [
-  PublicSeedField { key: "autoinstall", schema: SeedMappingOf { fields: [
-    PublicSeedField { key: "version", schema: SeedIntExactly { lexeme: "1" } },
-    PublicSeedField { key: "locale", schema: SeedStringOneOf { values: ["en_US.UTF-8", "C.UTF-8"] } },
-    PublicSeedField { key: "keyboard", schema: SeedMappingOf { fields: [
-      PublicSeedField { key: "layout", schema: SeedStringOneOf { values: ["us"] } },
+  PublicSeedField { key: "autoinstall", required: true, schema: SeedMappingOf { fields:[
+    PublicSeedField { key: "version", schema: SeedIntExactly { lexeme: "1" }, required: true },
+    PublicSeedField { key: "locale", schema: SeedStringOneOf { values: ["en_US.UTF-8", "C.UTF-8"] }, required: false },
+    PublicSeedField { key: "keyboard", required: false, schema: SeedMappingOf { fields: [
+      PublicSeedField { key: "layout", schema: SeedStringOneOf { values: ["us"] }, required: true },
     ] } },
-    PublicSeedField { key: "ssh", schema: SeedMappingOf { fields: [
-      PublicSeedField { key: "install-server", schema: SeedBoolAny },
-      PublicSeedField { key: "authorized-keys", schema: public_seed_public_keys },
-      PublicSeedField { key: "allow-pw", schema: SeedBoolExactly { value: false } },
+    PublicSeedField { key: "ssh", required: true, schema: SeedMappingOf { fields: [
+      PublicSeedField { key: "install-server", schema: SeedBoolExactly { value: true }, required: true },
+      PublicSeedField { key: "authorized-keys", schema: public_seed_public_keys, required: true },
+      PublicSeedField { key: "allow-pw", schema: SeedBoolExactly { value: false }, required: false },
     ] } },
-    PublicSeedField { key: "storage", schema: SeedMappingOf { fields: [
-      PublicSeedField { key: "layout", schema: SeedMappingOf { fields: [
-        PublicSeedField { key: "name", schema: SeedStringOneOf { values: ["direct"] } },
-        PublicSeedField { key: "match", schema: SeedMappingOf { fields: [
-          PublicSeedField { key: "serial", schema: SeedDeviceIdentityToken },
-          PublicSeedField { key: "model", schema: SeedDeviceIdentityToken },
+    PublicSeedField { key: "storage", required: true, schema: SeedMappingOf { fields: [
+      PublicSeedField { key: "layout", required: true, schema: SeedMappingOf { fields: [
+        PublicSeedField { key: "name", schema: SeedStringOneOf { values: ["direct"] }, required: true },
+        PublicSeedField { key: "match", required: true, schema: SeedMappingOf { fields: [
+          PublicSeedField { key: "serial", schema: SeedDeviceIdentityToken, required: true },
+          PublicSeedField { key: "model", schema: SeedDeviceIdentityToken, required: false },
         ] } },
       ] } },
     ] } },
-    PublicSeedField { key: "interactive-sections", schema: SeedEmptySequence },
-    PublicSeedField { key: "user-data", schema: SeedMappingOf { fields: [
-      PublicSeedField { key: "users", schema: SeedSequenceOf { element: public_seed_user_schema } },
+    PublicSeedField { key: "interactive-sections", schema: SeedEmptySequence, required: false },
+    PublicSeedField { key: "user-data", required: true, schema: SeedMappingOf { fields: [
+      PublicSeedField { key: "users", schema: SeedNonEmptySequenceOf { element: public_seed_user_schema }, required: true },
     ] } },
   ] } },
 ] }
@@ -77,6 +77,9 @@ type PublicSeedFinding
   | SeedPasswordSshEnabled { document: SeedDocument, path: String }
   | SeedAuthorizedKeyNotPublic { document: SeedDocument, path: String }
   | SeedCredentialShapedValue { document: SeedDocument, path: String }
+  | SeedRequiredKeyMissing { document: SeedDocument, path: String }
+  | SeedSequenceEmpty { document: SeedDocument, path: String }
+  | SeedDuplicateKey { document: SeedDocument, path: String, key: String }
   | SeedRenderRefused { document: SeedDocument, reason: String }
 
 type PublicSeedAdmission
@@ -90,7 +93,7 @@ fn seed_key_path(path: String, key: String) -> String {
 }
 
 fn seed_public_key_line(line: String) -> Bool {
-  extdeps.ssh.keys.ssh_canonical_public_key_line_admitted(line: line)
+  line.starts_with(prefix: concat(extdeps.ssh.keys.ssh_key_algorithm_token(a: extdeps.ssh.keys.Ed25519) as String, " ")) && extdeps.ssh.keys.ssh_canonical_public_key_line_admitted(line: line)
 }
 
 fn seed_string_backstop(document: SeedDocument, path: String, text: String) -> std.types.List<PublicSeedFinding> {
@@ -106,27 +109,11 @@ fn seed_device_identity_token(text: String) -> Bool {
   }
 }
 
-fn seed_posix_name(text: String) -> Bool {
-  match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: text) {
-    extdeps.posix.shell_command_language.PosixShellNameAdmitted { name: _ } => true
-    extdeps.posix.shell_command_language.PosixShellNameRefused { spelling: _ } => false
-  }
-}
-
 fn seed_leaf_finding(document: SeedDocument, path: String, schema: PublicSeedSchema, value: extdeps.languages.yaml.types.YamlValue) -> std.types.List<PublicSeedFinding> {
   let not_admitted = [SeedValueNotAdmitted { document: document, path: path }]
   match schema {
     SeedBoolExactly { value: want } => match value {
       extdeps.languages.yaml.types.YamlBool { value: b } => if b == want { [] } else { if path_ends_with_allow_pw(path: path) { [SeedPasswordSshEnabled { document: document, path: path }] } else { not_admitted } }
-      extdeps.languages.yaml.types.YamlNull => not_admitted
-      extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlString { value: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlSequence { elements: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlMapping { entries: _ } => not_admitted
-    }
-    SeedBoolAny => match value {
-      extdeps.languages.yaml.types.YamlBool { value: _ } => []
       extdeps.languages.yaml.types.YamlNull => not_admitted
       extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
       extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => not_admitted
@@ -164,15 +151,6 @@ fn seed_leaf_finding(document: SeedDocument, path: String, schema: PublicSeedSch
       extdeps.languages.yaml.types.YamlSequence { elements: _ } => [SeedAuthorizedKeyNotPublic { document: document, path: path }]
       extdeps.languages.yaml.types.YamlMapping { entries: _ } => [SeedAuthorizedKeyNotPublic { document: document, path: path }]
     }
-    SeedPosixName => match value {
-      extdeps.languages.yaml.types.YamlString { value: t } => if seed_posix_name(text: t) { seed_string_backstop(document: document, path: path, text: t) } else { not_admitted }
-      extdeps.languages.yaml.types.YamlNull => not_admitted
-      extdeps.languages.yaml.types.YamlBool { value: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlSequence { elements: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlMapping { entries: _ } => not_admitted
-    }
     SeedDeviceIdentityToken => match value {
       extdeps.languages.yaml.types.YamlString { value: t } =>
         if seed_device_identity_token(text: t) { seed_string_backstop(document: document, path: path, text: t) } else { not_admitted }
@@ -185,6 +163,18 @@ fn seed_leaf_finding(document: SeedDocument, path: String, schema: PublicSeedSch
     }
     SeedEmptySequence => match value {
       extdeps.languages.yaml.types.YamlSequence { elements: es } => if length(es) == 0 { [] } else { not_admitted }
+      extdeps.languages.yaml.types.YamlNull => not_admitted
+      extdeps.languages.yaml.types.YamlBool { value: _ } => not_admitted
+      extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
+      extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => not_admitted
+      extdeps.languages.yaml.types.YamlString { value: _ } => not_admitted
+      extdeps.languages.yaml.types.YamlMapping { entries: _ } => not_admitted
+    }
+    SeedNonEmptySequenceOf { element: el } => match value {
+      extdeps.languages.yaml.types.YamlSequence { elements: es } => concat(
+        if length(es) == 0 { [SeedSequenceEmpty { document: document, path: path }] } else { [] },
+        flat_map(es, e => seed_schema_findings(document: document, path: path, schema: el, value: e)),
+      )
       extdeps.languages.yaml.types.YamlNull => not_admitted
       extdeps.languages.yaml.types.YamlBool { value: _ } => not_admitted
       extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
@@ -236,26 +226,44 @@ fn seed_credential_keys_beneath(document: SeedDocument, path: String, value: ext
   }
 }
 
+fn seed_duplicate_key_findings(document: SeedDocument, path: String, kvs: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<PublicSeedFinding> {
+  let distinct_keys = fold(kvs, init: [], f: fn(acc, kv) { if any(acc, a => a == kv.key) { acc } else { append(acc, items: [kv.key]) } })
+  flat_map(distinct_keys, k => if length(filter(kvs, kv => kv.key == k)) > 1 { [SeedDuplicateKey { document: document, path: seed_key_path(path: path, key: k), key: k }] } else { [] })
+}
+
+fn seed_mapping_findings(document: SeedDocument, path: String, fields: std.types.List<PublicSeedField>, kvs: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<PublicSeedFinding> {
+  concat(
+    flat_map(kvs, kv => seed_entry_findings(document: document, path: path, fields: fields, entry: kv)),
+    concat(
+      flat_map(filter(fields, f => f.required), f => if any(kvs, kv => kv.key == f.key) { [] } else { [SeedRequiredKeyMissing { document: document, path: seed_key_path(path: path, key: f.key) }] }),
+      seed_duplicate_key_findings(document: document, path: path, kvs: kvs),
+    ),
+  )
+}
+
+fn seed_mapping_shape_findings(document: SeedDocument, path: String, fields: std.types.List<PublicSeedField>, value: extdeps.languages.yaml.types.YamlValue) -> std.types.List<PublicSeedFinding> {
+  match value {
+    extdeps.languages.yaml.types.YamlMapping { entries: kvs } => seed_mapping_findings(document: document, path: path, fields: fields, kvs: kvs)
+    extdeps.languages.yaml.types.YamlNull => [SeedValueNotAdmitted { document: document, path: path }]
+    extdeps.languages.yaml.types.YamlBool { value: _ } => [SeedValueNotAdmitted { document: document, path: path }]
+    extdeps.languages.yaml.types.YamlInt { lexeme: _ } => [SeedValueNotAdmitted { document: document, path: path }]
+    extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => [SeedValueNotAdmitted { document: document, path: path }]
+    extdeps.languages.yaml.types.YamlString { value: _ } => [SeedValueNotAdmitted { document: document, path: path }]
+    extdeps.languages.yaml.types.YamlSequence { elements: _ } => [SeedValueNotAdmitted { document: document, path: path }]
+  }
+}
+
 fn seed_schema_findings(document: SeedDocument, path: String, schema: PublicSeedSchema, value: extdeps.languages.yaml.types.YamlValue) -> std.types.List<PublicSeedFinding> {
   match schema {
-    SeedMappingOf { fields: fs } => match value {
-      extdeps.languages.yaml.types.YamlMapping { entries: kvs } => flat_map(kvs, kv => seed_entry_findings(document: document, path: path, fields: fs, entry: kv))
-      extdeps.languages.yaml.types.YamlNull => [SeedValueNotAdmitted { document: document, path: path }]
-      extdeps.languages.yaml.types.YamlBool { value: _ } => [SeedValueNotAdmitted { document: document, path: path }]
-      extdeps.languages.yaml.types.YamlInt { lexeme: _ } => [SeedValueNotAdmitted { document: document, path: path }]
-      extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => [SeedValueNotAdmitted { document: document, path: path }]
-      extdeps.languages.yaml.types.YamlString { value: _ } => [SeedValueNotAdmitted { document: document, path: path }]
-      extdeps.languages.yaml.types.YamlSequence { elements: _ } => [SeedValueNotAdmitted { document: document, path: path }]
-    }
+    SeedMappingOf { fields: fs } => seed_mapping_shape_findings(document: document, path: path, fields: fs, value: value)
     SeedSequenceOf { element: _ } => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
+    SeedNonEmptySequenceOf { element: _ } => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedEmptySequence => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedBoolExactly { value: _ } => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
-    SeedBoolAny => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedIntExactly { lexeme: _ } => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedStringOneOf { values: _ } => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedDeviceIdentityToken => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedPublicKeyLine => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
-    SeedPosixName => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
   }
 }
 

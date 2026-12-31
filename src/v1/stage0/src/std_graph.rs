@@ -58,17 +58,16 @@ pub fn build_call_graph_from_proof_edges(
     Rc::new(CallGraph {
         edges: Rc::new({
             let mut __result = Vec::new();
-            for e in Rc::new({
-                let mut __result = Vec::new();
+            for e in {
+                let mut __result = std::vec::Vec::new();
                 for e in edges.iter().cloned() {
                     if (e.caller.clone() != e.callee.clone()) {
                         __result.push(e);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(Rc::new(GraphEdge {
                     caller: e.caller.clone(),
@@ -95,12 +94,12 @@ pub fn build_adjacency_views(
             |acc: Rc<CallGraphAdjacencyViews>, edge: Rc<GraphEdge>| {
                 let forward_neighbors =
                     match v1_rt::lookup(&acc.forward.clone(), edge.caller.clone()) {
-                        Some(ns) => v1_rt::concat(ns.clone(), Rc::new(vec![edge.callee.clone()])),
+                        Some(ns) => v1_rt::rc_list_push(ns.clone(), edge.callee.clone()),
                         std::option::Option::None => Rc::new(vec![edge.callee.clone()]),
                     };
                 let reverse_neighbors =
                     match v1_rt::lookup(&acc.reverse.clone(), edge.callee.clone()) {
-                        Some(ns) => v1_rt::concat(ns.clone(), Rc::new(vec![edge.caller.clone()])),
+                        Some(ns) => v1_rt::rc_list_push(ns.clone(), edge.caller.clone()),
                         std::option::Option::None => Rc::new(vec![edge.caller.clone()]),
                     };
                 Rc::new(CallGraphAdjacencyViews {
@@ -368,17 +367,16 @@ pub fn graph_has_multi_node_scc(names: Rc<Vec<String>>, graph: Rc<CallGraph>) ->
 
 pub fn graph_cycle_members(names: Rc<Vec<String>>, graph: Rc<CallGraph>) -> Rc<Vec<String>> {
     {
-        let self_scan = Rc::new({
-            let mut __result = Vec::new();
+        let self_scan = {
+            let mut __result = std::vec::Vec::new();
             for edge in graph.edges.clone().iter().cloned() {
                 if (edge.caller.clone() == edge.callee.clone()) {
                     __result.push(edge);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             Rc::new(DfsFinishAcc {
                 visited: v1_rt::rc_empty_set::<String>(),

@@ -171,10 +171,11 @@ fn dropouts_text(host: product.host_identity.HostIdentity) -> std.types.NonEmpty
 data floor_ground: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "phosphor_pid_control_output_without_a_reading")
 data dropouts_ground: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_lost_readings", "fan_speed_dropouts")
 
-data altrad8ud_lost_temperature: product.fleet_fan_policy.LostReadingAnswer = own_duty(
-  because: "this board has no processor and no memory temperature while the host is off, so full speed on a lost temperature would be full speed at every start",
-  ground: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_lost_readings", "altrad8ud_temperatures_with_the_host_off"),
-)
+data altrad8ud_lost_temperature: product.fleet_fan_policy.LostReadingAnswer = product.fleet_fan_policy.LostReadingAnswered {
+  response: product.fleet_fan_policy.FullCoolingAndLessHeat,
+  because: "only the temperatures raise these fans, so without one nothing shows that its part is cool. A machine that is off is not such a case: its board then marks the temperatures of the processor, the memory and most regulators as not available, and the program does not count those as lost; the two it follows on a chip of the board keep reading (gunbc.fleet.fleet_fan_lost_readings altrad8ud_temperatures_with_the_host_off)",
+  ground: std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "phosphor_pid_control_temperature_of_a_machine_that_is_off"),
+}
 
 fn altrad8ud_row(fan: PairFan, fan_speed: product.fleet_fan_policy.LostReadingAnswer) -> LostReadingRow {
   LostReadingRow {
@@ -194,7 +195,7 @@ data cooler_never_lost_text: std.types.NonEmptyStr = "the logs of bobo, butch, s
 data srv1_never_lost_text: std.types.NonEmptyStr = "the logs of srv1 and srv2 hold no entry about a fan from 2026-10-23 to 2026-12-28, so a lost reading would be news; the temperatures still raise the fans while it is missing"
 
 fn case_fans_at_full_row(fan: PairFan) -> LostReadingRow {
-  let answer = own_duty(because: "these fans run at full speed anyway, for the cards without a fan of their own", ground: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h11_fan_actuation", "passive_accelerator_case_fan_duty"))
+  let answer = own_duty(because: "these fans run at full speed anyway, because the setting they get follows no temperature", ground: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h11_fan_actuation", "h11_case_fan_duty"))
   LostReadingRow {
     pair: pair_on(control: gunbc.fleet.fleet_fan_converge_routes.h11ssl_fan_control, fan: fan),
     answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: answer, temperature: answer },
@@ -286,23 +287,37 @@ fn open_question(answer: product.fleet_fan_policy.LostReadingAnswer) -> std.type
 }
 
 type GroupLostReading
-  = OneAnswerForBothReadings { response: product.fleet_fan_policy.LostReadingResponse }
+  = OneAnswerForEachReading { fan_speed: product.fleet_fan_policy.LostReadingResponse, temperature: product.fleet_fan_policy.LostReadingResponse }
   | NoOneAnswer { cause: std.types.NonEmptyStr }
 
-fn group_lost_reading(rows: std.types.List<LostReadingRow>, host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> GroupLostReading {
-  let answers = flat_map(host_fan_pairs(host: host, group: group), p => both_answers(answers: answers_for(rows: rows, pair: p)))
+type SameAnswer
+  = AllAnswer { response: product.fleet_fan_policy.LostReadingResponse }
+  | NotAllAnswerAlike { cause: std.types.NonEmptyStr }
+
+fn same_answer(answers: std.types.List<product.fleet_fan_policy.LostReadingAnswer>) -> SameAnswer {
   let full = any(answers, a => answers_with(answer: a, response: product.fleet_fan_policy.FullCoolingAndLessHeat))
   let own = any(answers, a => answers_with(answer: a, response: product.fleet_fan_policy.KeepTheFansOwnDuty))
   match flat_map(answers, a => open_question(answer: a)).first() {
-    std.optional.Present { value: open } => NoOneAnswer { cause: open }
+    std.optional.Present { value: open } => NotAllAnswerAlike { cause: open }
     std.optional.Absent => if full && own {
-      NoOneAnswer { cause: "the fans of one group have different answers for a lost reading" }
+      NotAllAnswerAlike { cause: "the fans of one group have different answers for the same lost reading" }
     } else if full {
-      OneAnswerForBothReadings { response: product.fleet_fan_policy.FullCoolingAndLessHeat }
+      AllAnswer { response: product.fleet_fan_policy.FullCoolingAndLessHeat }
     } else if own {
-      OneAnswerForBothReadings { response: product.fleet_fan_policy.KeepTheFansOwnDuty }
+      AllAnswer { response: product.fleet_fan_policy.KeepTheFansOwnDuty }
     } else {
-      NoOneAnswer { cause: "this machine has no fan in this group" }
+      NotAllAnswerAlike { cause: "this machine has no fan in this group" }
+    }
+  }
+}
+
+fn group_lost_reading(rows: std.types.List<LostReadingRow>, host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> GroupLostReading {
+  let answers = map(host_fan_pairs(host: host, group: group), p => answers_for(rows: rows, pair: p))
+  match same_answer(answers: map(answers, a => a.fan_speed)) {
+    NotAllAnswerAlike { cause } => NoOneAnswer { cause: cause }
+    AllAnswer { response: fan_speed } => match same_answer(answers: map(answers, a => a.temperature)) {
+      NotAllAnswerAlike { cause } => NoOneAnswer { cause: cause }
+      AllAnswer { response: temperature } => OneAnswerForEachReading { fan_speed: fan_speed, temperature: temperature }
     }
   }
 }

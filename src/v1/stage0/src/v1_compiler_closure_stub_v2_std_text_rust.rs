@@ -9,5 +9,5 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn closure_stub_v2_std_text_source() -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated closure stub — dissolve-on: derive from emitted ref set\n".to_string(), "// Source module: v2.std.text (closure projection; std_algebra + std_types only)\n\n".to_string()), "use std::rc::Rc;\n".to_string()), "use crate::std_types::Char;\n\n".to_string()), "pub type String = Rc<crate::std_algebra::FreeMonoid<Char>>;\n".to_string())
+    "// Generated closure stub — dissolve-on: derive from emitted ref set\n// Source module: v2.std.text (closure projection; std_algebra + std_types only)\n\nuse std::rc::Rc;\nuse crate::std_types::Char;\n\npub type String = Rc<crate::std_algebra::FreeMonoid<Char>>;\n".to_string()
 }

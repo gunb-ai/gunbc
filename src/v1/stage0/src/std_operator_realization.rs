@@ -129,17 +129,11 @@ pub enum HostRealizationReason {
 pub fn provenance_label(p: Rc<TypeDeclarationProvenance>) -> String {
     match (*p.clone()).clone() {
         crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
-            v1_rt::concat(
-                v1_rt::concat("declared in `".to_string(), f.clone()),
-                "`".to_string(),
-            )
+            ["declared in `", (f).as_str(), "`"].concat()
         }
         crate::std_coercion::TypeDeclarationProvenance::KernelMinted {
             minted_name: nm, ..
-        } => v1_rt::concat(
-            v1_rt::concat("kernel-minted `".to_string(), nm.clone()),
-            "`".to_string(),
-        ),
+        } => ["kernel-minted `", (nm).as_str(), "`"].concat(),
         crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => {
             "no declaration identity".to_string()
         }
@@ -353,13 +347,13 @@ pub enum OperatorRealization {
 
 pub fn operator_realization_refusal_message(cause: Rc<OperatorRealizationRefusal>) -> String {
     match (*cause.clone()).clone() {
-    crate::std_operator_realization::OperatorRealizationRefusal::NoStructuralOperationDeclared { declaration: d, operator: o, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: host operator `".to_string(), binop_label(o.clone())), "` on structural operand ".to_string()), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " -- the declaration has no host realization and declares no operation for this operator; spell the operation as a call to the declared structural operation".to_string()),
-    crate::std_operator_realization::OperatorRealizationRefusal::StructuralOrderingDuplicated { declaration: d, row_count: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: structural ordering for ".to_string(), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " has more than one declared comparison (gunbc.structural_realization_bindings authoring defect)".to_string()),
-    crate::std_operator_realization::OperatorRealizationRefusal::OperandIdentityUnavailableAt { operator: o, facts: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: host operator `".to_string(), binop_label(o.clone())), "` on an operand whose declaration could not be read".to_string()), " (authored `".to_string()), f.authored_name.clone()), "`, connective ".to_string()), f.connective.clone()), ", children ".to_string()), crate::std_integer::int_to_decimal_string(f.child_count.clone())), ", resolved ".to_string()), if f.resolved.clone() {
+    crate::std_operator_realization::OperatorRealizationRefusal::NoStructuralOperationDeclared { declaration: d, operator: o, .. } => ["operator realization: host operator `", (binop_label(o.clone())).as_str(), "` on structural operand ", (d.module_path.clone()).as_str(), ".", (d.decl_name.clone()).as_str(), " -- the declaration has no host realization and declares no operation for this operator; spell the operation as a call to the declared structural operation"].concat(),
+    crate::std_operator_realization::OperatorRealizationRefusal::StructuralOrderingDuplicated { declaration: d, row_count: n, .. } => ["operator realization: structural ordering for ", (d.module_path.clone()).as_str(), ".", (d.decl_name.clone()).as_str(), " has more than one declared comparison (gunbc.structural_realization_bindings authoring defect)"].concat(),
+    crate::std_operator_realization::OperatorRealizationRefusal::OperandIdentityUnavailableAt { operator: o, facts: f, .. } => ["operator realization: host operator `", (binop_label(o.clone())).as_str(), "` on an operand whose declaration could not be read (authored `", (f.authored_name.clone()).as_str(), "`, connective ", (f.connective.clone()).as_str(), ", children ", (crate::std_integer::int_to_decimal_string(f.child_count.clone())).as_str(), ", resolved ", (if f.resolved.clone() {
         "yes".to_string()
     } else {
         "no".to_string()
-    }), ", provenance ".to_string()), provenance_label(f.provenance.clone())), ")".to_string()),
+    }).as_str(), ", provenance ", (provenance_label(f.provenance.clone())).as_str(), ")"].concat(),
 }
 }
 

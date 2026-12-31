@@ -3878,6 +3878,7 @@ impl crate::shared_codec::SharedCodec for crate::std_induction::SubValueRelation
 
 impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIndex {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.qualified_projections.encode(enc);
         self.entries.encode(enc);
         self.global_bare.encode(enc);
         self.services.encode(enc);
@@ -3892,6 +3893,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIn
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
         Ok(crate::v1_compiler_infer_env::SymbolIndex {
+            qualified_projections: crate::shared_codec::SharedCodec::decode(dec)?,
             entries: crate::shared_codec::SharedCodec::decode(dec)?,
             global_bare: crate::shared_codec::SharedCodec::decode(dec)?,
             services: crate::shared_codec::SharedCodec::decode(dec)?,

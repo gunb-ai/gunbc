@@ -1,0 +1,194 @@
+module gunbc.fleet.fleet_fan_mechanism
+
+
+type SpeedSetBy
+  = OurProgramFollowsTheParts { from: std.measure.Percent }
+  | OurProgramAtFull { because: std.types.NonEmptyStr }
+  | OneSpeedHeldByUs
+  | TheBoardItself { how: std.types.NonEmptyStr }
+  | NothingSetsIt { because: std.types.NonEmptyStr }
+
+type FanMechanism {
+  host: product.host_identity.HostIdentity
+  group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole
+  headers: std.types.List<std.types.NonEmptyStr>
+  cools: std.types.List<gunbc.fleet.fleet_fan_reach.CooledPart>
+  set_by: SpeedSetBy
+  evidence: gunbc.fleet.fleet_host_assembly.PartEvidence
+}
+
+type HeadersUnderOneControl {
+  headers: std.types.List<std.types.NonEmptyStr>
+  set_by: SpeedSetBy
+}
+
+fn is_among(host: product.host_identity.HostIdentity, hosts: std.types.List<product.host_identity.HostIdentity>) -> Bool {
+  any(hosts, h => product.host_identity.host_identity_eq(a: h, b: host))
+}
+
+data h11_cooler_control: SpeedSetBy = TheBoardItself { how: "from the processor's temperature" as std.types.NonEmptyStr }
+data h8_control: SpeedSetBy = TheBoardItself { how: "from the processors' temperatures, one speed for all" as std.types.NonEmptyStr }
+data no_speed_wire: SpeedSetBy = NothingSetsIt { because: "their cable has no speed wire" as std.types.NonEmptyStr }
+
+fn own_duty_of(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> std.measure.Percent? {
+  match group {
+    gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans => std.optional.Present { value: duties.cpu }
+    gunbc.fleet.fleet_fan_tier_policy.ChassisFans => duties.chassis
+  }
+}
+
+fn our_program(host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> SpeedSetBy {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host) {
+    std.optional.Absent => NothingSetsIt { because: "this machine gets no program from us" }
+    std.optional.Present { value: duties } => match gunbc.bmc.altrad8ud_fan_program.quiet_duties_over(parts: gunbc.bmc.altrad8ud_fan_program.host_group_parts(host: host), duties: duties) {
+      std.optional.Absent => NothingSetsIt { because: "this machine gets no program from us" }
+      std.optional.Present { value: effective } => match own_duty_of(duties: effective, group: group) {
+        std.optional.Absent => NothingSetsIt { because: "this machine has no fan in this group" }
+        std.optional.Present { value: duty } => if gunbc.fleet.fleet_fan_tier_policy.group_is_held(host: host, group: group, holds: gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds) {
+          OurProgramAtFull { because: "the operator holds these fans there" }
+        } else if std.measure.percent_count(duty) == 100 {
+          OurProgramAtFull { because: "the board cannot read one of these parts" }
+        } else {
+          OurProgramFollowsTheParts { from: duty }
+        }
+      }
+    }
+  }
+}
+
+fn header_of_group(e: gunbc.fleet.fleet_fan_placement.FanHeaderEntry, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> std.types.List<std.types.NonEmptyStr> {
+  match e {
+    gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: h, group: g, tach: _, place: _, air: _ } => if g == group { [h] } else { [] }
+    gunbc.fleet.fleet_fan_placement.HeaderSilent { header: _, group: _, read_on: _, ask: _ } => []
+    gunbc.fleet.fleet_fan_placement.FanChainedToAnotherHeader { header: h, group: g, chained_to: c, evidence: _ } => if g == group { [join([h as String, " chained to ", c as String], "") as std.types.NonEmptyStr] } else { [] }
+    gunbc.fleet.fleet_fan_placement.HeaderEmpty { header: _, evidence: _ } => []
+    gunbc.fleet.fleet_fan_placement.HeaderUnread { header: _, because: _, ask: _ } => []
+  }
+}
+
+fn group_headers(host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host), e => header_of_group(e: e, group: group))
+}
+
+fn h8_headers_without_a_speed_wire() -> std.types.List<std.types.NonEmptyStr> {
+  gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.headers_that_left_the_boards_speed(
+    before: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered,
+    now: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_with_adapters,
+  )
+}
+
+fn split_by_speed_wire(headers: std.types.List<std.types.NonEmptyStr>, without: std.types.List<std.types.NonEmptyStr>) -> std.types.List<HeadersUnderOneControl> {
+  filter([
+    HeadersUnderOneControl { headers: filter(headers, h => !any(without, w => w == h)), set_by: h8_control },
+    HeadersUnderOneControl { headers: filter(headers, h => any(without, w => w == h)), set_by: no_speed_wire },
+  ], c => count(c.headers) > 0)
+}
+
+fn controls_of(host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> std.types.List<HeadersUnderOneControl> {
+  let headers = group_headers(host: host, group: group)
+  if is_among(host: host, hosts: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts) {
+    [HeadersUnderOneControl { headers: headers, set_by: our_program(host: host, group: group) }]
+  } else if is_among(host: host, hosts: gunbc.fleet.supermicro_h11_fan_actuation.h11_fan_hosts) {
+    [HeadersUnderOneControl { headers: headers, set_by: match group { gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans => h11_cooler_control  gunbc.fleet.fleet_fan_tier_policy.ChassisFans => OneSpeedHeldByUs } }]
+  } else if is_among(host: host, hosts: gunbc.fleet.supermicro_h8dg6_fan_actuation.h8dg6_fan_hosts) {
+    split_by_speed_wire(headers: headers, without: h8_headers_without_a_speed_wire())
+  } else {
+    []
+  }
+}
+
+fn host_mechanisms(host: product.host_identity.HostIdentity) -> std.types.List<FanMechanism> {
+  let others = gunbc.fleet.fleet_fan_reach.parts_only_some_machines_have(host: host)
+  flat_map(gunbc.fleet.fleet_fan_reach.host_reaches(host: host), r => map(controls_of(host: host, group: r.moved_by), c => FanMechanism {
+    host: host,
+    group: r.moved_by,
+    headers: c.headers,
+    cools: gunbc.fleet.fleet_fan_reach.parts_in(extent: r.extent, others: others),
+    set_by: c.set_by,
+    evidence: r.evidence,
+  }))
+}
+
+fn fleet_mechanisms() -> std.types.List<FanMechanism> {
+  flat_map(gunbc.fleet.fleet_fan_reach.fleet_air_reaches, r => host_mechanisms(host: r.host))
+}
+
+fn degrees(t: std.measure.Celsius) -> String {
+  std.integer.int_to_decimal_string(value: std.measure.celsius_count(t))
+}
+
+fn followed_from_to(full_from: std.measure.Celsius) -> String {
+  match gunbc.bmc.altrad8ud_fan_program.curve_up_to(full_from: full_from, quiet: std.measure.percent(count: 0)) {
+    std.optional.Absent => ""
+    std.optional.Present { value: c } => join([" (quiet to ", degrees(t: c.flat_until), ", full at ", degrees(t: c.full_at), " °C)"], "")
+  }
+}
+
+fn part_text(part: gunbc.fleet.fleet_fan_reach.CooledPart, full: gunbc.bmc.altrad8ud_fan_program.FullSpeedFrom?) -> String {
+  match part {
+    gunbc.fleet.fleet_fan_reach.CardInReach { board: _, model } => concat(model as String, " (no fan of its own)")
+    gunbc.fleet.fleet_fan_reach.CardWithoutAnIdentityInReach { reported } => concat(reported as String, " (a card whose model is not known)")
+    gunbc.fleet.fleet_fan_reach.MemorySlotNotAccountedFor { slot } => join(["memory slot ", slot as String, " (not known whether it is empty)"], "")
+    gunbc.fleet.fleet_fan_reach.ProcessorInReach => concat("processor", match full { std.optional.Absent => ""  std.optional.Present { value: f } => followed_from_to(full_from: f.processor) })
+    gunbc.fleet.fleet_fan_reach.MemoryInReach => concat("memory", match full { std.optional.Absent => ""  std.optional.Present { value: f } => followed_from_to(full_from: f.memory) })
+    gunbc.fleet.fleet_fan_reach.PowerRegulatorsInReach => concat("power regulators", match full { std.optional.Absent => ""  std.optional.Present { value: f } => followed_from_to(full_from: f.regulators) })
+    gunbc.fleet.fleet_fan_reach.NetworkControllerInReach => concat("network chip", match full { std.optional.Absent => ""  std.optional.Present { value: f } => followed_from_to(full_from: f.network) })
+  }
+}
+
+fn warming_text(quiet: std.measure.Percent, program: gunbc.bmc.altrad8ud_fan_program.FanProgram, seen: gunbc.bmc.altrad8ud_fan_program.WarmingReadings) -> String {
+  join([
+    std.nat.nat_to_decimal_string(value: std.measure.percent_count(quiet)), " % to full in ",
+    std.integer.int_to_decimal_string(value: gunbc.bmc.altrad8ud_fan_program.seconds_to_full_speed(quiet: quiet, program: program)), " seconds. The most a part was seen to warm in that time, on ", seen.read_on as String, ": ",
+    join(map(seen.largest_rises, w => join([
+      part_text(part: w.part, full: std.optional.Absent), " ",
+      std.integer.int_to_decimal_string(value: gunbc.bmc.altrad8ud_fan_program.degrees_warmer_until_full_speed(warming: w, quiet: quiet, program: program)), " °C",
+    ], "")), ", "),
+  ], "")
+}
+
+fn temperatures_followed(m: FanMechanism) -> gunbc.bmc.altrad8ud_fan_program.FullSpeedFrom? {
+  match m.set_by {
+    OurProgramFollowsTheParts { from: _ } => gunbc.bmc.altrad8ud_fan_program.altrad8ud_full_speed_from(host: m.host)
+    OurProgramAtFull { because: _ } => std.optional.Absent
+    OneSpeedHeldByUs => std.optional.Absent
+    TheBoardItself { how: _ } => std.optional.Absent
+    NothingSetsIt { because: _ } => std.optional.Absent
+  }
+}
+
+fn set_by_text(m: FanMechanism) -> String {
+  match m.set_by {
+    OurProgramFollowsTheParts { from } => join(["our program on the board: ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(from)), " % while all these parts are cool, faster with the hottest of them"], "")
+    OurProgramAtFull { because } => concat("our program on the board: always full, because ", because as String)
+    OneSpeedHeldByUs => "one speed held by us: full, because it follows no temperature"
+    TheBoardItself { how } => concat("the board itself, ", how as String)
+    NothingSetsIt { because } => concat("nothing: always full, because ", because as String)
+  }
+}
+
+fn known_from_text(e: gunbc.fleet.fleet_host_assembly.PartEvidence) -> String {
+  match e {
+    gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel { read_on, reading: _ } => concat("measured on it, ", read_on as String)
+    gunbc.fleet.fleet_host_assembly.StatedByOperator { stated_on, said: _, still_to_read: _ } => concat("operator, ", stated_on as String)
+    gunbc.fleet.fleet_host_assembly.InferredFrom { evidence, settled_by } => join(["inferred: ", evidence as String, ". Settled by ", settled_by as String], "")
+    gunbc.fleet.fleet_host_assembly.DecidedByAccounting { delegated_on, said: _, reasons: _, other_candidate: _, settled_by: _ } => concat("chosen on ", delegated_on as String)
+    gunbc.fleet.fleet_host_assembly.EvidenceNotOnFile { read_obligation } => concat("not on file: ", read_obligation as String)
+  }
+}
+
+fn fans_text(m: FanMechanism) -> String {
+  let group = match m.group { gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans => "cooler"  gunbc.fleet.fleet_fan_tier_policy.ChassisFans => "case" }
+  if count(m.headers) == 0 { concat(group, " (headers not on file)") } else { join([group, " (", join(map(m.headers, h => h as String), ", "), ")"], "") }
+}
+
+fn mechanism_cells(m: FanMechanism) -> std.types.List<String> {
+  let full = temperatures_followed(m: m)
+  [
+    gunbc.fleet.power_rule_parts.machine_name(host: m.host),
+    fans_text(m: m),
+    join(map(m.cools, p => part_text(part: p, full: full)), ", "),
+    set_by_text(m: m),
+    known_from_text(e: m.evidence),
+  ]
+}

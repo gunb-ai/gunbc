@@ -427,6 +427,14 @@ fn dbus_bounds_disposition(field: OptionalBoolField) -> extdeps.bmc.pid_control_
   }
 }
 
+fn unavailable_disposition(field: OptionalBoolField) -> extdeps.bmc.pid_control_program.UnavailableReadingDisposition {
+  match field {
+    OptionalBoolRead { value: lost } => if lost { extdeps.bmc.pid_control_program.UnavailableCountsAsLost } else { extdeps.bmc.pid_control_program.UnavailableIsNotLost }
+    OptionalBoolUnstated => extdeps.bmc.pid_control_program.UnavailableUnstated
+    OptionalBoolRefused { refusal: _ } => extdeps.bmc.pid_control_program.UnavailableUnstated
+  }
+}
+
 data sensor_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "name",
   "type",
@@ -436,6 +444,7 @@ data sensor_consumed_keys: std.types.List<std.types.NonEmptyStr> = [
   "max",
   "timeout",
   "ignoreDbusMinMax",
+  "unavailableAsFailed",
 ]
 
 fn decode_sensor(container: extdeps.languages.json.emit.JsonValue, path: DocumentPath) -> SensorDecode {
@@ -477,6 +486,9 @@ fn decode_sensor(container: extdeps.languages.json.emit.JsonValue, path: Documen
                         field: optional_bool_field(container: container, path: path, field: "ignoreDbusMinMax"),
                       ),
                       timeout: timeout,
+                      unavailable: unavailable_disposition(
+                        field: optional_bool_field(container: container, path: path, field: "unavailableAsFailed"),
+                      ),
                     },
                     partition: object_partition(
                       path: path,

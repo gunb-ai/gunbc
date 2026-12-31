@@ -225,10 +225,11 @@ pub fn content_hash_combine_preimage(
     left: Rc<Fnv1a64Structural>,
     right: Rc<Fnv1a64Structural>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(left.digest.clone(), "\x00".to_string()),
-        right.digest.clone(),
-    )
+    [
+        ([(left.digest.clone()).as_str(), "\x00"].concat()).as_str(),
+        (right.digest.clone()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn content_hash_combine_structural(
@@ -442,16 +443,14 @@ pub fn sha512_digest_wire_form(digest: Rc<Sha512Digest>) -> String {
 }
 
 pub fn identity_frame(label: String, value: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(label, ":".to_string()),
-                (v1_rt::string_length(&value)).to_string(),
-            ),
-            ":".to_string(),
-        ),
-        value.clone(),
-    )
+    [
+        (label).as_str(),
+        ":",
+        ((v1_rt::string_length(&value)).to_string()).as_str(),
+        ":",
+        (value).as_str(),
+    ]
+    .concat()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

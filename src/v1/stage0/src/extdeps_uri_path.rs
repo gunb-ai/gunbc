@@ -116,11 +116,13 @@ pub fn render_path_template(
         "".to_string(),
         |acc: String, tok: Rc<UrlPathToken>| match (*tok.clone()).clone() {
             crate::extdeps_uri_path::UrlPathToken::LiteralToken { text: t, .. } => {
-                v1_rt::concat(acc.clone(), t.clone())
+                [(acc).as_str(), (t).as_str()].concat()
             }
-            crate::extdeps_uri_path::UrlPathToken::ParamToken { name: n, .. } => {
-                v1_rt::concat(acc.clone(), path_param_value(params.clone(), n.clone()))
-            }
+            crate::extdeps_uri_path::UrlPathToken::ParamToken { name: n, .. } => [
+                (acc).as_str(),
+                (path_param_value(params.clone(), n.clone())).as_str(),
+            ]
+            .concat(),
         },
     )
 }
