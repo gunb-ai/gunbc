@@ -3045,7 +3045,7 @@ test fn a_ui_asset_observation_of_an_asset_without_a_zero_branch_names_the_no_st
         && match value {
           std.process.ExitSuccess => false
           std.process.ExitFailure { code: _, reason: reason } =>
-            string_contains(s: reason, pattern: "an asset was read but it held no status-0 branch")
+            string_contains(s: reason, pattern: "no 0: mapping with a quoted label was found in the window")
               && !string_contains(s: reason, pattern: "transport broke")
               && !string_contains(s: reason, pattern: "no rendering branch to quote")
               && !string_contains(s: reason, pattern: "did not open")
@@ -3066,7 +3066,7 @@ test fn a_ui_asset_observation_with_a_broken_transfer_at_200_names_the_transport
           std.process.ExitFailure { code: _, reason: reason } =>
             string_contains(s: reason, pattern: "the transport broke after the controller answered 200")
               && string_contains(s: reason, pattern: "the body is partial")
-              && !string_contains(s: reason, pattern: "status-0 branch")
+              && !string_contains(s: reason, pattern: "no 0: mapping")
               && !string_contains(s: reason, pattern: "did not open")
               && string_contains(s: reason, pattern: "could not be written")
               && string_contains(s: reason, pattern: "Is a directory")
@@ -3075,6 +3075,33 @@ test fn a_ui_asset_observation_with_a_broken_transfer_at_200_names_the_transport
         }
     _ => false
   }
+}
+
+test fn a_broken_asset_is_named_beside_one_that_was_read_without_the_mapping() -> Bool {
+  let reason = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_tried_failure_reason(
+    attempts: [
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
+        path: "/first.js",
+        path_refusal: std.optional.Absent,
+        http_status: 200,
+        excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused {
+          cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.StatusBranchNotForMediaRows { property_name_present: false },
+        },
+      },
+      gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiAssetAttempt {
+        path: "/second.js",
+        path_refusal: std.optional.Absent,
+        http_status: 200,
+        excerpt: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ExcerptRefused {
+          cause: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetTransportIncomplete { http_status: 200 },
+        },
+      },
+    ],
+    session_closed: false,
+  ) as String
+  string_contains(s: reason, pattern: "/first.js: the asset never mentions")
+    && string_contains(s: reason, pattern: "/second.js: the transport broke after the controller answered 200")
+    && string_contains(s: reason, pattern: "the session was not confirmed closed")
 }
 
 test fn a_ui_asset_observation_that_cannot_stage_its_header_file_reports_the_session_open_and_no_page() -> Bool {
