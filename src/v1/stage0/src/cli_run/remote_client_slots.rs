@@ -677,7 +677,7 @@ pub fn run_bootstrap_dag_operation(
         }
     };
     let terminal = match super::run_named_function(&ctx, &qualified_declaration, &public_operands) {
-        Ok(value) => super::classify_exit(&value, &ctx),
+        Ok(value) => super::classify_exit(&value),
         Err(super::NamedFunctionRefusal::FunctionAbsent) => {
             std::mem::forget(ctx);
             std::mem::forget(graph);
@@ -1127,7 +1127,7 @@ fn send_remote_operand(
             println!();
         }
     }
-    let terminal = super::classify_exit(&value, ctx);
+    let terminal = super::classify_exit(&value);
     if let super::ExitClass::NotProcessExit { type_name } = terminal {
         return Err(RemoteClientUnavailable::ClientNotProcessExit { type_name });
     }

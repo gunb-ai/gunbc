@@ -565,7 +565,7 @@ fn run_fixture(root: &Path, entry: &Path, function: &str) -> RouteObservation {
     );
     assert!(
         v1_compiler::cli_run::cli_wire_outcome(
-            v1_compiler::cli_run::classify_cli_wire(&value, &ctx),
+            v1_compiler::cli_run::classify_cli_wire(&value),
             function
         )
         .is_none(),
@@ -573,7 +573,7 @@ fn run_fixture(root: &Path, entry: &Path, function: &str) -> RouteObservation {
          bytes for the operator instead of deciding a verdict: {rel}"
     );
     let (status, message) = v1_compiler::cli_run::exit_status_for_class(
-        v1_compiler::cli_run::classify_exit(&value, &ctx),
+        v1_compiler::cli_run::classify_exit(&value),
         function,
     );
     RouteObservation {

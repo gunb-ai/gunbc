@@ -14,8 +14,7 @@ use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
 use crate::v1_compiler_infer_types::node_declaration_identity;
 use crate::v1_interpreter;
-use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
+use crate::v1_interpreter::{fields_get, str_value, Value};
 use crate::v1_rt;
 #[cfg(test)]
 use crate::v1_std_core::is_interpreter_blocking_diagnostic;
@@ -6634,10 +6633,10 @@ pub(crate) fn run_claim_at(
         // above. One classifier, one outcome kind; the boundary stops the panicking row's remaining
         // checks and gives the identity its receipt -- `run_claims` itself continues with the
         // remaining claims (fixture_row_route.rs).
-        Ok(other) if fixture_row_route::is_compile_fixture_row(ctx, &other) => {
+        Ok(other) if fixture_row_route::is_compile_fixture_row(&other) => {
             fixture_row_route::run_fixture_row_claim(ctx, function, &other)
         }
-        Ok(other) => match classify_exit(&other, ctx) {
+        Ok(other) => match classify_exit(&other) {
             ExitClass::Success => ClaimOutcome::Pass,
             // THE REASON SURVIVES THE SEAM. This arm used to read
             // `ExitClass::Failure { .. } => ClaimOutcome::Fail`, discarding the `reason`
@@ -8806,7 +8805,7 @@ fn run_one_function(
                     };
                 }
             }
-            match cli_wire_outcome(classify_cli_wire(&value, ctx), function) {
+            match cli_wire_outcome(classify_cli_wire(&value), function) {
                 Some(outcome) => {
                     if let Some(bytes) = outcome.stdout {
                         use std::io::Write;
@@ -8831,8 +8830,7 @@ fn run_one_function(
                     }
                 }
                 None => {
-                    let (status, message) =
-                        exit_status_for_class(classify_exit(&value, ctx), function);
+                    let (status, message) = exit_status_for_class(classify_exit(&value), function);
                     RunVerdict { status, message }
                 }
             }
@@ -9015,36 +9013,33 @@ pub fn compiler_identity_for_subject(
     native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
 }
 
-pub fn classify_exit(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-) -> ExitClass {
+pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
     match val {
         v1_interpreter::Value::Variant {
             type_name,
             variant_name,
             fields,
         } => {
-            if !ctx.sym_eq(*type_name, "ProcessExit") {
+            if type_name.as_ref() != "ProcessExit" {
                 return ExitClass::NotProcessExit {
-                    type_name: ctx.resolve(*type_name),
+                    type_name: type_name.as_ref().to_owned(),
                 };
             }
-            if ctx.sym_eq(*variant_name, "ExitSuccess") {
+            if variant_name.as_ref() == "ExitSuccess" {
                 ExitClass::Success
-            } else if ctx.sym_eq(*variant_name, "ExitFailure") {
-                let code = match ctx.field(fields, "code") {
+            } else if variant_name.as_ref() == "ExitFailure" {
+                let code = match fields_get(fields, "code") {
                     Some(v1_interpreter::Value::Int(n)) => *n as i32,
                     _ => 1,
                 };
-                let reason = match ctx.field(fields, "reason") {
+                let reason = match fields_get(fields, "reason") {
                     Some(Value::Str(s)) if !s.is_empty() => Some(s.to_string()),
                     _ => None,
                 };
                 ExitClass::Failure { code, reason }
             } else {
                 ExitClass::NotProcessExit {
-                    type_name: format!("ProcessExit::{}", ctx.resolve(*variant_name)),
+                    type_name: format!("ProcessExit::{}", variant_name.as_ref()),
                 }
             }
         }
@@ -9090,27 +9085,24 @@ pub enum CliWireClass {
     MalformedCliWire { detail: String },
 }
 
-pub fn classify_cli_wire(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-) -> CliWireClass {
+pub fn classify_cli_wire(val: &v1_interpreter::Value) -> CliWireClass {
     match val {
         v1_interpreter::Value::Variant {
             type_name,
             variant_name,
             fields,
         } => {
-            if !ctx.sym_eq(*type_name, "CliWireResponse") {
+            if type_name.as_ref() != "CliWireResponse" {
                 return CliWireClass::NotCliWire {
-                    type_name: ctx.resolve(*type_name),
+                    type_name: type_name.as_ref().to_owned(),
                 };
             }
-            if ctx.sym_eq(*variant_name, "CliWirePrintable") {
+            if variant_name.as_ref() == "CliWirePrintable" {
                 // A MISSING FIELD IS NOT AN EMPTY ANSWER. Defaulting `bytes` to "" here would
                 // print nothing and exit 0 — a fabricated plausible output (gunbc.design_argument::fail_closed) — so both
                 // fields must be present and of the declared shape or this is not a printable
                 // response at all.
-                let bytes = match ctx.field(fields, "bytes") {
+                let bytes = match fields_get(fields, "bytes") {
                     Some(Value::Str(s)) => s.to_string(),
                     _ => {
                         return CliWireClass::MalformedCliWire {
@@ -9129,8 +9121,8 @@ pub fn classify_cli_wire(
                 //
                 // Only a real exit keeps the response printable; anything else is a malformed
                 // payload and refuses with nothing on stdout.
-                let exit = match ctx.field(fields, "exit") {
-                    Some(v) => match classify_exit(v, ctx) {
+                let exit = match fields_get(fields, "exit") {
+                    Some(v) => match classify_exit(v) {
                         ExitClass::NotProcessExit { type_name } => {
                             return CliWireClass::MalformedCliWire {
                                 detail: format!(
@@ -9147,8 +9139,8 @@ pub fn classify_cli_wire(
                     }
                 };
                 CliWireClass::Printable { bytes, exit }
-            } else if ctx.sym_eq(*variant_name, "CliWireUnprintable") {
-                match ctx.field(fields, "cause") {
+            } else if variant_name.as_ref() == "CliWireUnprintable" {
+                match fields_get(fields, "cause") {
                     Some(Value::Str(s)) if !s.is_empty() => CliWireClass::Unprintable {
                         cause: s.to_string(),
                     },
@@ -9160,7 +9152,7 @@ pub fn classify_cli_wire(
                 }
             } else {
                 CliWireClass::MalformedCliWire {
-                    detail: format!("unknown variant {}", ctx.resolve(*variant_name)),
+                    detail: format!("unknown variant {}", variant_name.as_ref()),
                 }
             }
         }
@@ -9335,7 +9327,7 @@ mod cli_wire_classify_tests {
                 ("exit", exit_success(&c)),
             ],
         );
-        match classify_cli_wire(&v, &c) {
+        match classify_cli_wire(&v) {
             CliWireClass::Printable { bytes, .. } => assert_eq!(bytes, "commit 1\n"),
             _ => panic!("expected Printable"),
         }
@@ -9347,11 +9339,8 @@ mod cli_wire_classify_tests {
     #[test]
     fn a_process_exit_is_not_a_wire_response_and_falls_through() {
         let c = ctx();
-        assert!(is_not_wire(&classify_cli_wire(&exit_success(&c), &c)));
-        assert!(is_not_wire(&classify_cli_wire(
-            &str_value("just a string"),
-            &c
-        )));
+        assert!(is_not_wire(&classify_cli_wire(&exit_success(&c))));
+        assert!(is_not_wire(&classify_cli_wire(&str_value("just a string"))));
     }
 
     // THE FOUR MALFORMED SHAPES. Each names the wire type and then fails to inhabit it, so each
@@ -9365,7 +9354,7 @@ mod cli_wire_classify_tests {
             "CliWirePrintable",
             vec![("exit", exit_success(&c))],
         );
-        assert!(is_malformed(&classify_cli_wire(&v, &c)));
+        assert!(is_malformed(&classify_cli_wire(&v)));
     }
 
     #[test]
@@ -9377,7 +9366,7 @@ mod cli_wire_classify_tests {
             "CliWirePrintable",
             vec![("bytes", Value::Int(7)), ("exit", exit_success(&c))],
         );
-        assert!(is_malformed(&classify_cli_wire(&v, &c)));
+        assert!(is_malformed(&classify_cli_wire(&v)));
     }
 
     #[test]
@@ -9389,7 +9378,7 @@ mod cli_wire_classify_tests {
             "CliWirePrintable",
             vec![("bytes", str_value("x"))],
         );
-        assert!(is_malformed(&classify_cli_wire(&v, &c)));
+        assert!(is_malformed(&classify_cli_wire(&v)));
     }
 
     // A PRESENT-BUT-INVALID EXIT IS MALFORMED, NOT PRINTABLE. This is the case review 58518 found:
@@ -9409,7 +9398,7 @@ mod cli_wire_classify_tests {
                 ("exit", str_value("not an exit at all")),
             ],
         );
-        let class = classify_cli_wire(&v, &c);
+        let class = classify_cli_wire(&v);
         assert!(
             is_malformed(&class),
             "a present but invalid exit must be malformed, not printable"
@@ -9433,15 +9422,15 @@ mod cli_wire_classify_tests {
             vec![("cause", str_value(""))],
         );
         let absent = variant(&c, "CliWireResponse", "CliWireUnprintable", vec![]);
-        assert!(is_malformed(&classify_cli_wire(&empty, &c)));
-        assert!(is_malformed(&classify_cli_wire(&absent, &c)));
+        assert!(is_malformed(&classify_cli_wire(&empty)));
+        assert!(is_malformed(&classify_cli_wire(&absent)));
     }
 
     #[test]
     fn an_unknown_wire_variant_is_malformed() {
         let c = ctx();
         let v = variant(&c, "CliWireResponse", "CliWireSomethingElse", vec![]);
-        assert!(is_malformed(&classify_cli_wire(&v, &c)));
+        assert!(is_malformed(&classify_cli_wire(&v)));
     }
 
     // AND THE REFUSAL REACHES THE HOST. A malformed class that still yielded `None` would leave the
@@ -9450,7 +9439,7 @@ mod cli_wire_classify_tests {
     fn a_malformed_wire_response_refuses_rather_than_falling_through() {
         let c = ctx();
         let v = variant(&c, "CliWireResponse", "CliWireSomethingElse", vec![]);
-        let out = super::cli_wire_outcome(classify_cli_wire(&v, &c), "scm_log_cli_response")
+        let out = super::cli_wire_outcome(classify_cli_wire(&v), "scm_log_cli_response")
             .expect("a malformed wire response must produce an outcome, not fall through");
         assert_eq!(out.status, 2);
         assert!(
@@ -9757,25 +9746,22 @@ impl WorkspaceRootRelativeEntry {
     }
 }
 
-fn parse_reads_live_tree_disposition(
-    ctx: &v1_interpreter::InterpContext,
-    val: &v1_interpreter::Value,
-) -> Result<bool, String> {
+fn parse_reads_live_tree_disposition(val: &v1_interpreter::Value) -> Result<bool, String> {
     use v1_interpreter::Value;
     match val {
         Value::Variant {
             type_name,
             variant_name,
             ..
-        } if ctx.sym_eq(*type_name, "LiveTreeDisposition") => {
-            if ctx.sym_eq(*variant_name, "ReadsLiveTree") {
+        } if type_name.as_ref() == "LiveTreeDisposition" => {
+            if variant_name.as_ref() == "ReadsLiveTree" {
                 Ok(true)
-            } else if ctx.sym_eq(*variant_name, "SubstrateInputsOnly") {
+            } else if variant_name.as_ref() == "SubstrateInputsOnly" {
                 Ok(false)
             } else {
                 Err(format!(
                     "unknown LiveTreeDisposition variant `{}`",
-                    ctx.resolve(*variant_name)
+                    variant_name.as_ref()
                 ))
             }
         }
@@ -9784,27 +9770,26 @@ fn parse_reads_live_tree_disposition(
 }
 
 fn discovery_row_from_floor_discovery_row_value(
-    ctx: &v1_interpreter::InterpContext,
     val: &v1_interpreter::Value,
 ) -> Result<DiscoveryRow, String> {
     use v1_interpreter::Value;
     let Value::Record { fields, .. } = val else {
         return Err(format!("expected FloorDiscoveryRow record, got `{val}`"));
     };
-    let label = match ctx.field(fields, "label") {
+    let label = match fields_get(fields, "label") {
         Some(Value::Str(s)) => s.to_string(),
         _ => return Err("FloorDiscoveryRow missing `label`".to_string()),
     };
-    let entry = match ctx.field(fields, "entry") {
+    let entry = match fields_get(fields, "entry") {
         Some(Value::Str(s)) => s.to_string(),
         _ => return Err("FloorDiscoveryRow missing `entry`".to_string()),
     };
-    let function = match ctx.field(fields, "function") {
+    let function = match fields_get(fields, "function") {
         Some(Value::Str(s)) => s.to_string(),
         _ => return Err("FloorDiscoveryRow missing `function`".to_string()),
     };
-    let reads_live_tree = match ctx.field(fields, "reads_live_tree") {
-        Some(v) => parse_reads_live_tree_disposition(ctx, v)?,
+    let reads_live_tree = match fields_get(fields, "reads_live_tree") {
+        Some(v) => parse_reads_live_tree_disposition(v)?,
         None => return Err("FloorDiscoveryRow missing `reads_live_tree`".to_string()),
     };
     Ok(DiscoveryRow {
@@ -9816,7 +9801,6 @@ fn discovery_row_from_floor_discovery_row_value(
 }
 
 fn parse_floor_discovery_producer_result(
-    ctx: &v1_interpreter::InterpContext,
     val: &v1_interpreter::Value,
 ) -> Result<Vec<DiscoveryRow>, String> {
     use v1_interpreter::Value;
@@ -9826,17 +9810,16 @@ fn parse_floor_discovery_producer_result(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*type_name, "FloorDiscoveryProducerResult")
-            && ctx.sym_eq(*variant_name, "FloorDiscoveryAccepted") =>
+        } if type_name.as_ref() == "FloorDiscoveryProducerResult"
+            && variant_name.as_ref() == "FloorDiscoveryAccepted" =>
         {
-            let rows_val = ctx
-                .field(fields, "rows")
+            let rows_val = fields_get(fields, "rows")
                 .ok_or_else(|| "FloorDiscoveryAccepted missing `rows`".to_string())?;
             match rows_val {
                 Value::List(items) => {
                     let mut out = Vec::with_capacity(items.len());
                     for item in items.iter() {
-                        out.push(discovery_row_from_floor_discovery_row_value(ctx, item)?);
+                        out.push(discovery_row_from_floor_discovery_row_value(item)?);
                     }
                     out.sort_by(|a, b| {
                         a.entry
@@ -9855,10 +9838,10 @@ fn parse_floor_discovery_producer_result(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*type_name, "FloorDiscoveryProducerResult")
-            && ctx.sym_eq(*variant_name, "FloorDiscoveryRefused") =>
+        } if type_name.as_ref() == "FloorDiscoveryProducerResult"
+            && variant_name.as_ref() == "FloorDiscoveryRefused" =>
         {
-            let reason = match ctx.field(fields, "reason") {
+            let reason = match fields_get(fields, "reason") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => "floor discovery refused (no reason)".to_string(),
             };
@@ -11580,11 +11563,11 @@ mod witness_layer_roots_compile_clean_tests {
             panic!("unexpected {function} result {result}");
         };
         assert!(
-            ctx.sym_eq(*variant_name, expected),
+            variant_name.as_ref() == expected,
             "expected {expected}, got {result}"
         );
         for &(field, want) in text {
-            let Some(Value::Str(actual)) = ctx.field(fields, field) else {
+            let Some(Value::Str(actual)) = fields_get(fields, field) else {
                 panic!("missing {field} in {result}");
             };
             if field == "reason" {
@@ -11595,8 +11578,8 @@ mod witness_layer_roots_compile_clean_tests {
         }
         if let Some(name) = kind {
             assert!(
-                matches!(ctx.field(fields, "kind"), Some(Value::Variant { variant_name, .. })
-                if ctx.sym_eq(*variant_name, name)),
+                matches!(fields_get(fields, "kind"), Some(Value::Variant { variant_name, .. })
+                if variant_name.as_ref() == name),
                 "expected {name}, got {result}"
             );
         }
@@ -12254,7 +12237,7 @@ fn is_arm_sent_as_null(
         return Ok(true);
     }
     if variant_name.as_ref() == "Present" {
-        if let Some(payload) = ctx.field(fields, "value") {
+        if let Some(payload) = fields_get(fields, "value") {
             return v1_interpreter::value_depth_guarded(|| is_arm_sent_as_null(payload, ctx));
         }
     }
@@ -12352,8 +12335,7 @@ pub fn value_to_wire_json_at(
             } if is_optional => match variant_name.as_ref() {
                 "Absent" => Ok(serde_json::Value::Null),
                 "Present" => {
-                    let v = ctx
-                        .field(fields, "value")
+                    let v = fields_get(fields, "value")
                         .ok_or("Optional.Present carries no `value` field")?;
                     value_to_wire_json_at(v, ctx, place)
                 }

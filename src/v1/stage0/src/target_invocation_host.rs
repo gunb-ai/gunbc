@@ -32,7 +32,7 @@ use crate::instrument_registry_generated::{
     CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 use crate::v1_interpreter::{
-    list_value, record_value, str_value, variant_value, InterpContext, Value,
+    fields_get, list_value, record_value, str_value, variant_value, InterpContext, Value,
 };
 
 use crate::{
@@ -669,7 +669,7 @@ impl<'a> InstrumentReader<'a> {
         let value = self
             .call(function, args)
             .map_err(|cause| subject_unreached(format!("{label}: {cause}")))?;
-        let cause = match cli_run::classify_cli_wire(&value, &self.ctx) {
+        let cause = match cli_run::classify_cli_wire(&value) {
             cli_run::CliWireClass::Printable { bytes, exit } => return Ok((bytes, exit)),
             cli_run::CliWireClass::Unprintable { cause } => format!("renderer refused: {cause}"),
             cli_run::CliWireClass::NotCliWire { type_name } => {
@@ -807,18 +807,13 @@ fn instrument_strings(value: &Value, what: &str) -> Result<Vec<String>, String> 
         .collect()
 }
 
-fn instrument_field<'a>(
-    ctx: &InterpContext,
-    value: &'a Value,
-    name: &str,
-) -> Result<&'a Value, String> {
+fn instrument_field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, String> {
     let Value::Record { fields, .. } = value else {
         return Err(format!(
             "expected a record with field {name}, got {value:?}"
         ));
     };
-    ctx.field(fields, name)
-        .ok_or_else(|| format!("missing field {name}"))
+    fields_get(fields, name).ok_or_else(|| format!("missing field {name}"))
 }
 
 fn instrument_text(value: &Value, what: &str) -> Result<String, String> {
@@ -903,7 +898,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         let mut seed = Vec::new();
         let mut native = Vec::new();
         for item in plan.iter() {
-            let field = |name| instrument_field(ctx, item, name);
+            let field = |name| instrument_field(item, name);
             let route = field("route")?;
             let Value::Variant {
                 variant_name,
@@ -913,16 +908,16 @@ fn run_cardinality_realization() -> InvocationOutcome {
             else {
                 return Err(format!("{PLAN} route {route:?} is not a PlannedRoute"));
             };
-            let (rows, name) = if ctx.sym_eq(*variant_name, "SeedRoute") {
+            let (rows, name) = if variant_name.as_ref() == "SeedRoute" {
                 (&mut seed, "entry")
-            } else if ctx.sym_eq(*variant_name, "NativeRoute") {
+            } else if variant_name.as_ref() == "NativeRoute" {
                 (&mut native, "module")
             } else {
                 return Err(format!(
                     "{PLAN} route {route:?} is neither SeedRoute nor NativeRoute"
                 ));
             };
-            let Some(Value::Str(path)) = ctx.field(fields, name) else {
+            let Some(Value::Str(path)) = fields_get(fields, name) else {
                 return Err(format!("{PLAN} route {route:?} names no {name}"));
             };
             rows.push((path.as_ref(), field("target")?, field("specimen")?));
@@ -1041,7 +1036,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
             record(row, outcome);
         }
         let standing = reader.call(STANDING, vec![("observations", list_value(observations))])?;
-        let (termination, verdict) = probe_verdict(cli_run::classify_exit(&standing, ctx));
+        let (termination, verdict) = probe_verdict(cli_run::classify_exit(&standing));
         Ok(InvocationOutcome {
             termination,
             message: format!("{}\n{LABEL}: {verdict}", rendered.join("\n")),
@@ -1124,16 +1119,13 @@ fn read_serve_binding<T>(
     entry: &str,
     function: &str,
     producer: &str,
-    decode: impl FnOnce(String, &InterpContext, &Value) -> Result<T, String>,
+    decode: impl FnOnce(String, &Value) -> Result<T, String>,
 ) -> Result<T, String> {
     instrument_binding(entry, function, |ctx, value| {
         let binding = instrument_optional(ctx, value)?
             .ok_or_else(|| format!("no {producer} binding names the entry {entry}"))?;
-        let reader = instrument_text(
-            instrument_field(ctx, &binding, "reader")?,
-            "the probe reader",
-        )?;
-        decode(reader, ctx, &binding)
+        let reader = instrument_text(instrument_field(&binding, "reader")?, "the probe reader")?;
+        decode(reader, &binding)
     })
 }
 
@@ -1143,16 +1135,16 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
         entry,
         READ,
         "NativeServeProgramProducer",
-        |reader, ctx, binding| {
+        |reader, binding| {
             // Only strings cross into the reader's separate symbol table.
-            let declared = instrument_field(ctx, binding, "declared")?;
+            let declared = instrument_field(binding, "declared")?;
             let Value::List(items) = declared else {
                 return Err(format!("the declared phases are not a List: {declared:?}"));
             };
             if let Some(other) = items.iter().find(|item| !matches!(item, Value::Str(_))) {
                 return Err(format!("a declared phase is not a String: {other:?}"));
             }
-            let flag = |name: &str| match instrument_field(ctx, binding, name)? {
+            let flag = |name: &str| match instrument_field(binding, name)? {
                 Value::Bool(b) => Ok(*b),
                 other => Err(format!("{READ}.{name} is not a Bool: {other:?}")),
             };
@@ -1175,7 +1167,7 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
         entry,
         "interpreted_serve_binding_for_entry",
         "InterpretedServeProgramProducer",
-        |reader, ctx, binding| match instrument_field(ctx, binding, "admit_deadline_ms")? {
+        |reader, binding| match instrument_field(binding, "admit_deadline_ms")? {
             Value::Int(ms) if *ms > 0 => Ok((reader, *ms as u64)),
             Value::Int(_) => Err(format!(
                 "the binding's boot budget for {entry} is not positive"
@@ -1234,7 +1226,7 @@ impl<'a> ParityProbe<'a> {
         let result = reader.call(PARITY_PLAN, vec![("entry", str_value(entry))])?;
         let plan = instrument_optional(&reader.ctx, &result)?
             .ok_or_else(|| format!("{} returned no plan for {entry}", reader.path))?;
-        let field = |name| instrument_field(&reader.ctx, &plan, name);
+        let field = |name| instrument_field(&plan, name);
         let argv = instrument_strings(field("argv")?, "the launch argv")?;
         let requests = instrument_strings(field("requests")?, "the requests")?;
         let prefix = instrument_text(field("announce_prefix")?, "the announcement prefix")?;
@@ -1403,12 +1395,9 @@ fn run_interpreted_serve_parity_witness(
                 "the door died before exchanging".into(),
             );
         };
-        let receipt = instrument_text(
-            instrument_field(ctx, &boot, "receipt")?,
-            "the canned receipt",
-        )?;
+        let receipt = instrument_text(instrument_field(&boot, "receipt")?, "the canned receipt")?;
         let frames = instrument_strings(
-            instrument_field(ctx, &boot, "responses")?,
+            instrument_field(&boot, "responses")?,
             "the canned responses",
         )?;
         let mut answers = Vec::new();
@@ -1908,7 +1897,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         ),
     ];
     let standing = match reader.call(STANDING, args) {
-        Ok(value) => cli_run::classify_exit(&value, &reader.ctx),
+        Ok(value) => cli_run::classify_exit(&value),
         Err(cause) => {
             return subject_unreached(format!("{label_name}: the probe reader failed: {cause}"))
         }
@@ -2588,8 +2577,8 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*variant_name, "ClaimEvalStepNeedsSubject") => {
-            let Some(Value::Str(path)) = ctx.field(fields, "path") else {
+        } if variant_name.as_ref() == "ClaimEvalStepNeedsSubject" => {
+            let Some(Value::Str(path)) = fields_get(fields, "path") else {
                 return Err("a corpus-census subject path is not text".to_string());
             };
             let content = std::fs::read_to_string(
@@ -2613,8 +2602,8 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*variant_name, "ClaimEvalStepJudged") => {
-            match (ctx.field(fields, "budget"), ctx.field(fields, "blocks")) {
+        } if variant_name.as_ref() == "ClaimEvalStepJudged" => {
+            match (fields_get(fields, "budget"), fields_get(fields, "blocks")) {
                 (Some(Value::Int(budget)), Some(Value::Bool(blocks))) => {
                     let budget_steps = *budget;
                     Ok(if *blocks {
@@ -2630,9 +2619,9 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*variant_name, "ClaimEvalStepUnjudged") => Err(format!(
+        } if variant_name.as_ref() == "ClaimEvalStepUnjudged" => Err(format!(
             "the budget policy refused the corpus-census allowance: {}",
-            ctx.field(fields, "reason")
+            fields_get(fields, "reason")
                 .map(ToString::to_string)
                 .unwrap_or_default()
         )),
@@ -5801,32 +5790,28 @@ mod registry_rows_identity_tests {
     /// fixture -- omitting it makes twenty distinct producers compare equal.
     type RowReading = (String, Option<String>, Option<String>, Option<String>);
 
-    fn text(
-        ctx: &crate::v1_interpreter::InterpContext,
-        fields: &[(crate::v1_interpreter::Symbol, Value)],
-        name: &str,
-    ) -> Option<String> {
-        match ctx.field(fields, name) {
+    fn text(fields: &[(crate::v1_interpreter::Symbol, Value)], name: &str) -> Option<String> {
+        match fields_get(fields, name) {
             Some(Value::Str(s)) => Some(s.to_string()),
             _ => None,
         }
     }
 
-    fn row_label(ctx: &crate::v1_interpreter::InterpContext, target: &Value) -> String {
+    fn row_label(target: &Value) -> String {
         let Value::Record { fields, .. } = target else {
             panic!("binding target is not a Label")
         };
-        let Some(Value::Record { fields: name, .. }) = ctx.field(fields, "target") else {
+        let Some(Value::Record { fields: name, .. }) = fields_get(fields, "target") else {
             panic!("Label.target missing")
         };
-        let target_name = text(ctx, name, "name").expect("TargetName.name");
-        let package = match ctx.field(fields, "package") {
+        let target_name = text(name, "name").expect("TargetName.name");
+        let package = match fields_get(fields, "package") {
             Some(Value::Variant {
                 variant_name,
                 fields,
                 ..
-            }) if ctx.sym_eq(*variant_name, "PackagePath") => {
-                let Some(Value::List(segments)) = ctx.field(fields, "segments") else {
+            }) if variant_name.as_ref() == "PackagePath" => {
+                let Some(Value::List(segments)) = fields_get(fields, "segments") else {
                     panic!("PackagePath.segments missing")
                 };
                 segments
@@ -5871,41 +5856,36 @@ mod registry_rows_identity_tests {
             let Value::Record { fields, .. } = binding else {
                 panic!("binding is not a record")
             };
-            let label = row_label(&ctx, ctx.field(fields, "target").expect("binding.target"));
+            let label = row_label(fields_get(fields, "target").expect("binding.target"));
             let Some(Value::Variant {
                 variant_name,
                 fields: producer,
                 ..
-            }) = ctx.field(fields, "producer")
+            }) = fields_get(fields, "producer")
             else {
                 panic!("{label}: producer is not a variant")
             };
-            let (entry, function, fixture) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer")
-            {
-                let Some(Value::Record { fields: target, .. }) = ctx.field(producer, "target")
+            let (entry, function, fixture) = if variant_name.as_ref() == "CliWireProgramProducer" {
+                let Some(Value::Record { fields: target, .. }) = fields_get(producer, "target")
                 else {
                     panic!("{label}: CliWire target missing")
                 };
                 let Some(Value::Record {
                     fields: declaration,
                     ..
-                }) = ctx.field(target, "declaration")
+                }) = fields_get(target, "declaration")
                 else {
                     panic!("{label}: target declaration missing")
                 };
-                let module = text(&ctx, declaration, "module_path").expect("declaration module");
-                let name = text(&ctx, declaration, "decl_name").expect("declaration name");
+                let module = text(declaration, "module_path").expect("declaration module");
+                let name = text(declaration, "decl_name").expect("declaration name");
                 let path = cli_run::source_layout_lookup::module_storage_relative(&module)
                     .expect("repository entry path");
                 (Some(path), Some(name), None)
             } else {
-                (
-                    text(&ctx, producer, "entry"),
-                    None,
-                    text(&ctx, producer, "fixture"),
-                )
+                (text(producer, "entry"), None, text(producer, "fixture"))
             };
-            let reading = (ctx.resolve(*variant_name), entry, function, fixture);
+            let reading = (variant_name.as_ref().to_owned(), entry, function, fixture);
             assert!(
                 rows.insert(label.clone(), reading).is_none(),
                 "duplicate row {label}"
@@ -7360,7 +7340,7 @@ mod admission_differential {
                     fields,
                 } => {
                     assert!(
-                        ctx.sym_eq(*type_name, "TestBatchRoute"),
+                        type_name.as_ref() == "TestBatchRoute",
                         "the .dag answered the wrong type"
                     );
                     (variant_name, fields)
@@ -7370,24 +7350,24 @@ mod admission_differential {
             let count = |name: &str| -> i64 {
                 fields
                     .iter()
-                    .find(|(field, _)| ctx.sym_eq(*field, name))
+                    .find(|(field, _)| field.as_ref() == name)
                     .map(|(_, value)| match value {
                         Value::Int(i) => *i,
                         other => panic!("{name} answered {other:?}"),
                     })
                     .unwrap_or_else(|| panic!("{name} absent from the .dag's MixedBatch answer"))
             };
-            if ctx.sym_eq(*variant_name, "NoOperandsSelected") {
+            if variant_name.as_ref() == "NoOperandsSelected" {
                 admission::TestBatchRoute::NoOperandsSelected
-            } else if ctx.sym_eq(*variant_name, "ClaimBatch") {
+            } else if variant_name.as_ref() == "ClaimBatch" {
                 admission::TestBatchRoute::ClaimBatch
-            } else if ctx.sym_eq(*variant_name, "NativeBatch") {
+            } else if variant_name.as_ref() == "NativeBatch" {
                 admission::TestBatchRoute::NativeBatch
-            } else if ctx.sym_eq(*variant_name, "InstrumentRegistryBatch") {
+            } else if variant_name.as_ref() == "InstrumentRegistryBatch" {
                 admission::TestBatchRoute::InstrumentRegistryBatch {
                     exact: count("exact"),
                 }
-            } else if ctx.sym_eq(*variant_name, "MixedBatch") {
+            } else if variant_name.as_ref() == "MixedBatch" {
                 admission::TestBatchRoute::MixedBatch {
                     native: count("native"),
                     claim: count("claim"),
@@ -7414,7 +7394,7 @@ mod admission_differential {
                     fields,
                 } => {
                     assert!(
-                        ctx.sym_eq(*type_name, "TestExecutionModeAdmission"),
+                        type_name.as_ref() == "TestExecutionModeAdmission",
                         "the .dag answered the wrong type"
                     );
                     (variant_name, fields)
@@ -7436,18 +7416,18 @@ mod admission_differential {
                     None => panic!("field {name} absent"),
                 }
             };
-            if ctx.sym_eq(*variant_name, "TestExecutionModeGranted") {
+            if variant_name.as_ref() == "TestExecutionModeGranted" {
                 let mode = match field_in(fields, "mode").as_ref() {
                     Some(Value::Variant {
                         type_name,
                         variant_name,
                         ..
-                    }) if ctx.sym_eq(*type_name, "ExecutionMode") => {
-                        if ctx.sym_eq(*variant_name, "Wet") {
+                    }) if type_name.as_ref() == "ExecutionMode" => {
+                        if variant_name.as_ref() == "Wet" {
                             ExecutionMode::Wet
-                        } else if ctx.sym_eq(*variant_name, "Record") {
+                        } else if variant_name.as_ref() == "Record" {
                             ExecutionMode::Record
-                        } else if ctx.sym_eq(*variant_name, "Hermetic") {
+                        } else if variant_name.as_ref() == "Hermetic" {
                             ExecutionMode::Hermetic
                         } else {
                             panic!("an ExecutionMode variant the host mirror cannot name")
@@ -7457,10 +7437,10 @@ mod admission_differential {
                 };
                 return TestExecutionModeAdmission::TestExecutionModeGranted { mode };
             }
-            if ctx.sym_eq(*variant_name, "TestExecutionModeGrantedUnspelled") {
+            if variant_name.as_ref() == "TestExecutionModeGrantedUnspelled" {
                 return TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled;
             }
-            if ctx.sym_eq(*variant_name, "TestExecutionModeDenied") {
+            if variant_name.as_ref() == "TestExecutionModeDenied" {
                 let cause_value = field_in(fields, "cause");
                 let (cause_sym, cause_fields) = match cause_value.as_ref() {
                     Some(Value::Variant {
@@ -7470,7 +7450,7 @@ mod admission_differential {
                     }) => (*variant_name, fields),
                     other => panic!("denied without a cause variant: {other:?}"),
                 };
-                let cause = match ctx.resolve(cause_sym).as_str() {
+                let cause = match cause_sym.as_ref() {
                     "OptionOnOtherRoute" => {
                         let option = str_in(cause_fields, "option");
                         TestExecutionModeRefusal::OptionOnOtherRoute { option }

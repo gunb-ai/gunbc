@@ -757,14 +757,7 @@ fn predicate() -> Bool {
     let value = evaluate_entry(&ctx, "predicate", &[]).unwrap();
     let empty = serde_json::json!([]);
     store
-        .record(
-            "fixture.Predicate",
-            "0123456789abcdef",
-            &empty,
-            &value,
-            &ctx,
-            100,
-        )
+        .record("fixture.Predicate", "0123456789abcdef", &empty, &value, 100)
         .unwrap();
     let saved = store
         .lookup("fixture.Predicate", "0123456789abcdef", &empty, 100)

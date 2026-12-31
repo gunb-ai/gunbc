@@ -249,11 +249,10 @@ impl RecordedFixtureStore {
         input_hash: &str,
         inputs: &serde_json::Value,
         response: &Value,
-        ctx: &InterpContext,
         now_secs: u64,
     ) -> Result<(), FixtureError> {
         expect_hash_digest(input_hash)?;
-        let response_json = value_to_fixture_json(response, ctx)?;
+        let response_json = value_to_fixture_json(response)?;
         let path = self.fixture_path(operation, input_hash);
         if path.is_file() {
             let existing = self.read_fixture_file(&path)?;
@@ -313,7 +312,7 @@ pub(crate) fn content_hash_service_inputs(
             .unwrap_or(0);
         digest = v1_rt::hash_combine(digest, format!("{limb:016x}"));
         if let Some(out) = &mut rows {
-            let value = bound.map(|v| value_to_fixture_json(v, ctx)).transpose()?;
+            let value = bound.map(value_to_fixture_json).transpose()?;
             out.push(json!({ "name": name, "value": value }));
         }
     }
@@ -343,16 +342,13 @@ fn require_object(
         })
 }
 
-pub fn value_to_fixture_json(
-    val: &Value,
-    ctx: &InterpContext,
-) -> Result<serde_json::Value, FixtureError> {
+pub fn value_to_fixture_json(val: &Value) -> Result<serde_json::Value, FixtureError> {
     crate::v1_interpreter::value_depth_guarded(|| {
         let _own = match val {
             Value::Null => None,
             _ => Some(fixture_nesting(1, "")?),
         };
-        value_to_fixture_json_shape(val, ctx)
+        value_to_fixture_json_shape(val)
     })
 }
 
@@ -364,10 +360,7 @@ fn fixture_nesting(
         .map_err(|detail| FixtureError::JsonDepthExceeded { detail })
 }
 
-fn value_to_fixture_json_shape(
-    val: &Value,
-    ctx: &InterpContext,
-) -> Result<serde_json::Value, FixtureError> {
+fn value_to_fixture_json_shape(val: &Value) -> Result<serde_json::Value, FixtureError> {
     match val {
         Value::Null => Ok(serde_json::Value::Null),
         Value::Unit => Ok(json!({ "__tag": "Unit" })),
@@ -382,7 +375,7 @@ fn value_to_fixture_json_shape(
                 .enumerate()
                 .map(|(i, v)| {
                     let _at = fixture_nesting(0, &format!(".items[{i}]"))?;
-                    value_to_fixture_json(v, ctx)
+                    value_to_fixture_json(v)
                 })
                 .collect();
             Ok(json!({ "__tag": "List", "items": arr? }))
@@ -394,13 +387,13 @@ fn value_to_fixture_json_shape(
             let _fields = fixture_nesting(1, "")?;
             let mut obj = serde_json::Map::new();
             for (k, v) in fields.iter() {
-                let name = ctx.resolve(*k);
+                let name = k.as_ref().to_owned();
                 let _at = fixture_nesting(0, &format!(".{name}"))?;
-                obj.insert(name, value_to_fixture_json(v, ctx)?);
+                obj.insert(name, value_to_fixture_json(v)?);
             }
-            let ty = ctx.resolve(*type_name);
+            let ty = type_name.as_ref();
             Ok(if let Value::Variant { variant_name, .. } = val {
-                json!({ "__tag": "Variant", "__type": ty, "__variant": ctx.resolve(*variant_name), "fields": obj })
+                json!({ "__tag": "Variant", "__type": ty, "__variant": variant_name.as_ref(), "fields": obj })
             } else {
                 json!({ "__tag": "Record", "__type": ty, "fields": obj })
             })
@@ -411,8 +404,8 @@ fn value_to_fixture_json_shape(
                 Vec::with_capacity(entries.len());
             for (k, v) in entries.iter() {
                 let _entry = fixture_nesting(1, ".entries[]")?;
-                let key_json = value_to_fixture_json(k.value_ref(), ctx)?;
-                let value_json = value_to_fixture_json(v, ctx)?;
+                let key_json = value_to_fixture_json(k.value_ref())?;
+                let value_json = value_to_fixture_json(v)?;
                 let sort_key = canonical_json_sort_key(&key_json)?;
                 encoded.push((sort_key, key_json, value_json));
             }
@@ -428,7 +421,7 @@ fn value_to_fixture_json_shape(
             let mut encoded: Vec<(String, serde_json::Value)> = Vec::with_capacity(members.len());
             for m in members.iter() {
                 let _at = fixture_nesting(0, ".members[]")?;
-                let member_json = value_to_fixture_json(&str_value(m.clone()), ctx)?;
+                let member_json = value_to_fixture_json(&str_value(m.clone()))?;
                 let sort_key = canonical_json_sort_key(&member_json)?;
                 encoded.push((sort_key, member_json));
             }
@@ -617,7 +610,7 @@ mod map_set_fixture_encoding_tests {
             }}
         });
         let value = value_from_fixture_json(&wire, &ctx).unwrap();
-        assert_eq!(value_to_fixture_json(&value, &ctx).unwrap(), wire);
+        assert_eq!(value_to_fixture_json(&value).unwrap(), wire);
         wire["fields"]["value"]["fields"]["count"]["value"] = json!(1.5);
         assert!(matches!(value_from_fixture_json(&wire, &ctx),
             Err(FixtureError::DeserializationMismatch { reason }) if reason == "missing or ill-typed int field value"));
@@ -633,7 +626,7 @@ mod map_set_fixture_encoding_tests {
             ("com.cloudflare.api.account", "*"),
             ("com.cloudflare.edge.spectrum", "read"),
         ]);
-        let encoded = value_to_fixture_json(&map, &ctx).expect("Map is recordable");
+        let encoded = value_to_fixture_json(&map).expect("Map is recordable");
         let entries = encoded
             .get("entries")
             .and_then(|v| v.as_array())
@@ -663,8 +656,8 @@ mod map_set_fixture_encoding_tests {
         let ctx = fresh_ctx();
         let a = str_map(&[("k", "v1")]);
         let b = str_map(&[("k", "v2")]);
-        let aj = value_to_fixture_json(&a, &ctx).expect("record a");
-        let bj = value_to_fixture_json(&b, &ctx).expect("record b");
+        let aj = value_to_fixture_json(&a).expect("record a");
+        let bj = value_to_fixture_json(&b).expect("record b");
         let ar = value_from_fixture_json(&aj, &ctx).expect("replay a");
         let br = value_from_fixture_json(&bj, &ctx).expect("replay b");
         assert_ne!(ar, br);
@@ -675,8 +668,8 @@ mod map_set_fixture_encoding_tests {
     #[test]
     fn duplicate_map_key_in_encoding_is_refused() {
         let ctx = fresh_ctx();
-        let key = value_to_fixture_json(&str_value("k"), &ctx).expect("key");
-        let val = value_to_fixture_json(&str_value("v"), &ctx).expect("val");
+        let key = value_to_fixture_json(&str_value("k")).expect("key");
+        let val = value_to_fixture_json(&str_value("v")).expect("val");
         let json = json!({
             "__tag": "Map",
             "entries": [
@@ -702,7 +695,7 @@ mod map_set_fixture_encoding_tests {
         members.insert("zeta".to_string());
         members.insert("alpha".to_string());
         let set = Value::Set(Rc::new(members));
-        let encoded = value_to_fixture_json(&set, &ctx).expect("Set is recordable");
+        let encoded = value_to_fixture_json(&set).expect("Set is recordable");
         let members_json = encoded
             .get("members")
             .and_then(|v| v.as_array())
@@ -724,7 +717,7 @@ mod map_set_fixture_encoding_tests {
     #[test]
     fn duplicate_set_member_in_encoding_is_refused() {
         let ctx = fresh_ctx();
-        let member = value_to_fixture_json(&str_value("x"), &ctx).expect("member");
+        let member = value_to_fixture_json(&str_value("x")).expect("member");
         let json = json!({
             "__tag": "Set",
             "members": [member.clone(), member],
@@ -742,7 +735,6 @@ mod map_set_fixture_encoding_tests {
 
     #[test]
     fn closure_and_fn_still_refuse_on_the_record_path() {
-        let ctx = fresh_ctx();
         let node = dummy_node();
         let closure = Value::Closure {
             params: vec![],
@@ -751,7 +743,7 @@ mod map_set_fixture_encoding_tests {
         };
         let fun = Value::Fn { node };
         for (label, value) in [("Closure", closure), ("Fn", fun)] {
-            match value_to_fixture_json(&value, &ctx) {
+            match value_to_fixture_json(&value) {
                 Err(FixtureError::UnreplayableValue { kind }) => {
                     assert_eq!(kind, label);
                     let msg = FixtureError::UnreplayableValue { kind: kind.clone() }.to_string();
@@ -774,7 +766,7 @@ mod map_set_fixture_encoding_tests {
         let inputs = json!([]);
         let map = str_map(&[("a", "1"), ("b", "2")]);
         store
-            .record("Test.Op", "0123456789abcdef", &inputs, &map, &ctx, 1)
+            .record("Test.Op", "0123456789abcdef", &inputs, &map, 1)
             .expect("Map-carrying record must succeed");
         let fixture = store
             .lookup("Test.Op", "0123456789abcdef", &inputs, 1)
@@ -787,14 +779,7 @@ mod map_set_fixture_encoding_tests {
             body: dummy_node(),
             env: Env::empty(),
         };
-        match store.record(
-            "Test.OpClosure",
-            "0123456789abcdef",
-            &inputs,
-            &closure,
-            &ctx,
-            1,
-        ) {
+        match store.record("Test.OpClosure", "0123456789abcdef", &inputs, &closure, 1) {
             Err(FixtureError::UnreplayableValue { kind }) => assert_eq!(kind, "Closure"),
             other => panic!("Closure must refuse on RecordedFixtureStore::record, got {other:?}"),
         }

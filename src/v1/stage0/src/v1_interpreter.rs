@@ -4883,10 +4883,10 @@ service pc.Probe {
                 variant_name,
                 ref fields,
             } => {
-                assert_eq!(ctx_b.resolve(type_name), "PreparedModeledGrammar");
-                assert_eq!(ctx_b.resolve(variant_name), "GrammarFirstAnalysis");
+                assert_eq!(type_name.0, "PreparedModeledGrammar");
+                assert_eq!(variant_name.0, "GrammarFirstAnalysis");
                 assert_eq!(fields.len(), 1);
-                assert_eq!(ctx_b.resolve(fields[0].0), "stage");
+                assert_eq!(fields[0].0 .0, "stage");
                 match &fields[0].1 {
                     Value::Str(s) => assert_eq!(s.as_ref(), "first"),
                     other => panic!("expected Str field, got {other:?}"),
@@ -5102,8 +5102,8 @@ service pc.Probe {
         let Value::Variant { fields, .. } = &cons else {
             unreachable!()
         };
-        assert_eq!(ctx.field(fields, "head"), Some(&Value::Int(7)));
-        assert_eq!(ctx.field(fields, "never_interned"), None);
+        assert_eq!(super::fields_get(fields, "head"), Some(&Value::Int(7)));
+        assert_eq!(super::fields_get(fields, "never_interned"), None);
         assert!(!super::is_map_lookup_receiver(&cons));
     }
 
@@ -6562,18 +6562,6 @@ impl InterpContext {
         let spelling = canonical_symbol_spelling(s);
         symbols.insert(spelling);
         Symbol(spelling)
-    }
-
-    pub fn resolve(&self, sym: Symbol) -> String {
-        sym.0.to_owned()
-    }
-
-    pub fn sym_eq(&self, sym: Symbol, name: &str) -> bool {
-        sym.0 == name
-    }
-
-    pub fn field<'a>(&self, fields: &'a [(Symbol, Value)], name: &str) -> Option<&'a Value> {
-        fields_get(fields, name)
     }
 
     #[cfg(test)]
@@ -8533,8 +8521,7 @@ fn eval_var(
         parent_identity,
     }) = binding_kind
     {
-        let arm_spelling = ctx.resolve(sym);
-        let arm = arm_spelling.rsplit('.').next().unwrap_or(&arm_spelling);
+        let arm = last_qualified_segment(sym.0);
         match native_variant_reading(parent_identity, arm) {
             NativeVariantReading::HostBool(b) => return Ok(Value::Bool(b)),
             NativeVariantReading::Structural => {}
@@ -8551,13 +8538,12 @@ fn eval_var(
         // arm lexeme because the seed binding carrier lacks exact owner declaration identity.
         // The executable shorthand test and GuaranteeStall keep that silent-wrongness path
         // visible until NS-0B can select the representation from typed identity instead.
-        if ctx.sym_eq(sym, "Zero") {
+        if sym.0 == "Zero" {
             return Ok(Value::Int(0));
         }
-        let vn = ctx.resolve(sym);
         return Ok(Value::Variant {
             type_name: ctx.sym(parent_enum),
-            variant_name: ctx.sym(vn.rsplit('.').next().unwrap_or(&vn)),
+            variant_name: ctx.sym(arm),
             fields: Rc::new(vec![]),
         });
     }
@@ -8567,7 +8553,7 @@ fn eval_var(
     // `None` was handled above and retains its declaration identity (`parent_enum`, terminal
     // arm), so `Diagnostics.None`, an imported `None`, and a re-export construct the same value
     // while an unrelated coproduct's `None` remains distinct.
-    if ctx.sym_eq(sym, "none") || ctx.sym_eq(sym, "None") {
+    if sym.0 == "none" || sym.0 == "None" {
         return Ok(optional_absent(ctx));
     }
 
@@ -8581,8 +8567,8 @@ fn eval_var(
     // to come from `item_registry`, a bare-name projection that collapses homonyms last-write-wins
     // in hash-seed order, so a `data` reference could be classified by a same-spelled `fn` in
     // another module and evaluate as `Value::Fn` on some runs and not others.
-    let name = ctx.resolve(sym);
-    if let Some(fn_node) = ctx.lookup_fn_from(&name, node.span.file.as_str()) {
+    let name = sym.0;
+    if let Some(fn_node) = ctx.lookup_fn_from(name, node.span.file.as_str()) {
         match item_kind(fn_node.clone()) {
             ItemKind::DataItem => {
                 if let Some(ref body) = fn_node.body {
@@ -8607,7 +8593,7 @@ fn eval_var(
     // bare name, so dotted references resolve through the qualified fn_nodes keys
     // and classify by the node itself (mirrors the service-item note above).
     if name.contains('.') {
-        if let Some(fn_node) = ctx.lookup_fn(&name) {
+        if let Some(fn_node) = ctx.lookup_fn(name) {
             match item_kind(fn_node.clone()) {
                 ItemKind::DataItem => {
                     if let Some(ref body) = fn_node.body {
@@ -8627,7 +8613,7 @@ fn eval_var(
         // rather than re-looking the name up (single authority; fail-closed otherwise).
         if let Some(InferredNode::Resolved { node: ty, .. }) = node.inferred.as_deref() {
             if ty.connective == crate::v1_std_core::Connective::Disj {
-                let last = name.rsplit('.').next().unwrap_or(&name).to_string();
+                let last = last_qualified_segment(name).to_owned();
                 let arm = ty
                     .children
                     .iter()
@@ -8646,7 +8632,9 @@ fn eval_var(
         }
     }
 
-    Err(InterpError::NoSuchVariable { name })
+    Err(InterpError::NoSuchVariable {
+        name: name.to_owned(),
+    })
 }
 
 fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> InterpResult<Value> {
@@ -9426,7 +9414,7 @@ pub(crate) fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> Inter
     else {
         return Ok(false);
     };
-    crate::cli_run::is_std_optional(&ctx.resolve(*type_name), &ctx.resolve(*variant_name), ctx)
+    crate::cli_run::is_std_optional(type_name.0, variant_name.0, ctx)
         .map_err(|msg| InterpError::TypeError { msg })
 }
 
@@ -9712,23 +9700,23 @@ fn modeled_refused(operation: &str, cause: impl Into<String>) -> InterpError {
     }
 }
 
-fn record_field(ctx: &InterpContext, value: &Value, name: &str) -> Option<Value> {
+fn record_field(value: &Value, name: &str) -> Option<Value> {
     match value {
         Value::Record { fields, .. } | Value::Variant { fields, .. } => {
-            ctx.field(fields, name).cloned()
+            fields_get(fields, name).cloned()
         }
         _ => None,
     }
 }
 
 #[allow(clippy::type_complexity)]
-fn variant_parts(ctx: &InterpContext, value: &Value) -> Option<(String, Rc<Vec<(Symbol, Value)>>)> {
+fn variant_parts(value: &Value) -> Option<(&str, &[(Symbol, Value)])> {
     match value {
         Value::Variant {
             variant_name,
             fields,
             ..
-        } => Some((ctx.resolve(*variant_name).to_string(), fields.clone())),
+        } => Some((variant_name.0, fields)),
         _ => None,
     }
 }
@@ -9784,23 +9772,21 @@ fn admit_modeled_realization(
             "a witness frame cannot open while a modeled operation realization is active; nested frames are refused whatever they carry",
         ));
     }
-    let realization = match record_field(ctx, frame, "realization") {
+    let realization = match record_field(frame, "realization") {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Variant {
             variant_name,
             ref fields,
             ..
-        }) if ctx.resolve(variant_name) == "Present" => {
-            ctx.field(fields, "value").cloned().ok_or_else(|| {
+        }) if variant_name.0 == "Present" => {
+            fields_get(fields, "value").cloned().ok_or_else(|| {
                 modeled_refused(
                     "(frame)",
                     "the frame's realization is Present with no value",
                 )
             })?
         }
-        Some(Value::Variant { variant_name, .. }) if ctx.resolve(variant_name) == "Absent" => {
-            return Ok(None)
-        }
+        Some(Value::Variant { variant_name, .. }) if variant_name.0 == "Absent" => return Ok(None),
         Some(other) => other,
     };
     let mode = variant_value(
@@ -9828,9 +9814,9 @@ fn admit_modeled_realization(
             ground: EffectRefusalGround::FrameNotRealizableUnderMode,
         });
     }
-    let envelope = record_field(ctx, frame, "envelope")
+    let envelope = record_field(frame, "envelope")
         .ok_or_else(|| modeled_refused("(frame)", "the frame carries no envelope"))?;
-    let identity = match record_field(ctx, &realization, "identity") {
+    let identity = match record_field(&realization, "identity") {
         Some(Value::Str(ref s)) => s.to_string(),
         _ => {
             return Err(modeled_refused(
@@ -9844,12 +9830,11 @@ fn admit_modeled_realization(
         witness_frame_host_read::OPERATION_REALIZATION_DUPLICATE,
         &[(Some("realization".to_string()), realization.clone())],
     )?;
-    if let Some((name, fields)) = variant_parts(ctx, &duplicate) {
+    if let Some((name, fields)) = variant_parts(&duplicate) {
         if name == "Present" {
-            let at = ctx
-                .field(&fields, "value")
-                .and_then(|b| record_field(ctx, b, "at"))
-                .and_then(|at| match record_field(ctx, &at, "operation") {
+            let at = fields_get(fields, "value")
+                .and_then(|b| record_field(b, "at"))
+                .and_then(|at| match record_field(&at, "operation") {
                     Some(Value::Str(ref operation)) => Some(operation.to_string()),
                     _ => None,
                 })
@@ -9860,7 +9845,7 @@ fn admit_modeled_realization(
             ));
         }
     }
-    let bindings = match record_field(ctx, &realization, "bindings") {
+    let bindings = match record_field(&realization, "bindings") {
         Some(Value::List(ref items)) => items.clone(),
         _ => {
             return Err(modeled_refused(
@@ -9870,9 +9855,9 @@ fn admit_modeled_realization(
         }
     };
     for binding in bindings.iter() {
-        let at = record_field(ctx, binding, "at")
+        let at = record_field(binding, "at")
             .ok_or_else(|| modeled_refused("(frame)", "a binding carries no operation identity"))?;
-        let part = |name: &str| match record_field(ctx, &at, name) {
+        let part = |name: &str| match record_field(&at, name) {
             Some(Value::Str(ref s)) => s.to_string(),
             _ => String::new(),
         };
@@ -9921,14 +9906,14 @@ fn admit_modeled_realization(
             ));
         }
     }
-    let initial = record_field(ctx, &realization, "initial")
+    let initial = record_field(&realization, "initial")
         .ok_or_else(|| modeled_refused("(frame)", "the realization carries no initial state"))?;
     // The realization's clock starts at its declared epoch -- the origin for a fresh scenario, the
     // interrupted attempt's clock (plus any absence the supervisor declares) for a resume -- and
     // every event due by then fires before the subject issues anything.
-    let now = record_field(ctx, &realization, "epoch")
+    let now = record_field(&realization, "epoch")
         .ok_or_else(|| modeled_refused("(frame)", "the realization carries no epoch"))?;
-    let advance = record_field(ctx, &realization, "advance")
+    let advance = record_field(&realization, "advance")
         .ok_or_else(|| modeled_refused("(frame)", "the realization carries no advance function"))?;
     let state = apply_modeled_handler(&advance, &[initial, now.clone()], env, ctx)?;
     let index = run_in_context_with_args(
@@ -10150,15 +10135,14 @@ fn dispatch_modeled_operation(
             decided
         }
     };
-    let (arm, fields) = variant_parts(ctx, &selection)
+    let (arm, fields) = variant_parts(&selection)
         .ok_or_else(|| modeled_refused(&key, "handler selection returned a malformed value"))?;
-    let binding = match arm.as_str() {
-        "OperationHandlerSelected" => ctx
-            .field(&fields, "binding")
+    let binding = match arm {
+        "OperationHandlerSelected" => fields_get(fields, "binding")
             .cloned()
             .ok_or_else(|| modeled_refused(&key, "selection omitted its binding"))?,
         "OperationHandlerRefused" => {
-            let cause = ctx.field(&fields, "cause").cloned().unwrap_or(Value::Unit);
+            let cause = fields_get(fields, "cause").cloned().unwrap_or(Value::Unit);
             let rendered = cause.type_and_arm();
             log(
                 variant_value(
@@ -10200,7 +10184,7 @@ fn dispatch_modeled_operation(
             "a modeled realization supplies shell and file transport observations only; this operation's transport is neither".to_string(),
         ));
     }
-    let handler = record_field(ctx, &binding, "handler")
+    let handler = record_field(&binding, "handler")
         .ok_or_else(|| harness_fault("the binding carries no handler".to_string()))?;
     let call = record_value(
         ctx,
@@ -10234,21 +10218,19 @@ fn dispatch_modeled_operation(
             return Err(error);
         }
     };
-    let (step_arm, step_fields) = variant_parts(ctx, &step)
+    let (step_arm, step_fields) = variant_parts(&step)
         .ok_or_else(|| harness_fault("the handler returned a malformed step".to_string()))?;
-    match step_arm.as_str() {
+    match step_arm {
         "OperationObserved" => {
-            let observation = ctx
-                .field(&step_fields, "observation")
+            let observation = fields_get(step_fields, "observation")
                 .cloned()
                 .ok_or_else(|| {
                     harness_fault("an observed step carries no observation".to_string())
                 })?;
-            let stepped = ctx
-                .field(&step_fields, "state")
+            let stepped = fields_get(step_fields, "state")
                 .cloned()
                 .ok_or_else(|| harness_fault("an observed step carries no state".to_string()))?;
-            let elapsed = ctx.field(&step_fields, "elapsed").cloned().ok_or_else(|| {
+            let elapsed = fields_get(step_fields, "elapsed").cloned().ok_or_else(|| {
                 harness_fault("an observed step carries no elapsed time".to_string())
             })?;
             let completed = run_in_context_with_args(
@@ -10259,7 +10241,7 @@ fn dispatch_modeled_operation(
                     (Some("elapsed".to_string()), elapsed),
                 ],
             )?;
-            let advance = record_field(ctx, &realization, "advance").ok_or_else(|| {
+            let advance = record_field(&realization, "advance").ok_or_else(|| {
                 harness_fault("the realization carries no advance function".to_string())
             })?;
             let advanced = match apply_modeled_handler(
@@ -10275,7 +10257,7 @@ fn dispatch_modeled_operation(
                 }
             };
             let projected = if shell_operation {
-                shell_result_of_observation(&observation, ctx)
+                shell_result_of_observation(&observation)
                     .map_err(&harness_fault)
                     .map(|shell| shell_result_projection(shell, op_node, ctx))
             } else {
@@ -10311,12 +10293,10 @@ fn dispatch_modeled_operation(
             projected.map(Some)
         }
         "OperationWorkerKilled" => {
-            let committed = ctx
-                .field(&step_fields, "committed")
+            let committed = fields_get(step_fields, "committed")
                 .cloned()
                 .unwrap_or(Value::Bool(false));
-            let stepped = ctx
-                .field(&step_fields, "state")
+            let stepped = fields_get(step_fields, "state")
                 .cloned()
                 .ok_or_else(|| harness_fault("a killed step carries no state".to_string()))?;
             log(
@@ -10333,7 +10313,7 @@ fn dispatch_modeled_operation(
             Err(InterpError::ModeledWorkerKilled { operation: key })
         }
         "OperationHarnessFault" => {
-            let reason = match ctx.field(&step_fields, "reason") {
+            let reason = match fields_get(step_fields, "reason") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => "unstated".to_string(),
             };
@@ -10371,26 +10351,22 @@ fn file_result_of_observation(
     path: &str,
     ctx: &InterpContext,
 ) -> Result<FileResult, FileProjectionFault> {
-    let (arm, fields) = variant_parts(ctx, observation).ok_or("the observation is malformed")?;
+    let (arm, fields) = variant_parts(observation).ok_or("the observation is malformed")?;
     if arm != "FileObserved" {
         return Err(format!(
             "a file operation was answered with a {arm} observation; a file operation needs FileObserved"
         )
         .into());
     }
-    let file = ctx
-        .field(&fields, "observation")
-        .ok_or("FileObserved carries no observation")?;
-    let (file_arm, file_fields) =
-        variant_parts(ctx, file).ok_or("the file observation is malformed")?;
-    let text = |name: &str| match ctx.field(&file_fields, name) {
+    let file = fields_get(fields, "observation").ok_or("FileObserved carries no observation")?;
+    let (file_arm, file_fields) = variant_parts(file).ok_or("the file observation is malformed")?;
+    let text = |name: &str| match fields_get(file_fields, name) {
         Some(Value::Str(s)) => Ok(s.to_string()),
         _ => Err(format!("the file observation carries no {name}")),
     };
-    match file_arm.as_str() {
+    match file_arm {
         "FileOperationSucceeded" => {
-            let bytes = ctx
-                .field(&file_fields, "byte_count")
+            let bytes = fields_get(file_fields, "byte_count")
                 .cloned()
                 .ok_or("the file observation carries no byte_count")?;
             let byte_count = match run_in_context_with_args(
@@ -10414,8 +10390,7 @@ fn file_result_of_observation(
             })
         }
         "FileOperationFailed" => {
-            let kind = ctx
-                .field(&file_fields, "kind")
+            let kind = fields_get(file_fields, "kind")
                 .cloned()
                 .ok_or("the file observation carries no kind")?;
             let kind_name = match run_in_context_with_args(
@@ -10453,26 +10428,21 @@ fn complete_shell_stream(text: &str) -> bounded_shell_host_drain::CapturedStream
 }
 
 /// A modeled ShellExchangeObservation as the shell transport result the real dispatcher produces.
-fn shell_result_of_observation(
-    observation: &Value,
-    ctx: &InterpContext,
-) -> Result<InterpResult<ShellResult>, String> {
-    let (arm, fields) = variant_parts(ctx, observation).ok_or("the observation is malformed")?;
+fn shell_result_of_observation(observation: &Value) -> Result<InterpResult<ShellResult>, String> {
+    let (arm, fields) = variant_parts(observation).ok_or("the observation is malformed")?;
     if arm != "ShellObserved" {
         return Err(format!("unsupported transport observation {arm}"));
     }
-    let shell = ctx
-        .field(&fields, "observation")
-        .ok_or("ShellObserved carries no observation")?;
+    let shell = fields_get(fields, "observation").ok_or("ShellObserved carries no observation")?;
     let (shell_arm, shell_fields) =
-        variant_parts(ctx, shell).ok_or("the shell observation is malformed")?;
-    let text = |name: &str| match ctx.field(&shell_fields, name) {
+        variant_parts(shell).ok_or("the shell observation is malformed")?;
+    let text = |name: &str| match fields_get(shell_fields, name) {
         Some(Value::Str(s)) => Ok(s.to_string()),
         _ => Err(format!("the shell observation carries no {name}")),
     };
-    match shell_arm.as_str() {
+    match shell_arm {
         "ShellProcessExited" => {
-            let exit_code = match ctx.field(&shell_fields, "exit_code") {
+            let exit_code = match fields_get(shell_fields, "exit_code") {
                 Some(Value::Int(n)) => {
                     i32::try_from(*n).map_err(|_| "exit_code out of range".to_string())?
                 }
@@ -10538,7 +10508,7 @@ fn try_witness_evaluation_dispatch(
         WitnessFrameHandler::RenderedReason => {
             let diagnostic = args.first().map(|(_, value)| value);
             let rendered = match diagnostic {
-                Some(Value::Record { fields, .. }) => ctx.field(fields, "reason").cloned(),
+                Some(Value::Record { fields, .. }) => fields_get(fields, "reason").cloned(),
                 _ => None,
             };
             Some(rendered.ok_or_else(|| InterpError::TypeError {
@@ -10956,9 +10926,9 @@ macro_rules! v1_bridge_family_arms {
             family STD_NODE_BRIDGE_FNS "v2.std.node"
                 lookup_eval_call_bridge_std_node eval_call_bridge__v2_std_node_arm {
                 arm "v4_bridge.symbol_intern_lexeme" { "symbol_intern_lexeme" } =>
-                    crate::coproduct_reflection::eval_symbol_intern_lexeme($ctx, &$args),
+                    crate::coproduct_reflection::eval_symbol_intern_lexeme(&$args),
                 arm "v4_bridge.symbol_lexeme" { "symbol_lexeme" } =>
-                    crate::coproduct_reflection::eval_symbol_lexeme($ctx, &$args),
+                    crate::coproduct_reflection::eval_symbol_lexeme(&$args),
             }
             // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
             // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
@@ -13625,7 +13595,7 @@ fn eval_field_access(
 fn declared_optional_field_value(value: Value, ctx: &InterpContext) -> Value {
     match value {
         Value::Null => optional_absent(ctx),
-        Value::Variant { ref type_name, .. } if ctx.sym_eq(*type_name, "Optional") => value,
+        Value::Variant { ref type_name, .. } if type_name.0 == "Optional" => value,
         other => optional_present(other, ctx),
     }
 }
@@ -15385,8 +15355,7 @@ fn fixture_now_secs(ctx: &InterpContext) -> Result<u64, crate::recorded_fixture:
     )
     .map_err(|_| ClockUnavailable)?;
     match &value {
-        Value::Record { fields, .. } => ctx
-            .field(fields, "unix_secs")
+        Value::Record { fields, .. } => fields_get(fields, "unix_secs")
             .ok_or(ClockUnavailable)?
             .to_string()
             .parse()
@@ -15451,7 +15420,7 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
         ) {
             Ok(Value::Record { ref fields, .. }) => {
-                ctx.field(fields, "value").and_then(|v| match v {
+                fields_get(fields, "value").and_then(|v| match v {
                     Value::Str(s) if !s.is_empty() => Some(s.to_string()),
                     _ => None,
                 })
@@ -15784,7 +15753,7 @@ fn eval_service_call(
         let now_secs =
             fixture_now_secs(ctx).map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
         store
-            .record(&key, &inputs_hash, &inputs_json, &result, ctx, now_secs)
+            .record(&key, &inputs_hash, &inputs_json, &result, now_secs)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
         eprintln!(
             "[record] {}.{} inputs_hash={}",
@@ -17620,22 +17589,16 @@ fn declared_shell_leg_ceiling(
     };
     let declared = eval_expr(&ceiling_node, param_env, ctx)?;
     match &declared {
-        Value::Variant { variant_name, .. } if ctx.resolve(*variant_name) == "Absent" => {
-            Ok((None, None))
-        }
+        Value::Variant { variant_name, .. } if variant_name.0 == "Absent" => Ok((None, None)),
         Value::Variant {
             variant_name,
             fields,
             ..
-        } if ctx.resolve(*variant_name) == "Present" => {
-            let second = ctx
-                .field(fields, "value")
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
-                        "{intent}: shell transport wall_deadline Present carries no value"
-                    ),
-                })?;
-            let secs = record_field(ctx, second, "count")
+        } if variant_name.0 == "Present" => {
+            let second = fields_get(fields, "value").ok_or_else(|| InterpError::TypeError {
+                msg: format!("{intent}: shell transport wall_deadline Present carries no value"),
+            })?;
+            let secs = record_field(second, "count")
                 .and_then(|v| match v { Value::Int(n) => Some(n), _ => None })
                 .ok_or_else(|| InterpError::TypeError {
                     msg: format!("{intent}: shell transport wall_deadline Second must carry an integer count"),
@@ -17934,7 +17897,7 @@ fn dispatch_shell(
             variant_name,
             fields: _,
             ..
-        }) if ctx.resolve(*variant_name).as_str() == "Complete" => {
+        }) if variant_name.0 == "Complete" => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
             let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
                 msg: format!(
@@ -17954,13 +17917,13 @@ fn dispatch_shell(
         | Some(Value::Record {
             type_name: name,
             fields,
-        }) if ctx.resolve(*name).as_str() == "BoundedTail" => {
+        }) if name.0 == "BoundedTail" => {
             let bytes = fields
                 .iter()
-                .find(|(name, _)| ctx.resolve(*name).as_str() == "bytes")
+                .find(|(name, _)| name.0 == "bytes")
                 .and_then(|(_, value)| match value {
                     Value::Record { fields: mfields, .. } => {
-                        mfields.iter().find(|(mname, _)| ctx.resolve(*mname).as_str() == "count").and_then(
+                        mfields.iter().find(|(mname, _)| mname.0 == "count").and_then(
                             |(_, mv)| match mv {
                                 Value::Int(n) => Some(*n),
                                 _ => None,
@@ -18199,7 +18162,6 @@ fn spawn_shell_detached(
     stdin_path: Option<&str>,
     stdout_path: &str,
     stderr_path: &str,
-    _ctx: &InterpContext,
     intent: &str,
 ) -> InterpResult<u32> {
     let open_stdio = |path: &str| -> InterpResult<std::fs::File> {
@@ -18324,7 +18286,7 @@ fn dispatch_start_detached_native(
     let stdin_path = (intent == "posix.Process.StartDetachedFromFile")
         .then(|| stdio_path_input(param_env, ctx, "stdin_file"))
         .transpose()?;
-    spawn_shell_detached(&argv, stdin_path.as_deref(), &stdout_path, &stderr_path, ctx, intent)
+    spawn_shell_detached(&argv, stdin_path.as_deref(), &stdout_path, &stderr_path, intent)
         .and_then(|pid| {
             let mapped = map_detached_outputs(op_node, ctx)?;
             let field = transport_outcome_output_field(op_node, ctx, "ProcessSpawnOutcome")
@@ -20211,10 +20173,7 @@ fn rest_bound_invocation_value(
     })
 }
 
-fn rest_observation_from_value(
-    value: &Value,
-    ctx: &InterpContext,
-) -> InterpResult<RestExchangeObservationHost> {
+fn rest_observation_from_value(value: &Value) -> InterpResult<RestExchangeObservationHost> {
     let malformed = || InterpError::TypeError {
         msg: "REST replay fixture carried a malformed RestExchangeObservation".to_string(),
     };
@@ -20226,35 +20185,33 @@ fn rest_observation_from_value(
     else {
         return Err(malformed());
     };
-    match ctx.resolve(*variant_name).as_str() {
-        "RestExchangeRefused" => match ctx.field(fields, "cause") {
+    match variant_name.0 {
+        "RestExchangeRefused" => match fields_get(fields, "cause") {
             Some(Value::Str(cause)) if !cause.is_empty() => Ok(
                 RestExchangeObservationHost::ExchangeRefused(cause.to_string()),
             ),
             _ => Err(malformed()),
         },
         "RestResponseObserved" => {
-            let status = match ctx.field(fields, "status") {
+            let status = match fields_get(fields, "status") {
                 Some(Value::Int(status)) if (100..=599).contains(status) => *status as u16,
                 _ => return Err(malformed()),
             };
-            let body = match ctx.field(fields, "body") {
+            let body = match fields_get(fields, "body") {
                 Some(Value::Variant {
                     variant_name,
                     fields,
                     ..
-                }) if ctx.sym_eq(*variant_name, "RestBodyRead") => {
-                    match ctx.field(fields, "body") {
-                        Some(Value::Str(body)) => RestBodyObservationHost::Read(body.to_string()),
-                        _ => return Err(malformed()),
-                    }
-                }
+                }) if variant_name.0 == "RestBodyRead" => match fields_get(fields, "body") {
+                    Some(Value::Str(body)) => RestBodyObservationHost::Read(body.to_string()),
+                    _ => return Err(malformed()),
+                },
                 Some(Value::Variant {
                     variant_name,
                     fields,
                     ..
-                }) if ctx.sym_eq(*variant_name, "RestBodyReadRefused") => {
-                    match ctx.field(fields, "cause") {
+                }) if variant_name.0 == "RestBodyReadRefused" => {
+                    match fields_get(fields, "cause") {
                         Some(Value::Str(cause)) if !cause.is_empty() => {
                             RestBodyObservationHost::ReadRefused
                         }
@@ -20274,12 +20231,12 @@ fn rest_observation_from_value(
 /// `UriScheme` variant and stripped it from the locator, so the two halves are recombined here
 /// rather than read off either alone. A `Uri` that is not the expected record falls back to its
 /// type's name.
-fn rest_uri_render(ctx: &InterpContext, uri: &Value) -> String {
-    let scheme = match record_field(ctx, uri, "scheme") {
-        Some(Value::Variant { variant_name, .. }) => ctx.resolve(variant_name).to_lowercase(),
+fn rest_uri_render(uri: &Value) -> String {
+    let scheme = match record_field(uri, "scheme") {
+        Some(Value::Variant { variant_name, .. }) => variant_name.0.to_lowercase(),
         _ => return uri.type_and_arm(),
     };
-    match record_field(ctx, uri, "locator") {
+    match record_field(uri, "locator") {
         Some(Value::Str(ref locator)) => format!("{scheme}://{locator}"),
         _ => uri.type_and_arm(),
     }
@@ -20298,17 +20255,16 @@ fn rest_exchange_selection(
         });
     };
     let envelope =
-        ctx.field(fields, "envelope")
+        fields_get(fields, "envelope")
             .cloned()
             .ok_or_else(|| InterpError::TypeError {
                 msg: "witness evaluation frame has no envelope".to_string(),
             })?;
-    let fixtures =
-        ctx.field(fields, "rest_fixtures")
-            .cloned()
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "witness evaluation frame has no REST fixtures".to_string(),
-            })?;
+    let fixtures = fields_get(fields, "rest_fixtures")
+        .cloned()
+        .ok_or_else(|| InterpError::TypeError {
+            msg: "witness evaluation frame has no REST fixtures".to_string(),
+        })?;
     let resolution = run_in_context_with_args(
         ctx,
         witness_frame_host_read::REST_EXCHANGE_RESOLUTION,
@@ -20328,16 +20284,15 @@ fn rest_exchange_selection(
             msg: "REST handler selection returned a malformed resolution".to_string(),
         });
     };
-    match ctx.resolve(variant_name).as_str() {
+    match variant_name.0 {
         "RestRealExchangeRequired" => Ok(RestExchangeSelectionHost::Real),
         "RestReplayExchangeFound" => {
             let observation =
-                ctx.field(fields, "observation")
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "REST replay resolution omitted its observation".to_string(),
-                    })?;
+                fields_get(fields, "observation").ok_or_else(|| InterpError::TypeError {
+                    msg: "REST replay resolution omitted its observation".to_string(),
+                })?;
             Ok(RestExchangeSelectionHost::Replay(
-                rest_observation_from_value(observation, ctx)?,
+                rest_observation_from_value(observation)?,
             ))
         }
         "RestReplayExchangeAbsent" => {
@@ -20348,16 +20303,14 @@ fn rest_exchange_selection(
             // route bound was unobservable at the refusal. Surface its `target` so a refusal
             // witness can read the bound value (the second PR removes #16185's explicit Jwt
             // fields once this executed reading shows the default binds).
-            let bound_target = ctx
-                .field(fields, "invocation")
-                .and_then(|invocation| record_field(ctx, invocation, "target"))
-                .map(|target| rest_uri_render(ctx, &target))
+            let bound_target = fields_get(fields, "invocation")
+                .and_then(|invocation| record_field(invocation, "target"))
+                .map(|target| rest_uri_render(&target))
                 .unwrap_or_else(|| "<unbound target>".to_string());
-            let scheme = ctx
-                .field(fields, "invocation")
-                .and_then(|invocation| record_field(ctx, invocation, "auth_identity"))
+            let scheme = fields_get(fields, "invocation")
+                .and_then(|invocation| record_field(invocation, "auth_identity"))
                 .and_then(|identity| match &identity {
-                    Value::Variant { fields, .. } => ctx.field(fields, "scheme").cloned(),
+                    Value::Variant { fields, .. } => fields_get(fields, "scheme").cloned(),
                     _ => None,
                 })
                 .map(|scheme| format!(" as {scheme}"))
@@ -20369,7 +20322,7 @@ fn rest_exchange_selection(
             })
         }
         "RestReplayExchangeAmbiguous" => {
-            let count = match ctx.field(fields, "count") {
+            let count = match fields_get(fields, "count") {
                 Some(Value::Int(count)) => *count,
                 _ => 0,
             };
@@ -21280,11 +21233,11 @@ fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
-fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> Option<&'a Value> {
+fn mapped_member<'a>(mapped: &'a Value, authored: &str) -> Option<&'a Value> {
     match mapped {
         Value::Record { fields, .. } => fields
             .iter()
-            .find(|(name, _)| ctx.resolve(*name) == authored)
+            .find(|(name, _)| name.0 == authored)
             .map(|(_, value)| value),
         Value::Map(entries) => {
             let key = CanonKey::new(str_value(authored))?;
@@ -21322,8 +21275,8 @@ fn rest_declared_field_uninhabited_members(
                 variant_name,
                 fields,
             } if rest_output_child_is_optional(field)
-                && ctx.sym_eq(*type_name, "Optional")
-                && ctx.sym_eq(*variant_name, "Present") =>
+                && type_name.0 == "Optional"
+                && variant_name.0 == "Present" =>
             {
                 fields.first().map_or(value, |(_, inner)| inner)
             }
@@ -21365,18 +21318,12 @@ fn rest_declared_type_uninhabited_members(
                     type_name,
                     variant_name,
                     fields,
-                } if ctx.resolve(*type_name) == "Optional"
-                    && ctx.resolve(*variant_name) == "Absent" =>
-                {
-                    None
-                }
+                } if type_name.0 == "Optional" && variant_name.0 == "Absent" => None,
                 Value::Variant {
                     type_name,
                     variant_name,
                     fields,
-                } if ctx.resolve(*type_name) == "Optional"
-                    && ctx.resolve(*variant_name) == "Present" =>
-                {
+                } if type_name.0 == "Optional" && variant_name.0 == "Present" => {
                     fields.first().map(|(_, inner)| inner)
                 }
                 other => Some(other),
@@ -21434,10 +21381,10 @@ fn rest_declared_type_uninhabited_members(
             } else {
                 format!("{path}.{member_name}")
             };
-            let presented = mapped_member(value, &member_name, ctx).filter(|presented| {
+            let presented = mapped_member(value, &member_name).filter(|presented| {
                 !matches!(presented, Value::Null)
                     && !matches!(presented, Value::Variant { variant_name, .. }
-                        if ctx.sym_eq(*variant_name, "Absent")
+                        if variant_name.0 == "Absent"
                             && value_is_std_optional(presented, ctx).unwrap_or(true))
             });
             match presented {
@@ -21494,7 +21441,7 @@ fn rest_declared_uninhabited_member_paths(
         let member_name = authored_name_at(ctx.si(), child.clone());
         // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
         // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name, ctx) else {
+        let Some(presented) = mapped_member(mapped, &member_name) else {
             continue;
         };
         if matches!(presented, Value::Null) {
@@ -21523,11 +21470,8 @@ fn rest_payload_null_fields(
             // unpublished exactly as `"message"` does.
             let mut paths: Vec<RestMemberPath> = fields
                 .iter()
-                .filter(|(name, value)| {
-                    let field = ctx.resolve(*name);
-                    matches!(value, Value::Null) && !optional.contains(&field)
-                })
-                .map(|(name, _)| ctx.resolve(*name))
+                .filter(|(name, value)| matches!(value, Value::Null) && !optional.contains(name.0))
+                .map(|(name, _)| name.0.to_owned())
                 .map(|name| {
                     if declared.contains(&name) {
                         RestMemberPath::Declared(name)
@@ -21908,8 +21852,8 @@ fn present_arm(value: Value, ctx: &InterpContext, optional: impl Fn() -> bool) -
             type_name,
             variant_name,
             ..
-        } if matches!(ctx.resolve(*variant_name).as_str(), "Absent" | "Present")
-            && !ctx.sym_eq(*type_name, "Optional")
+        } if matches!(variant_name.0, "Absent" | "Present")
+            && type_name.0 != "Optional"
             && optional() =>
         {
             optional_present(value, ctx)
@@ -22366,8 +22310,8 @@ pub(crate) fn resolve_published_mock_keys(
         };
         for item in items.iter() {
             if let Value::Record { type_name, fields } = item {
-                if ctx.sym_eq(*type_name, "PublishedMockCase") {
-                    if let Some(op_key) = published_case_operation_key(ctx, fields) {
+                if type_name.0 == "PublishedMockCase" {
+                    if let Some(op_key) = published_case_operation_key(fields) {
                         keys.insert(op_key);
                     }
                 }
@@ -22377,15 +22321,16 @@ pub(crate) fn resolve_published_mock_keys(
     Ok(keys)
 }
 
-fn published_case_operation_key(ctx: &InterpContext, fields: &[(Symbol, Value)]) -> Option<String> {
-    if let (Some(Value::Str(svc)), Some(Value::Str(op))) =
-        (ctx.field(fields, "service"), ctx.field(fields, "operation"))
-    {
+fn published_case_operation_key(fields: &[(Symbol, Value)]) -> Option<String> {
+    if let (Some(Value::Str(svc)), Some(Value::Str(op))) = (
+        fields_get(fields, "service"),
+        fields_get(fields, "operation"),
+    ) {
         if !svc.is_empty() && !op.is_empty() {
             return Some(format!("{svc}.{op}"));
         }
     }
-    ctx.field(fields, "operation_key").and_then(|v| match v {
+    fields_get(fields, "operation_key").and_then(|v| match v {
         Value::Str(s) if !s.is_empty() => Some(s.to_string()),
         _ => None,
     })
@@ -22439,12 +22384,12 @@ fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResu
 
     let (content, success, error) = match result {
         Value::Record { ref fields, .. } => {
-            let success = matches!(ctx.field(fields, "success"), Some(Value::Bool(true)));
-            let content = match ctx.field(fields, "content") {
+            let success = matches!(fields_get(fields, "success"), Some(Value::Bool(true)));
+            let content = match fields_get(fields, "content") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => String::new(),
             };
-            let error = match ctx.field(fields, "error") {
+            let error = match fields_get(fields, "error") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => String::new(),
             };
@@ -22639,19 +22584,13 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
 /// by the modeled build_workspace_grant envelope, not execution mode — the verdict is path
 /// containment, mode-independent, so one law holds hermetic and wet. Anything but Permit is a
 /// typed refusal; the per-file escape guard below stays as the realization-side belt.
-fn require_permitted_transport(
-    admission_arg: Option<&Value>,
-    ctx: &InterpContext,
-    intrinsic: &str,
-) -> InterpResult<()> {
+fn require_permitted_transport(admission_arg: Option<&Value>, intrinsic: &str) -> InterpResult<()> {
     match admission_arg {
         Some(Value::Variant {
             type_name,
             variant_name,
             ..
-        }) if ctx.sym_eq(*type_name, "AccessDecision") && ctx.sym_eq(*variant_name, "Permit") => {
-            Ok(())
-        }
+        }) if type_name.0 == "AccessDecision" && variant_name.0 == "Permit" => Ok(()),
         Some(Value::Variant {
             type_name,
             variant_name,
@@ -22660,8 +22599,7 @@ fn require_permitted_transport(
             msg: format!(
                 "{intrinsic} refuses: transport not permitted (decision {}::{}, expected \
                  AccessDecision::Permit from build_transport_admissible)",
-                ctx.resolve(*type_name),
-                ctx.resolve(*variant_name)
+                type_name.0, variant_name.0
             ),
         }),
         _ => Err(InterpError::TypeError {
@@ -22705,7 +22643,6 @@ fn decode_emit_host_process(
     files_arg: Option<&Value>,
     build_arg: Option<&Value>,
     run_arg: Option<&Value>,
-    ctx: &InterpContext,
 ) -> InterpResult<EmitHostProcess> {
     let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
         msg: format!("{operation} requires ({arguments}) arguments"),
@@ -22718,7 +22655,7 @@ fn decode_emit_host_process(
         match f {
             Value::Record { fields, .. } => {
                 let field = |name: &str| {
-                    ctx.field(fields, name)
+                    fields_get(fields, name)
                         .and_then(free_monoid_to_string)
                         .ok_or_else(|| InterpError::TypeError {
                             msg: format!("{operation}: workspace file missing String {name}"),
@@ -22780,7 +22717,6 @@ fn decode_emit_host_process(
 
 #[test]
 fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution() {
-    let ctx = witness_carrier::test_ctx();
     let empty = list_value(Vec::new());
     let run = list_value(vec![str_value("tool"), str_value("two words")]);
     let build = list_value(vec![run.clone()]);
@@ -22792,7 +22728,6 @@ fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution(
                 Some(&empty),
                 Some(build),
                 Some(run),
-                &ctx,
             )
         };
         let spec = decode(&build, &run).unwrap();
@@ -22819,7 +22754,7 @@ fn eval_emit_host_run_transport_builtin(
 ) -> InterpResult<Value> {
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
-    require_permitted_transport(admission_arg, ctx, "emit_host_run_transport")?;
+    require_permitted_transport(admission_arg, "emit_host_run_transport")?;
     let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
     let build_environment = emit_host_constructed_build_environment(&admitted_names);
 
@@ -22829,7 +22764,6 @@ fn eval_emit_host_run_transport_builtin(
         files_arg,
         build_arg,
         run_arg,
-        ctx,
     )?;
     use std::sync::atomic::{AtomicU64, Ordering};
     static EMIT_HOST_WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -23017,7 +22951,7 @@ fn eval_emit_host_run_transport_cached_builtin(
 ) -> InterpResult<Value> {
     ctx.effect_observation_count
         .set(ctx.effect_observation_count.get().wrapping_add(1));
-    require_permitted_transport(admission_arg, ctx, "emit_host_run_transport_cached")?;
+    require_permitted_transport(admission_arg, "emit_host_run_transport_cached")?;
     let admitted_names =
         emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
     let workspace_dir = free_monoid_to_string(workspace_dir_arg.ok_or_else(|| {
@@ -23037,7 +22971,6 @@ fn eval_emit_host_run_transport_cached_builtin(
         files_arg,
         build_arg,
         run_arg,
-        ctx,
     )?;
     run_cached_process_spec(ctx, workspace_dir, &process, &admitted_names)
 }
@@ -23665,7 +23598,7 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
             &ctx,
         )
         .unwrap();
-        let tag = record_field(&ctx, &result, "phase").unwrap();
+        let tag = record_field(&result, "phase").unwrap();
         assert!(
             matches!(tag, Value::Variant { variant_name, .. } if variant_name == ctx.sym(phase))
         );
@@ -26368,7 +26301,7 @@ mod map_shell_outputs_optional_stream_tests {
         let Value::Record { fields, .. } = &mapped else {
             panic!("expected record, got {mapped:?}");
         };
-        let field = ctx.field(fields, from_key).expect("declared stream field");
+        let field = super::fields_get(fields, from_key).expect("declared stream field");
         let expected = match expected {
             None => super::optional_absent(&ctx),
             Some(text) => super::optional_present(str_value(text), &ctx),
@@ -27123,7 +27056,7 @@ mod emit_host_admission_flip_test {
     fn permitted_passes_in_hermetic_mode() {
         let ctx = ctx_in(ExecutionMode::Hermetic);
         let v = verdict(&ctx, "Permit");
-        assert!(require_permitted_transport(Some(&v), &ctx, "emit_host_run_transport").is_ok());
+        assert!(require_permitted_transport(Some(&v), "emit_host_run_transport").is_ok());
     }
 
     #[test]
@@ -27131,7 +27064,7 @@ mod emit_host_admission_flip_test {
         for mode in [ExecutionMode::Hermetic, ExecutionMode::Wet] {
             let ctx = ctx_in(mode);
             let v = verdict(&ctx, "Deny");
-            let err = require_permitted_transport(Some(&v), &ctx, "emit_host_run_transport")
+            let err = require_permitted_transport(Some(&v), "emit_host_run_transport")
                 .expect_err("outside-grant transport must refuse");
             let msg = format!("{err:?}");
             assert!(
@@ -27150,7 +27083,7 @@ mod emit_host_admission_flip_test {
             variant_name: ctx.sym("Permit"),
             fields: Rc::new(vec![]),
         };
-        let err = require_permitted_transport(Some(&forged), &ctx, "emit_host_run_transport")
+        let err = require_permitted_transport(Some(&forged), "emit_host_run_transport")
             .expect_err("a Permit arm outside AccessDecision must not authorize a host effect");
         let msg = format!("{err:?}");
         assert!(msg.contains("UnrelatedDecision::Permit"), "{msg}");
@@ -27159,8 +27092,7 @@ mod emit_host_admission_flip_test {
 
     #[test]
     fn missing_verdict_refuses() {
-        let ctx = ctx_in(ExecutionMode::Wet);
-        let err = require_permitted_transport(None, &ctx, "emit_host_run_transport_cached")
+        let err = require_permitted_transport(None, "emit_host_run_transport_cached")
             .expect_err("missing admission must refuse");
         assert!(format!("{err:?}").contains("missing authorization decision"));
     }
@@ -29154,8 +29086,8 @@ mod value_depth_walker_tests {
         for _ in 0..limit / 2 - 1 {
             shallow = list_value(vec![shallow]);
         }
-        let fixture = crate::recorded_fixture::value_to_fixture_json(&shallow, &ctx)
-            .expect("inside the limit");
+        let fixture =
+            crate::recorded_fixture::value_to_fixture_json(&shallow).expect("inside the limit");
         assert!(
             crate::recorded_fixture::value_from_fixture_json(&fixture, &ctx).expect("decodes")
                 == shallow

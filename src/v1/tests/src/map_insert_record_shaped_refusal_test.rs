@@ -12,7 +12,9 @@
 //! means no required lane runs the assertions today; `cargo test -p v1-compiler-tests` does.
 
 use crate::helpers::interpreter_fixture;
-use v1_compiler::v1_interpreter::{evaluate_entry, evaluator_steps, InterpError, Value};
+use v1_compiler::v1_interpreter::{
+    evaluate_entry, evaluator_steps, fields_get, InterpError, Value,
+};
 
 const PROBE: &str = r#"
 module test.map_insert_record_shaped_refusal
@@ -67,7 +69,7 @@ fn native_inserts_take_the_hamt_arm_and_first_key_lookup_is_sublinear() {
         let looked = evaluate_entry(&ctx, "lookup_zero", &[(Some("m".to_string()), map)]).unwrap();
         assert!(
             matches!(&looked, Value::Variant { variant_name, fields, .. }
-            if ctx.sym_eq(*variant_name, "Present") && matches!(ctx.field(fields, "value"), Some(Value::Int(0)))),
+            if variant_name.as_ref() == "Present" && matches!(fields_get(fields, "value"), Some(Value::Int(0)))),
             "expected the first key with value 0, got {looked:?}"
         );
         evaluator_steps().saturating_sub(before)

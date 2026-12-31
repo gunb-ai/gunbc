@@ -21,7 +21,7 @@
 //! evaluation that would have rendered it is the one that was aborted (`serve_budget_refusal`).
 
 use super::serve_budget_refusal;
-use crate::v1_interpreter::{self, InterpContext, Value};
+use crate::v1_interpreter::{self, fields_get, InterpContext, Value};
 use std::io::{BufRead, Read, Write};
 
 /// What an entry's answer says about ingress: not a binding at all, a refused binding, or a bound
@@ -51,11 +51,11 @@ pub fn ingress_answer(value: &Value, ctx: &InterpContext) -> IngressAnswer {
     else {
         return IngressAnswer::NotABinding;
     };
-    if !ctx.sym_eq(*type_name, INGRESS_COPRODUCT) {
+    if type_name.as_ref() != INGRESS_COPRODUCT {
         return IngressAnswer::NotABinding;
     }
-    let arm = ctx.resolve(*variant_name);
-    let declarers = ctx.variant_arm_declarers(&arm);
+    let arm = variant_name.as_ref();
+    let declarers = ctx.variant_arm_declarers(arm);
     let ours = (INGRESS_MODULE.to_string(), INGRESS_COPRODUCT.to_string());
     if !declarers.contains(&ours) {
         return IngressAnswer::NotABinding;
@@ -71,12 +71,12 @@ pub fn ingress_answer(value: &Value, ctx: &InterpContext) -> IngressAnswer {
         ));
     }
     if arm == "HttpIngressBound" {
-        match ctx.field(fields, "binding") {
+        match fields_get(fields, "binding") {
             Some(binding) => IngressAnswer::Bound(binding.clone()),
             None => IngressAnswer::Refused("HttpIngressBound carries no binding".to_string()),
         }
     } else {
-        match ctx.field(fields, "reason") {
+        match fields_get(fields, "reason") {
             Some(Value::Str(s)) => IngressAnswer::Refused(s.to_string()),
             _ => IngressAnswer::Refused(format!("HttpIngressAdmission::{arm} is not a binding")),
         }
@@ -146,7 +146,7 @@ enum IngressListener {
 /// Bind the binding's listener. A unix socket path that already exists is removed only when it IS
 /// a socket (a previous process's); any other file at that path refuses, so a mistyped path never
 /// deletes data. The socket file's mode is the binding's (`http_ingress_unix_socket_mode`).
-fn bind_listener(ctx: &InterpContext, listener: &Value) -> Result<IngressListener, String> {
+fn bind_listener(listener: &Value) -> Result<IngressListener, String> {
     let Value::Variant {
         variant_name,
         fields,
@@ -155,12 +155,12 @@ fn bind_listener(ctx: &InterpContext, listener: &Value) -> Result<IngressListene
     else {
         return Err(format!("listener {listener} is not a variant"));
     };
-    if ctx.sym_eq(*variant_name, "HttpIngressTcp") {
-        let host = match ctx.field(fields, "host") {
+    if variant_name.as_ref() == "HttpIngressTcp" {
+        let host = match fields_get(fields, "host") {
             Some(Value::Str(s)) => s.to_string(),
             _ => return Err("HttpIngressTcp carries no host".to_string()),
         };
-        let port = match ctx.field(fields, "port") {
+        let port = match fields_get(fields, "port") {
             Some(Value::Int(n)) => {
                 u16::try_from(*n).map_err(|_| format!("port {n} out of range"))?
             }
@@ -168,11 +168,11 @@ fn bind_listener(ctx: &InterpContext, listener: &Value) -> Result<IngressListene
         };
         return bind_tcp(&host, port);
     }
-    let path = match ctx.field(fields, "path") {
+    let path = match fields_get(fields, "path") {
         Some(Value::Str(s)) => s.to_string(),
         _ => return Err("HttpIngressUnixSocket carries no path".to_string()),
     };
-    let mode = match ctx.field(fields, "mode") {
+    let mode = match fields_get(fields, "mode") {
         Some(Value::Int(n)) => {
             u32::try_from(*n).map_err(|_| format!("socket mode {n} out of range"))?
         }
@@ -492,16 +492,15 @@ fn evaluate_request(
     else {
         return Err(format!("http_ingress_frame answered {frame}").into());
     };
-    let response = if !ctx.sym_eq(*variant_name, "NativeServeFramed") {
-        ctx.field(fields, "response")
+    let response = if variant_name.as_ref() != "NativeServeFramed" {
+        fields_get(fields, "response")
             .cloned()
             .ok_or_else(|| format!("http_ingress_frame answered {frame}"))?
     } else {
-        let head = ctx
-            .field(fields, "head")
+        let head = fields_get(fields, "head")
             .cloned()
             .ok_or_else(|| "NativeServeFramed carries no head".to_string())?;
-        let body_length = match ctx.field(fields, "body_length") {
+        let body_length = match fields_get(fields, "body_length") {
             Some(Value::Int(n)) => usize::try_from(*n).map_err(|_| format!("body_length {n}"))?,
             _ => {
                 return Err("NativeServeFramed carries no body_length"
@@ -530,10 +529,7 @@ fn evaluate_request(
 
 /// The handler's named arguments, as the arguments fold planned them. Each arm unwraps to its value;
 /// the host chooses no name and no value.
-fn handler_args(
-    ctx: &InterpContext,
-    arguments: &Value,
-) -> Result<Vec<(Option<String>, Value)>, String> {
+fn handler_args(arguments: &Value) -> Result<Vec<(Option<String>, Value)>, String> {
     let Value::List(items) = arguments else {
         return Err(format!("http_ingress_arguments answered {arguments}"));
     };
@@ -541,12 +537,11 @@ fn handler_args(
         .iter()
         .map(|item| match item {
             Value::Variant { fields, .. } => {
-                let name = match ctx.field(fields, "name") {
+                let name = match fields_get(fields, "name") {
                     Some(Value::Str(s)) => s.to_string(),
                     _ => return Err("an ingress argument carries no name".to_string()),
                 };
-                let value = ctx
-                    .field(fields, "value")
+                let value = fields_get(fields, "value")
                     .cloned()
                     .ok_or_else(|| format!("ingress argument {name} carries no value"))?;
                 Ok((Some(name), value))
@@ -561,7 +556,7 @@ fn handler_args(
 fn render_response(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, String> {
     fold(ctx, "http_ingress_outgoing", vec![("r", response)]).and_then(|outgoing| {
         let body = match &outgoing {
-            Value::Record { fields, .. } => match ctx.field(fields, "body") {
+            Value::Record { fields, .. } => match fields_get(fields, "body") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => return Err("NativeServeOutgoing carries no body".to_string()),
             },
@@ -584,7 +579,7 @@ fn render_response(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, Stri
 fn render_response_in(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, RequestFailure> {
     let outgoing = eval(ctx, "http_ingress_outgoing", vec![("r", response)])?;
     let body = match &outgoing {
-        Value::Record { fields, .. } => match ctx.field(fields, "body") {
+        Value::Record { fields, .. } => match fields_get(fields, "body") {
             Some(Value::Str(s)) => s.to_string(),
             _ => return Err("NativeServeOutgoing carries no body".to_string().into()),
         },
@@ -687,12 +682,11 @@ pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
                 variant_name,
                 fields,
                 ..
-            } if ctx.sym_eq(*variant_name, "HttpIngressFactsPlanned") => ctx
-                .field(fields, "facts")
+            } if variant_name.as_ref() == "HttpIngressFactsPlanned" => fields_get(fields, "facts")
                 .cloned()
                 .ok_or_else(|| "HttpIngressFactsPlanned carries no facts".to_string())?,
             Value::Variant { fields, .. } => {
-                return Err(match ctx.field(fields, "reason") {
+                return Err(match fields_get(fields, "reason") {
                     Some(Value::Str(s)) => s.to_string(),
                     _ => plan.to_string(),
                 })
@@ -700,8 +694,7 @@ pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
             other => return Err(format!("http_ingress_fact_plan answered {other}")),
         };
         let listener_value = match &binding {
-            Value::Record { fields, .. } => ctx
-                .field(fields, "listener")
+            Value::Record { fields, .. } => fields_get(fields, "listener")
                 .cloned()
                 .ok_or_else(|| "the binding carries no listener".to_string())?,
             other => return Err(format!("the binding {other} is not a record")),
@@ -719,16 +712,16 @@ pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
                 variant_name,
                 fields,
                 ..
-            } if ctx.sym_eq(*variant_name, "Present") => {
-                return Err(match ctx.field(fields, "value") {
+            } if variant_name.as_ref() == "Present" => {
+                return Err(match fields_get(fields, "value") {
                     Some(Value::Str(s)) => s.to_string(),
                     _ => refusal.to_string(),
                 })
             }
-            Value::Variant { variant_name, .. } if ctx.sym_eq(*variant_name, "Absent") => {}
+            Value::Variant { variant_name, .. } if variant_name.as_ref() == "Absent" => {}
             other => return Err(format!("http_ingress_listener_refusal answered {other}")),
         }
-        let listener = bind_listener(ctx, &listener_value)?;
+        let listener = bind_listener(&listener_value)?;
         let (bound_host, bound_port) = listener
             .bound_address()
             .map_err(|e| format!("bound, but could not read the bound address: {e}"))?;
@@ -760,12 +753,11 @@ pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
             let Value::Record { fields, .. } = row else {
                 return Err(format!("pre-evaluation route {row} is not a record"));
             };
-            let text = |name: &str| match ctx.field(fields, name) {
+            let text = |name: &str| match fields_get(fields, name) {
                 Some(Value::Str(s)) => Ok(s.to_string()),
                 _ => Err(format!("a pre-evaluation route carries no {name}")),
             };
-            let response = ctx
-                .field(fields, "response")
+            let response = fields_get(fields, "response")
                 .cloned()
                 .ok_or_else(|| "a pre-evaluation route carries no response".to_string())?;
             routes.push(PreEvaluationRoute {
@@ -925,8 +917,8 @@ fn serve_wire_response_refusal(
     ctx: &v1_interpreter::InterpContext,
     type_name: v1_interpreter::Symbol,
 ) -> Option<String> {
-    let written = ctx.resolve(type_name);
-    match v1_interpreter::wire_type_declaration(ctx, &written) {
+    let written = type_name.as_ref();
+    match v1_interpreter::wire_type_declaration(ctx, written) {
         v1_interpreter::WireTypeDeclaration::Found { module, item } => {
             let authored = crate::v1_std_core::authored_name_at(ctx.source_indices(), item);
             let leaf = authored.rsplit('.').next().unwrap_or(&authored);
@@ -971,7 +963,7 @@ fn answer_with_handler(
             ("peer_user", v1_interpreter::str_value(peer)),
         ],
     )?;
-    let args = handler_args(ctx, &arguments)?;
+    let args = handler_args(&arguments)?;
     match v1_interpreter::evaluate_entry(ctx, handler, &args) {
         Ok(value) => {
             let refusal = match &value {
@@ -1267,7 +1259,7 @@ mod tests {
         let Value::Variant { fields, .. } = &plan else {
             panic!("the plan is a variant")
         };
-        let facts = ctx.field(fields, "facts").expect("the plan holds").clone();
+        let facts = fields_get(fields, "facts").expect("the plan holds").clone();
         let answered = evaluate_request(
             &ctx,
             &binding,

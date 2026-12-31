@@ -122,7 +122,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         function: "floor_discovery_finalize_source_outcomes",
         error: e.to_string(),
     })?;
-    parse_floor_discovery_producer_result(frame, &finalized)
+    parse_floor_discovery_producer_result(&finalized)
         .map_err(|reason| FloorDiscoveryFoldRefusal::Refused { reason })
 }
 

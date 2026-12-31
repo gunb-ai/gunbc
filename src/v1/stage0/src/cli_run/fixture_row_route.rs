@@ -8,7 +8,7 @@ use crate::v1_interpreter::{InterpContext, Value};
 fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtureRow, String> {
     let wire = super::value_to_wire_json(value, ctx)
         .map_err(|cause| format!("the row could not be encoded to wire JSON: {}", cause))?;
-    if let Some(place) = wire_departure(ctx, value, &wire, "row") {
+    if let Some(place) = wire_departure(value, &wire, "row") {
         return Err(format!(
             "`{place}` does not reach the wire as the row writes it, so the decoder would read another value in its place"
         ));
@@ -21,20 +21,16 @@ fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtu
     })
 }
 
-fn wire_departure(
-    ctx: &InterpContext,
-    value: &Value,
-    wire: &serde_json::Value,
-    place: &str,
-) -> Option<String> {
+fn wire_departure(value: &Value, wire: &serde_json::Value, place: &str) -> Option<String> {
     crate::v1_interpreter::value_depth_guarded(|| {
         let in_fields =
-            |fields: &[(_, Value)], sent: &serde_json::Map<String, serde_json::Value>| {
+            |fields: &[(v1_interpreter::Symbol, Value)],
+             sent: &serde_json::Map<String, serde_json::Value>| {
                 fields.iter().find_map(|(name, item)| {
-                    let name = ctx.resolve(*name);
+                    let name = name.as_ref();
                     let at = format!("{place}.{name}");
-                    match sent.get(&name) {
-                        Some(sent) => wire_departure(ctx, item, sent, &at),
+                    match sent.get(name) {
+                        Some(sent) => wire_departure(item, sent, &at),
                         None => Some(at),
                     }
                 })
@@ -53,7 +49,7 @@ fn wire_departure(
                     .zip(sent)
                     .enumerate()
                     .find_map(|(index, (item, sent))| {
-                        wire_departure(ctx, item, sent, &format!("{place}[{index}]"))
+                        wire_departure(item, sent, &format!("{place}[{index}]"))
                     })
             }
             (Value::Record { fields, .. }, serde_json::Value::Object(sent))
@@ -70,7 +66,7 @@ fn wire_departure(
                 serde_json::Value::Object(sent),
             ) if fields.len() + 1 == sent.len()
                 && sent.get("_variant").and_then(|tag| tag.as_str())
-                    == Some(ctx.resolve(*variant_name).as_str()) =>
+                    == Some(variant_name.as_ref()) =>
             {
                 in_fields(fields, sent)
             }
@@ -87,9 +83,9 @@ fn wire_departure(
 const COMPILE_FIXTURE_ROW_TYPE: &str = "CompileFixtureRow";
 
 /// Whether this evaluated claim value is a runner-compiled fixture row.
-pub(crate) fn is_compile_fixture_row(ctx: &InterpContext, value: &Value) -> bool {
+pub(crate) fn is_compile_fixture_row(value: &Value) -> bool {
     match value {
-        Value::Record { type_name, .. } => ctx.sym_eq(*type_name, COMPILE_FIXTURE_ROW_TYPE),
+        Value::Record { type_name, .. } => type_name.as_ref() == COMPILE_FIXTURE_ROW_TYPE,
         _ => false,
     }
 }
@@ -751,7 +747,7 @@ mod unwind_boundary_tests {
         let ctx = probe_ctx();
         let row = probe_row(&ctx);
         assert!(
-            is_compile_fixture_row(&ctx, &row),
+            is_compile_fixture_row(&row),
             "the probe row must be the shape the route claims to own, or this controls nothing"
         );
         set_fixture_compile_panic_probe(true);

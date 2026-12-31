@@ -1,5 +1,5 @@
 use crate::cli_run::workspace_root;
-use crate::v1_interpreter::{str_value, InterpContext, InterpError, InterpResult, Value};
+use crate::v1_interpreter::{str_value, InterpError, InterpResult, Value};
 
 fn expect_symbol<'a>(value: Option<&'a Value>, what: &str) -> InterpResult<&'a str> {
     match value {
@@ -47,18 +47,12 @@ fn expect_string_lexeme(value: Option<&Value>, what: &str) -> InterpResult<Strin
     }
 }
 
-pub fn eval_symbol_intern_lexeme(
-    _ctx: &InterpContext,
-    args: &[(Option<String>, Value)],
-) -> InterpResult<Value> {
+pub fn eval_symbol_intern_lexeme(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let spelling = expect_string_lexeme(args.first().map(|(_, v)| v), "symbol_intern_lexeme")?;
     Ok(str_value(spelling))
 }
 
-pub fn eval_symbol_lexeme(
-    _ctx: &InterpContext,
-    args: &[(Option<String>, Value)],
-) -> InterpResult<Value> {
+pub fn eval_symbol_lexeme(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
     let sym = expect_symbol(args.first().map(|(_, v)| v), "symbol_lexeme")?;
     Ok(str_value(sym))
 }
