@@ -1,0 +1,61 @@
+module gunbc.serving.setup_prices
+
+
+type CardPrice {
+  card: std.types.NonEmptyStr
+  price: std.measure.MoneyAmountMicro
+  stated: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  basis: std.types.NonEmptyStr
+}
+
+type SetupCards {
+  setup: std.types.NonEmptyStr
+  cards: std.types.List<CardPrice>
+}
+
+fn dollars(count: std.nat.Nat) -> std.measure.MoneyAmountMicro { std.measure.money_amount_micro(count: count * 1000000) }
+
+fn used(card: String, price: std.nat.Nat) -> CardPrice {
+  CardPrice {
+    card: card as std.types.NonEmptyStr, price: dollars(count: price),
+    stated: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 28 },
+    basis: "operator's estimate of eBay sold prices" as std.types.NonEmptyStr,
+  }
+}
+
+data v100_16: CardPrice = used(card: "V100 16 GB", price: 300)
+data v100_32: CardPrice = used(card: "V100 32 GB", price: 320)
+data p100: CardPrice = used(card: "P100", price: 240)
+data t10: CardPrice = used(card: "T10", price: 400)
+data r9700: CardPrice = used(card: "R9700", price: 1800)
+data rtx_2000_ada: CardPrice = used(card: "RTX 2000 Ada", price: 680)
+data blackwell_max_q: CardPrice = used(card: "RTX PRO 6000 Blackwell Max-Q", price: 15000)
+
+data known_cards: std.types.List<CardPrice> = [v100_16, v100_32, p100, t10, r9700, rtx_2000_ada, blackwell_max_q]
+
+fn built_from(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cards: std.types.List<CardPrice>) -> SetupCards { SetupCards { setup: setup.name, cards: cards } }
+
+data prices_20261228: std.types.List<SetupCards> = [
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, cards: [v100_16]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, cards: [v100_32]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.john_p100, cards: [p100]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, cards: [v100_16, p100, v100_32]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, cards: [blackwell_max_q]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, cards: [r9700]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, cards: [t10, t10, t10]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, cards: [rtx_2000_ada]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, cards: [rtx_2000_ada]),
+  SetupCards { setup: "dan T10" as std.types.NonEmptyStr, cards: [t10] },
+  SetupCards { setup: "lionel T10" as std.types.NonEmptyStr, cards: [t10] },
+]
+
+fn cards_of(prices: std.types.List<SetupCards>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<CardPrice> {
+  flat_map(filter(prices, p => p.setup == setup.name), p => p.cards)
+}
+
+fn price_of(prices: std.types.List<SetupCards>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.measure.MoneyAmountMicro? {
+  let cards = cards_of(prices: prices, setup: setup)
+  if count(cards) == 0 || count(cards) != count(setup.power_limits) { std.optional.Absent } else {
+    std.optional.Present { value: std.measure.money_amount_micro(count: gunbc.serving.task_benchmark.total(values: map(cards, c => std.measure.money_amount_micro_count(m: c.price)))) }
+  }
+}

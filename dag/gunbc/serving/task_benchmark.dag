@@ -1,0 +1,59 @@
+module gunbc.serving.task_benchmark
+
+
+type GradedRun {
+  model: String
+  kv_cache: String
+  ran_on: std.types.List<std.types.NonEmptyStr>
+  attempted: std.nat.Nat
+  succeeded: std.nat.Nat
+  read: std.measure.TokenCount
+  written: std.measure.TokenCount
+  elapsed: std.measure.Second?
+}
+
+type TaskResults {
+  date: String
+  task_set: std.types.NonEmptyStr
+  archive: gunbc.serving.compute_benchmark_coverage.RawArchive
+  runs: std.types.List<GradedRun>
+}
+
+type WorkProfile {
+  attempted: std.nat.Nat
+  succeeded: std.nat.Nat
+  read: std.measure.TokenCount
+  written: std.measure.TokenCount
+  on_setup: std.types.List<GradedRun>
+}
+
+fn total(values: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(values, init: 0, f: (acc, v) => acc + v) }
+
+fn tokens(t: std.measure.TokenCount) -> std.nat.Nat { std.measure.token_count_value(t: t) }
+
+fn same_model(run: GradedRun, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Bool {
+  run.model == setup.configuration.model && run.kv_cache == setup.configuration.kv_cache
+}
+
+fn profile_of(runs: std.types.List<GradedRun>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> WorkProfile? {
+  let own = filter(runs, r => same_model(run: r, setup: setup) && r.attempted > 0)
+  if count(own) == 0 { std.optional.Absent } else {
+    std.optional.Present { value: WorkProfile {
+      attempted: total(values: map(own, r => r.attempted)),
+      succeeded: total(values: map(own, r => r.succeeded)),
+      read: std.measure.token_count(count: total(values: map(own, r => tokens(t: r.read)))),
+      written: std.measure.token_count(count: total(values: map(own, r => tokens(t: r.written)))),
+      on_setup: filter(own, r => any(r.ran_on, n => n == setup.name)),
+    } }
+  }
+}
+
+fn success_permille(p: WorkProfile) -> std.nat.Nat { p.succeeded * 1000 / p.attempted }
+
+fn success_undecided(p: WorkProfile, minimum: std.measure.Permille) -> Bool {
+  let m = std.measure.permille_count(p: minimum)
+  let scaled = p.succeeded * 1000
+  let expected = p.attempted * m
+  let gap = std.nat.nat_saturating_sub(a: scaled, b: expected) + std.nat.nat_saturating_sub(a: expected, b: scaled)
+  m <= 1000 && gap * gap <= 4 * p.attempted * m * (1000 - m)
+}
