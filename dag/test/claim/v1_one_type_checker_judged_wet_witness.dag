@@ -2,9 +2,9 @@ module test.claim.v1_one_type_checker_judged_wet_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-type Compiled = NotRun { reason: String } | Ran { entry: String, code: Int, lines: std.types.List<String> }
+type Compiled = NotRun { reason: String } | Ran { entry: String, code: Int, read: gunbc.emit_diagnostic_observation.EmitDiagnosticRead }
 
-fn compiled(dir: String, position: String, index: Int) -> test.claim.v1_one_type_checker_judged_wet_witness.Compiled {
+fn compiled(dir: String, position: String, index: Int, policy: String = "") -> test.claim.v1_one_type_checker_judged_wet_witness.Compiled {
   let root = concat(dir, "/", to_string(index))
   let entry = concat(root, "/reader.dag")
   let staged = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
@@ -12,41 +12,51 @@ fn compiled(dir: String, position: String, index: Int) -> test.claim.v1_one_type
   if !staged { NotRun { reason: "the program was not written" } } else {
     let result = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
-      bin_path: test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary() as std.types.FilePath,
-      args: ["compile", "--local", "--source-root", root, "--source-root", "dag", "--source-root", "src/v2",
-        "--entry", entry, "--target", "rust", "--output-dir", concat(root, "/out")],
+      bin_path: "env" as std.types.FilePath,
+      args: concat(if policy == "" { ["-u", "GUNBC_OUTPUT_POLICY"] } else { [concat("GUNBC_OUTPUT_POLICY=", policy)] }, [test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary(),
+        "compile", "--local", "--source-root", root, "--source-root", "dag", "--source-root", "src/v2",
+        "--entry", entry, "--target", "rust", "--output-dir", concat(root, "/out")]),
       stderr_capture: std.shell_stream_capture.Complete
     )
-    if result.stderr_truncated { NotRun { reason: "the output was cut short" } }
-    else { Ran { entry: entry, code: result.exit_code, lines: std.host_text.string_split_on(s: result.stderr, delimiter: "\n") } }
+    match gunbc.emit_diagnostic_observation.stderr_capture_extent(truncated: result.stderr_truncated, total_bytes: result.stderr_total_bytes, retained_bytes: result.stderr_retained_bytes) {
+      gunbc.emit_diagnostic_observation.StderrCaptureExtentUnwhole { field: field, value: _ } => NotRun { reason: concat("the capture gives no whole ", field) }
+      gunbc.emit_diagnostic_observation.StderrCaptureExtentObserved { extent: extent } =>
+        Ran { entry: entry, code: result.exit_code, read: gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: result.stderr, capture: extent) }
+    }
   }
 }
 
-fn says_one_of(line: String, phrases: std.types.List<String>) -> Bool {
-  phrases |> any(phrase => std.algebra.string_contains(s: line, pattern: phrase))
+fn says_one_of(text: String, phrases: std.types.List<String>) -> Bool {
+  phrases |> any(phrase => starts_with(s: text, prefix: phrase))
+}
+
+fn is_a_type_error(d: gunbc.emit_diagnostic_observation.GunbcDiagnostic) -> Bool {
+  test.claim.v1_one_type_checker_judged_wet_witness.says_one_of(text: d.message, phrases: ["type mismatch: ", "value does not inhabit its declared type at "])
 }
 
 fn unjudged(c: test.claim.v1_one_type_checker_judged_wet_witness.Compiled) -> std.types.List<String> {
   match c {
     NotRun { reason: r } => [r]
-    Ran { entry: entry, code: code, lines: lines } =>
-      if code != 0 { ["the program was refused"] } else {
-        lines |> filter(line => std.algebra.string_contains(s: line, pattern: concat("[", entry, ":"))
-          && test.claim.v1_one_type_checker_judged_wet_witness.says_one_of(line: line, phrases: ["declared-type inhabitance is undecidable", "declared-type inhabitance is UNMODELED"]))
+    Ran { entry: entry, code: code, read: gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: _ } } =>
+      if code != 0 || gunbc.emit_diagnostic_observation.emit_blocking_count(ds: ds) != 0 { ["the program was refused"] } else {
+        ds |> filter(d => starts_with(s: d.location, prefix: concat(entry, ":"))
+          && test.claim.v1_one_type_checker_judged_wet_witness.says_one_of(text: d.message, phrases: ["declared-type inhabitance is undecidable", "declared-type inhabitance is UNMODELED"]))
+          |> map(d => gunbc.emit_diagnostic_observation.gunbc_diagnostic_row(d: d))
       }
+    Ran { entry: _, code: _, read: read } => [gunbc.emit_diagnostic_observation.emit_diagnostic_read_refusal_reason(read: read)]
   }
 }
 
 fn not_a_type_refusal(c: test.claim.v1_one_type_checker_judged_wet_witness.Compiled) -> std.types.List<String> {
   match c {
     NotRun { reason: r } => [r]
-    Ran { entry: entry, code: code, lines: lines } =>
-      let errors = lines |> filter(line => starts_with(s: line, prefix: concat("error[", entry, ":")))
+    Ran { entry: entry, code: code, read: gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: _ } } =>
+      let blocking = ds |> filter(d => gunbc.emit_diagnostic_observation.gunbc_diagnostic_is_blocking(d: d))
       if code == 0 { ["the program was accepted"] }
-      else if count(errors) == 0 { ["the refusal names no error in the program"] }
-      else {
-        errors |> filter(line => !test.claim.v1_one_type_checker_judged_wet_witness.says_one_of(line: line, phrases: ["]: type mismatch: ", "]: value does not inhabit its declared type at "]))
-      }
+      else if code != 1 { [concat("the compiler ended with status ", to_string(code))] }
+      else if !(blocking |> any(d => starts_with(s: d.location, prefix: concat(entry, ":")) && test.claim.v1_one_type_checker_judged_wet_witness.is_a_type_error(d: d))) { ["no type error is in the program"] }
+      else { blocking |> filter(d => !test.claim.v1_one_type_checker_judged_wet_witness.is_a_type_error(d: d)) |> map(d => gunbc.emit_diagnostic_observation.gunbc_diagnostic_row(d: d)) }
+    Ran { entry: _, code: _, read: read } => [gunbc.emit_diagnostic_observation.emit_diagnostic_read_refusal_reason(read: read)]
   }
 }
 
@@ -79,6 +89,30 @@ test fn only_a_type_error_counts_as_a_type_refusal() -> Bool {
     && !counts("fn probe( -> Int { 1 }")
     && !counts("fn probe() -> Int { test.fixture.type_supplier_one.nowhere() }")
     && !counts("fn probe() -> Int { test.fixture.type_supplier_one.int() }")
+}
+
+fn said(code: Int, errors: std.types.List<String>) -> test.claim.v1_one_type_checker_judged_wet_witness.Compiled {
+  let lines = concat(["resolved 2 sources (reference-derived closure entry=reader.dag)"], errors, [concat(to_string(count(errors)), " error(s)")])
+  let text = fold(lines, init: "", f: (acc, line) => concat(acc, line, "\n"))
+  let size = std.measure.byte_size(count: text.length())
+  Ran { entry: "reader.dag", code: code, read: gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: text, capture: gunbc.emit_diagnostic_observation.CaptureExtent { truncated: false, total: size, retained: size }) }
+}
+
+test fn a_type_error_beside_another_error_or_an_abnormal_end_is_not_a_type_refusal() -> Bool {
+  let mismatch = "error[reader.dag:2:3]: type mismatch: expected 'Primitive(Int)', got 'Primitive(String)'"
+  let unrelated = "error[supplier.dag:4:5]: function 'nowhere' not found in scope"
+  let counts = c => count(test.claim.v1_one_type_checker_judged_wet_witness.not_a_type_refusal(c: c)) == 0
+  counts(test.claim.v1_one_type_checker_judged_wet_witness.said(code: 1, errors: [mismatch]))
+    && !counts(test.claim.v1_one_type_checker_judged_wet_witness.said(code: 1, errors: [mismatch, unrelated]))
+    && !counts(test.claim.v1_one_type_checker_judged_wet_witness.said(code: 134, errors: [mismatch]))
+    && !counts(test.claim.v1_one_type_checker_judged_wet_witness.said(code: 1, errors: [unrelated]))
+}
+
+test fn a_program_whose_advisories_are_suppressed_is_not_read_as_judged() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "judged")
+  let quiet = test.claim.v1_one_type_checker_judged_wet_witness.compiled(dir: dir, position: "fn probe() -> String? { test.fixture.type_supplier_one.maybe_text() }", index: 0, policy: gunbc.output_policy.installed_output_policy_value(read: [gunbc.output_policy.Diagnostic, gunbc.output_policy.ClaimResult]))
+  let findings = test.claim.v1_one_type_checker_judged_wet_witness.unjudged(c: quiet)
+  test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir]) && count(findings) == 1 && (findings |> any(f => starts_with(s: f, prefix: "decoded 0 diagnostic line(s) against a compiler-declared total of ")))
 }
 
 test fn a_text_at_an_int_twin_is_judged_everywhere() -> std.process.ProcessExit { test.claim.v1_one_type_checker_judged_wet_witness.judged_everywhere(cell: test.claim.v1_one_type_checker_witness.a_text_at_an_int) }
