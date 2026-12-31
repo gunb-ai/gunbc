@@ -15,6 +15,7 @@ type ServingEngineBuild {
 
 type ServingEngineCell
   = StrataEngineCell { build: ServingEngineBuild, flags: extdeps.strata.serve_flags.StrataServeFlags }
+  | StrataQ4LiteEngineCell { build: ServingEngineBuild, launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch }
 
 type ServingArtifactFile {
   name: std.types.NonEmptyStr
@@ -424,7 +425,7 @@ fn observed_levels(requests: std.types.List<TimedRequest>) -> std.types.List<std
   distinct_ascending(xs: map(requests |> filter(r => !r.prime), r => r.n_active))
 }
 
-fn identity_gaps(cell: ServingCellIdentity) -> std.types.List<ServingBenchmarkGap> {
+fn setup_identity_gaps(cell: ServingCellIdentity) -> std.types.List<ServingBenchmarkGap> {
   let gpus = count(cell.gpus)
   let no_gpu = if gpus == 0 { [GapNoGpu] } else { [] }
   let topology = if cell.topology.engines * cell.topology.gpus_per_engine == gpus && gpus > 0 { [] } else {
@@ -435,9 +436,14 @@ fn identity_gaps(cell: ServingCellIdentity) -> std.types.List<ServingBenchmarkGa
       std.optional.Present { value: _ } => []
       std.optional.Absent => [GapPoolWorkersUnpinned]
     }
+    StrataQ4LiteEngineCell { build: _, launch: _ } => []
   }
+  concat(concat(no_gpu, topology), pool)
+}
+
+fn identity_gaps(cell: ServingCellIdentity) -> std.types.List<ServingBenchmarkGap> {
   let one_engine = if cell.topology.engines == 1 { [] } else { [GapEngineCountersCoverOneEngine { engines: cell.topology.engines }] }
-  concat(concat(concat(no_gpu, topology), pool), one_engine)
+  concat(setup_identity_gaps(cell: cell), one_engine)
 }
 
 fn digest_eq(a: std.content_hash.Sha256Digest, b: std.content_hash.Sha256Digest) -> Bool {

@@ -100,16 +100,6 @@ pub(super) fn marked_decls_in_tree(
 }
 
 #[cfg(test)]
-/// The authored names of the test-marked declarations of `source`: the `names` projection of
-/// `test_marked_decls`, which is its one authority.
-pub(crate) fn test_marked_decl_names(source: &str, file: &str) -> Result<Vec<String>, String> {
-    Ok(test_marked_decls(source, file)?
-        .into_iter()
-        .map(|d| d.name)
-        .collect())
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -134,17 +124,11 @@ test data marked_data_fixture: Bool = true\n";
 
     #[test]
     fn marker_found_for_test_fn_and_test_data_and_nothing_else() {
-        let names = on_big_stack(|| {
-            test_marked_decl_names(TWO_MARKED_TWO_PLAIN, "fixtures/marker_fixture.dag")
-        })
-        .expect("the fixture parses");
-        assert_eq!(
-            names,
-            vec![
-                "marked_fn_holds".to_string(),
-                "marked_data_fixture".to_string()
-            ]
-        );
+        let decls =
+            on_big_stack(|| test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/marker_fixture.dag"))
+                .expect("the fixture parses");
+        let names: Vec<_> = decls.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["marked_fn_holds", "marked_data_fixture"]);
     }
 
     #[test]
@@ -154,16 +138,16 @@ test data marked_data_fixture: Bool = true\n";
         // source spelled `_test.dag` declares no test at all.
         let (suffixed, plain, no_marker) = on_big_stack(|| {
             (
-                test_marked_decl_names(TWO_MARKED_TWO_PLAIN, "fixtures/a_test.dag"),
-                test_marked_decl_names(TWO_MARKED_TWO_PLAIN, "fixtures/a.dag"),
-                test_marked_decl_names(
+                test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/a_test.dag"),
+                test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/a.dag"),
+                test_marked_decls(
                     "module no_marker\n\nfn only_plain() -> Bool { true }\n",
                     "fixtures/no_marker_test.dag",
                 ),
             )
         });
         assert_eq!(suffixed.expect("parses"), plain.expect("parses"));
-        assert_eq!(no_marker.expect("parses"), Vec::<String>::new());
+        assert!(no_marker.expect("parses").is_empty());
     }
 
     #[test]
@@ -191,7 +175,7 @@ test data marked_data_fixture: Bool = true\n";
         // An unterminated body: a line scanner would still find `test fn marked_fn_holds`
         // here. The marker reading refuses, naming the file.
         let source = "module broken\n\ntest fn marked_fn_holds() -> Bool {\n  true\n";
-        let err = on_big_stack(move || test_marked_decl_names(source, "fixtures/broken.dag"))
+        let err = on_big_stack(move || test_marked_decls(source, "fixtures/broken.dag"))
             .expect_err("an unparseable source has no determinable test set");
         assert!(
             err.contains("fixtures/broken.dag"),

@@ -54,6 +54,47 @@ test fn needs_no_machine_meets_together_are_refused() -> Bool {
     && placed(standings: [gunbc.fleet.fleet_converge_executor.MetOutsideTheFleet, met(hosts: [host_a])]) == "refused"
 }
 
+test fn a_dispatch_may_choose_only_when_every_offered_machine_meets_the_needs() -> Bool {
+  let chosen = gunbc.fleet.fleet_converge_executor.NamedByTheDispatch
+  placed(standings: [met(hosts: [host_a, host_b, host_c]), chosen]) == "dispatch"
+    && placed(standings: [chosen]) == "dispatch"
+    && placed(standings: [met(hosts: [host_a]), chosen]) == "refused"
+    && placed(standings: [met(hosts: [host_a, host_b]), chosen]) == "refused"
+}
+
+test fn the_dispatch_offers_exactly_the_machines_that_have_runners() -> Bool {
+  let offered = gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_host_options
+  let subjects = gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_host_options
+  let without = [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.fleet.fleet_host_identity.operator_host_3598aa as String]
+  offered == map(gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), h => h as String)
+    && any(offered, h => h == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String))
+    && all(without, w => !any(offered, h => h == w) && any(subjects, h => h == w))
+    && all(without, w => !any(gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_observer_options, h => h == w))
+}
+
+fn custody_queue(host: String, credential: String) -> String {
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_mutation_group_for(mode: gunbc.fleet.fleet_converge_workflow.HostCredentialCustodyConverge, host: host, target: credential, run_id: "1")
+}
+
+test fn a_credential_kept_on_one_machine_queues_there_from_any_executor() -> Bool {
+  let fixed = gunbc.fleet.host_credential_custody_converge.host_custody_fixed_targets()
+  let names = map(fixed, r => r.wire)
+  let emitted = gunbc.fleet.fleet_converge_workflow.fleet_converge_mutation_concurrency_group_expression
+  count(fixed) > 0
+    && all(fixed, r => custody_queue(host: "host-a", credential: r.wire) == custody_queue(host: "host-b", credential: r.wire)
+      && custody_queue(host: "host-a", credential: r.wire) == group(mode: gunbc.fleet.fleet_converge_workflow.FleetApply, host: r.host as String, run_id: "1")
+      && std.algebra.string_contains(s: emitted, pattern: join(["github.event.inputs.credential == '", r.wire, "' && '", custody_queue(host: "host-a", credential: r.wire), "'"], "")))
+    && all(filter(gunbc.fleet.host_credential_custody_converge.host_custody_credential_options, o => !any(names, n => n == o)), o => custody_queue(host: "host-a", credential: o) != custody_queue(host: "host-b", credential: o))
+}
+
+test fn work_placed_on_one_machine_is_admitted_and_queued_as_that_machine() -> Bool {
+  let store = gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String
+  all([gunbc.fleet.fleet_converge_workflow.MtCollins1Boot, gunbc.fleet.fleet_converge_workflow.MtCollins1PxeMacDiscovery, gunbc.fleet.fleet_converge_workflow.MtCollins1BmcColdReset, gunbc.fleet.fleet_converge_workflow.ArrivalConverge], m =>
+    gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_executor_host_value(mode: m) == store
+      && group(mode: m, host: "host-b", run_id: "1") == group(mode: gunbc.fleet.fleet_converge_workflow.FleetApply, host: store, run_id: "1"))
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_executor_host_value(mode: gunbc.fleet.fleet_converge_workflow.FleetApply) == "$\{\{ github.event.inputs.host \}\}"
+}
+
 test fn a_set_no_label_can_name_is_refused_and_never_narrowed() -> Bool {
   placed(standings: [met(hosts: [host_a, host_b])]) == "refused"
 }
@@ -78,6 +119,8 @@ test fn a_plan_floats_an_apply_follows_the_approval_service_and_own_machine_work
   mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyPlan) == "any"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.NamecheapObserve) == "any"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyApply) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+    && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.OperatingPointConverge) == mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyApply)
+    && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.AdministratorAccessConverge) == mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailnetPolicyApply)
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.TailscaleJoinConverge) == "dispatch"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.FleetApply) == "dispatch"
     && mode_placed(mode: gunbc.fleet.fleet_converge_workflow.FleetKeypairMint) == "github"
@@ -115,12 +158,14 @@ test fn the_shared_job_asks_for_the_machine_its_mode_derives() -> Bool {
   count(parts) == 3
     && std.algebra.string_contains(s: floating, pattern: "'tailnet_policy_plan'")
     && !std.algebra.string_contains(s: floating, pattern: "'tailnet_policy_apply'")
-    && !std.algebra.string_contains(s: floating, pattern: "'gunbc_client_install'")
+    && std.algebra.string_contains(s: floating, pattern: "'gunbc_client_install'")
+    && !std.algebra.string_contains(s: floating, pattern: "'runner_host_withdraw'")
     && std.algebra.string_contains(s: derived, pattern: "[\"self-hosted\",\"linux\",\"arm64\"]")
     && std.algebra.string_contains(s: derived, pattern: "'tailnet_policy_apply'")
     && std.algebra.string_contains(s: rest, pattern: join(["[\"self-hosted\",\"linux\",\"arm64\",\"", label, "\"]"], ""))
     && std.algebra.string_contains(s: rest, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression_body)
-    && std.algebra.string_contains(s: derived, pattern: "'gunbc_client_install'")
+    && !std.algebra.string_contains(s: derived, pattern: "'gunbc_client_install'")
+    && !std.algebra.string_contains(s: derived, pattern: "'runner_host_withdraw'")
 }
 
 fn part(parts: std.types.List<String>, n: Int) -> String {

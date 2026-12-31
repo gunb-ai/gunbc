@@ -1,0 +1,184 @@
+module gunbc.fleet.site_router_join_key
+
+
+data site_router_join_key_policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = extdeps.tailscale.join.tailscale_auth_key_policy_of(
+  kind: extdeps.tailscale.join.AuthKeyOneOff,
+  approval: std.optional.Absent,
+  key_tags: [extdeps.tailscale.acl.tag_site_router],
+  expires_after: std.measure.second(count: 30 * std.measure.seconds_per_day()),
+)
+
+fn site_router_join_key_description(router: product.placement_supply.PhysicalAssetIdentity) -> String {
+  concat("gunbc join router ", router as String)
+}
+
+type SiteRouterKeyMint { ref: extdeps.cloud.gcp.secret_ref.SecretRef, description: String }
+
+fn stored_key_is_usable(material: Secret, description: String, rows: std.types.List<extdeps.tailscale.key_api.TailscaleKey>) -> Bool {
+  any(rows, k => gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: description) && gunbc.tailscale_join_key.join_key_material_names(material: material, key_id: k.id))
+}
+
+fn decide_join_key(mint: gunbc.fleet.site_router_join_key.SiteRouterKeyMint, stored: gunbc.auth.secret_ref_credential.SecretVersionReading, rows: gunbc.tailscale_join_key.JoinKeyRows) -> std.upsert_decision.UpsertDecision<gunbc.fleet.site_router_join_key.SiteRouterKeyMint> {
+  match stored {
+    gunbc.auth.secret_ref_credential.SecretVersionMissing => std.upsert_decision.Apply { plan: mint }
+    gunbc.auth.secret_ref_credential.SecretVersionUnread { cause: c } => std.upsert_decision.Refuse { reason: concat("whether a key is already stored could not be read: ", c as String) as std.types.NonEmptyStr }
+    gunbc.auth.secret_ref_credential.SecretVersionRead { credential: material } => match rows {
+      gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: c } => std.upsert_decision.Refuse { reason: concat("a key is stored, but whether it can still be used could not be read: ", c) as std.types.NonEmptyStr }
+      gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys } =>
+        if gunbc.fleet.site_router_join_key.stored_key_is_usable(material: material, description: mint.description, rows: keys) { std.upsert_decision.Noop }
+        else { std.upsert_decision.Refuse { reason: concat("a key is stored, but it can no longer be used: the router joined with it, or it was deleted or ran out; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: mint.ref)) as std.types.NonEmptyStr } }
+    }
+  }
+}
+
+fn new_key_remedy(ref: extdeps.cloud.gcp.secret_ref.SecretRef) -> String {
+  join(["to make another, first be sure that no other run is active, then delete the secret ", ref.secret as String], "")
+}
+
+type KeyRowsStep { steps: std.types.List<String>, rows: gunbc.tailscale_join_key.JoinKeyRows }
+
+type KeyClaimStep { steps: std.types.List<String>, claim: gunbc.fleet.site_router_store.SecretClaim }
+
+type KeyLeftoverStep { steps: std.types.List<String>, leftovers: gunbc.tailscale_join_key.UnusedJoinKeys }
+
+type KeyMakeStep { steps: std.types.List<String>, making: gunbc.tailscale_join_key.JoinKeyMaking }
+
+type KeyRevokeStep { steps: std.types.List<String>, revocation: gunbc.tailscale_join_key.JoinKeyRevocation }
+
+type SiteRouterKeyEffects {
+  read: fn(std.types.List<String>, extdeps.cloud.gcp.secret_ref.SecretRef) -> gunbc.fleet.site_router_store.SecretReadStep
+  list: fn(std.types.List<String>) -> gunbc.fleet.site_router_join_key.KeyRowsStep
+  claim: fn(std.types.List<String>, extdeps.cloud.gcp.secret_ref.SecretRef) -> gunbc.fleet.site_router_join_key.KeyClaimStep
+  leftovers: fn(std.types.List<String>, String) -> gunbc.fleet.site_router_join_key.KeyLeftoverStep
+  make: fn(std.types.List<String>, String) -> gunbc.fleet.site_router_join_key.KeyMakeStep
+  store: fn(std.types.List<String>, extdeps.cloud.gcp.secret_ref.SecretRef, Secret) -> gunbc.fleet.site_router_store.SecretStoreStep
+  revoke: fn(std.types.List<String>, String) -> gunbc.fleet.site_router_join_key.KeyRevokeStep
+}
+
+fn site_router_key_effects_over_rest(router: product.placement_supply.PhysicalAssetIdentity, store_token: Secret, tailnet_token: Secret) -> gunbc.fleet.site_router_join_key.SiteRouterKeyEffects uses net: std.resources.Network {
+  let api = gunbc.tailscale_join_key.join_key_api_over_rest(policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy)
+  gunbc.fleet.site_router_join_key.SiteRouterKeyEffects {
+    read: fn(steps, ref) { gunbc.fleet.site_router_store.SecretReadStep { steps: append(steps, ["read the stored key"]), reading: gunbc.auth.secret_ref_credential.read_secret_version(secret_ref: ref, access_token: store_token) } },
+    list: fn(steps) { gunbc.fleet.site_router_join_key.KeyRowsStep { steps: append(steps, ["list keys"]), rows: gunbc.tailscale_join_key.join_key_list_over_rest(token: tailnet_token) } },
+    claim: fn(steps, ref) { gunbc.fleet.site_router_join_key.KeyClaimStep { steps: append(steps, ["create the secret"]), claim: gunbc.fleet.site_router_store.claim_new_secret(ref: ref, token: store_token) } },
+    leftovers: fn(steps, description) {
+      gunbc.fleet.site_router_join_key.KeyLeftoverStep { steps: append(steps, ["delete unstored keys"]), leftovers: gunbc.tailscale_join_key.remove_unused_described_keys(api: api, token: tailnet_token, description: description) }
+    },
+    make: fn(steps, description) {
+      gunbc.fleet.site_router_join_key.KeyMakeStep { steps: append(steps, ["make a key"]), making: gunbc.tailscale_join_key.make_described_key(api: api, token: tailnet_token, description: description, policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy) }
+    },
+    store: fn(steps, ref, material) {
+      gunbc.fleet.site_router_store.SecretStoreStep {
+        steps: append(steps, ["store the key"]),
+        storing: gunbc.fleet.site_router_store.store_pinned_version(
+          ref: ref,
+          attempt: concat("site-router-join-key:", router as String) as gunbc.secret_provision.SecretProvisionAttemptIdentity,
+          payload: material,
+          token: store_token,
+        ),
+      }
+    },
+    revoke: fn(steps, key_id) { gunbc.fleet.site_router_join_key.KeyRevokeStep { steps: append(steps, ["delete this run's key"]), revocation: gunbc.tailscale_join_key.revoke_join_key(api: api, token: tailnet_token, key_id: key_id) } },
+  }
+}
+
+fn mint_join_key_through(effects: gunbc.fleet.site_router_join_key.SiteRouterKeyEffects, mint: gunbc.fleet.site_router_join_key.SiteRouterKeyMint) -> gunbc.fleet.site_router_store.SiteRouterRunReport {
+  let read = effects.read
+  let list = effects.list
+  let stored = read([], mint.ref)
+  let listed = match stored.reading {
+    gunbc.auth.secret_ref_credential.SecretVersionRead { credential: _ } => list(stored.steps)
+    _ => gunbc.fleet.site_router_join_key.KeyRowsStep { steps: stored.steps, rows: gunbc.tailscale_join_key.JoinKeyRowsRead { keys: [] } }
+  }
+  match gunbc.fleet.site_router_join_key.decide_join_key(mint: mint, stored: stored.reading, rows: listed.rows) {
+    std.upsert_decision.Noop => gunbc.fleet.site_router_store.SiteRouterRunReport { steps: listed.steps, line: "nothing to make; the stored key can still be used once", ok: true }
+    std.upsert_decision.Refuse { reason: r } => gunbc.fleet.site_router_store.SiteRouterRunReport { steps: listed.steps, line: concat("no key was made: ", r as String), ok: false }
+    std.upsert_decision.Apply { plan: plan } => {
+      let claim = effects.claim
+      let claimed = claim(listed.steps, plan.ref)
+      match claimed.claim {
+        gunbc.fleet.site_router_store.SecretClaimRefused { cause: c } =>
+          gunbc.fleet.site_router_store.SiteRouterRunReport { steps: claimed.steps, line: join(["no key was made: this run could not claim the secret, so another run may hold it: ", c as String, "; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: plan.ref)], ""), ok: false }
+        gunbc.fleet.site_router_store.SecretClaimUnknown { cause: c } =>
+          gunbc.fleet.site_router_store.SiteRouterRunReport { steps: claimed.steps, line: join(["no key was made: it is not known whether this run created the secret: ", c as String, "; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: plan.ref)], ""), ok: false }
+        gunbc.fleet.site_router_store.SecretClaimed => gunbc.fleet.site_router_join_key.mint_claimed_join_key(effects: effects, plan: plan, steps: claimed.steps)
+      }
+    }
+  }
+}
+
+fn mint_claimed_join_key(effects: gunbc.fleet.site_router_join_key.SiteRouterKeyEffects, plan: gunbc.fleet.site_router_join_key.SiteRouterKeyMint, steps: std.types.List<String>) -> gunbc.fleet.site_router_store.SiteRouterRunReport {
+  let clear = effects.leftovers
+  let cleared = clear(steps, plan.description)
+  match cleared.leftovers {
+    gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: c } =>
+      gunbc.fleet.site_router_store.SiteRouterRunReport { steps: cleared.steps, line: join(["no key was made: ", c, "; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: plan.ref)], ""), ok: false }
+    gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: _ } => {
+      let make = effects.make
+      let made = make(cleared.steps, plan.description)
+      match made.making {
+        gunbc.tailscale_join_key.JoinKeyNotMade { cause: c } => gunbc.fleet.site_router_store.SiteRouterRunReport { steps: made.steps, line: join([c, "; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: plan.ref)], ""), ok: false }
+        gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: c } => gunbc.fleet.site_router_store.SiteRouterRunReport {
+          steps: made.steps,
+          line: join(["KEY STATE UNKNOWN: ", c, "; the next run looks for it by its description and deletes it; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: plan.ref)], ""),
+          ok: false,
+        }
+        gunbc.tailscale_join_key.JoinKeyMade { key_id: id, material: material } =>
+          if !gunbc.tailscale_join_key.join_key_material_names(material: material, key_id: id) {
+            gunbc.fleet.site_router_join_key.revoked_key_report(effects: effects, steps: made.steps, key_id: id, ref: plan.ref, why: "the new key does not name its own id, so a later run could not tell whether it is the stored one")
+          } else {
+            gunbc.fleet.site_router_join_key.store_made_join_key(effects: effects, plan: plan, steps: made.steps, key_id: id, material: material)
+          }
+      }
+    }
+  }
+}
+
+fn store_made_join_key(effects: gunbc.fleet.site_router_join_key.SiteRouterKeyEffects, plan: gunbc.fleet.site_router_join_key.SiteRouterKeyMint, steps: std.types.List<String>, key_id: String, material: Secret) -> gunbc.fleet.site_router_store.SiteRouterRunReport {
+  let store = effects.store
+  let put = store(steps, plan.ref, material)
+  match put.storing {
+    gunbc.fleet.site_router_store.SecretStoredAsPinned => gunbc.fleet.site_router_store.SiteRouterRunReport { steps: put.steps, line: gunbc.fleet.site_router_join_key.key_stored_line, ok: true }
+    other => {
+      let read = effects.read
+      let again = read(put.steps, plan.ref)
+      let landed = match again.reading { gunbc.auth.secret_ref_credential.SecretVersionRead { credential: c } => c == material  _ => false }
+      if landed { gunbc.fleet.site_router_store.SiteRouterRunReport { steps: again.steps, line: gunbc.fleet.site_router_join_key.key_stored_line, ok: true } }
+      else { gunbc.fleet.site_router_join_key.revoked_key_report(effects: effects, steps: again.steps, key_id: key_id, ref: plan.ref, why: concat("the key is ", gunbc.fleet.site_router_store.secret_storing_text(s: other))) }
+    }
+  }
+}
+
+data key_stored_line: String = "KEY STORED; it can be used once"
+
+fn revoked_key_report(effects: gunbc.fleet.site_router_join_key.SiteRouterKeyEffects, steps: std.types.List<String>, key_id: String, ref: extdeps.cloud.gcp.secret_ref.SecretRef, why: String) -> gunbc.fleet.site_router_store.SiteRouterRunReport {
+  let revoke = effects.revoke
+  let revoked = revoke(steps, key_id)
+  gunbc.fleet.site_router_store.SiteRouterRunReport {
+    steps: revoked.steps,
+    line: join([why, "; ", match revoked.revocation {
+      gunbc.tailscale_join_key.JoinKeyRevoked => "this run's key was deleted at Tailscale"
+      gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: c } => concat("THIS RUN'S KEY MAY STILL BE USABLE at Tailscale: ", c)
+    }, "; ", gunbc.fleet.site_router_join_key.new_key_remedy(ref: ref)], ""),
+    ok: false,
+  }
+}
+
+fn mint_site_router_join_key(site: gunbc.fleet.site_router_site.SiteRouterSite) -> gunbc.fleet.site_router_store.SiteRouterRunReport uses net: std.resources.Network {
+  match gunbc.auth.access_token_source.resolve_access_token() {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: p } => gunbc.fleet.site_router_store.site_router_refused_report(line: concat("no key was made: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: p)))
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: r } => gunbc.fleet.site_router_store.site_router_refused_report(line: concat("no key was made: ", r as String))
+    gunbc.auth.access_token_source.AccessTokenReady { token: store_token } => match gunbc.tailscale_join_key.join_key_credential_open() {
+      gunbc.tailscale_join_key.JoinKeyCredentialNotOpened { cause: c } => gunbc.fleet.site_router_store.site_router_refused_report(line: concat("no key was made: ", c))
+      gunbc.tailscale_join_key.JoinKeyCredentialOpen { token: tailnet_token } => gunbc.fleet.site_router_join_key.mint_join_key_through(
+        effects: gunbc.fleet.site_router_join_key.site_router_key_effects_over_rest(router: site.router, store_token: store_token, tailnet_token: tailnet_token),
+        mint: gunbc.fleet.site_router_join_key.SiteRouterKeyMint { ref: gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: site.router), description: gunbc.fleet.site_router_join_key.site_router_join_key_description(router: site.router) },
+      )
+    }
+  }
+}
+
+fn mint_named_site_router_join_key(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
+  gunbc.fleet.site_router.at_named_site_router(router: router, run: site =>
+    gunbc.fleet.site_router_store.site_router_report_exit(router: site.router, step: "join-key", report: gunbc.fleet.site_router_join_key.mint_site_router_join_key(site: site)))
+}

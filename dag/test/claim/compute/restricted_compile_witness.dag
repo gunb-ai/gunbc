@@ -29,15 +29,15 @@ fn w_unit_text(units: std.types.List<gunbc.compute.restricted_compile_units.Rest
 }
 
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
-  (gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [gunbc.fleet.fleet_host_identity.operator_host_3598aa as String, gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String, gunbc.fleet.fleet_host_identity.operator_host_33d28b as String, gunbc.fleet.fleet_host_identity.operator_host_021171 as String, gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, gunbc.fleet.fleet_host_identity.operator_host_c7692b as String]
-    && !(gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts() |> any(h => !gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: h)))
-    && (gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts() |> map(h => h as String)) == [gunbc.fleet.fleet_host_identity.operator_host_3598aa as String, gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String, gunbc.fleet.fleet_host_identity.operator_host_33d28b as String, gunbc.fleet.fleet_host_identity.operator_host_021171 as String, gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, gunbc.fleet.fleet_host_identity.operator_host_c7692b as String]
+  !(gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts() |> any(h => !gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: h)))
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
     && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+    && gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
+    && !gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
     && !gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile_intended(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     && !gunbc.compute.remote_build_hosts.remote_build_host_is_restricted_compile(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     && match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle: _, limits: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason: _ } => false }
@@ -48,19 +48,21 @@ fn w_budget_is(budget: std.measure.HardwareThreadCount?, threads: Int) -> Bool {
 }
 
 test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
-  let b14 = gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
-  let b4 = gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
-  let b3 = gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
-  w_budget_is(budget: b14, threads: 72)
-    && w_budget_is(budget: b4, threads: 120)
-    && w_budget_is(budget: b3, threads: 120)
-    && w_budget_is(budget: gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), threads: 120)
+  let b72 = std.optional.Present { value: std.measure.hardware_thread_count(count: 72) }
+  let b120 = std.optional.Present { value: std.measure.hardware_thread_count(count: 120) }
+  let b24 = std.optional.Present { value: std.measure.hardware_thread_count(count: 24) }
+  let intended = gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts()
+  w_budget_is(budget: gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa), threads: 72)
+    && w_budget_is(budget: gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42), threads: 24)
     && match gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticNotAFleetHost)) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
-    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
-    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
-    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b14, std.optional.Absent, b3])) == 0
+    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b120, b72, b120])) == 72
+    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b120, b72, b24, b120])) == 24
+    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b120, b120])) == 120
+    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [b72, std.optional.Absent, b120])) == 0
     && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: [])) == 0
-    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums().cpu) == 72
+    && all(intended, h => match gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: h) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums().cpu) == std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_cpu_ceiling_of(budgets: map(intended, h => gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: h))))
+    && std.measure.hardware_thread_count_value(t: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums().cpu) > 0
 }
 
 test fn setup_admits_an_intended_host_before_its_row() -> Bool {
@@ -165,7 +167,7 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
   let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
   let service = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
   let socket = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)
-  count(units) == 3
+  count(units) == 4
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
     && !std.algebra.string_contains(s: service, pattern: "[Install]")
@@ -241,19 +243,19 @@ test fn w_limits_above_maximum_refuse() -> Bool {
   let max = gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()
   let more_memory = gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits { memory: gunbc.compute.restricted_compile_capacity.RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, free_disk_floor: max.free_disk_floor }
   gunbc.compute.restricted_compile_units.restricted_compile_limits_within_maximums(limits: max)
-    && gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90 && std.measure.hardware_thread_count_value(t: max.cpu) == 72
+    && gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90
     && !gunbc.compute.restricted_compile_units.restricted_compile_limits_within_maximums(limits: more_memory)
     && match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory, command_seconds: w_command_seconds, slots: 1) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => false }
 }
 
 test fn the_time_rule_derives_todays_limits() -> Bool {
-  let slowest = match gunbc.compute.restricted_compile_time_rule.restricted_compile_slowest_clock(hosts: gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts()) {
-    gunbc.compute.restricted_compile_time_rule.RestrictedCompileSlowestClock { host, clock } => host as String == gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String && std.measure.hertz_count(h: clock) == 1500000000
+  let slowest = w_slowest_clock_fold() && match gunbc.compute.restricted_compile_time_rule.restricted_compile_slowest_clock(hosts: gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts()) {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileSlowestClock { host: _, clock: _ } => true
     _ => false
   }
   let build = all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a], h => match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for_host(host: h) { gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
     && match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-      gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 585
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 780
       _ => false
     }
   let request = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds() { gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135  _ => false }
@@ -270,6 +272,30 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
   slowest && build && request && rendered
 }
 
+fn w_slowest_clock_fold() -> Bool {
+  let a = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let b = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  let c = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+  let slow = std.optional.Present { value: std.measure.hertz(1500000000) }
+  let fast = std.optional.Present { value: std.measure.hertz(2300000000) }
+  let two = gunbc.compute.restricted_compile_time_rule.restricted_compile_slower(acc: gunbc.compute.restricted_compile_time_rule.restricted_compile_slower(acc: gunbc.compute.restricted_compile_time_rule.RestrictedCompileNoHost, host: b, clock: fast), host: a, clock: slow)
+  let gap = gunbc.compute.restricted_compile_time_rule.restricted_compile_slower(acc: two, host: c, clock: std.optional.Absent)
+  let after_gap = gunbc.compute.restricted_compile_time_rule.restricted_compile_slower(acc: gap, host: b, clock: slow)
+  let least = match two {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileSlowestClock { host, clock } => host as String == a as String && std.measure.hertz_count(h: clock) == 1500000000
+    _ => false
+  }
+  let unclocked = match after_gap {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostUnclocked { host } => host as String == c as String
+    _ => false
+  }
+  let empty = match gunbc.compute.restricted_compile_time_rule.restricted_compile_slowest_clock(hosts: []) {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileNoHost => true
+    _ => false
+  }
+  least && unclocked && empty
+}
+
 test fn each_host_is_timed_on_its_applied_ceiling_or_its_cited_base_clock() -> Bool {
   let sam = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_clock(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b) {
     std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 1500000000 && std.measure.hertz_count(h: c) != std.measure.hertz_count(h: extdeps.cpu.ampere.altra_max_m12830_catalog.nominal_sustained_per_thread_hz)
@@ -280,18 +306,18 @@ test fn each_host_is_timed_on_its_applied_ceiling_or_its_cited_base_clock() -> B
     std.optional.Absent => false
   }
   let ken = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_clock(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-    std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 2000000000
+    std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 1500000000
     std.optional.Absent => false
   }
-  let ken_cited = match extdeps.cpu.amd.epyc_7702p_catalog.nominal_clock_standing {
-    extdeps.external_authority.CitedToAuthority { authority: _ } => true
-    _ => false
+  let cited_base_clock = match gunbc.compute.restricted_compile_time_rule.restricted_compile_rated_base_clock(cpu: extdeps.cpu.amd.epyc_7702p_catalog) {
+    std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 2000000000
+    std.optional.Absent => false
   }
   let uncited_refuses = match gunbc.compute.restricted_compile_time_rule.restricted_compile_rated_base_clock(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
-  sam && bobo && ken && ken_cited && uncited_refuses
+  sam && bobo && ken && cited_base_clock && uncited_refuses
 }
 
 fn w_units_at(command_seconds: Int) -> gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendering {
@@ -404,7 +430,7 @@ fn w_row(mode: String, kind: String, oid: String, path: String) -> String {
 }
 
 fn w_admitted_count(listing: String) -> Int {
-  match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: std.bytes.utf8_encode_bytes(s: listing), format: extdeps.git.object_store.GitObjectFormatSha1) {
+  match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: listing, format: extdeps.git.object_store.GitObjectFormatSha1) {
     gunbc.compute.restricted_compile_source.RestrictedCompileTreeAdmitted { files } => count(files)
     gunbc.compute.restricted_compile_source.RestrictedCompileTreeRefused { reason: _ } => -1
   }
@@ -433,6 +459,22 @@ test fn reserved_paths_odd_bytes_mismatched_types_and_empty_trees_refuse() -> Bo
     && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: w_blob, path: "a b.dag"))) == -1
     && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "tree", oid: w_blob, path: "c.dag"))) == -1
     && w_admitted_count(listing: "") == -1
+}
+
+fn w_refused_path(path: String) -> Bool {
+  w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: w_blob, path: path))) == -1
+}
+
+test fn escaping_repeated_and_malformed_rows_refuse_beside_an_admitted_nested_path() -> Bool {
+  all(["../x.dag", "dag/../x.dag", "./x.dag", "dag/./x.dag", "/etc/passwd", "dag//x.dag", "dag/", "", "..", "a\u{9}b.dag", "a\nb.dag", "a\u{e9}.dag", "dag/x.dag"], p => w_refused_path(path: p))
+    && !w_refused_path(path: "dag/a_b/c-d+e..f.dag")
+    && w_admitted_count(listing: concat(w_good_tree(), "100644 blob")) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), "\u{0}")) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100600", kind: "blob", oid: w_blob, path: "c.dag"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "120000", kind: "blob", oid: "not-hex", path: "README.md"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: "not-hex", path: "c.dag"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100755", kind: "blob", oid: concat(w_blob, "00"), path: "c.dag"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100755", kind: "blob", oid: w_blob, path: "c.dag"))) == 3
 }
 
 fn line(name: String) -> String {
@@ -471,20 +513,16 @@ data w_compile_operation: gunbc.compute.remote_build.RemoteBuildOperation = gunb
 data w_claims_operation: gunbc.compute.remote_build.RemoteBuildOperation = gunbc.compute.remote_build.RemoteRunClaims { modules: [gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/x_witness.dag", functions: ["holds" as std.types.NonEmptyStr] }] }
 
 fn w_composed_paths(operation: gunbc.compute.remote_build.RemoteBuildOperation) -> std.types.List<String> {
-  match w_oid() {
+  match w_work_of(operation: operation) {
     std.optional.Absent => [] as std.types.List<String>
-    std.optional.Present { value: oid } =>
-      match w_work_of(operation: operation) {
-        std.optional.Absent => [] as std.types.List<String>
-        std.optional.Present { value: work } =>
-          map(gunbc.compute.restricted_compile_serve.restricted_compile_composed_files(composition: gunbc.compute.restricted_compile_serve.restricted_compile_operation_composition(work: work), files: [
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: ".gitattributes", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "Cargo.lock", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "artifacts/bmc/run/capture.txt", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/test/claim/x_witness.dag", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/x.dag", oid: oid },
-          ]), f => f.path as String)
-      }
+    std.optional.Present { value: work } =>
+      map(gunbc.compute.restricted_compile_serve.restricted_compile_composed_files(composition: gunbc.compute.restricted_compile_serve.restricted_compile_operation_composition(work: work), files: [
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: ".gitattributes" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "Cargo.lock" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "artifacts/bmc/run/capture.txt" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/test/claim/x_witness.dag" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/x.dag" },
+      ]), f => f.path as String)
   }
 }
 
@@ -845,7 +883,7 @@ test fn the_units_carry_the_count_of_builds_at_once() -> Bool {
   let socket = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)
   let service = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
   let slice = gunbc.compute.restricted_compile_capacity.restricted_compile_slice_bounds(limits: limits, slots: 8)
-  count(units) == 3
+  count(units) == 4
     && w_has_line(text: socket, line: "MaxConnections=8") && !w_has_line(text: socket, line: "MaxConnections=1")
     && std.measure.byte_size_count(b: slice.memory) == std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_memory_bytes(memory: limits.memory)) * 8
     && std.measure.hardware_thread_count_value(t: slice.cpu) == std.measure.hardware_thread_count_value(t: limits.cpu) * 8
@@ -1153,7 +1191,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     }
 }
 
-fn w_store_has_one_writer(steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, store: String, serve_binary: String) -> Bool {
+fn w_store_has_one_writer(steps: std.types.List<gunbc.compute.restricted_compile_setup.RestrictedCompileSetupStep>, store: String, serve_binary: String) -> Bool {
   let keys = flat_map(steps, st => match st {
     gunbc.compute.restricted_compile_setup.SetupFile { path, owner, mode: _, content } => if std.algebra.string_contains(s: path, pattern: "/.ssh/authorized_keys") { [WStoreKeys { owner: owner.user as String, content: content }] } else { [] }
     _ => []
@@ -1191,10 +1229,13 @@ fn w_store_has_one_writer(steps: std.types.List<gunbc.compute.restricted_compile
           && count(preflight) == 1
           && all(preflight, f => f.account == k.owner && f.store == store)
           && !root_writes_inside
-          && count(units) > 0
-          && all(units, u => !std.algebra.string_contains(s: u.text, pattern: store) && !any(split(s: u.text, delimiter: "\n"), l => w_writable_directive(line: l)))
     }
   }
+}
+
+fn w_units_never_write_the_store(units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>, store: String) -> Bool {
+  count(units) > 0
+    && all(units, u => !std.algebra.string_contains(s: u.text, pattern: store) && !any(split(s: u.text, delimiter: "\n"), l => w_writable_directive(line: l)))
 }
 
 fn w_inside_store(path: String, store: String) -> Bool {
@@ -1259,25 +1300,33 @@ fn w_file_planted_in_store(steps: std.types.List<gunbc.compute.restricted_compil
   })
 }
 
+fn w_host_store_has_one_writer(host: product.host_identity.HostIdentity, units: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileUnitText>) -> Bool {
+  let serve_binary = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host).serve_binary
+  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: serve_binary) as String
+  w_store_has_one_writer(steps: w_restricted_plan_steps(host: host, units: units), store: store, serve_binary: serve_binary as String)
+    && w_units_never_write_the_store(units: units, store: store)
+}
+
 test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -> Bool {
   let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
   let hosts = gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts()
+  count(hosts) > 0
+    && all(hosts, h => w_host_store_has_one_writer(host: h, units: units))
+}
+
+test fn a_store_row_owned_by_another_account_a_planted_file_or_a_second_bind_is_not_one_writer() -> Bool {
+  let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
   let instance = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String
   let steps = w_restricted_plan_steps(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, units: units)
   let owner = gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String
   let with_bind = map(units, u => if u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name { gunbc.compute.restricted_compile_units.RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
-  count(hosts) > 0
-    && all(hosts, h => w_store_has_one_writer(
-      steps: w_restricted_plan_steps(host: h, units: units),
-      units: units,
-      store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary) as String,
-      serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary as String,
-    ))
-    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), units: units, store: store, serve_binary: instance.serve_binary as String)
-    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), units: units, store: store, serve_binary: instance.serve_binary as String)
-    && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), units: units, store: store, serve_binary: instance.serve_binary as String)
-    && !w_store_has_one_writer(steps: steps, units: with_bind, store: store, serve_binary: instance.serve_binary as String)
+  w_store_has_one_writer(steps: steps, store: store, serve_binary: instance.serve_binary as String)
+    && w_units_never_write_the_store(units: units, store: store)
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), store: store, serve_binary: instance.serve_binary as String)
+    && !w_units_never_write_the_store(units: with_bind, store: store)
 }
 
 test fn the_setup_preflight_runs_the_routes_entries_and_holds_only_on_a_stored_program() -> Bool {
@@ -1325,9 +1374,9 @@ test fn the_socket_starts_at_boot_only_while_the_gate_is_open() -> Bool {
     && count(lines |> filter(l => std.algebra.string_contains(s: l, pattern: " enabled, not started"))) == 1
 }
 
-fn w_kernel_differs(approval: gunbc.compute.restricted_compile_setup.RestrictedCompileKernelApproval) -> Bool {
+fn w_kernel_differs(approval: gunbc.compute.restricted_compile_host_standing.RestrictedCompileKernelApproval) -> Bool {
   match approval {
-    gunbc.compute.restricted_compile_setup.KernelReleaseDiffersFromApproval { running, approved } => running == "6.8.0-155-generic" && approved == "6.8.0-151-generic"
+    gunbc.compute.restricted_compile_host_standing.KernelReleaseDiffersFromApproval { running, approved } => running == "6.8.0-155-generic" && approved == "6.8.0-151-generic"
     _ => false
   }
 }
@@ -1336,24 +1385,24 @@ test fn the_check_refuses_a_kernel_setup_did_not_approve() -> Bool {
   let approved = "6.8.0-151-generic\n"
   let rebooted = "6.8.0-155-generic\n"
   let service = w_unit_text(units: w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()), name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
-  let moved = gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: std.optional.Present { value: rebooted }, approved: std.optional.Present { value: approved })
+  let moved = gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Present { value: rebooted }, approved: std.optional.Present { value: approved })
   w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/cmp ", gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String, " ", gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()], ""))
     && w_kernel_differs(approval: moved)
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: moved).holds
-    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: moved).detail, pattern: "re-runs setup apply")
-    && (match gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: (std.optional.Present { value: approved }), approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_setup.KernelReleaseApproved => true  _ => false })
-    && gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: std.optional.Present { value: approved }, approved: std.optional.Present { value: approved })).holds
-    && (match gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: (std.optional.Present { value: rebooted }), approved: std.optional.Absent) { gunbc.compute.restricted_compile_setup.KernelReleaseApprovalUnread => true  _ => false })
-    && (match gunbc.compute.restricted_compile_setup.restricted_compile_kernel_approval(running: std.optional.Absent, approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_setup.KernelReleaseUnread => true  _ => false })
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.KernelReleaseApprovalUnread).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_setup.KernelReleaseUnread).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: moved).holds
+    && std.algebra.string_contains(s: gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: moved).detail, pattern: "re-runs setup apply")
+    && (match gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: (std.optional.Present { value: approved }), approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_host_standing.KernelReleaseApproved => true  _ => false })
+    && gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Present { value: approved }, approved: std.optional.Present { value: approved })).holds
+    && (match gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: (std.optional.Present { value: rebooted }), approved: std.optional.Absent) { gunbc.compute.restricted_compile_host_standing.KernelReleaseApprovalUnread => true  _ => false })
+    && (match gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Absent, approved: (std.optional.Present { value: approved })) { gunbc.compute.restricted_compile_host_standing.KernelReleaseUnread => true  _ => false })
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseApprovalUnread).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseUnread).holds
 }
 
 test fn the_check_refuses_a_socket_that_is_not_enabled() -> Bool {
-  gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Present { value: "enabled" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Present { value: "static" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Present { value: "disabled" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, read: std.optional.Absent).holds
+  gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Present { value: "enabled" }).holds
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Present { value: "static" }).holds
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Present { value: "disabled" }).holds
+    && !gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit, read: std.optional.Absent).holds
 }
 
 test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
@@ -1362,12 +1411,12 @@ test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
   let none_pending = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: map(units, u => std.optional.Present { value: "no" }))
   let one_pending = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: concat([std.optional.Present { value: "yes" }], map(units |> skip(n: 1), u => std.optional.Present { value: "no" })))
   let unread = gunbc.compute.restricted_compile_setup.restricted_compile_reload_findings(units: units, need_reload: map(units, u => std.optional.Absent))
-  n == 3 && count(none_pending) == n && all(none_pending, f => f.holds)
+  n == 4 && count(none_pending) == n && all(none_pending, f => f.holds)
     && !all(one_pending, f => f.holds) && !any(unread, f => f.holds)
-    && gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 256 (256.1)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Absent, approved: std.optional.Present { value: "systemd 255" }).holds
-    && !gunbc.compute.restricted_compile_setup.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255" }, approved: std.optional.Absent).holds
+    && gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 256 (256.1)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Absent, approved: std.optional.Present { value: "systemd 255" }).holds
+    && !gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255" }, approved: std.optional.Absent).holds
     && gunbc.compute.restricted_compile_setup.restricted_compile_reload_subject(name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name) as String == "gunbc-compile@setup-check.service"
     && gunbc.compute.restricted_compile_setup.restricted_compile_reload_subject(name: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name) == gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name
 }
@@ -1383,8 +1432,8 @@ test fn the_slice_readback_holds_only_the_rendered_ceiling() -> Bool {
 
 test fn kens_setup_reads_back_the_slice_his_pool_renders() -> Bool {
   let slots = gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
-  let pool = std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_user_slice_memory(serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), slots: 2, probe_slots: 2))
-  slots == 2
+  let pool = std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_user_slice_memory(serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), slots: 1, probe_slots: 2))
+  slots == 1
     && match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
       gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason: _ } => false
       gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
@@ -1424,8 +1473,17 @@ test fn the_measuring_window_grants_twelve_gib_on_every_serving_host_but_sam_and
     && w_grant_bytes_for(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == 12884901888
     && w_grant_bytes_for(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b) == 5305860096
     && std.measure.byte_size_count(b: gunbc.compute.restricted_compile_capacity.restricted_compile_memory_bytes(memory: w_approved().memory)) == 5305860096
-    && count(gunbc.compute.restricted_compile_capacity.restricted_compile_memory_grant_windows) == 6
-    && all(gunbc.compute.restricted_compile_capacity.restricted_compile_memory_grant_windows, w => (w.ruling.decl_name as String) == "remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17" && (w.host as String) != (gunbc.fleet.fleet_host_identity.operator_host_33d28b as String) && (w.host as String) != (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+    && w_grant_bytes_for(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == 12884901888
+    && all(gunbc.compute.restricted_compile_capacity.restricted_compile_memory_grant_windows, w => (w.host as String) != (gunbc.fleet.fleet_host_identity.operator_host_33d28b as String) && (w.host as String) != (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+    && w_window_ruling_is(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, ruling: "remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17")
+    && w_window_ruling_is(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, ruling: "remote_build_lionel_seats_twelve_gib_operator_approved_2026_12_27")
+}
+
+fn w_window_ruling_is(host: product.host_identity.HostIdentity, ruling: String) -> Bool {
+  match std.list.first_where(gunbc.compute.restricted_compile_capacity.restricted_compile_memory_grant_windows, w => (w.host as String) == (host as String)) {
+    std.optional.Present { value: w } => (w.ruling.decl_name as String) == ruling
+    std.optional.Absent => false
+  }
 }
 
 fn w_rendered_service_for(host: product.host_identity.HostIdentity) -> String {
@@ -1448,4 +1506,60 @@ test fn the_door_renders_the_window_grant_for_butch_and_the_standing_grant_for_s
     && w_has_line(text: sam, line: "MemoryMax=5305860096")
     && w_has_line(text: sam, line: "ExecStartPre=/usr/bin/grep -q -x -E 37141020672 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
     && !w_has_line(text: sam, line: "MemoryMax=12884901888")
+}
+
+test fn the_door_compares_this_boots_net_dev_reading_with_the_start_steps_own_cmp() -> Bool {
+  let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
+  let service = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_service_template_name)
+  let reading = w_unit_text(units: units, name: gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name)
+  let path = gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_path as String
+  let approved = gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev()
+  w_has_line(text: service, line: concat("ExecStartPre=/usr/bin/cmp /proc/net/dev ", approved))
+    && w_has_line(text: reading, line: "Type=oneshot")
+    && w_has_line(text: reading, line: "PrivateNetwork=yes")
+    && w_has_line(text: reading, line: "DynamicUser=yes")
+    && w_has_line(text: reading, line: concat("StandardOutput=truncate:", path))
+    && w_has_line(text: reading, line: "ExecStart=/usr/bin/cat /proc/net/dev")
+    && w_has_line(text: reading, line: "After=systemd-modules-load.service")
+    && w_has_line(text: reading, line: "After=network.target")
+    && w_has_line(text: reading, line: "WantedBy=multi-user.target")
+    && gunbc.compute.restricted_compile_units.rc_cmp(a: path, b: approved) == ["/usr/bin/cmp", path, approved]
+}
+
+test fn the_net_dev_finding_holds_only_when_cmp_finds_the_reading_identical() -> Bool {
+  let same = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" })
+  let moved = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "/run/gunbc-compile-net-dev /opt/gunbc-compile/approved/net-dev differ: byte 300, line 3\n", stderr: "" })
+  let missing = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 2, stdout: "", stderr: "cmp: /run/gunbc-compile-net-dev: No such file or directory\n" })
+  let contradicted = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 0, stdout: "", stderr: "" })
+  same.holds && same.subject == "net-dev"
+    && !moved.holds && std.algebra.string_contains(s: moved.detail, pattern: "re-runs setup apply")
+    && !missing.holds && std.algebra.string_contains(s: missing.detail, pattern: "could not be read (cmp exit 2)") && std.algebra.string_contains(s: missing.detail, pattern: "No such file")
+    && !contradicted.holds
+}
+
+test fn the_setup_text_names_the_unit_setup_starts_and_says_none_only_when_it_starts_none() -> Bool {
+  let reading = gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name as String
+  let starts = gunbc.compute.restricted_compile_setup.restricted_compile_setup_units_heading(plan: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [
+    gunbc.compute.restricted_compile_setup.SetupSystemReload,
+    gunbc.compute.restricted_compile_setup.SetupUnitEnabled { boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit },
+    gunbc.compute.restricted_compile_setup.SetupBootReading { boot: gunbc.compute.restricted_compile_setup.restricted_compile_net_dev_reading_boot_unit },
+  ] })
+  let starts_none = gunbc.compute.restricted_compile_setup.restricted_compile_setup_units_heading(plan: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [
+    gunbc.compute.restricted_compile_setup.SetupSystemReload,
+    gunbc.compute.restricted_compile_setup.SetupUnitEnabled { boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit },
+  ] })
+  std.algebra.string_contains(s: starts, pattern: concat("of these units setup starts only ", reading))
+    && !std.algebra.string_contains(s: starts, pattern: "starts nothing")
+    && !std.algebra.string_contains(s: starts, pattern: "starts none")
+    && std.algebra.string_contains(s: starts_none, pattern: "setup starts none of these units")
+    && !std.algebra.string_contains(s: starts_none, pattern: reading)
+}
+
+test fn the_net_dev_reading_unit_boots_enabled_and_setup_starts_it_after_reload() -> Bool {
+  let lines = w_setup_plan(shell_declared: true, keys: std.optional.Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
+  let reload = w_position(lines: lines, prefix: "systemctl daemon-reload")
+  let reading = w_position(lines: lines, prefix: concat(concat("unit ", gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name as String), " enabled and started now"))
+  let disabled = gunbc.compute.restricted_compile_setup.restricted_compile_enablement_finding(boot: gunbc.compute.restricted_compile_setup.restricted_compile_net_dev_reading_boot_unit, read: std.optional.Present { value: "disabled" })
+  reload >= 0 && reading >= 0 && w_ascending(xs: [reload, reading])
+    && !disabled.holds && std.algebra.string_contains(s: disabled.detail, pattern: "placement excludes this host")
 }

@@ -1,0 +1,183 @@
+module test.claim.ubuntu_autoinstall_seed_fixtures
+
+
+
+data unit_a_key: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "altra-unit-a" }
+
+data unit_key_bound_a: gunbc.machine_intake.subject.UnitKeyStanding = gunbc.machine_intake.subject.UnitKeyBound { key: unit_a_key }
+
+data unit_key_unbound: gunbc.machine_intake.subject.UnitKeyStanding = gunbc.machine_intake.subject.UnitKeyRefused { cause: gunbc.machine_intake.subject.BoardSerialAbsent }
+
+data bmc_family_observed: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding = gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.AmiMegaRac }
+
+data target_altra: gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTargetAdmission = gunbc.provisioning.ubuntu_autoinstall_seed.admit_provisioning_target(
+  unit_key: unit_key_bound_a,
+  architecture: extdeps.toolchain.types.Aarch64,
+  bmc_firmware: bmc_family_observed,
+  role: gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTarget,
+  kernel_flavour: extdeps.os.ubuntu_kernel_nic_coverage.Noble2404GaLinux68,
+)
+
+data twin_disk_one: extdeps.storage.types.StorageDevice = extdeps.storage.types.NvmeDevice {
+  catalog: extdeps.storage.western_digital.wd_black_sn850x_2tb_catalog,
+  serial: std.optional.Present { value: "TWIN-SERIAL-0001" },
+  persistence: extdeps.storage.types.Persistent,
+}
+
+data twin_disk_two: extdeps.storage.types.StorageDevice = extdeps.storage.types.NvmeDevice {
+  catalog: extdeps.storage.western_digital.wd_black_sn850x_2tb_catalog,
+  serial: std.optional.Present { value: "TWIN-SERIAL-0001" },
+  persistence: extdeps.storage.types.Persistent,
+}
+
+data unique_disk: extdeps.storage.types.StorageDevice = extdeps.storage.types.NvmeDevice {
+  catalog: extdeps.storage.western_digital.wd_black_sn850x_2tb_catalog,
+  serial: std.optional.Present { value: "UNIQUE-SERIAL-0007" },
+  persistence: extdeps.storage.types.Persistent,
+}
+
+data bay_population: std.types.List<extdeps.storage.types.StorageDevice> = [unique_disk, twin_disk_one, twin_disk_two]
+
+data serial_selector: gunbc.provisioning.ubuntu_autoinstall_seed.TargetDiskSelector = gunbc.provisioning.ubuntu_autoinstall_seed.ByObservedSerial { serial: "UNIQUE-SERIAL-0007" }
+
+data provisioning_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
+  material: "AAAAC3NzaC1lZDI1NTE5AAAAIAcKDRATFhkcHyIlKCsuMTQ3Oj1AQ0ZJTE9SVVhbXmFk" as std.types.NonEmptyStr,
+  comment: "gunbc-provisioning",
+}
+
+data one_key: std.types.List<extdeps.ssh.keys.SshPublicKey> = [provisioning_key]
+
+data network_posture: gunbc.provisioning.ubuntu_autoinstall_seed.SeedNetworkPosture = gunbc.provisioning.ubuntu_autoinstall_seed.SeedNetworkPosture {
+  addressing: gunbc.provisioning.ubuntu_autoinstall_seed.SeededNetplan { source: "00-gunbc.yaml" as std.types.NonEmptyStr },
+  family: gunbc.provisioning.ubuntu_autoinstall_seed.Ipv4Only,
+  mirror: std.optional.Present { value: gunbc.provisioning.ubuntu_autoinstall_seed.ArchiveMirrorAuthority { host: "mirror.internal.invalid" as std.types.NonEmptyStr } },
+}
+
+data clean_packages: std.types.List<gunbc.provisioning.ubuntu_autoinstall_seed.PackageIntent> = [
+  gunbc.provisioning.ubuntu_autoinstall_seed.QuestionAnswered {
+    package: gunbc.provisioning.ubuntu_autoinstall_seed.OpenSshServerPackage,
+      answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer_for(
+        package: gunbc.provisioning.ubuntu_autoinstall_seed.OpenSshServerPackage,
+        kind: extdeps.debian.debconf.AnswerBoolean,
+        label: "openssh-server/password-authentication" as std.types.NonEmptyStr,
+        value: "false" as std.types.NonEmptyStr,
+      ),
+  },
+  gunbc.provisioning.ubuntu_autoinstall_seed.QuestionAnswered {
+    package: gunbc.provisioning.ubuntu_autoinstall_seed.PostfixPackage,
+      answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer_for(
+        package: gunbc.provisioning.ubuntu_autoinstall_seed.PostfixPackage,
+        kind: extdeps.debian.debconf.AnswerSelect,
+        label: "postfix/main_mailer_type" as std.types.NonEmptyStr,
+        value: "No configuration" as std.types.NonEmptyStr,
+      ),
+  },
+]
+
+data locked_console: gunbc.provisioning.ubuntu_autoinstall_seed.ConsoleEntryAuthorisation = gunbc.provisioning.ubuntu_autoinstall_seed.ConsoleEntryLocked
+
+data seeded_handle: gunbc.provisioning.ubuntu_autoinstall_seed.AdminCredentialPosture = gunbc.provisioning.ubuntu_autoinstall_seed.PasswordHandle {
+  handle: gunbc.provisioning.ubuntu_autoinstall_seed.admin_password_handle(
+    secret_locator: "vault://gunbc/provisioning/altra/admin" as std.types.NonEmptyStr,
+    secret_version: "v7" as std.types.NonEmptyStr,
+  ),
+}
+
+fn target_refused_by_unbound_key() -> gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTargetAdmission {
+  gunbc.provisioning.ubuntu_autoinstall_seed.admit_provisioning_target(
+    unit_key: unit_key_unbound,
+    architecture: extdeps.toolchain.types.Aarch64,
+    bmc_firmware: bmc_family_observed,
+    role: gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTarget,
+    kernel_flavour: extdeps.os.ubuntu_kernel_nic_coverage.Noble2404GaLinux68,
+  )
+}
+
+type SeedAndBinding {
+  seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeed
+  binding: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
+}
+
+fn built_seed_and_binding_for(unit: gunbc.machine_intake.subject.UnitKey, attempt: gunbc.machine_intake.subject.IntakeAttemptId) -> std.optional.Optional<SeedAndBinding> {
+  match build_seed_fixture( network: network_posture, packages: clean_packages, entry_keys: one_key, console: locked_console, credential: seeded_handle, delivery: gunbc.boot_artifact_delivery.BootFromRemovableMedia, client_arch: none, target: target_altra, ) {
+    std.optional.Present { value: seed } =>
+      match gunbc.provisioning.ubuntu_autoinstall_seed.bind_ubuntu_autoinstall_seed( seed: seed, target: target_altra, unit_key: unit, attempt: attempt, selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: serial_selector, observed: bay_population),
+        ) {
+        gunbc.provisioning.ubuntu_autoinstall_seed.Bound { binding: binding } => std.optional.Present { value: SeedAndBinding { seed: seed, binding: binding } }
+        gunbc.provisioning.ubuntu_autoinstall_seed.BindRefused { blocker: _ } => std.optional.Absent
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+data rig_credential_digest: String = "$6$saltsalt$8iYtNHxjWRl.NF6oNZ5tF.iKFlQREaXBLlSmZKP6dy9l5z3vsooWNW0/GZ6Nej73/TFug6pIPSqbJoCT6dfnj."
+
+fn password_read_for(credential: gunbc.provisioning.ubuntu_autoinstall_seed.AdminCredentialPosture) -> std.optional.Optional<gunbc.provisioning.ubuntu_autoinstall_seed.AdminPasswordHashReceipt> {
+  match gunbc.provisioning.ubuntu_autoinstall_seed.admin_password_hash_receipt(credential: credential, crypt_digest: rig_credential_digest as std.types.NonEmptyStr) {
+    gunbc.provisioning.ubuntu_autoinstall_seed.ReceiptAccepted { receipt: accepted } => std.optional.Present { value: accepted }
+    gunbc.provisioning.ubuntu_autoinstall_seed.ReceiptRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn build_seed_fixture_under_rule(
+  rule: gunbc.provisioning.ubuntu_autoinstall_seed.TargetDiskSelector,
+  network: gunbc.provisioning.ubuntu_autoinstall_seed.SeedNetworkPosture,
+  packages: std.types.List<gunbc.provisioning.ubuntu_autoinstall_seed.PackageIntent>,
+  entry_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>,
+  console: gunbc.provisioning.ubuntu_autoinstall_seed.ConsoleEntryAuthorisation,
+  credential: gunbc.provisioning.ubuntu_autoinstall_seed.AdminCredentialPosture,
+  delivery: gunbc.boot_artifact_delivery.BootControlTarget,
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?,
+  target: gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTargetAdmission,
+) -> std.optional.Optional<gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeed> {
+  match gunbc.provisioning.ubuntu_autoinstall_seed.admit_admin_access_authorisation(authorised_keys: entry_keys, console_entry: console) {
+    std.optional.Present { value: entry } =>
+      gunbc.provisioning.ubuntu_autoinstall_seed.build_seed_for_control(
+        target: target,
+        network: network,
+        install_drivers: [gunbc.provisioning.ubuntu_autoinstall_seed.NvmeCliDriver, gunbc.provisioning.ubuntu_autoinstall_seed.LinuxFirmwareDriver],
+        loadable_modules: [gunbc.provisioning.ubuntu_autoinstall_seed.AhciPlatformModule, gunbc.provisioning.ubuntu_autoinstall_seed.NvmeBlockModule],
+        late_drivers: [gunbc.provisioning.ubuntu_autoinstall_seed.KipmiSiDriver, gunbc.provisioning.ubuntu_autoinstall_seed.IpmiWatchdogDriver],
+        install_packages: packages,
+        late_packages: gunbc.provisioning.ubuntu_autoinstall_seed.board_required_late_package_rows(),
+        disk: rule,
+        entry: entry,
+        credential: credential,
+        password_read: password_read_for(credential: credential),
+        locale: gunbc.provisioning.ubuntu_autoinstall_seed.EnUsUtf8,
+        delivery: delivery,
+        client_arch: client_arch,
+        keyboard: gunbc.provisioning.ubuntu_autoinstall_seed.UsLayout,
+      )
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn build_seed_fixture(
+  network: gunbc.provisioning.ubuntu_autoinstall_seed.SeedNetworkPosture,
+  packages: std.types.List<gunbc.provisioning.ubuntu_autoinstall_seed.PackageIntent>,
+  entry_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>,
+  console: gunbc.provisioning.ubuntu_autoinstall_seed.ConsoleEntryAuthorisation,
+  credential: gunbc.provisioning.ubuntu_autoinstall_seed.AdminCredentialPosture,
+  delivery: gunbc.boot_artifact_delivery.BootControlTarget,
+  client_arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture?,
+  target: gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTargetAdmission,
+) -> std.optional.Optional<gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeed> {
+  build_seed_fixture_under_rule(
+    rule: serial_selector,
+    network: network,
+    packages: packages,
+    entry_keys: entry_keys,
+    console: console,
+    credential: credential,
+    delivery: delivery,
+    client_arch: client_arch,
+    target: target,
+  )}
+
+data network_posture_alt_netplan: gunbc.provisioning.ubuntu_autoinstall_seed.SeedNetworkPosture = gunbc.provisioning.ubuntu_autoinstall_seed.SeedNetworkPosture {
+  addressing: gunbc.provisioning.ubuntu_autoinstall_seed.SeededNetplan { source: "99-gunbc-alt.yaml" as std.types.NonEmptyStr },
+  family: gunbc.provisioning.ubuntu_autoinstall_seed.Ipv4Only,
+  mirror: std.optional.Present { value: gunbc.provisioning.ubuntu_autoinstall_seed.ArchiveMirrorAuthority { host: "mirror.internal.invalid" as std.types.NonEmptyStr } },
+}
