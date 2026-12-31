@@ -265,14 +265,17 @@ fn tn_find_int_literal_in_edges(edges: std.types.List<v2.std.node.Edge>) -> std.
 data tn_bang_pipe_body: String = "fn dag_token_bang(x: Int) -> Int {\n  x\n}\n\nfn f(x: Int) -> Int {\n  x |> dag_token_bang\n}\n"
 
 test fn tn_writer_written_bang_name_is_not_read_as_the_sign() -> Bool {
-  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_writer_between_arm(token: ^dag_token_bang, written: true) {
-    v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.TargetValueExpression { kind: k, node: _ }, diagnostics: _ } => k != v2.std.compilers.target_model.TargetValueExprPrimitiveApply
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^dag_surface_operator_canonicalization_miss
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_writer_bound_operands(token: ^dag_token_bang, written: true) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprCallableApply
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_callable_callee_is(expr: expr, name: ^dag_token_bang)
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_callable_arg_count(expr: expr) == 2
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn tn_writer_synthetic_bang_name_is_still_read_as_the_sign() -> Bool {
-  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_writer_between_arm(token: ^dag_token_bang, written: false) {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_writer_bound_operands(token: ^dag_token_bang, written: false) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^dag_surface_operator_canonicalization_miss
   }
@@ -286,9 +289,11 @@ fn tn_resolved_is_operation(a: v2.compiler.resolve.ResolvedAtom, wanted: v2.std.
 }
 
 test fn tn_resolve_written_bang_name_is_not_read_as_the_sign() -> Bool {
-  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolve_written_sign_arm(token: ^dag_token_bang, position: v2.extdeps.languages.dag.PrefixPosition) {
-    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => !v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolved_is_operation(a: a, wanted: v2.std.compilers.target_model.canonical_operation_op_not())
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^dag_surface_operator_canonicalization_miss
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolve_declared_name_arm(token: ^dag_token_bang) {
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolved_binds_name(a: a, name: ^dag_token_bang)
+        && !v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolved_is_operation(a: a, wanted: v2.std.compilers.target_model.canonical_operation_op_not())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -361,4 +366,198 @@ fn tn_nat_reason(body: String) -> v2.std.node.Symbol {
 
 test fn tn_negated_literal_at_nat_return_refuses_by_range() -> Bool {
   v2.test.claim.compiler.unary_prefix_negation_witness.tn_nat_reason(body: "fn f() -> std.nat.Nat {\n  -5\n}\n") == ^infer_reason_literal_outside_kernel_grounding_range
+}
+
+fn tn_context_declaring(token: v2.std.node.Symbol) -> v2.compiler.resolve.ResolveContext {
+  let base = v2.test.claim.compiler.unary_prefix_negation_witness.un_resolve_context()
+  let ns = v2.compiler.resolve.Namespace {
+    bindings: std.algebra.map_insert(m: base.namespace.bindings, key: token, value: token),
+    canonical_symbols: base.namespace.canonical_symbols,
+    symbol_index: base.namespace.symbol_index,
+    module_qn: base.namespace.module_qn,
+    test_code: base.namespace.test_code,
+    declared_in: base.namespace.declared_in,
+    imported_origins: base.namespace.imported_origins,
+    module_outcomes: base.namespace.module_outcomes
+  }
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.ScopeRoot { module: ns },
+    type_scope: v2.compiler.resolve.ScopeRoot { module: ns },
+    namespace: ns,
+    policy: base.policy,
+    position: base.position,
+    lm: base.lm,
+    under_module_root: base.under_module_root,
+    declaring: base.declaring,
+    reference_category: base.reference_category
+  }
+}
+
+fn tn_resolve_declared_name_arm(token: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  v2.compiler.resolve.resolve_surface_operator_atom(
+    ctx: v2.test.claim.compiler.unary_prefix_negation_witness.tn_context_declaring(token: token),
+    n: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: token, n: 73),
+    identity: token,
+    position: v2.extdeps.languages.dag.PrefixPosition
+  )
+}
+
+fn tn_resolved_binds_name(a: v2.compiler.resolve.ResolvedAtom, name: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(
+    xs: a.bindings,
+    predicate: fn(entry) { v2.test.claim.compiler.unary_prefix_negation_witness.tn_entry_binds_declaration(entry: entry, name: name) }
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn tn_entry_binds_declaration(entry: v2.compiler.resolve.OccurrenceResolutionEntry, name: v2.std.node.Symbol) -> Bool {
+  match entry.record.binding {
+    v2.compiler.resolve.BoundToDeclaration { identity: identity } =>
+      match identity {
+        v2.compiler.resolve.ResolvedToDeclaration { path: path } =>
+          match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+            std.optional.Present { value: leaf } => leaf == name && (std.algebra.length(xs: path) == 2)
+            std.optional.Absent => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn tn_entry_binds_grammar_token_class(entry: v2.compiler.resolve.OccurrenceResolutionEntry, token: v2.std.node.Symbol) -> Bool {
+  match entry.record.binding {
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: token_class } => token_class == token
+    _ => false
+  }
+}
+
+fn tn_resolved_is_grammar_token_class(a: v2.compiler.resolve.ResolvedAtom, token: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(
+    xs: a.bindings,
+    predicate: fn(entry) { v2.test.claim.compiler.unary_prefix_negation_witness.tn_entry_binds_grammar_token_class(entry: entry, token: token) }
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn tn_written_name_answered_by_the_grammar(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom>, token: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolved_is_grammar_token_class(a: a, token: token)
+        && !v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolved_is_operation(a: a, wanted: v2.std.compilers.target_model.canonical_operation_op_not())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_resolve_undeclared_bang_name_is_unbound() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolve_written_sign_arm(token: ^dag_token_bang, position: v2.extdeps.languages.dag.PrefixPosition) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+  }
+}
+
+test fn tn_resolve_written_bool_names_are_answered_by_the_grammar_arm() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_name_answered_by_the_grammar(
+    o: v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolve_written_sign_arm(token: ^dag_token_kw_true, position: v2.extdeps.languages.dag.PrefixPosition),
+    token: ^dag_token_kw_true
+  )
+    && v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_name_answered_by_the_grammar(
+      o: v2.test.claim.compiler.unary_prefix_negation_witness.tn_resolve_written_sign_arm(token: ^dag_token_kw_false, position: v2.extdeps.languages.dag.PrefixPosition),
+      token: ^dag_token_kw_false
+    )
+}
+
+fn tn_param_edge(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: name },
+    target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: name),
+    declaration: v2.std.node.NotADeclaration
+  }
+}
+
+fn tn_arrow_with_params(x: v2.std.node.Symbol, y: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: [
+        v2.test.claim.compiler.unary_prefix_negation_witness.tn_param_edge(name: x),
+        v2.test.claim.compiler.unary_prefix_negation_witness.tn_param_edge(name: y)
+      ]
+    ))]
+  )
+}
+
+fn tn_writer_bound_operands(token: v2.std.node.Symbol, written: Bool) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(
+    arrow: v2.test.claim.compiler.unary_prefix_negation_witness.tn_arrow_with_params(x: ^un_operand_x, y: ^un_operand_y),
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.un_transform(children: [
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.tn_side(id: token, n: 71, written: written)),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.tn_side(id: ^un_operand_x, n: 72, written: written)),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.tn_side(id: ^un_operand_y, n: 73, written: written))
+    ]),
+    target: v2.test.claim.compiler.unary_prefix_negation_witness.un_rust_target_model(),
+    resolved_declarations: std.optional.optional_absent()
+  )
+}
+
+fn tn_edge_is_callee_field(edge: v2.std.node.Edge) -> Bool {
+  match edge.label {
+    v2.std.node.Authored { name: name } => name == ^target_value_expr_field_callee
+    _ => false
+  }
+}
+
+fn tn_callable_callee_is(expr: v2.std.compilers.target_model.TargetValueExpression, name: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(xs: expr.node.children, predicate: fn(edge) { v2.test.claim.compiler.unary_prefix_negation_witness.tn_edge_is_callee_field(edge: edge) }) {
+    std.optional.Present { value: edge } =>
+      match edge.target.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: callee } } => callee == name
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn tn_callable_arg_count(expr: v2.std.compilers.target_model.TargetValueExpression) -> Int {
+  std.algebra.length(xs: expr.node.children) - 1
+}
+
+fn tn_assemble_reason(body: String) -> v2.std.node.Symbol {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: body) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+  }
+}
+
+fn tn_undeclared_pipe_body(token: v2.std.node.Symbol) -> String {
+  concat(concat("fn f(x: Int) -> Int {\n  x |> ", v2.std.node.symbol_lexeme(sym: token)), "\n}\n")
+}
+
+test fn tn_undeclared_bang_pipe_refuses_unbound() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_undeclared_pipe_body(token: ^dag_token_bang)) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_undeclared_comma_pipe_refuses_unbound() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_undeclared_pipe_body(token: ^dag_token_comma)) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_undeclared_loop_measure_pipe_refuses_unbound() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_undeclared_pipe_body(token: ^dag_loop_measure_sym)) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_true_as_a_value_is_still_read() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn f() -> Bool {\n  true\n}\n") == ^accepted
+}
+
+test fn tn_false_in_a_let_is_still_read() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn f() -> Bool {\n  let a = false\n  a\n}\n") == ^accepted
+}
+
+test fn tn_match_on_true_and_false_is_still_read() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn f(b: Bool) -> Int {\n  match b {\n    true => 1\n    false => 2\n  }\n}\n") == ^accepted
 }
