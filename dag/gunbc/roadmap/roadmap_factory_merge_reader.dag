@@ -193,10 +193,10 @@ fn reader_files_reading(
     std.page_fold.PageWalked { outcome: std.page_fold.PagesClosed { subject: _, pages_read: _, items: pages }, state: _ } => {
       let files = std.algebra.list_map(xs: std.algebra.list_flat_map(xs: pages, f: page => page.files), f: file => gunbc.roadmap.roadmap_factory_merge_reader.reader_file_copied_normalization(file: file))
       let names = std.list.distinct_by_key(xs: files, key: file => file.filename as String)
-      let word_stops = fold(files, init: [] as std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStop>, f: fn(acc, file) { match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_admission(file: file) {
-        std.optional.Present { value: stop } => concat(acc, [stop])
-        std.optional.Absent => acc
-      } })
+      let word_stops = std.algebra.list_flat_map(xs: files, f: file => match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_admission(file: file) {
+        std.optional.Present { value: stop } => [stop]
+        std.optional.Absent => []
+      })
       if count(files) != changed_files {
         gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
       }
