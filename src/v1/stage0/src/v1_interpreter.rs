@@ -695,10 +695,13 @@ pub(crate) fn process_termination_value(
     status: &std::process::ExitStatus,
     ctx: &InterpContext,
 ) -> Value {
-    let termination = |variant: &str, field: &str, value: i64| Value::Variant {
-        type_name: ctx.sym("ProcessTermination"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(vec![(ctx.sym(field), Value::Int(value))]),
+    let termination = |variant, field, value| {
+        variant_value(
+            ctx,
+            "ProcessTermination",
+            variant,
+            vec![(field, Value::Int(value))],
+        )
     };
     if let Some(code) = status.code() {
         return termination("ProcessExited", "code", i64::from(code));
@@ -710,11 +713,12 @@ pub(crate) fn process_termination_value(
             return termination("ProcessSignaled", "signal", i64::from(signal));
         }
     }
-    Value::Variant {
-        type_name: ctx.sym("ProcessTermination"),
-        variant_name: ctx.sym("ProcessTerminationUnobserved"),
-        fields: Rc::new(Vec::new()),
-    }
+    variant_value(
+        ctx,
+        "ProcessTermination",
+        "ProcessTerminationUnobserved",
+        vec![],
+    )
 }
 
 /// Build `v2.std.host_run` `EmitHostTransportResult`, the one shape both emit-host transports
@@ -733,36 +737,23 @@ fn emit_host_transport_result_value(
         list_value(
             bytes
                 .iter()
-                .map(|b| Value::Int(*b as i64))
-                .collect::<Vec<Value>>(),
+                .map(|b| Value::Int(i64::from(*b)))
+                .collect::<RrbVector<_>>(),
         )
     };
-    Value::Record {
-        type_name: ctx.sym("EmitHostTransportResult"),
-        // fields_get is a binary search by Symbol id, so a multi-field record
-        // MUST be sorted at construction; declaration order is interning-order-
-        // dependent and broke .success lookups when #6904 shifted interning.
-        fields: Rc::new(sorted_fields(vec![
-            (
-                ctx.sym("phase"),
-                Value::Variant {
-                    type_name: ctx.sym("EmitHostTransportPhase"),
-                    variant_name: ctx.sym(phase),
-                    fields: Rc::new(Vec::new()),
-                },
-            ),
-            (ctx.sym("termination"), termination),
-            (ctx.sym("stdout_bytes"), octets(stdout)),
-            (ctx.sym("stderr_bytes"), octets(stderr)),
-            (
-                ctx.sym("build_log"),
-                Value::Record {
-                    type_name: ctx.sym("BuildLog"),
-                    fields: Rc::new(vec![(ctx.sym("lines"), list_value(build_log))]),
-                },
-            ),
-        ])),
-    }
+    let phase = variant_value(ctx, "EmitHostTransportPhase", phase, vec![]);
+    let log = record_value(ctx, "BuildLog", vec![("lines", list_value(build_log))]);
+    record_value(
+        ctx,
+        "EmitHostTransportResult",
+        vec![
+            ("phase", phase),
+            ("termination", termination),
+            ("stdout_bytes", octets(stdout)),
+            ("stderr_bytes", octets(stderr)),
+            ("build_log", log),
+        ],
+    )
 }
 
 /// Human-facing rendering of a termination for a build log line. Kept beside the
@@ -804,19 +795,11 @@ pub fn map_insert_calls(ctx: &InterpContext) -> u64 {
 }
 
 fn optional_present(value: Value, ctx: &InterpContext) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("Optional"),
-        variant_name: ctx.sym("Present"),
-        fields: Rc::new(vec![(ctx.sym("value"), value)]),
-    }
+    variant_value(ctx, "Optional", "Present", vec![("value", value)])
 }
 
 fn optional_absent(ctx: &InterpContext) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("Optional"),
-        variant_name: ctx.sym("Absent"),
-        fields: Rc::new(vec![]),
-    }
+    variant_value(ctx, "Optional", "Absent", vec![])
 }
 
 /// A record field the checker declares `T?` (CardOptional) holds the declared Optional<T>:
@@ -14832,13 +14815,9 @@ macro_rules! v1_algebra_method_arms {
                 let result: Vec<Value> = items
                     .iter()
                     .enumerate()
-                    .map(|(i, v)| Value::Record {
-                        type_name: $ctx.sym("Pair"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("first"), Value::Int(i as i64)),
-                            ($ctx.sym("second"), v.clone()),
-                        ])),
-                    })
+                    .map(|(i, v)| record_value($ctx, "Pair", vec![
+                        ("first", Value::Int(i as i64)), ("second", v.clone()),
+                    ]))
                     .collect();
                 Ok(list_value(result))
             },
@@ -15594,7 +15573,7 @@ fn shell_result_projection(
                 Some(mapped),
                 op_node,
                 &field,
-                shell_outcome_variant(ctx, "ShellExited", vec![]),
+                variant_value(ctx, "ShellOutcome", "ShellExited", vec![]),
                 ctx,
             ))
         }
@@ -15603,13 +15582,11 @@ fn shell_result_projection(
                 None,
                 op_node,
                 &field,
-                shell_outcome_variant(
+                variant_value(
                     ctx,
+                    "ShellOutcome",
                     "ShellSpawnRefused",
-                    vec![
-                        (ctx.sym("program"), str_value(argv0)),
-                        (ctx.sym("cause"), str_value(cause)),
-                    ],
+                    vec![("program", str_value(argv0)), ("cause", str_value(cause))],
                 ),
                 ctx,
             ))
@@ -15646,10 +15623,11 @@ fn dispatch_env_get_native(
         Some(s) => optional_present(str_value(s), ctx),
         None => optional_absent(ctx),
     };
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(vec![(ctx.sym("value"), value)]),
-    })
+    Ok(record_value(
+        ctx,
+        &authored_name_at(ctx.si(), op_node.clone()),
+        vec![("value", value)],
+    ))
 }
 
 fn build_service_param_env(
@@ -16190,41 +16168,35 @@ fn reference_derived_closure_admission_value(
     admission: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission,
     ctx: &InterpContext,
 ) -> Value {
-    use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission as A;
-    let nullary = |type_name: &str, variant_name: String| Value::Variant {
-        type_name: ctx.sym(type_name),
-        variant_name: ctx.sym(&variant_name),
-        fields: Rc::new(Vec::new()),
+    use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::{
+        ReferenceDerivedClosureAdmission as A, ReferenceDerivedClosureCapability as C,
+        ReferenceDerivedClosureScenarioFailure as F, ReferenceDerivedClosureTrigger as T,
     };
-    // The variant NAME is spelled by a total match, never derived from `Debug` (review 57100).
-    // Debug prints exactly the variant name for these nullary enums today and stops the moment
-    // a variant gains a payload (`Foo { .. }`), minting a name no `.dag` match accepts — loud,
-    // but at RUNTIME; a total match makes it a COMPILE error (construction over validation,
-    // gunbc.design_argument::fail_closed) and stops the Rust identifier being a second representation of the variant's
-    // identity (gunbc.design_argument::single_authority).
-    let capability = |c: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureCapability| {
-        use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureCapability as C;
+    // Exhaustive projections keep a renamed arm or an added payload a compile error.
+    let capability = |c: &C| {
         let name = match c {
             C::SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible",
             C::SiblingDecisionBranchExcluded => "SiblingDecisionBranchExcluded",
             C::LaterDeclarationExcluded => "LaterDeclarationExcluded",
-            C::DistinctSameSpelledDeclarationsPreserved => "DistinctSameSpelledDeclarationsPreserved",
+            C::DistinctSameSpelledDeclarationsPreserved => {
+                "DistinctSameSpelledDeclarationsPreserved"
+            }
             C::RepeatedMentionsCollapseDependency => "RepeatedMentionsCollapseDependency",
             C::UnrelatedLoadedFileExcluded => "UnrelatedLoadedFileExcluded",
         };
-        nullary("ReferenceDerivedClosureCapability", name.to_string())
+        variant_value(ctx, "ReferenceDerivedClosureCapability", name, vec![])
     };
-    let trigger_value = |t: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureTrigger| {
-        use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureTrigger as T;
+    let trigger_value = |t: &T| {
         let name = match t {
             T::P2aStructuralCandidateProducer7515 => "P2aStructuralCandidateProducer7515",
             T::P2aReferenceDependencyProjection7515 => "P2aReferenceDependencyProjection7515",
-            T::P2aPoolIndependentDependencyProjection7515 => "P2aPoolIndependentDependencyProjection7515",
+            T::P2aPoolIndependentDependencyProjection7515 => {
+                "P2aPoolIndependentDependencyProjection7515"
+            }
         };
-        nullary("ReferenceDerivedClosureTrigger", name.to_string())
+        variant_value(ctx, "ReferenceDerivedClosureTrigger", name, vec![])
     };
-    let scenario_failure = |f: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureScenarioFailure| {
-        use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureScenarioFailure as F;
+    let scenario_failure = |f: &F| {
         let name = match f {
             F::SameFileNeighbourMissing => "SameFileNeighbourMissing",
             F::SiblingBranchLeaked => "SiblingBranchLeaked",
@@ -16233,46 +16205,42 @@ fn reference_derived_closure_admission_value(
             F::RepeatedMentionDuplicatedDependency => "RepeatedMentionDuplicatedDependency",
             F::UnrelatedLoadedFileDependencyLeaked => "UnrelatedLoadedFileDependencyLeaked",
         };
-        nullary("ReferenceDerivedClosureScenarioFailure", name.to_string())
+        variant_value(ctx, "ReferenceDerivedClosureScenarioFailure", name, vec![])
     };
-    match admission {
-        A::ReferenceDerivedClosureEstablished { receipt } => Value::Variant {
-            type_name: ctx.sym("ReferenceDerivedClosureAdmission"),
-            variant_name: ctx.sym("ReferenceDerivedClosureEstablished"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("receipt"),
-                Value::Record {
-                    type_name: ctx.sym("ReferenceDerivedClosureAcceptanceReceipt"),
-                    fields: Rc::new(sorted_fields(vec![(
-                        ctx.sym("capability"),
-                        capability(&receipt.capability()),
-                    )])),
-                },
-            )])),
-        },
+    let (arm, fields) = match admission {
+        A::ReferenceDerivedClosureEstablished { receipt } => {
+            let receipt = record_value(
+                ctx,
+                "ReferenceDerivedClosureAcceptanceReceipt",
+                vec![("capability", capability(&receipt.capability()))],
+            );
+            (
+                "ReferenceDerivedClosureEstablished",
+                vec![("receipt", receipt)],
+            )
+        }
         A::ReferenceDerivedClosureRefused {
             capability: c,
             failure,
-        } => Value::Variant {
-            type_name: ctx.sym("ReferenceDerivedClosureAdmission"),
-            variant_name: ctx.sym("ReferenceDerivedClosureRefused"),
-            fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("capability"), capability(c)),
-                (ctx.sym("failure"), scenario_failure(failure)),
-            ])),
-        },
+        } => (
+            "ReferenceDerivedClosureRefused",
+            vec![
+                ("capability", capability(c)),
+                ("failure", scenario_failure(failure)),
+            ],
+        ),
         A::ReferenceDerivedClosureUnavailable {
             capability: c,
             trigger,
-        } => Value::Variant {
-            type_name: ctx.sym("ReferenceDerivedClosureAdmission"),
-            variant_name: ctx.sym("ReferenceDerivedClosureUnavailable"),
-            fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("capability"), capability(c)),
-                (ctx.sym("trigger"), trigger_value(trigger)),
-            ])),
-        },
-    }
+        } => (
+            "ReferenceDerivedClosureUnavailable",
+            vec![
+                ("capability", capability(c)),
+                ("trigger", trigger_value(trigger)),
+            ],
+        ),
+    };
+    variant_value(ctx, "ReferenceDerivedClosureAdmission", arm, fields)
 }
 
 /// Encode the rows for one in-memory source: each admission the `.dag` producer computed,
@@ -16292,15 +16260,11 @@ fn subject_module_value(
 ) -> Value {
     use crate::std_reference_binding_observation::ReferenceBindingProductionGap as G;
     use crate::std_reference_binding_observation::StructuralObservationSubjectModule as S;
-    match subject {
-        S::SubjectModuleProduced { module_path } => Value::Variant {
-            type_name: ctx.sym("StructuralObservationSubjectModule"),
-            variant_name: ctx.sym("SubjectModuleProduced"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("module_path"),
-                str_value(module_path.clone()),
-            )])),
-        },
+    let (arm, field) = match subject {
+        S::SubjectModuleProduced { module_path } => (
+            "SubjectModuleProduced",
+            ("module_path", str_value(module_path)),
+        ),
         S::SubjectModuleProductionRefused { gap } => {
             let gap_name = match gap {
                 G::ReferenceBindingParserTransportRefused => {
@@ -16311,20 +16275,11 @@ fn subject_module_value(
                     "ReferenceBindingNamedDeclarationAbsent"
                 }
             };
-            Value::Variant {
-                type_name: ctx.sym("StructuralObservationSubjectModule"),
-                variant_name: ctx.sym("SubjectModuleProductionRefused"),
-                fields: Rc::new(sorted_fields(vec![(
-                    ctx.sym("gap"),
-                    Value::Variant {
-                        type_name: ctx.sym("ReferenceBindingProductionGap"),
-                        variant_name: ctx.sym(gap_name),
-                        fields: Rc::new(Vec::new()),
-                    },
-                )])),
-            }
+            let gap = variant_value(ctx, "ReferenceBindingProductionGap", gap_name, vec![]);
+            ("SubjectModuleProductionRefused", ("gap", gap))
         }
-    }
+    };
+    variant_value(ctx, "StructuralObservationSubjectModule", arm, vec![field])
 }
 
 /// Project the acquired seed tokens into the canonical lexical carrier. Shape identity is
@@ -16410,16 +16365,17 @@ fn acquired_source_tokens_value(
             crate::v1_std_core::TokenShape::ShEof => "ShEof",
             crate::v1_std_core::TokenShape::ShUnknown => "ShUnknown",
         };
-        projected.push(Value::Record {
-            type_name: ctx.sym("Token"),
-            fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("class"), str_value(class)),
-                (ctx.sym("lexeme"), str_value(lexeme)),
-                (ctx.sym("file"), str_value(span.file.clone())),
-                (ctx.sym("start"), Value::Int(span.start)),
-                (ctx.sym("end"), Value::Int(span.end)),
-            ])),
-        });
+        projected.push(record_value(
+            ctx,
+            "Token",
+            vec![
+                ("class", str_value(class)),
+                ("lexeme", str_value(lexeme)),
+                ("file", str_value(&span.file)),
+                ("start", Value::Int(span.start)),
+                ("end", Value::Int(span.end)),
+            ],
+        ));
     }
     Ok(list_value(projected))
 }
@@ -16431,97 +16387,81 @@ fn parsed_import_statements_value(
     ctx: &InterpContext,
 ) -> Value {
     use crate::std_import_statement::ParsedImportStatements as P;
-    match outcome {
-        P::ImportStatementsParsed { statements } => Value::Variant {
-            type_name: ctx.sym("ParsedImportStatements"),
-            variant_name: ctx.sym("ImportStatementsParsed"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("statements"),
-                list_value(
-                    statements
-                        .iter()
-                        .map(|statement| Value::Record {
-                            type_name: ctx.sym("ParsedImportStatement"),
-                            fields: Rc::new(sorted_fields(vec![
-                                (
-                                    ctx.sym("span"),
-                                    Value::Record {
-                                        type_name: ctx.sym("SourceSpan"),
-                                        fields: Rc::new(sorted_fields(vec![
-                                            (
-                                                ctx.sym("file"),
-                                                str_value(statement.span.file.clone()),
-                                            ),
-                                            (ctx.sym("start"), Value::Int(statement.span.start)),
-                                            (ctx.sym("end"), Value::Int(statement.span.end)),
-                                        ])),
-                                    },
-                                ),
-                                (
-                                    ctx.sym("imported_module"),
-                                    str_value(statement.imported_module.clone()),
-                                ),
-                            ])),
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )])),
-        },
-        P::ImportStatementParseRefused { cause } => Value::Variant {
-            type_name: ctx.sym("ParsedImportStatements"),
-            variant_name: ctx.sym("ImportStatementParseRefused"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("cause"),
-                import_statement_parse_cause_value(cause.clone(), ctx),
-            )])),
-        },
-    }
+    let (arm, field) = match outcome {
+        P::ImportStatementsParsed { statements } => {
+            let rows = statements
+                .iter()
+                .map(|statement| {
+                    let span = &statement.span;
+                    let source = record_value(
+                        ctx,
+                        "SourceSpan",
+                        vec![
+                            ("file", str_value(&span.file)),
+                            ("start", Value::Int(span.start)),
+                            ("end", Value::Int(span.end)),
+                        ],
+                    );
+                    record_value(
+                        ctx,
+                        "ParsedImportStatement",
+                        vec![
+                            ("span", source),
+                            ("imported_module", str_value(&statement.imported_module)),
+                        ],
+                    )
+                })
+                .collect::<RrbVector<_>>();
+            ("ImportStatementsParsed", ("statements", list_value(rows)))
+        }
+        P::ImportStatementParseRefused { cause } => (
+            "ImportStatementParseRefused",
+            ("cause", import_statement_parse_cause_value(cause, ctx)),
+        ),
+    };
+    variant_value(ctx, "ParsedImportStatements", arm, vec![field])
 }
 
 fn import_statement_parse_cause_value(
-    cause: Rc<crate::std_import_statement::ImportStatementParseCause>,
+    cause: &crate::std_import_statement::ImportStatementParseCause,
     ctx: &InterpContext,
 ) -> Value {
     use crate::std_import_statement::ImportStatementParseCause as C;
-    let (variant, fields) = match &*cause {
+    let (variant, fields) = match cause {
         C::SourceHasNoModuleDeclaration => ("SourceHasNoModuleDeclaration", vec![]),
         C::ModuleDeclarationPathMalformed => ("ModuleDeclarationPathMalformed", vec![]),
         C::ImportStatementMalformed => ("ImportStatementMalformed", vec![]),
         C::ImportParseInstrumentAnomaly { detail } => (
             "ImportParseInstrumentAnomaly",
-            vec![(ctx.sym("detail"), str_value(detail.clone()))],
+            vec![("detail", str_value(detail))],
         ),
     };
-    Value::Variant {
-        type_name: ctx.sym("ImportStatementParseCause"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(sorted_fields(fields)),
-    }
+    variant_value(ctx, "ImportStatementParseCause", variant, fields)
 }
 
 fn namespace_structural_observation_admissions_value(
     compiled_module: &crate::std_reference_binding_observation::StructuralObservationSubjectModule,
-    admissions: &[Rc<crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission>],
+    admissions: &RrbVector<Rc<crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission>>,
     ctx: &InterpContext,
 ) -> Value {
-    list_value(
-        admissions
-            .iter()
-            .map(|admission| Value::Record {
-                type_name: ctx.sym("OrdinaryCompileStructuralAdmission"),
-                fields: Rc::new(sorted_fields(vec![
+    let module = subject_module_value(compiled_module, ctx);
+    let rows = admissions
+        .iter()
+        .map(|admission| {
+            record_value(
+                ctx,
+                "OrdinaryCompileStructuralAdmission",
+                vec![
+                    ("compiled_module", module.clone()),
                     (
-                        ctx.sym("compiled_module"),
-                        subject_module_value(compiled_module, ctx),
-                    ),
-                    (
-                        ctx.sym("admission"),
+                        "admission",
                         reference_derived_closure_admission_value(admission, ctx),
                     ),
-                ])),
-            })
-            .collect::<Vec<_>>(),
-    )
+                ],
+            )
+        })
+        .collect::<RrbVector<_>>();
+    list_value(rows)
 }
 
 fn argv_materialization_value(
@@ -17705,35 +17645,6 @@ fn shell_spawn_refused(argv0: &str, err: &std::io::Error) -> InterpError {
     }
 }
 
-/// `extdeps.posix.process` `ProcessSpawnOutcome`, projected the way `shell_outcome_variant`
-/// projects `ShellOutcome`.
-fn process_spawn_outcome_variant(
-    ctx: &InterpContext,
-    variant: &str,
-    mut fields: Vec<(Symbol, Value)>,
-) -> Value {
-    fields.sort_unstable_by_key(|(name, _)| name.0);
-    Value::Variant {
-        type_name: ctx.sym("ProcessSpawnOutcome"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(fields),
-    }
-}
-
-/// The closed waitpid observation, projected the same way (`ProcessReapOutcome`).
-fn process_reap_outcome_variant(
-    ctx: &InterpContext,
-    variant: &str,
-    mut fields: Vec<(Symbol, Value)>,
-) -> Value {
-    fields.sort_unstable_by_key(|(name, _)| name.0);
-    Value::Variant {
-        type_name: ctx.sym("ProcessReapOutcome"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(fields),
-    }
-}
-
 /// Outputs of a detached-spawn operation OTHER than the `ProcessSpawnOutcome` field (StartDetached
 /// declares none today; fail-closed Nulls keep a future extra field honest instead of guessed).
 fn map_detached_outputs(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -17922,10 +17833,9 @@ fn dispatch_start_detached_native(
                 Some(mapped),
                 op_node,
                 &field,
-                process_spawn_outcome_variant(
-                    ctx,
+                variant_value(ctx, "ProcessSpawnOutcome",
                     "Spawned",
-                    vec![(ctx.sym("pid"), Value::Int(pid as i64))],
+                    vec![("pid", Value::Int(pid as i64))],
                 ),
                 ctx,
             ))
@@ -17942,12 +17852,11 @@ fn dispatch_start_detached_native(
                     None,
                     op_node,
                     &field,
-                    process_spawn_outcome_variant(
-                        ctx,
+                    variant_value(ctx, "ProcessSpawnOutcome",
                         "SpawnRefused",
                         vec![
-                            (ctx.sym("program"), str_value(argv0)),
-                            (ctx.sym("cause"), str_value(cause)),
+                            ("program", str_value(argv0)),
+                            ("cause", str_value(cause)),
                         ],
                     ),
                     ctx,
@@ -18062,22 +17971,25 @@ fn dispatch_process_reap_native(
     };
     let outcome = match observation {
         ReapObservation::StillRunning => {
-            process_reap_outcome_variant(ctx, "StillRunning", Vec::new())
+            variant_value(ctx, "ProcessReapOutcome", "StillRunning", Vec::new())
         }
-        ReapObservation::Exited(code) => process_reap_outcome_variant(
+        ReapObservation::Exited(code) => variant_value(
             ctx,
+            "ProcessReapOutcome",
             "Exited",
-            vec![(ctx.sym("code"), Value::Int(code as i64))],
+            vec![("code", Value::Int(code as i64))],
         ),
-        ReapObservation::Signaled(signal) => process_reap_outcome_variant(
+        ReapObservation::Signaled(signal) => variant_value(
             ctx,
+            "ProcessReapOutcome",
             "Signaled",
-            vec![(ctx.sym("signal"), Value::Int(signal as i64))],
+            vec![("signal", Value::Int(signal as i64))],
         ),
-        ReapObservation::Refused(cause) => process_reap_outcome_variant(
+        ReapObservation::Refused(cause) => variant_value(
             ctx,
+            "ProcessReapOutcome",
             "ReapRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
+            vec![("cause", str_value(cause))],
         ),
     };
     let outcome_field = transport_outcome_output_field(op_node, ctx, "ProcessReapOutcome")
@@ -19538,78 +19450,45 @@ fn transport_outcome_output_field(
     })
 }
 
-fn rest_refusal_variant(
-    ctx: &InterpContext,
-    variant: &str,
-    mut fields: Vec<(Symbol, Value)>,
-) -> Value {
-    fields.sort_unstable_by_key(|(name, _)| name.0);
-    Value::Variant {
-        type_name: ctx.sym("RestRefusal"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(fields),
-    }
-}
-
 /// `extdeps.transports.rest` `RestResult`: the one value a REST operation yields. The body's
 /// fields exist only inside `RestAnswered`, so no output field is ever produced without a value.
 fn rest_answered_value(ctx: &InterpContext, answer: Value) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("RestResult"),
-        variant_name: ctx.sym("RestAnswered"),
-        fields: Rc::new(vec![(ctx.sym("answer"), answer)]),
-    }
+    variant_value(ctx, "RestResult", "RestAnswered", vec![("answer", answer)])
 }
 
 fn rest_refused_value(ctx: &InterpContext, refusal: Value) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("RestResult"),
-        variant_name: ctx.sym("RestRefused"),
-        fields: Rc::new(vec![(ctx.sym("refusal"), refusal)]),
-    }
-}
-
-/// `extdeps.transports.shell` `ShellOutcome`, projected the way `rest_refusal_variant` projects
-/// `RestRefusal`.
-fn shell_outcome_variant(
-    ctx: &InterpContext,
-    variant: &str,
-    mut fields: Vec<(Symbol, Value)>,
-) -> Value {
-    fields.sort_unstable_by_key(|(name, _)| name.0);
-    Value::Variant {
-        type_name: ctx.sym("ShellOutcome"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(fields),
-    }
+    variant_value(ctx, "RestResult", "RestRefused", vec![("refusal", refusal)])
 }
 
 fn rest_status_refused_value(ctx: &InterpContext, status: u16, body: String) -> Value {
-    rest_refusal_variant(
+    variant_value(
         ctx,
+        "RestRefusal",
         "RestStatusRefused",
         vec![
-            (ctx.sym("status"), Value::Int(status as i64)),
-            (ctx.sym("body"), str_value(body)),
+            ("status", Value::Int(status as i64)),
+            ("body", str_value(body)),
         ],
     )
 }
 
 fn rest_transport_refused_value(ctx: &InterpContext, cause: String) -> Value {
-    rest_refusal_variant(
+    variant_value(
         ctx,
+        "RestRefusal",
         "RestTransportRefused",
-        vec![(ctx.sym("cause"), str_value(cause))],
+        vec![("cause", str_value(cause))],
     )
 }
 
 fn rest_body_undecodable_value(ctx: &InterpContext, status: u16, cause: String) -> Value {
-    rest_refusal_variant(
+    variant_value(
         ctx,
+        "RestRefusal",
         "RestBodyUndecodable",
         vec![
-            (ctx.sym("status"), Value::Int(status as i64)),
-            (ctx.sym("cause"), str_value(cause)),
+            ("status", Value::Int(status as i64)),
+            ("cause", str_value(cause)),
         ],
     )
 }
@@ -19634,30 +19513,27 @@ enum RestExchangeSelectionHost {
     Replay(RestExchangeObservationHost),
 }
 
-fn rest_variant(ctx: &InterpContext, type_name: &str, variant_name: &str) -> Value {
-    Value::Variant {
-        type_name: ctx.sym(type_name),
-        variant_name: ctx.sym(variant_name),
-        fields: Rc::new(vec![]),
-    }
-}
-
 fn rest_auth_identity_value(
     auth: &AuthResolution,
     basic_header: Option<&str>,
     ctx: &InterpContext,
 ) -> Value {
     let secret_identity = match basic_header {
-        Some(header) => Some(("BasicCredentials".to_string(), header.to_string())),
+        Some(header) => Some(("BasicCredentials".to_string(), header)),
         None => match auth {
             AuthResolution::Resolved { header, token } => {
-                Some((header.replay_scheme(), token.clone()))
+                Some((header.replay_scheme(), token.as_str()))
             }
             AuthResolution::NoAuthDeclared | AuthResolution::DeclaredButUnwired { .. } => None,
         },
     };
     match secret_identity {
-        None => rest_variant(ctx, "RestAuthSensitiveIdentity", "RestUnauthenticated"),
+        None => variant_value(
+            ctx,
+            "RestAuthSensitiveIdentity",
+            "RestUnauthenticated",
+            vec![],
+        ),
         Some((scheme, secret)) => {
             // Only the hash crosses into the authored fixture carrier. The secret is
             // never persisted in, or made displayable through, a replay identity.
@@ -19672,14 +19548,15 @@ fn rest_auth_identity_value(
             // Pinned by `rest_authenticated_identity_matches_dag_constructed_value` in
             // src/v1/tests/src/cross_representation_equality_test.rs.
             let digest = v1_rt::atom_identity_hash(format!("{}\0{}", scheme, secret));
-            Value::Variant {
-                type_name: ctx.sym("RestAuthSensitiveIdentity"),
-                variant_name: ctx.sym("RestAuthenticated"),
-                fields: Rc::new(sorted_fields(vec![
-                    (ctx.sym("scheme"), str_value(scheme)),
-                    (ctx.sym("digest"), fnv1a64_structural_value(digest, ctx)),
-                ])),
-            }
+            variant_value(
+                ctx,
+                "RestAuthSensitiveIdentity",
+                "RestAuthenticated",
+                vec![
+                    ("scheme", str_value(scheme)),
+                    ("digest", fnv1a64_structural_value(digest, ctx)),
+                ],
+            )
         }
     }
 }
@@ -19690,10 +19567,11 @@ fn rest_auth_identity_value(
 /// `Value::Str` at either position is the model↔realization fork: fixture matching compares
 /// a record against a string and silently never matches (gunbc.design_argument::fail_closed).
 fn fnv1a64_structural_value(digest: String, ctx: &InterpContext) -> Value {
-    Value::Record {
-        type_name: ctx.sym("Fnv1a64Structural"),
-        fields: Rc::new(sorted_fields(vec![(ctx.sym("digest"), str_value(digest))])),
-    }
+    record_value(
+        ctx,
+        "Fnv1a64Structural",
+        vec![("digest", str_value(digest))],
+    )
 }
 
 /// The `scheme://host[:port]` of a plain HTTP(S) URL; any other text is named by a fixed phrase.
@@ -19747,13 +19625,14 @@ fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
             msg: "REST target is not an absolute HTTP(S) URI".to_string(),
         });
     };
-    Ok(Value::Record {
-        type_name: ctx.sym("Uri"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("scheme"), rest_variant(ctx, "UriScheme", scheme)),
-            (ctx.sym("locator"), str_value(locator)),
-        ])),
-    })
+    Ok(record_value(
+        ctx,
+        "Uri",
+        vec![
+            ("scheme", variant_value(ctx, "UriScheme", scheme, vec![])),
+            ("locator", str_value(locator)),
+        ],
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -19773,27 +19652,20 @@ fn rest_bound_invocation_value(
     let input_digest =
         crate::recorded_fixture::content_hash_service_inputs(op_node, param_env, ctx, None)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
-    Ok(Value::Record {
-        type_name: ctx.sym("RestBoundOperationInvocation"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("at"), at),
-            (ctx.sym("method"), rest_variant(ctx, "HttpMethod", method)),
-            (ctx.sym("target"), rest_uri_value(url, ctx)?),
+    Ok(record_value(
+        ctx,
+        "RestBoundOperationInvocation",
+        vec![
+            ("at", at),
+            ("method", variant_value(ctx, "HttpMethod", method, vec![])),
+            ("target", rest_uri_value(url, ctx)?),
+            ("input_digest", fnv1a64_structural_value(input_digest, ctx)),
             (
-                ctx.sym("input_digest"),
-                // Grounding, gunbc#7480 Phase A: RestBoundOperationInvocation.input_digest is
-                // modelled as std.content_hash Fnv1a64Structural (the member
-                // content_hash_service_inputs produces), not bare text. The realization must
-                // construct the SAME shape, or fixture matching compares a record against a
-                // string and silently never matches -- the model/realization fork.
-                fnv1a64_structural_value(input_digest, ctx),
-            ),
-            (
-                ctx.sym("auth_identity"),
+                "auth_identity",
                 rest_auth_identity_value(auth, basic_header, ctx),
             ),
-        ])),
-    })
+        ],
+    ))
 }
 
 fn rest_observation_from_value(value: &Value) -> InterpResult<RestExchangeObservationHost> {
@@ -22035,42 +21907,18 @@ fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResu
         });
     }
 
-    Ok(Value::Record {
-        type_name: ctx.sym("FilesystemReadResult"),
-        fields: Rc::new(vec![(ctx.sym("content"), str_value(content))]),
-    })
-}
-
-fn toolchain_probe_variant(
-    ctx: &InterpContext,
-    variant: &str,
-    fields: Vec<(&str, Value)>,
-) -> Value {
-    Value::Variant {
-        type_name: ctx.sym("ToolchainInterferenceProbeResult"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(sorted_fields(
-            fields
-                .into_iter()
-                .map(|(name, value)| (ctx.sym(name), value))
-                .collect(),
-        )),
-    }
+    Ok(record_value(
+        ctx,
+        "FilesystemReadResult",
+        vec![("content", str_value(content))],
+    ))
 }
 
 fn toolchain_probe_refused(ctx: &InterpContext, cause: &str, fields: Vec<(&str, Value)>) -> Value {
-    let cause_value = Value::Variant {
-        type_name: ctx.sym("ToolchainInterferenceProbeRefusal"),
-        variant_name: ctx.sym(cause),
-        fields: Rc::new(sorted_fields(
-            fields
-                .into_iter()
-                .map(|(name, value)| (ctx.sym(name), value))
-                .collect(),
-        )),
-    };
-    toolchain_probe_variant(
+    let cause_value = variant_value(ctx, "ToolchainInterferenceProbeRefusal", cause, fields);
+    variant_value(
         ctx,
+        "ToolchainInterferenceProbeResult",
         "ToolchainInterferenceProbeRefused",
         vec![("cause", cause_value)],
     )
@@ -22183,8 +22031,9 @@ fn eval_toolchain_home_interference_probe_builtin(ctx: &InterpContext) -> Value 
                 vec![],
             ));
         }
-        Ok(toolchain_probe_variant(
+        Ok(variant_value(
             ctx,
+            "ToolchainInterferenceProbeResult",
             "ToolchainInterferenceDiscriminated",
             vec![],
         ))
@@ -24007,13 +23856,10 @@ macro_rules! v1_builtin_arms {
                     crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
                         file, artifact.tokens.clone(), source_index.clone(),
                     );
-                Ok(Some(Value::Record {
-                    type_name: $ctx.sym("ParsedImportObservation"),
-                    fields: Rc::new(sorted_fields(vec![
-                        ($ctx.sym("tokens"), acquired_source_tokens_value(&observed.tokens, &source_index, $ctx)?),
-                        ($ctx.sym("imports"), parsed_import_statements_value(&observed.imports, $ctx)),
-                    ])),
-                }))
+                Ok(Some(record_value($ctx, "ParsedImportObservation", vec![
+                    ("tokens", acquired_source_tokens_value(&observed.tokens, &source_index, $ctx)?),
+                    ("imports", parsed_import_statements_value(&observed.imports, $ctx)),
+                ])))
             },
 
             arm "free_call.namespace_structural_observation_admissions" { "namespace_structural_observation_admissions" } => {
@@ -24035,10 +23881,9 @@ macro_rules! v1_builtin_arms {
                     file,
                     source,
                 );
-                let admissions: Vec<_> = producer.iter().cloned().collect();
                 Ok(Some(namespace_structural_observation_admissions_value(
                     &compiled_module,
-                    &admissions,
+                    &producer,
                     $ctx,
                 )))
             },
