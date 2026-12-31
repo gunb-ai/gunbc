@@ -1,0 +1,82 @@
+module gunbc.host.administrator_access_approval
+
+
+type ApprovedAccessChange {
+  change: gunbc.host.administrator_access_converge.AdministratorAccessChange
+  execution_revision: std.types.NonEmptyStr
+}
+
+data access_change_action: std.scoped_authorization.AuthorizedAction = "gunbc.host.administrator_access.change" as std.scoped_authorization.AuthorizedAction
+
+fn access_change_scopes(change: gunbc.host.administrator_access_converge.AdministratorAccessChange) -> std.types.List<std.scoped_authorization.AuthorizationScope> {
+  let keys = if change.added_principals.length() == 0 { [] as std.types.List<std.scoped_authorization.AuthorizationScope> } else {
+    [std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.filesystem_path_grant.absolute_path_position(path: change.keys_path as String), action: access_change_action }]
+  }
+  let password = if !change.closes_password_login { [] as std.types.List<std.scoped_authorization.AuthorizationScope> } else {
+    [
+      std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.filesystem_path_grant.absolute_path_position(path: gunbc.host.administrator_access_converge.administrator_login_drop_in_path as String), action: access_change_action },
+      std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Execute, resource: std.effect_grant.filesystem_position(path: ["usr", "bin", "systemctl"]), action: access_change_action },
+    ]
+  }
+  concat(keys, password)
+}
+
+fn access_change_intent_text(a: ApprovedAccessChange) -> String {
+  join([
+    "administrator-access host=", a.change.host as String, " login=", a.change.login as String, " ", gunbc.host.administrator_access_converge.change_text(c: a.change),
+    " keys_before_digest=", gunbc.fleet.operating_point_approval.content_digest(content: concat("keys:", a.change.keys_before)) as String,
+    " keys_after_digest=", gunbc.fleet.operating_point_approval.content_digest(content: concat("keys:", a.change.keys_after)) as String,
+    " execution_revision=", a.execution_revision as String,
+  ], "")
+}
+
+fn access_change_purpose(a: ApprovedAccessChange) -> std.types.NonEmptyStr {
+  let keys = if a.change.added_principals.length() == 0 { [] as std.types.List<String> } else {
+    [join(["let ", join(a.change.added_principals, " and "), " log in as ", a.change.login as String, ", which has root"], "")]
+  }
+  let password = if !a.change.closes_password_login { [] as std.types.List<String> } else {
+    [join(["TURN OFF PASSWORD LOGIN over SSH for every account (password logins in the last 30 days: ", a.change.password_logins, ")"], "")]
+  }
+  join(["On ", gunbc.fleet.power_rule_parts.machine_name(host: a.change.host), ": ", join(concat(keys, password), "; "), ". ", access_change_intent_text(a: a)], "") as std.types.NonEmptyStr
+}
+
+fn access_change_request(approved: ApprovedAccessChange, attempt: std.scoped_authorization.AttemptIdentity) -> std.scoped_authorization.AuthorizationRequest<ApprovedAccessChange> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: join(["administrator-access-", approved.change.host as String, "-", attempt as String], "") as std.types.NonEmptyStr,
+    scopes: access_change_scopes(change: approved.change),
+    subject: approved,
+    purpose: access_change_purpose(a: approved),
+    attempt: attempt,
+    intent_hash: std.content_hash.content_hash_of_value(value: access_change_intent_text(a: approved) as std.types.NonEmptyStr),
+    destructive: false,
+  }
+}
+
+type AccessChangeRoute { file_and_wait: fn(std.scoped_authorization.AuthorizationRequest<ApprovedAccessChange>) -> gunbc.auth.approval_gate.ApprovalAnswer<ApprovedAccessChange> }
+
+fn access_change_answer(change: gunbc.host.administrator_access_converge.AdministratorAccessChange, run: gunbc.auth.approval_run_identity.RunIdentity, route: AccessChangeRoute) -> gunbc.host.administrator_access_converge.AccessChangeAnswer {
+  match run {
+    gunbc.auth.approval_run_identity.RunUnidentified { cause: c } => gunbc.host.administrator_access_converge.AccessChangeNotApproved { cause: c }
+    gunbc.auth.approval_run_identity.RunIdentified { attempt: attempt, revision: revision } => {
+      let asked = ApprovedAccessChange { change: change, execution_revision: revision }
+      let file_and_wait = route.file_and_wait
+      match file_and_wait(access_change_request(approved: asked, attempt: attempt)) {
+        gunbc.auth.approval_gate.ApprovalNotAnswered { cause: c } => gunbc.host.administrator_access_converge.AccessChangeNotApproved { cause: gunbc.auth.approval_gate.approval_answer_refusal_public_text(cause: c) }
+        gunbc.auth.approval_gate.ApprovalAnswered { grant: g } =>
+          if access_change_intent_text(a: g.subject) == access_change_intent_text(a: asked) {
+            gunbc.host.administrator_access_converge.AccessChangeApproved { escalation: g.escalation_id, decided_by: g.granted_by }
+          } else {
+            gunbc.host.administrator_access_converge.AccessChangeNotApproved { cause: "the approval names another change" }
+          }
+      }
+    }
+  }
+}
+
+fn broker_route() -> AccessChangeRoute {
+  AccessChangeRoute { file_and_wait: fn(request) { gunbc.auth.approval_gate.approval_file_and_wait(request: request, body_file_name: "administrator-access-approval-submit.json", pace: gunbc.auth.approval_gate.approval_dispatch_pace) } }
+}
+
+data administrator_access_other_work: std.measure.Second = std.measure.second(count: 600)
+
+fn administrator_access_step_timeout_minutes() -> std.measure.Minute { gunbc.auth.approval_gate.approval_dispatch_step_minutes(other_work: administrator_access_other_work) }
