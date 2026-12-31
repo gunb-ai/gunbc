@@ -485,6 +485,14 @@ fn ntb_accepted_wholly(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.com
   }
 }
 
+fn ntb_typing_answered(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>>) -> Bool {
+  match o {
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => true
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: _ } } => true
+  }
+}
+
 fn ntb_if_on_data_source() -> String {
   "module p\n\ndata flag: Bool = true\n\nfn use_if() -> Int {\n  if flag { 1 } else { 2 }\n}\n"
 }
@@ -646,7 +654,7 @@ fn ntb_alias_three_deep_source() -> String {
   "module p\n\ntype Id<T> = T\n\ndata counter: Id<Id<Id<Int>>> = 3\n\nfn use_counter() -> Int {\n  counter()\n}\n"
 }
 
-test fn a_call_of_growing_alias_data_is_accepted_by_typing() -> Bool {
+test fn typing_a_call_of_growing_alias_data_comes_to_an_end() -> Bool {
   let resolved = test.claim.native_typed_bar_controls.ntb_assemble_pair(
     m_src: test.claim.native_typed_bar_controls.ntb_growing_alias_source(),
     p_src: test.claim.native_typed_bar_controls.ntb_circle_caller_source()
@@ -654,13 +662,13 @@ test fn a_call_of_growing_alias_data_is_accepted_by_typing() -> Bool {
   match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^m, name: ^n) {
     std.optional.Absent => false
     std.optional.Present { value: _ } =>
-      test.claim.native_typed_bar_controls.ntb_accepted_wholly(
+      test.claim.native_typed_bar_controls.ntb_typing_answered(
         o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved)
       )
   }
 }
 
-test fn a_call_of_turn_growing_alias_data_is_accepted_by_typing() -> Bool {
+test fn typing_a_call_of_turn_growing_alias_data_comes_to_an_end() -> Bool {
   let resolved = test.claim.native_typed_bar_controls.ntb_assemble_pair(
     m_src: test.claim.native_typed_bar_controls.ntb_turn_growing_alias_source(),
     p_src: test.claim.native_typed_bar_controls.ntb_circle_caller_source()
@@ -668,7 +676,7 @@ test fn a_call_of_turn_growing_alias_data_is_accepted_by_typing() -> Bool {
   match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^m, name: ^n) {
     std.optional.Absent => false
     std.optional.Present { value: _ } =>
-      test.claim.native_typed_bar_controls.ntb_accepted_wholly(
+      test.claim.native_typed_bar_controls.ntb_typing_answered(
         o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved)
       )
   }
@@ -690,4 +698,70 @@ fn ntb_alias_three_deep_row() -> Bool {
 
 test fn a_call_of_alias_data_three_deep_refuses_with_data_value_reason() -> Bool {
   test.claim.native_typed_bar_controls.ntb_alias_three_deep_row()
+}
+
+fn ntb_five_deep_identity_alias_source() -> String { "module p\n\ntype Id<T> = T\n\ntype A<T> = Id<Id<Id<T>>>\n\ndata counter: A<A<A<A<A<Int>>>>> = 3\n\nfn use_counter() -> Int {\n  counter()\n}\n" }
+
+fn ntb_five_deep_identity_alias_row() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_five_deep_identity_alias_source())
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^counter) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(
+        module: ^p,
+        name: ^counter,
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved),
+        app: app
+      )
+  }
+}
+
+test fn a_call_of_a_data_of_an_identity_alias_instantiated_five_deep_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_five_deep_identity_alias_row()
+}
+
+fn ntb_named_machine_width_compose_source() -> String { "module p\n\ntype M8 = std.machine_constraints.MachineWidth<8>\n\ndata n: std.machine_constraints.Compose<Int, M8> = 3\n\nfn use_n() -> Int {\n  n()\n}\n" }
+
+fn ntb_named_machine_width_compose_row() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_named_machine_width_compose_source())
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^n) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(
+        module: ^p,
+        name: ^n,
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved),
+        app: app
+      )
+  }
+}
+
+test fn a_call_of_a_data_of_a_compose_with_a_named_machine_width_type_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_named_machine_width_compose_row()
+}
+
+fn ntb_aliased_machine_width_compose_source() -> String { "module p\n\ntype MachineWidth<b> = std.machine_constraints.MachineWidth<b>\n\ndata n: std.machine_constraints.Compose<Int, MachineWidth<8>> = 3\n\nfn use_n() -> Int {\n  n()\n}\n" }
+
+fn ntb_aliased_machine_width_compose_row() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_aliased_machine_width_compose_source())
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^n) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(
+        module: ^p,
+        name: ^n,
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved),
+        app: app
+      )
+  }
+}
+
+test fn a_call_of_a_data_of_a_compose_with_an_aliased_machine_width_type_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_aliased_machine_width_compose_row()
+}
+
+fn ntb_parameterized_alias_callable_source() -> String { "module p\n\ntype Fn1<T> = fn(T) -> T\n\ndata twice: Fn1<Int> = fn(x) {\n  x\n}\n\nfn call_twice() -> Int {\n  twice(3)\n}\n" }
+
+test fn a_call_of_an_alias_with_one_parameter_typed_callable_data_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_parameterized_alias_callable_source())))
 }

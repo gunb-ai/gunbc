@@ -11258,62 +11258,62 @@ fn infer_callee_data_lead_of(binding: InferCalleeDataLeadBinding, declarations: 
       match ha.head.kind {
         v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
           if std.algebra.length(xs: ha.args) == 0 {
-                match v2.compiler.infer.infer_callee_data_lead_param_index(params: binding.params, name: id, index: 0) {
+            match v2.compiler.infer.infer_callee_data_lead_param_index(params: binding.params, name: id, index: 0) {
+              std.optional.Absent => LeadStops { head: binding.node }
+              std.optional.Present { value: index } =>
+                match std.algebra.list_at_optional(xs: binding.bindings, index: index) {
                   std.optional.Absent => LeadStops { head: binding.node }
-                  std.optional.Present { value: index } =>
-                    match std.algebra.list_at_optional(xs: binding.bindings, index: index) {
-                      std.optional.Absent => LeadStops { head: binding.node }
-                      std.optional.Present { value: inner } =>
-                        v2.compiler.infer.infer_callee_data_lead_of(binding: inner, declarations: declarations, bindings: bindings)
-                    }
+                  std.optional.Present { value: inner } =>
+                    v2.compiler.infer.infer_callee_data_lead_of(binding: inner, declarations: declarations, bindings: bindings)
                 }
-              } else {
-                LeadStops { head: binding.node }
-              }
-            v2.std.node.TypeNode { connective: _ } =>
-              match v2.std.qualified_name.declaration_denotation_of_type(t: binding.node) {
+            }
+          } else {
+            LeadStops { head: binding.node }
+          }
+        v2.std.node.TypeNode { connective: _ } =>
+          match v2.std.qualified_name.declaration_denotation_of_type(t: binding.node) {
+            std.optional.Absent => LeadStops { head: binding.node }
+            std.optional.Present { value: denotation } =>
+              match v2.compiler.infer.infer_type_declaration_ref(t: binding.node) {
                 std.optional.Absent => LeadStops { head: binding.node }
-                std.optional.Present { value: denotation } =>
-                  match v2.compiler.infer.infer_type_declaration_ref(t: binding.node) {
-                    std.optional.Absent => LeadStops { head: binding.node }
-                    std.optional.Present { value: alias } =>
-                      match v2.std.symbol_index.symbol_index_declaring_path_of(index: bindings, target: denotation.declaration) {
-                        v2.std.symbol_index.MentionDeclaringUnavailable => LeadStops { head: binding.node }
-                        v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => LeadStops { head: binding.node }
-                        v2.std.symbol_index.MentionDeclaringUnique { declaring: identity } =>
-                          match v2.compiler.infer.infer_type_alias_stored_at(bindings: bindings, bodies: declarations, path: denotation.declaration) {
-                            std.optional.Absent => LeadStops { head: binding.node }
-                            std.optional.Present { value: stored } =>
-                              let declared = v2.compiler.infer.infer_type_decl_identity_node(declared: stored, identity: identity)
-                              match v2.std.type_binder.type_decl_view(target: declared) {
-                                v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-                                  if v2.compiler.infer.infer_callee_data_lead_is_carrier(alias: alias, args: denotation.type_arguments, binding: binding, declarations: declarations, index: bindings) {
-                                    match std.algebra.list_at_optional(xs: denotation.type_arguments, index: 0) {
-                                      std.optional.Absent => LeadStops { head: binding.node }
-                                      std.optional.Present { value: first } =>
-                                        v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: first, params: binding.params, bindings: binding.bindings, stack: binding.stack }, declarations: declarations, bindings: bindings)
-                                    }
-                                  } else if v2.compiler.infer.infer_alias_body_is_phantom(aliased: aliased) {
-                                    LeadStops { head: binding.node }
-                                  } else if v2.compiler.infer.infer_alias_is_refined(declared: declared, aliased: aliased) {
-                                    LeadStops { head: binding.node }
-                                  } else if std.algebra.length(xs: v2.std.type_binder.type_param_names(n: declared)) != std.algebra.length(xs: denotation.type_arguments) {
-                                    LeadStops { head: binding.node }
-                                  } else if v2.compiler.infer.infer_callee_data_lead_stack_contains(stack: binding.stack, alias: alias) {
-                                    LeadNeverEnds
-                                  } else {
-                                    v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: aliased, params: v2.std.type_binder.type_param_names(n: declared), bindings: v2.compiler.infer.infer_callee_data_lead_arg_bindings(args: denotation.type_arguments, params: binding.params, bindings: binding.bindings, stack: binding.stack), stack: std.algebra.list_snoc_item(xs: binding.stack, item: alias) }, declarations: declarations, bindings: bindings)
-                                  }
-                                v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => LeadStops { head: binding.node }
-                                v2.std.type_binder.OpaqueTypeDecl { binders: _ } => LeadStops { head: binding.node }
-                                v2.std.type_binder.NotATypeDecl => LeadStops { head: binding.node }
-                                v2.std.type_binder.PlainTypeDecl { member: _ } => LeadStops { head: binding.node }
+                std.optional.Present { value: alias } =>
+                  match v2.std.symbol_index.symbol_index_declaring_path_of(index: bindings, target: denotation.declaration) {
+                    v2.std.symbol_index.MentionDeclaringUnavailable => LeadStops { head: binding.node }
+                    v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => LeadStops { head: binding.node }
+                    v2.std.symbol_index.MentionDeclaringUnique { declaring: identity } =>
+                      match v2.compiler.infer.infer_type_alias_stored_at(bindings: bindings, bodies: declarations, path: denotation.declaration) {
+                        std.optional.Absent => LeadStops { head: binding.node }
+                        std.optional.Present { value: stored } =>
+                          let declared = v2.compiler.infer.infer_type_decl_identity_node(declared: stored, identity: identity)
+                          match v2.std.type_binder.type_decl_view(target: declared) {
+                            v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
+                              if v2.compiler.infer.infer_callee_data_lead_is_carrier(alias: alias, args: denotation.type_arguments, binding: binding, declarations: declarations, index: bindings) {
+                                match std.algebra.list_at_optional(xs: denotation.type_arguments, index: 0) {
+                                  std.optional.Absent => LeadStops { head: binding.node }
+                                  std.optional.Present { value: first } =>
+                                    v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: first, params: binding.params, bindings: binding.bindings, stack: binding.stack }, declarations: declarations, bindings: bindings)
+                                }
+                              } else if v2.compiler.infer.infer_alias_body_is_phantom(aliased: aliased) {
+                                LeadStops { head: binding.node }
+                              } else if v2.compiler.infer.infer_alias_is_refined(declared: declared, aliased: aliased) {
+                                LeadStops { head: binding.node }
+                              } else if std.algebra.length(xs: v2.std.type_binder.type_param_names(n: declared)) != std.algebra.length(xs: denotation.type_arguments) {
+                                LeadStops { head: binding.node }
+                              } else if v2.compiler.infer.infer_callee_data_lead_stack_contains(stack: binding.stack, alias: alias) {
+                                LeadNeverEnds
+                              } else {
+                                v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: aliased, params: v2.std.type_binder.type_param_names(n: declared), bindings: v2.compiler.infer.infer_callee_data_lead_arg_bindings(args: denotation.type_arguments, params: binding.params, bindings: binding.bindings, stack: binding.stack), stack: std.algebra.list_snoc_item(xs: binding.stack, item: alias) }, declarations: declarations, bindings: bindings)
                               }
+                            v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => LeadStops { head: binding.node }
+                            v2.std.type_binder.OpaqueTypeDecl { binders: _ } => LeadStops { head: binding.node }
+                            v2.std.type_binder.NotATypeDecl => LeadStops { head: binding.node }
+                            v2.std.type_binder.PlainTypeDecl { member: _ } => LeadStops { head: binding.node }
                           }
                       }
                   }
               }
-            v2.std.node.ComputationNode { behavior: _ } => LeadStops { head: binding.node }
+          }
+        v2.std.node.ComputationNode { behavior: _ } => LeadStops { head: binding.node }
       }
   }
 }
