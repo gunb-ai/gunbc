@@ -1903,10 +1903,10 @@ type SeedDocument
   = DocumentBuilt { payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload, content: std.types.NonEmptyStr }
   | DocumentRefused { reason: std.types.NonEmptyStr }
 
-fn seed_document(seed: UbuntuAutoinstallSeed) -> SeedDocument {
-  match autoinstall_payload(seed: seed) {
-    std.optional.Absent => DocumentRefused { reason: "seed-declares-nothing-to-write" as std.types.NonEmptyStr }
-    std.optional.Present { value: payload } =>
+fn seed_document(seed: UbuntuAutoinstallSeed, selection: BoundDiskEvidence) -> SeedDocument {
+  match autoinstall_payload(seed: seed, selection: selection) {
+    PayloadRefused { reason: why } => DocumentRefused { reason: why }
+    PayloadBuilt { payload: payload } =>
       match gunbc.os_install_emit.autoinstall_user_data(payload: payload) {
         AutoinstallUserDataRefused { reason: why } => DocumentRefused { reason: why as std.types.NonEmptyStr }
         AutoinstallUserDataRendered { content: body } =>
@@ -1915,12 +1915,32 @@ fn seed_document(seed: UbuntuAutoinstallSeed) -> SeedDocument {
   }
 }
 
-fn autoinstall_payload(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload> {
-  match seed.credential {
-    PasswordHandle { handle: _ } =>
-      match password_field_from(seed: seed) {
-        std.optional.Present { value: hashed } =>
-          std.optional.Present { value: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
+fn chosen_disk_storage_policy(serial: std.types.NonEmptyStr) -> std.optional.Optional<extdeps.os.ubuntu_autoinstall.StoragePolicy> {
+  match extdeps.storage.device_identification.admit_reported_device_identity(serial: std.optional.Present { value: serial as String }, model: std.optional.Absent) {
+    extdeps.storage.device_identification.ReportedDeviceIdentityAdmitted { identity: identity } =>
+      match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+        std.optional.Present { value: pin } => std.optional.Present { value: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.MatchedDisk { pin: pin } } }
+        std.optional.Absent => std.optional.Absent
+      }
+    extdeps.storage.device_identification.ReportedDeviceIdentityRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+type AutoinstallPayloadOutcome
+  = PayloadBuilt { payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload }
+  | PayloadRefused { reason: std.types.NonEmptyStr }
+
+fn autoinstall_payload(seed: UbuntuAutoinstallSeed, selection: BoundDiskEvidence) -> AutoinstallPayloadOutcome {
+  match selection {
+    BoundDiskUnread { part_number: part } => PayloadRefused { reason: concat("chosen-disk-serial-unread:", part) as std.types.NonEmptyStr }
+    BoundDisk { serial: serial, matched: _, observed: _ } =>
+      match chosen_disk_storage_policy(serial: serial) {
+        std.optional.Absent => PayloadRefused { reason: concat("chosen-disk-serial-not-admittable:", serial) as std.types.NonEmptyStr }
+        std.optional.Present { value: storage } => match seed.credential {
+          PasswordHandle { handle: _ } =>
+            match password_field_from(seed: seed) {
+              std.optional.Present { value: hashed } =>
+                PayloadBuilt { payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
             delivery: payload_delivery_for(delivery: seed.delivery),
             document: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallDocument {
               autoinstall_version: 1,
@@ -1938,13 +1958,13 @@ fn autoinstall_payload(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<ext
               locale: seed_locale_wire(locale: seed.locale),
               keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
               ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
-              storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
+              storage_policy: storage,
             },
-          } }
-        std.optional.Absent => std.optional.Absent
-      }
-    PasswordUnset =>
-      std.optional.Present { value: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
+            } }
+              std.optional.Absent => PayloadRefused { reason: "seed-declares-nothing-to-write" as std.types.NonEmptyStr }
+            }
+          PasswordUnset =>
+            PayloadBuilt { payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
         delivery: payload_delivery_for(delivery: seed.delivery),
         document: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallDocument {
           autoinstall_version: 1,
@@ -1960,12 +1980,14 @@ fn autoinstall_payload(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<ext
             },
             ],
           },
-          locale: seed_locale_wire(locale: seed.locale),
-          keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
-          ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
-          storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
-        },
-      } }
+            locale: seed_locale_wire(locale: seed.locale),
+            keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
+            ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
+            storage_policy: storage,
+          },
+          } }
+        }
+      }
   }
 }
 
@@ -2096,10 +2118,10 @@ fn render_served_preseed(seed: UbuntuAutoinstallSeed) -> ServedPreseed {
   }
 }
 
-fn serve_seed_bundle(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<ServedSeedBundle> admit_callers: [
+fn serve_seed_bundle(seed: UbuntuAutoinstallSeed, selection: BoundDiskEvidence) -> std.optional.Optional<ServedSeedBundle> admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "bind_ubuntu_autoinstall_seed")
 ] {
-  match seed_document(seed: seed) {
+  match seed_document(seed: seed, selection: selection) {
     DocumentRefused { reason: _ } => std.optional.Absent
     DocumentBuilt { payload: _, content: content } =>
       match rendered_document_digest(content: content) {
@@ -2408,11 +2430,11 @@ fn bind_ubuntu_autoinstall_seed(
           match selectors_are_the_same(a: seed.disk, b: provenance.selector) {
             False => BindRefused { blocker: DiskSelectorDisagreesWithSeed { seed: seed.disk, run: provenance } }
             True =>
-              match seed_document(seed: seed) {
+              match seed_document(seed: seed, selection: provenance_chosen_identity(provenance: provenance)) {
                 DocumentRefused { reason: why } =>
                   BindRefused { blocker: SeedHasNoRenderableDocument { reason: why } }
                 DocumentBuilt { payload: _, content: _ } =>
-              match serve_seed_bundle(seed: seed) {
+              match serve_seed_bundle(seed: seed, selection: provenance_chosen_identity(provenance: provenance)) {
                 std.optional.Absent =>
                   BindRefused { blocker: SeedHasNoRenderableDocument { reason: "bundle-mint-refused-after-document-built" as std.types.NonEmptyStr } }
                 std.optional.Present { value: served } =>

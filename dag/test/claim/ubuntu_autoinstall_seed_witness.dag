@@ -627,7 +627,7 @@ test fn the_h11ssl_amd64_seed_renders_from_its_rows() -> Bool {
                 && rendered.contains(needle: "rasdaemon+silent,silent@0.8.0-2,cited,answered=0")
                 && rendered.contains(needle: "pkg:amd64-microcode")
                 && rendered.contains(needle: "bmc=supermicro-aten")
-                && (match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: seed) {
+                && (match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: seed, selection: witness_serial_evidence_or_absent()) {
                      gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
                      gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: payload, content: content } =>
                        document_names_no_password_field(content: content)
@@ -637,15 +637,49 @@ test fn the_h11ssl_amd64_seed_renders_from_its_rows() -> Bool {
                          && std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_canonical_line(k: test.claim.ubuntu_autoinstall_seed_fixtures.provisioning_key))
                          && !std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_line(k: test.claim.ubuntu_autoinstall_seed_fixtures.provisioning_key))
                          && (match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed( client_mac: x86_client_mac(), user_data: gunbc.os_install_emit.autoinstall_user_data_document(document: payload.document), ) {
-                              gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: _ } => false
-                              gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: found } =>
-                                any(concat([found.head], found.tail), f => f == gunbc.provisioning.public_nocloud_seed.SeedRequiredKeyMissing { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.storage.layout.match" })
+                              gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: minted } =>
+                                gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "lock_passwd: true")
+                                  && gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "allow-pw: false")
+                                  && gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "serial: UNIQUE-SERIAL-0007")
+                                  && extdeps.network.mac.mac_addresses_are_equal(
+                                    left: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_client_mac(seed: minted),
+                                    right: x86_client_mac(),
+                                  )
+                              gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => false
                             })
                    })
           }
       }
     }
   }
+
+fn witness_serial_evidence_or_absent() -> gunbc.provisioning.ubuntu_autoinstall_seed.BoundDiskEvidence {
+  match chosen_evidence() {
+    std.optional.Present { value: evidence } => evidence
+    std.optional.Absent => gunbc.provisioning.ubuntu_autoinstall_seed.BoundDiskUnread { part_number: "evidence-fixture-refused-selection" as std.types.NonEmptyStr }
+  }
+}
+
+fn chosen_evidence() -> std.optional.Optional<gunbc.provisioning.ubuntu_autoinstall_seed.BoundDiskEvidence> {
+  match gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_fixtures.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_fixtures.bay_population) {
+    gunbc.provisioning.ubuntu_autoinstall_seed.DiskSelected { provenance: provenance } => std.optional.Present { value: gunbc.provisioning.ubuntu_autoinstall_seed.provenance_chosen_identity(provenance: provenance) }
+    gunbc.provisioning.ubuntu_autoinstall_seed.SelectionRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn catalog_evidence_with_readable_serial() -> std.optional.Optional<gunbc.provisioning.ubuntu_autoinstall_seed.BoundDiskEvidence> {
+  match gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: gunbc.provisioning.ubuntu_autoinstall_seed.ByCatalogIdentity { part_number: "WDS200T2X0E" as std.types.NonEmptyStr, capacity_bytes: std.measure.byte_size(2000398934016) }, observed: [test.claim.ubuntu_autoinstall_seed_fixtures.unique_disk]) {
+    gunbc.provisioning.ubuntu_autoinstall_seed.DiskSelected { provenance: provenance } => std.optional.Present { value: gunbc.provisioning.ubuntu_autoinstall_seed.provenance_chosen_identity(provenance: provenance) }
+    gunbc.provisioning.ubuntu_autoinstall_seed.SelectionRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn catalog_evidence_with_unread_serial() -> std.optional.Optional<gunbc.provisioning.ubuntu_autoinstall_seed.BoundDiskEvidence> {
+  match gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: gunbc.provisioning.ubuntu_autoinstall_seed.ByCatalogIdentity { part_number: "WDS200T2X0E" as std.types.NonEmptyStr, capacity_bytes: std.measure.byte_size(2000398934016) }, observed: [serial_unread_disk]) {
+    gunbc.provisioning.ubuntu_autoinstall_seed.DiskSelected { provenance: provenance } => std.optional.Present { value: gunbc.provisioning.ubuntu_autoinstall_seed.provenance_chosen_identity(provenance: provenance) }
+    gunbc.provisioning.ubuntu_autoinstall_seed.SelectionRefused { cause: _ } => std.optional.Absent
+  }
+}
 
 fn x86_client_mac() -> extdeps.network.mac.Eui48Address {
   match extdeps.network.mac.parse_mac_address(text: "ac:1f:6b:e3:f7:fe") {
@@ -658,11 +692,63 @@ fn the_mac_fixture_is_not_a_mac() -> Bool {
   false
 }
 
+test fn the_serial_selection_pins_the_chosen_serial_in_the_rendered_document() -> Bool {
+  match gunbc.provisioning.ubuntu_autoinstall_seed_fixtures.built_seed_and_binding_for(unit: test.claim.ubuntu_autoinstall_seed_fixtures.unit_a_key, attempt: attempt_one) {
+    std.optional.Absent => false
+    std.optional.Present { value: pair } =>
+      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed, selection: witness_serial_evidence_or_absent()) {
+        gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
+        gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
+          std.algebra.string_contains(s: content, pattern: "name: direct")
+            && std.algebra.string_contains(s: content, pattern: "serial: UNIQUE-SERIAL-0007")
+      }
+  }
+}
+
+test fn the_catalog_selection_with_a_readable_serial_pins_the_serial() -> Bool {
+  match catalog_evidence_with_readable_serial() {
+    std.optional.Absent => false
+    std.optional.Present { value: evidence } =>
+      match gunbc.provisioning.ubuntu_autoinstall_seed_fixtures.built_seed_and_binding_for(unit: test.claim.ubuntu_autoinstall_seed_fixtures.unit_a_key, attempt: attempt_one) {
+        std.optional.Absent => false
+        std.optional.Present { value: pair } =>
+          match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed, selection: evidence) {
+            gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
+            gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
+              std.algebra.string_contains(s: content, pattern: "serial: UNIQUE-SERIAL-0007")
+          }
+      }
+  }
+}
+
+test fn the_catalog_selection_with_an_unread_serial_refuses_with_its_part_number() -> Bool {
+  match catalog_evidence_with_unread_serial() {
+    std.optional.Absent => false
+    std.optional.Present { value: evidence } =>
+      match gunbc.provisioning.ubuntu_autoinstall_seed_fixtures.built_seed_and_binding_for(unit: test.claim.ubuntu_autoinstall_seed_fixtures.unit_a_key, attempt: attempt_one) {
+        std.optional.Absent => false
+        std.optional.Present { value: pair } =>
+          match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed, selection: evidence) {
+            gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: _ } => false
+            gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: reason } => reason == "chosen-disk-serial-unread:WDS200T2X0E"
+          }
+      }
+  }
+}
+
+test fn the_served_bundle_carries_the_serial_the_evidence_found() -> Bool {
+  match gunbc.provisioning.ubuntu_autoinstall_seed_fixtures.built_seed_and_binding_for(unit: test.claim.ubuntu_autoinstall_seed_fixtures.unit_a_key, attempt: attempt_one) {
+    std.optional.Absent => false
+    std.optional.Present { value: pair } =>
+      std.algebra.string_contains(s: pair.binding.served.user_data, pattern: "serial: UNIQUE-SERIAL-0007")
+  }
+}
+
 test fn the_arm_rendering_is_byte_identical_to_the_pre_rename_capture() -> Bool {
   match built_seed_and_binding() {
     std.optional.Absent => false
     std.optional.Present { value: pair } =>
-      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed) {
+      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed, selection: witness_serial_evidence_or_absent()) {
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
           sha256_hex_of_text(text: content)
@@ -1685,7 +1771,7 @@ data forged_disk_selection_wrapper_source: String = "module probe_disk_selection
 
 data lawful_disk_selection_source: String = "module probe_disk_selection_lawful\nimport std.types { List }\nimport extdeps.storage.types { StorageDevice }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { select_target_disk, TargetDiskSelection, TargetDiskSelector }\nfn lawful(selector: TargetDiskSelector, observed: List<StorageDevice>) -> TargetDiskSelection {\n  select_target_disk(selector: selector, observed: observed)\n}\n"
 
-data forged_served_bundle_source: String = "module probe_served_bundle\nimport std.optional { Optional }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { serve_seed_bundle, UbuntuAutoinstallSeed, ServedSeedBundle }\nfn forged(seed: UbuntuAutoinstallSeed) -> Optional<ServedSeedBundle> {\n  serve_seed_bundle(seed: seed)\n}\n"
+data forged_served_bundle_source: String = "module probe_served_bundle\nimport std.optional { Optional }\nimport std.types { NonEmptyStr }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { serve_seed_bundle, UbuntuAutoinstallSeed, ServedSeedBundle, BoundDisk }\nfn forged(seed: UbuntuAutoinstallSeed) -> Optional<ServedSeedBundle> {\n  serve_seed_bundle(seed: seed, selection: BoundDisk { serial: \"UNIQUE-SERIAL-0007\" as NonEmptyStr, matched: 1, observed: 1 })\n}\n"
 
 test fn a_foreign_direct_mint_of_disk_provenance_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
@@ -1937,7 +2023,7 @@ test fn a_seed_with_no_password_locks_the_account_instead_of_setting_a_default()
       match gunbc.provisioning.ubuntu_autoinstall_seed.password_field_from(seed: seed) {
         std.optional.Present { value: _ } => false
         std.optional.Absent =>
-          match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: seed) {
+          match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: seed, selection: witness_serial_evidence_or_absent()) {
             gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
             gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
               document_names_no_password_field(content: content)
@@ -3105,7 +3191,7 @@ test fn the_binding_digests_the_bytes_the_renderer_produced_not_a_summary_of_its
   match built_seed_and_binding() {
     std.optional.Absent => false
     std.optional.Present { value: pair } =>
-      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed) {
+      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed, selection: witness_serial_evidence_or_absent()) {
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: payload, content: content } =>
           std.algebra.string_contains(s: content, pattern: "#cloud-config")
@@ -3124,7 +3210,7 @@ test fn a_handle_with_no_read_builds_but_never_renders_and_never_binds() -> Bool
   match build_seed_fixture_with_read(read: password_read_absent(), credential: test.claim.ubuntu_autoinstall_seed_fixtures.seeded_handle) {
     std.optional.Absent => false
     std.optional.Present { value: seed } =>
-      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: seed) {
+      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: seed, selection: witness_serial_evidence_or_absent()) {
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: _ } => false
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } =>
           match gunbc.provisioning.ubuntu_autoinstall_seed.bind_ubuntu_autoinstall_seed(
@@ -3149,7 +3235,7 @@ test fn the_supplied_document_standing_is_answered_only_by_the_joined_record() -
   match built_seed_and_binding() {
     std.optional.Absent => false
     std.optional.Present { value: pair } =>
-      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed) {
+      match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed, selection: witness_serial_evidence_or_absent()) {
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
           match gunbc.provisioning.ubuntu_autoinstall_seed.supplied_document_standing(binding: pair.binding, supplied: std.optional.Absent) {
