@@ -154,6 +154,26 @@ fn code_turned_test(root: String) -> Bool {
   ready && base != first && code_at(c: c, path: "src/m") == long_text(line: "old") && code_at(c: c, path: "test/m") == long_text(line: "later")
 }
 
+fn later_removed(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/keep"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let main = moved(repo: repo, from: "src/a", to: "src/b", text: "other")
+  ready && base != work && said(c: built(root: root, name: "one", main: main, merges: [work])) == "The work changed only tests or files the reading model is not shown"
+}
+
+fn later_executable(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/keep"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let marked = git(dir: repo, args: ["update-index", "--chmod=+x", "src/a"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "mode"])
+  let main = git(dir: repo, args: ["rev-parse", "HEAD"])
+  ready && base != work && marked == "" && made == "" && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+}
+
 fn in_scratch(body: fn(String) -> Bool) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { body(scratch.path as String) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
@@ -166,6 +186,10 @@ test fn a_test_with_an_odd_name_does_not_stop_the_undo() -> Bool { in_scratch(bo
 test fn a_test_that_became_code_is_not_taken_out_unseen() -> Bool { in_scratch(body: root => a_test_turned_code(root: root)) }
 
 test fn code_that_became_a_test_comes_back_as_it_was() -> Bool { in_scratch(body: root => code_turned_test(root: root)) }
+
+test fn work_that_main_already_removed_proves_nothing() -> Bool { in_scratch(body: root => later_removed(root: root)) }
+
+test fn a_file_later_made_executable_is_not_deleted() -> Bool { in_scratch(body: root => later_executable(root: root)) }
 
 test fn a_conflict_outside_the_compared_code_leaves_the_work_undone() -> Bool { in_scratch(body: root => unread_conflicts(root: root)) }
 
