@@ -2,7 +2,6 @@ module gunbc.serving.task_benchmark
 
 
 type GradedRun {
-  task_set: std.types.NonEmptyStr
   model: String
   kv_cache: String
   ran_on: std.types.List<std.types.NonEmptyStr>
@@ -15,6 +14,7 @@ type GradedRun {
 
 type TaskResults {
   date: String
+  task_set: std.types.NonEmptyStr
   archive: gunbc.serving.compute_benchmark_coverage.RawArchive
   runs: std.types.List<GradedRun>
 }
@@ -24,7 +24,7 @@ type WorkProfile {
   succeeded: std.nat.Nat
   read: std.measure.TokenCount
   written: std.measure.TokenCount
-  graded_here: Bool
+  on_setup: std.types.List<GradedRun>
 }
 
 fn total(values: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(values, init: 0, f: (acc, v) => acc + v) }
@@ -43,7 +43,7 @@ fn profile_of(runs: std.types.List<GradedRun>, setup: gunbc.serving.compute_benc
       succeeded: total(values: map(own, r => r.succeeded)),
       read: std.measure.token_count(count: total(values: map(own, r => tokens(t: r.read)))),
       written: std.measure.token_count(count: total(values: map(own, r => tokens(t: r.written)))),
-      graded_here: any(own, r => any(r.ran_on, n => n == setup.name)),
+      on_setup: filter(own, r => any(r.ran_on, n => n == setup.name)),
     } }
   }
 }

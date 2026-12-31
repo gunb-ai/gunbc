@@ -11,7 +11,7 @@ type Requirement {
   electricity: std.measure.MoneyPerKilowattHour
 }
 
-type PowerBasis = PowerMeasured | PowerLimitAssumed
+type PowerBasis = PowerMeasured | PowerMeasuredAt { prompt: std.measure.TokenCount } | PowerLimitAssumed
 
 type SetupSpeed {
   requests: std.nat.Nat
@@ -53,11 +53,23 @@ fn attempt_ms(read_tokens: std.nat.Nat, written_tokens: std.nat.Nat, speed: Setu
   read_tokens * 1000000 / std.measure.milli_tokens_per_second_count(r: speed.read) + written_tokens * 1000000 / std.measure.milli_tokens_per_second_count(r: speed.decode)
 }
 
-fn cell_speed(c: gunbc.serving.compute_benchmark_coverage.CoverageCell) -> std.types.List<SetupSpeed> {
+fn read_rates(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.types.List<std.measure.MilliTokensPerSecond> {
+  flat_map(cells, c => match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: _, returned: _, card: _ } => [r]
+    _ => []
+  })
+}
+
+fn read_rate(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.measure.MilliTokensPerSecond {
+  match first(read_rates(cells: concat([c], filter(cells, x => x.prompt == c.prompt)))) { std.optional.Present { value: r } => r, std.optional.Absent => std.measure.milli_tokens_per_second(count: 0) }
+}
+
+fn cell_speed(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.types.List<SetupSpeed> {
   match c.standing {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: rate, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: d, returned: _, card: card } => {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: card } => {
+      let rate = read_rate(c: c, cells: cells)
       let limit = SetupSpeed { requests: c.width, prompt: c.prompt, read: rate, decode: d.every_round, read_watts: total_watts(setup: c.setup), decode_watts: total_watts(setup: c.setup), power: PowerLimitAssumed }
-      let usable = std.measure.milli_tokens_per_second_count(r: rate) > 0 && std.measure.milli_tokens_per_second_count(r: d.every_round) > 0
+      let usable = std.measure.milli_tokens_per_second_count(r: rate) > 0 && std.measure.milli_tokens_per_second_count(r: d.every_round) > 0 && (c.width == 1 || (d.rounds > 0 && d.rounds_counted == d.rounds))
       if !usable { [] } else {
         match card {
           std.optional.Present { value: k } => match k.cold_watts {
@@ -80,14 +92,19 @@ fn nearest(speeds: std.types.List<SetupSpeed>, prompt: std.nat.Nat) -> SetupSpee
 }
 
 fn speed_for(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, prompt: std.nat.Nat) -> SetupSpeed? {
-  let speeds = flat_map(cells, c => cell_speed(c: c))
-  let most = gunbc.serving.compute_benchmark.at_percent(values: map(speeds, s => s.requests), percent: 100)
-  let full = filter(speeds, s => s.requests == most)
-  match nearest(speeds: full, prompt: prompt) {
+  let speeds = flat_map(cells, c => cell_speed(c: c, cells: cells))
+  match nearest(speeds: speeds, prompt: prompt) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: s } => match nearest(speeds: filter(full, x => x.power == PowerMeasured), prompt: prompt) {
-      std.optional.Absent => std.optional.Present { value: s }
-      std.optional.Present { value: p } => std.optional.Present { value: SetupSpeed { requests: s.requests, prompt: s.prompt, read: s.read, decode: s.decode, read_watts: p.read_watts, decode_watts: p.decode_watts, power: PowerMeasured } }
+    std.optional.Present { value: near } => {
+      let most = gunbc.serving.compute_benchmark.at_percent(values: map(filter(speeds, s => s.prompt == near.prompt), s => s.requests), percent: 100)
+      let same_requests = filter(speeds, s => s.requests == most)
+      match nearest(speeds: same_requests, prompt: prompt) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: s } => match nearest(speeds: filter(same_requests, x => x.power == PowerMeasured), prompt: prompt) {
+          std.optional.Absent => std.optional.Present { value: s }
+          std.optional.Present { value: p } => std.optional.Present { value: SetupSpeed { requests: s.requests, prompt: s.prompt, read: s.read, decode: s.decode, read_watts: p.read_watts, decode_watts: p.decode_watts, power: if p.prompt == s.prompt { PowerMeasured } else { PowerMeasuredAt { prompt: p.prompt } } } }
+        }
+      }
     }
   }
 }
@@ -103,7 +120,7 @@ fn candidate(
     std.optional.Absent => CannotEstimate { setup: setup, gap: ModelNotGraded, price: price }
     std.optional.Present { value: work } =>
       if work.succeeded == 0 { CannotEstimate { setup: setup, gap: NoTaskSucceeded, price: price } } else {
-        match speed_for(cells: cells, prompt: std.measure.token_count_value(t: work.read) / work.attempted) {
+        match speed_for(cells: filter(cells, c => c.setup.name == setup.name && c.setup.configuration == setup.configuration && c.setup.power_limits == setup.power_limits), prompt: std.measure.token_count_value(t: work.read) / work.attempted) {
           std.optional.Absent => CannotEstimate { setup: setup, gap: SpeedNotMeasured, price: price }
           std.optional.Present { value: speed } => CanEstimate { estimate: Estimate { setup: setup, work: work, speed: speed }, price: price }
         }
@@ -189,7 +206,23 @@ fn entry(p: Plan) -> std.pareto.ParetoEntry {
   }
 }
 
-data choice_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: extdeps.eia.electric_power_monthly.extdeps_external_authority_anchor }
+type ChoiceEvidence {
+  speed: std.decl_ref.DeclarationRef
+  grades: std.decl_ref.DeclarationRef
+  prices: std.decl_ref.DeclarationRef
+  electricity: std.decl_ref.DeclarationRef
+}
+
+data choice_evidence: ChoiceEvidence = ChoiceEvidence {
+  speed: std.decl_ref.decl_ref(module_path: "gunbc.serving.compute_benchmark_20261230", decl_name: "results"),
+  grades: std.decl_ref.decl_ref(module_path: "gunbc.serving.task_benchmark_20261231", decl_name: "results"),
+  prices: std.decl_ref.decl_ref(module_path: "gunbc.serving.setup_prices", decl_name: "prices_20261228"),
+  electricity: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_work_energy_cost", decl_name: "site_electricity_rate"),
+}
+
+fn evidence_refs(e: ChoiceEvidence) -> std.types.List<std.decl_ref.DeclarationRef> { [e.speed, e.grades, e.prices, e.electricity] }
+
+fn choice_ground() -> extdeps.external_authority.CitedFigureStanding { extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: ref(name: "choice_evidence")) } }
 
 fn assessment(limits: std.types.List<Limit>) -> std.decision.DecisionAssessment {
   let subject = ref(name: "choice_subject")
@@ -201,20 +234,20 @@ fn assessment(limits: std.types.List<Limit>) -> std.decision.DecisionAssessment 
       question: "which setup does the required work at the lowest monthly cost" as std.types.NonEmptyStr,
       parameters: [std.decision.ContextParameter { identity: parameter }],
       constraints: map(limits, l => std.decision.DecisionConstraint { identity: l.constraint.identity }),
-      objective: std.decision.ObjectiveMeasure { identity: ref(name: "choice_objective"), goal: std.pareto.LowerIsBetter, terms: [std.decision.ObjectiveTerm { identity: ax_monthly, ground: choice_ground }] },
+      objective: std.decision.ObjectiveMeasure { identity: ref(name: "choice_objective"), goal: std.pareto.LowerIsBetter, terms: [std.decision.ObjectiveTerm { identity: ax_monthly, ground: choice_ground() }] },
       choice_domain: std.decision.ChoiceDomain { identity: ref(name: "choice_domain"), variables: [std.decision.DecisionVariable { identity: variable }] },
     },
     sensitivities: [std.decision.VariesAlong {
       term: ax_monthly, variable: variable, region: std.decision.DecisionRegion { identity: ref(name: "choice_region") },
       relation: std.decision.RelationOtherwiseEstablished { note: "each setup has its own price, speed and power" as std.types.NonEmptyStr },
-      coupling: choice_ground,
+      coupling: choice_ground(),
     }],
     constraints: map(limits, l => std.decision.ConstraintSatisfied { constraint: l.constraint.identity, evidence: "applied to the field as a hard constraint" as std.types.NonEmptyStr }),
     parameters: [std.decision.ParameterBound { parameter: parameter, evidence: "the caller's requirement" as std.types.NonEmptyStr }],
     selected_candidate: std.optional.Absent,
     term_drops: [],
     physical_model: std.decision.PhysicalModelEstablished { terms: [ax_monthly] },
-    causal_model: std.decision.CausalModelEstablished { couplings: [std.decision.FleetObservedCoupling { receipt: ref(name: "candidate"), term: ax_monthly, variable: variable, subject: subject }] },
+    causal_model: std.decision.CausalModelEstablished { couplings: [std.decision.FleetObservedCoupling { receipt: ref(name: "choice_evidence"), term: ax_monthly, variable: variable, subject: subject }] },
   }
 }
 
@@ -231,7 +264,7 @@ fn select_plan(plans: std.types.List<Plan>, limits: std.types.List<Limit>) -> st
       valuations: [std.decision.TermValuation { term: ax_monthly, scale_micro: std.measure.money_amount_micro(count: 1), goal: std.pareto.LowerIsBetter }],
       measure: std.decision.NetValue, currency: extdeps.currency.currency.Usd,
     },
-    evidence_snapshot: ref(name: "candidate"),
+    evidence_snapshot: ref(name: "choice_evidence"),
   )
 }
 
@@ -332,6 +365,7 @@ type DecidingGap
   | GradeModel { setup: std.types.NonEmptyStr }
   | FindPrice { setup: std.types.NonEmptyStr, worth: PriceCeiling }
   | GradeMoreTasks { setup: std.types.NonEmptyStr }
+  | MeasurePower { setup: std.types.NonEmptyStr }
   | TimeRealTasks { setup: std.types.NonEmptyStr, rival: std.types.NonEmptyStr }
 
 fn beats(monthly: std.nat.Nat, winner: Pick) -> Bool {
@@ -373,6 +407,27 @@ fn candidate_gaps(c: Candidate, candidates: std.types.List<Candidate>, winner: P
   }
 }
 
+fn borrowed_power(p: PowerBasis) -> Bool { match p { PowerMeasuredAt { prompt: _ } => true, _ => false } }
+
+fn at_the_limit(e: Estimate) -> Estimate {
+  if !borrowed_power(p: e.speed.power) { e } else {
+    let limit = total_watts(setup: e.setup)
+    Estimate { setup: e.setup, work: e.work, speed: SetupSpeed { requests: e.speed.requests, prompt: e.speed.prompt, read: e.speed.read, decode: e.speed.decode, read_watts: limit, decode_watts: limit, power: PowerLimitAssumed } }
+  }
+}
+
+fn without_borrowed_power(candidates: std.types.List<Candidate>) -> std.types.List<Candidate> {
+  map(candidates, c => match c { CanEstimate { estimate: e, price: p } => CanEstimate { estimate: at_the_limit(e: e), price: p }, _ => c })
+}
+
+fn power_gaps(candidates: std.types.List<Candidate>, winner: Pick, r: Requirement) -> std.types.List<DecidingGap> {
+  let other = cheapest(plans: priced_plans(candidates: without_borrowed_power(candidates: candidates), r: r), limits: limits(r: r))
+  let same = match other { Picked { plan: o } => is_picked(winner: winner, p: o), _ => other == winner }
+  if same { [] } else {
+    map(filter(estimates(candidates: candidates), e => borrowed_power(p: e.speed.power) && any([winner, other], w => match w { Picked { plan: p } => p.estimate.setup.name == e.setup.name, _ => false })), e => MeasurePower { setup: e.setup.name })
+  }
+}
+
 type Choice {
   requirement: Requirement
   candidates: std.types.List<Candidate>
@@ -397,6 +452,6 @@ fn choose(candidates: std.types.List<Candidate>, runs: std.types.List<gunbc.serv
   let checks = speed_checks(estimates: estimates(candidates: candidates), runs: runs)
   Choice {
     requirement: r, candidates: candidates, winner: winner, checks: checks,
-    gaps: concat(flat_map(candidates, c => candidate_gaps(c: c, candidates: candidates, winner: winner, r: r)), close_rival(plans: plans, winner: winner, slowdown: worst_slowdown(checks: checks), r: r)),
+    gaps: concat(flat_map(candidates, c => candidate_gaps(c: c, candidates: candidates, winner: winner, r: r)), concat(power_gaps(candidates: candidates, winner: winner, r: r), close_rival(plans: plans, winner: winner, slowdown: worst_slowdown(checks: checks), r: r))),
   }
 }

@@ -22,10 +22,12 @@ fn rate(r: std.measure.MilliTokensPerSecond) -> String { to_string((std.measure.
 
 fn date_text(d: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> String { join([to_string(d.year), extdeps.units.iso8601_calendar.iso8601_two_digits(n: d.month), extdeps.units.iso8601_calendar.iso8601_two_digits(n: d.day)], "-") }
 
+fn at_most_dollars(micros: std.nat.Nat) -> String { concat("$", to_string(micros / 1000000)) }
+
 fn ceiling_text(c: gunbc.serving.setup_choice.PriceCeiling) -> String {
   match c {
-    gunbc.serving.setup_choice.WorthUpTo { price: p, instead_of: n } => join([whole_dollars(micros: p), " against ", n as String], "")
-    gunbc.serving.setup_choice.WorthTheBudget { price: p } => concat(whole_dollars(micros: p), ", the whole budget")
+    gunbc.serving.setup_choice.WorthUpTo { price: p, instead_of: n } => join([at_most_dollars(micros: p), " against ", n as String], "")
+    gunbc.serving.setup_choice.WorthTheBudget { price: p } => concat(at_most_dollars(micros: p), ", the whole budget")
     gunbc.serving.setup_choice.NotWorthBuying { instead_of: n } => concat("nothing: electricity alone costs more than ", n as String)
     gunbc.serving.setup_choice.DoesNotQualify { reasons: _ } => "does not qualify at any price"
   }
@@ -50,7 +52,7 @@ fn verdict(c: gunbc.serving.setup_choice.Choice, plan: gunbc.serving.setup_choic
 }
 
 data headings: std.types.List<String> = [
-  "Setup", "Model", "Weights", "KV cache", "Cards", "Verdict", "Tasks succeeded", "Success", "Graded on this setup", "Requests at once", "Read tok/s", "Decode tok/s",
+  "Setup", "Model", "Weights", "KV cache", "Cards", "Verdict", "Tasks succeeded", "Success", "Tasks succeeded on this setup", "Requests at once", "Read tok/s", "Decode tok/s",
   "Watts reading", "Watts writing", "Watts are", "Succeeded per hour, one setup", "Wh per succeeded task", "Price of one setup", "Setups needed", "Slots", "Watts at the limit", "Purchase", "Electricity per month", "Total per month", "Per 1,000 succeeded", "Worth paying per setup",
 ]
 
@@ -58,13 +60,19 @@ fn first_columns(s: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> st
   [s.name as String, s.model as String, gunbc.serving.compute_benchmark_coverage.precision_text(p: s.precision.weights), gunbc.serving.compute_benchmark_coverage.precision_text(p: s.precision.kv_cache), to_string(count(s.power_limits))]
 }
 
+fn on_setup_text(runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>) -> String {
+  if count(runs) == 0 { "none run here" } else {
+    join(map(runs, x => join([to_string(x.succeeded), " of ", to_string(x.attempted), if count(x.ran_on) > 1 { join([" across ", to_string(count(x.ran_on)), " setups"], "") } else { "" }], "")), ", ")
+  }
+}
+
 fn estimate_columns(e: gunbc.serving.setup_choice.Estimate) -> std.types.List<String> {
   [
     join([to_string(e.work.succeeded), " of ", to_string(e.work.attempted)], ""),
     concat(tenths(milli: gunbc.serving.task_benchmark.success_permille(p: e.work) * 100), "%"),
-    if e.work.graded_here { "yes" } else { "no, same model on another card" },
+    on_setup_text(runs: e.work.on_setup),
     to_string(e.speed.requests), rate(r: e.speed.read), rate(r: e.speed.decode), to_string(e.speed.read_watts), to_string(e.speed.decode_watts),
-    match e.speed.power { gunbc.serving.setup_choice.PowerMeasured => "measured", gunbc.serving.setup_choice.PowerLimitAssumed => "assumed at the limit" },
+    match e.speed.power { gunbc.serving.setup_choice.PowerMeasured => "measured", gunbc.serving.setup_choice.PowerMeasuredAt { prompt: p } => join(["measured with ", to_string(std.measure.token_count_value(t: p)), "-token prompts"], ""), gunbc.serving.setup_choice.PowerLimitAssumed => "assumed at the limit" },
     tenths(milli: gunbc.serving.setup_choice.succeeded_per_hour_milli(e: e)),
     tenths(milli: gunbc.serving.setup_choice.work_joules(e: e) * 10 / 36 / e.work.succeeded),
   ]
@@ -99,6 +107,7 @@ fn deciding_text(g: gunbc.serving.setup_choice.DecidingGap) -> String {
     gunbc.serving.setup_choice.GradeModel { setup: s } => concat("grade the model that runs on ", s as String)
     gunbc.serving.setup_choice.FindPrice { setup: s, worth: w } => join(["find the price of ", s as String, ": worth ", ceiling_text(c: w)], "")
     gunbc.serving.setup_choice.GradeMoreTasks { setup: s } => join(["grade more tasks for the model on ", s as String, ": its success rate is too close to the minimum to tell apart from chance"], "")
+    gunbc.serving.setup_choice.MeasurePower { setup: s } => join(["measure the watts of ", s as String, " at the prompt size its speed was read at"], "")
     gunbc.serving.setup_choice.TimeRealTasks { setup: s, rival: n } => join(["time real tasks on ", s as String, " and ", n as String, ": their costs are closer than the largest speed error seen"], "")
   }
 }

@@ -26,7 +26,7 @@ fn choose(succeeded_per_hour: Int, minimum_percent: Int, slots: Int, watts: Int,
     let candidates = fleet_candidates()
     let choice = gunbc.serving.setup_choice.choose(candidates: candidates, runs: results.runs, r: r)
     let others = map([1, 10, 50, 200, 1000], v => gunbc.serving.setup_choice.choose(candidates: candidates, runs: results.runs, r: at_volume(r: r, volume: v)))
-    let text = gunbc.serving.setup_choice_report.report(c: choice, others: others, prices: gunbc.serving.setup_prices.known_cards, sources: [concat("speed ", gunbc.instruments.compute_benchmark_run.latest.date), concat("graded tasks ", results.date), concat("raw answers ", results.archive.name)])
+    let text = gunbc.serving.setup_choice_report.report(c: choice, others: others, prices: gunbc.serving.setup_prices.known_cards, sources: concat(map(gunbc.serving.setup_choice.evidence_refs(e: gunbc.serving.setup_choice.choice_evidence), d => std.decl_ref.declaration_ref_display_key(ref: d)), [results.task_set as String, results.archive.name]))
     gunbc.instruments.compute_benchmark_run.exit_of(o: gunbc.instruments.compute_benchmark_run.save(path: "target/setup-choice.md", content: text))
   }
 }
