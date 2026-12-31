@@ -3271,18 +3271,6 @@ pub struct CompileRun {
     pub emissions: Vec<TargetEmission>,
 }
 
-/// AN ENTRY OUTSIDE THE WORKSPACE ROOT IS A REFUSAL, NOT A PANIC, and the pair is the
-/// assertion: an existing file outside the repo and an existing file inside it must reach
-/// different fates through the SAME argument.
-///
-/// RED against the pre-fix code: the outside-the-root case panicked in
-/// `repo_relative_path_normalized` while keying the module graph, aborting the process rather
-/// than failing an assertion. The inside-the-root control keeps the refusal specific rather than
-/// a function that refuses everything.
-///
-/// The absent-file arm is the neighbouring refusal a wrong fix would collapse into: "does not
-/// exist" and "exists but is not ours" have different remedies (create the file vs move it into
-/// the tree), and one message for both would be state-space conflation.
 /// Re-execute just this test with fresh process state. File staging counters,
 /// umask, resource limits, environment edits and the bound workspace stay local.
 #[cfg(test)]
@@ -3314,6 +3302,18 @@ fn outside_tree(source: &str) -> PrivateProbeRoot {
     dir
 }
 
+/// AN ENTRY OUTSIDE THE WORKSPACE ROOT IS A REFUSAL, NOT A PANIC, and the pair is the
+/// assertion: an existing file outside the repo and an existing file inside it must reach
+/// different fates through the SAME argument.
+///
+/// RED against the pre-fix code: the outside-the-root case panicked in
+/// `repo_relative_path_normalized` while keying the module graph, aborting the process rather
+/// than failing an assertion. The inside-the-root control keeps the refusal specific rather than
+/// a function that refuses everything.
+///
+/// The absent-file arm is the neighbouring refusal a wrong fix would collapse into: "does not
+/// exist" and "exists but is not ours" have different remedies (create the file vs move it into
+/// the tree), and one message for both would be state-space conflation.
 #[cfg(test)]
 mod entry_admission_tests {
     use super::*;
@@ -7257,9 +7257,7 @@ fn a_kernel_cast_and_an_alias_keep_the_type_the_checker_selected() {
 #[test]
 fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
     let workspace = workspace_root();
-    let dir = workspace
-        .join("target")
-        .join(format!("cast-owner-{}", std::process::id()));
+    let dir = test_source_tree(&workspace, &[]);
     let mut differences = Vec::new();
     for (owner, other) in [("a", "z"), ("z", "a")] {
         for wide in [false, true] {
@@ -7384,7 +7382,6 @@ fn main() -> String {{ pc.{owner}.read_value() }}
             }
         }
     }
-    std::fs::remove_dir_all(dir).unwrap();
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
@@ -10024,23 +10021,21 @@ mod module_graph_read_refusal_tests {
         // path keys are workspace-anchored and an outside-tree root panics by design.
         // Separate the pool from the importers so the unreadable file reaches
         // the importer walk without first failing module-index construction.
-        let scratch = workspace_root()
-            .join("target")
-            .join(format!("gunbc-unreadable-lens-{}", std::process::id()));
+        let scratch = super::test_source_tree(
+            &workspace_root(),
+            &[
+                (
+                    "pool/pool_probe.dag",
+                    "module v2.lens.pool_probe\ndata marker: String = \"x\"\n",
+                ),
+                (
+                    "lens/good.dag",
+                    "module v2.lens.good_probe\nimport v2.lens.pool_probe { marker }\n",
+                ),
+            ],
+        );
         let pool_dir = scratch.join("pool");
         let lens_dir = scratch.join("lens");
-        std::fs::create_dir_all(&pool_dir).expect("scratch pool dir");
-        std::fs::create_dir_all(&lens_dir).expect("scratch lens dir");
-        std::fs::write(
-            pool_dir.join("pool_probe.dag"),
-            "module v2.lens.pool_probe\n\ndata marker: String = \"x\"\n",
-        )
-        .expect("write pool module");
-        std::fs::write(
-            lens_dir.join("good.dag"),
-            "module v2.lens.good_probe\nimport v2.lens.pool_probe { marker }\n",
-        )
-        .expect("write good lens");
         // Invalid UTF-8, so `read_to_string` refuses for every uid (a chmod-based
         // probe would pass under root).
         std::fs::write(lens_dir.join("bad_lens.dag"), [0xFFu8, 0xFE, 0x00, 0xC0])
@@ -10049,7 +10044,6 @@ mod module_graph_read_refusal_tests {
         let importers = [lens_dir.to_string_lossy().into_owned()];
         let observation = super::import_resolution_facts_with_observation(&pool, &importers, &[]);
         let acquisition = dependency_resolution_facts_accounted(&pool, &importers, &[]);
-        std::fs::remove_dir_all(&scratch).ok();
         // The importer walk reports the unreadable file and the good edge
         // together. Neither a silent skip nor an early stop can satisfy both.
         assert_eq!(observation.read_refusals.len(), 1);

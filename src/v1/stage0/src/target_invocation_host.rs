@@ -4172,10 +4172,7 @@ mod claim_route_result_contract_tests {
     fn standing_reuses_the_budget_program_and_rejudges_each_measurement() {
         let root = cli_run::workspace_root();
         std::env::set_current_dir(&root).expect("enter workspace");
-        let store = root
-            .join("target")
-            .join(format!("standing-store-{}", std::process::id()));
-        std::fs::create_dir_all(&store).unwrap();
+        let store = cli_run::test_source_tree(&root, &[]);
         let roots = ["dag".to_string(), "src/v2".to_string()];
         let judge = |steps| {
             let acquisition = cli_run::DemandAcquisition::for_claims(&roots).unwrap();
@@ -4193,7 +4190,7 @@ mod claim_route_result_contract_tests {
             ),
             [None]
         );
-        assert!(std::fs::read_dir(&store).unwrap().next().is_none());
+        assert!(std::fs::read_dir(store.path()).unwrap().next().is_none());
         let first = judge(0);
         let [Some(ClaimEvalStepStanding::Admits { budget_steps }), None] = first.as_slice() else {
             panic!("expected a budget and an unjudged failure: {first:?}");
@@ -4240,7 +4237,6 @@ mod claim_route_result_contract_tests {
         )
         .unwrap();
         assert_eq!(judge(0), [Some(ClaimEvalStepStanding::Unjudged), None]);
-        std::fs::remove_dir_all(store).unwrap();
     }
 
     /// A JUDGED LINE CLOSES WITH ITS STANDING, after `cpu_ms=`, so `gunbc.target_invocation`

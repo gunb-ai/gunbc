@@ -220,10 +220,7 @@ mod diagnostic_policy_tests {
 
     #[test]
     fn the_policy_reads_its_reference_only_provider_and_checks_every_body() {
-        let dir = process_workspace_root()
-            .join("target")
-            .join(format!("diagnostic-policy-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = test_source_tree(&process_workspace_root(), &[]);
         let roots = [dir.to_string_lossy().into_owned()];
         let entry = dir.join("policy.dag");
         let provider = dir.join("setting.dag");
@@ -264,6 +261,5 @@ mod diagnostic_policy_tests {
         std::fs::remove_file(&entry).unwrap();
         let missing = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
         assert!(missing.contains("policy.dag"), "{missing}");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -2476,20 +2476,7 @@ mod observation_failure_arms {
 #[cfg(test)]
 mod worktree_claim_arms {
     use super::*;
-
-    // Filesystem only: no git, no build, no serve. What is under test is the judgment that decides
-    // what a teardown may remove, and a judgment that could only be exercised by running the whole
-    // instrument would be exercised by nothing -- which is how a removal authority resting on a
-    // path's name survived for as long as it did.
-    fn scratch_root(label: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-worktree-claim-{}-{label}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("the test's scratch root");
-        root
-    }
+    use crate::cli_run::test_directory;
 
     /// A stand-in for a created linked worktree: a directory carrying the `.git` pointer file a real
     /// one carries, naming the admin directory it is registered under.
@@ -2503,7 +2490,7 @@ mod worktree_claim_arms {
     /// show first.
     #[test]
     fn a_worktree_this_run_recorded_is_removed() {
-        let scratch = scratch_root("own");
+        let scratch = test_directory();
         let claim = mint_worktree_claim(&scratch, &claim_token()).expect("a free claim path");
         planted_worktree(&claim.worktree_path, "gitdir: /repo/.git/worktrees/ebc-own");
         seal_worktree_identity(&claim).expect("sealing the created tree");
@@ -2516,7 +2503,6 @@ mod worktree_claim_arms {
             !claim.worktree_path.exists(),
             "the claim's own tree was left behind"
         );
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// RED, THE ARRIVING-TREE SHAPE. Something that is NOT the tree this run made now stands at the
@@ -2526,7 +2512,7 @@ mod worktree_claim_arms {
     /// under a generated name was deleted whatever it was.
     #[test]
     fn a_tree_that_arrived_at_the_claim_path_survives() {
-        let scratch = scratch_root("foreign");
+        let scratch = test_directory();
         let claim = mint_worktree_claim(&scratch, &claim_token()).expect("a free claim path");
         planted_worktree(
             &claim.worktree_path,
@@ -2553,14 +2539,13 @@ mod worktree_claim_arms {
             claim.worktree_path.exists(),
             "a tree this run did not make was removed"
         );
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// RED. A record exists at the claim path but does not carry this run's token: whoever wrote it
     /// owns what is under it, and this run does not get to delete their work.
     #[test]
     fn a_claim_written_by_someone_else_refuses_the_removal() {
-        let scratch = scratch_root("other-token");
+        let scratch = test_directory();
         let claim = mint_worktree_claim(&scratch, &claim_token()).expect("a free claim path");
         planted_worktree(
             &claim.worktree_path,
@@ -2581,14 +2566,13 @@ mod worktree_claim_arms {
             claim.worktree_path.exists(),
             "a tree under another run's claim was removed"
         );
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// RED. With the record gone, nothing vouches for the tree at the derived path -- and absence of
     /// evidence is not ownership. The tree stays.
     #[test]
     fn a_missing_claim_record_keeps_the_tree() {
-        let scratch = scratch_root("no-record");
+        let scratch = test_directory();
         let claim = mint_worktree_claim(&scratch, &claim_token()).expect("a free claim path");
         planted_worktree(
             &claim.worktree_path,
@@ -2605,7 +2589,6 @@ mod worktree_claim_arms {
             claim.worktree_path.exists(),
             "an unvouched-for tree was removed"
         );
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 
     /// RED. A claim is created, never adopted: an occupied root is refused and the occupant's own
@@ -2614,7 +2597,7 @@ mod worktree_claim_arms {
     /// stood inside it.
     #[test]
     fn a_claim_never_adopts_a_root_that_is_already_occupied() {
-        let scratch = scratch_root("occupied");
+        let scratch = test_directory();
         let token = claim_token();
         let first = mint_worktree_claim(&scratch, &token).expect("the first mint");
         planted_worktree(
@@ -2632,6 +2615,5 @@ mod worktree_claim_arms {
             "the occupying claim's record was disturbed"
         );
         assert!(first.worktree_path.exists());
-        let _ = std::fs::remove_dir_all(&scratch);
     }
 }
