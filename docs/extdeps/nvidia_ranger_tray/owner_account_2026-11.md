@@ -3,11 +3,11 @@
 Source for `extdeps.nvidia.ranger_tray`, `extdeps.nvidia.gracebmc_ranger`,
 `extdeps.zt_systems.ranger_front_io_board` and the pin rows that cite it.
 
-An owner of a running NVIDIA Ranger compute tray wrote to this repository's operator on
-2026-11-16 and 2026-11-17 (three messages) and allowed the content to be recorded here. At the
-owner's request the owner and the lab are not named: "an owner of a running Ranger tray" is the
-whole attribution. The text below is a transcription of the technical content with identities and
-correspondence removed. Nothing here was read by this repository on a tray.
+An owner of a running NVIDIA Ranger compute tray wrote to this repository's operator between
+2026-11-16 and 2026-12-31 (each message is dated below) and allowed the content to be recorded
+here. At the owner's request the owner and the lab are not named: "an owner of a running Ranger
+tray" is the whole attribution. The text below is a transcription of the technical content with
+identities and correspondence removed. Nothing here was read by this repository on a tray.
 
 ## Message 1, 2026-11-16: the tray, its cables and its power
 
@@ -253,7 +253,12 @@ transcribed here.
 ## What was not supplied
 
 - A part number for the management module.
-- Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line.
+- Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line, the module's console
+  included. The follow-up of 2026-12-31 identifies none by measurement; its placing of lines by
+  socket is the owner's inference.
+- For the generic cable used on BB-J13: its part number, whether it crosses its rows, and from
+  which end its contacts were counted.
+- Which of the E4833's USB ports the owner tried.
 - The signalling voltage of any line.
 - The whole tray's input current.
 - The pads' own pull settings in the SCU for the 26 lines (not read; message 5).
@@ -269,6 +274,128 @@ plugged into a separate front board with a coin cell, which appeared to hold the
 power the riser slot. A ZT Systems power distribution board (PCB 1395A3492201, label PB-00185-003)
 took 48-54 V on two round posts; a plug-in "12V VRM" card stepped that down, and a harness labelled
 RWHHW-U220 (PDB-J4 to BB-J20) fed J20 with 12 V. Source for `extdeps.nvidia.p4261_k1_chassis`.
+
+## Separate P4261 observations from the same source
+
+These are summaries of two later accounts, outside the working Ranger tray sequence.
+
+**December 9, 2026** — A single 699-2G530-0204-DV2 from a four-module system was installed
+alone on a P4261. Its first boot stage reported socket mask `0xf`. It attempted one NVLink lane
+group and stopped when the clock failed to lock. The later reply identifies the controller console path. It supplies no first-stage observation for the local DV5 or DV9.
+
+**December 24, 2026** — The 12 V baseboard described above was identified as K1.
+The owner saw no autonomous start at 12 V and reported standby with external 3.3 V enable.
+This is one specimen in a different setup. Its divider values and operating limits remain unknown.
+The follow-up below gives the run-power result.
+
+The owner described BB-J13 and BB-J14 as 74-contact MCIO (SFF-TA-1016) and reported that
+a generic MCIO cable latched into BB-J13 on that K1 as a breakout. This establishes one
+mechanical fit. The follow-up identifies some grounds. No J14 mating result, E1 fit or complete cable table was supplied.
+
+## Follow-up to the December 27 and 30 questions, recorded December 31
+
+These are anonymous reports from the same source, sent on 2026-12-31 in answer to three
+questions of 2026-12-27 (the cable on BB-J13, contacts identified, what counted as standby) and
+four of 2026-12-30 (watching the first boot stage, the first sign of firmware, tray parts, the
+E4833 with a P2312). The November cable observation, December standby trial, working E1 and
+standalone management-card trial used distinct setups. The owner: "Where something is a reading
+of the layout and not a measurement, I say so." Sentences in quotation marks are the owner's;
+a sentence that begins "This repository" is a caution added here and is not the owner's.
+
+### November 5 — bare K1, free plug of a cable connected to BB-J13
+
+The cable was a generic LetLinkSo 74-contact MCIO cable without a recorded part number.
+The owner used SFF-TA-1016 numbering at the **free plug**. Seen nose-on with the latch
+up, B is the latch row and 1 is at the right. The notes do not establish the direction
+actually used to count the pairs or whether the cable exchanges rows. Long ground pads
+at every third position tied 10 and 28 on each row to ground on this cable.
+
+The board was at 12 V standby with its FPGA domain off. On the latch face, one pair
+of sideband pads read 3.3 V through approximately 400 kΩ, a neighbour read 0.13 V
+and the remaining sideband pads read 0 V. All eight on the other face read 0 V.
+The owner: "Driving the low pads high and the high pair low changed nothing." No lane
+pads were read. BB-J14 was never read. No numbered baseboard contact was identified:
+"Because of the two cautions above we named no contact from this." The two cautions are the
+unchecked row crossing and the unrecorded counting end.
+
+The following placement is the owner's layout and firmware interpretation, at
+roughly 70% confidence. The owner tentatively places run request and good, FPGA
+and BMC readiness, resets, shutdown, thermal signals, console UART and RoT SPI
+on BB-J13. BB-J14 may carry I²C links and the controller's single PCIe lane to
+the FPGA. Presence, standby request and standby good remain unplaced. The
+observations above cannot validate this assignment.
+
+### December 14 — K1 in the tray, module absent
+
+The tray controller and factory cables were present, with 48 V to the tray and a
+separate 12.00 V supply to baseboard J20. With external enables asserted, the
+controller reported STBY_POWER_PG about one second later and FPGA_READY about
+eight seconds after that. Controller startup completed. Without the override the
+standby-good wait was reported to fail after 25 seconds.
+
+The board supply showed 0.265 A. The board's hot-swap telemetry showed 2.57 W.
+An earlier controller-disconnected reading was 40 mA. These are different
+measurement boundaries or setups. The controller automatically requested run
+power. RUN_POWER_PG stayed low for about two minutes before the controller gave
+up and marked the host quiesced. The owner's reading: "So the main stage did not
+close at 12 V". This repository keeps the cause unresolved: the trial had no module
+fitted as well as a 12 V input, and RUN_POWER_PG staying low does not say which of
+the stage, its power-good threshold or the absent module held it there.
+
+The earlier script account describes individual waits of 20 seconds for each
+power-good signal. The new observations leave the scope of the longer intervals
+unresolved. No new script constants or retry counts were supplied.
+
+### Module console and working E1 reference
+
+The owner saw both the stalled 0204-DV2 and working E1/DV5 through the module
+console via the baseboard and a management cable to the tray controller's UART3
+at 115200 baud. OpenBMC's obmc-console logged the stream and served it over SSH.
+No separate debug adapter or direct console receptacle was used. The owner's
+words: "Only through the tray's controller." and "No debug adapter, and no connector
+on the board or the module." Neither a numbered contact nor its electrical levels
+were established: "We do not know which contact carries it; by the inference above
+it would be on BB-J13."
+
+The first output on the working DV5 was MB1. The timestamps below are on MB1's
+own clock. The observed power-on to Linux login interval was 2.5 to 3 minutes.
+
+```text
+[0000.154] I> MB1 (version: 1.3.1.5-th500-66838280-928fb25f)
+[0000.160] I> th500-A02-0-Silicon (0x22417) Prod
+[0000.165] I> Boot-mode : Coldboot-BSS
+[0000.184] I> Socket mask: 0x1
+[0000.187] I> Socket id: 0
+[0000.343] I> Task: UPHY init
+[0000.346] I> UPHY0: Config - 1
+```
+
+The owner suspects a missing start sequence in the local 16 W case: "even the
+0204, which stops, prints these lines first, so a module that prints nothing has
+probably not been started by the board's sequence. And without the tray's controller
+the console has to be picked up on the management socket, which we have not mapped."
+"Nothing is printed before MB1." This repository's caution: the local observation path
+remains unverified, so the absence of observed output cannot distinguish that
+hypothesis from a console that was never being monitored.
+
+### Original management hardware and separate E4833 experiment
+
+The owner obtained whole trays without baseboards from one eBay reseller. These
+included the front IO and power boards and four baseboard cables. One missing
+management module was supplied separately afterwards. That seller reported no
+more stock. The owner had seen no separate offerings and found no baseboard,
+management module or tray outside eBay in a December 24 search. This describes
+one search, with no claim about current availability.
+
+On the owner's E4833 with a P2312 labelled HGX Hopper 8 GPU HMC card, the
+baseboard riser slot stayed dark. The owner attributed its supply to the front
+IO board. A powered PCIe slot provided 12 V and the card drew about 0.18 A
+with a blinking heartbeat. Its DC jack alone did not start it. A USB port
+was reported never to enumerate and a network jack linked without obtaining
+an address. No P4261 start or communication with the baseboard was observed.
+No USB jack designator was supplied. The owner's working controller is the
+tray management module in the front IO board's J18 DC-SCM slot. The owner
+reports the HMC has a different pinout and was kept out of that slot.
 
 ## Permission
 
