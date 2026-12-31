@@ -1,0 +1,41 @@
+module test.claim.transition_lease_store_seal_witness_census_gap
+
+data closure_outcomes_baseline_source: String = test.claim.transition_lease_store_seal_witness_census_gap.probe_outcomes(name: "probe_transition_lease_closure_outcomes_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
+
+data authored_acquired_outcome_route_source: String = test.claim.transition_lease_store_seal_witness_census_gap.probe_outcomes_over(name: "probe_transition_lease_authored_acquired_outcome", lease_store_extra: ", transition_lease_acquire_of", transition_extra: "", body: "fn f(s: TransitionLeaseStore, k: DurableHoldSlotKey, o: DurableHoldOwnerRef, g: CasGeneration) -> TransitionLeaseAcquire {\n  transition_lease_acquire_of(store: s, outcome: FileHoldAcquired { slot_key: k, owner: o, generation: g })\n}\n")
+
+data foreign_outcome_rebind_route_source: String = test.claim.transition_lease_store_seal_witness_census_gap.probe_outcomes_over(name: "probe_transition_lease_foreign_outcome_rebind", lease_store_extra: ", transition_lease_acquire_of", transition_extra: "", body: "fn f(a: TransitionLeaseStore, b: TransitionLeaseStore, o: FileHoldAcquireOutcome) -> TransitionLeaseAcquire {\n  transition_lease_acquire_of(store: b, outcome: o)\n}\n")
+
+data authored_lease_acquired_guard_route_source: String = test.claim.transition_lease_store_seal_witness_census_gap.probe_outcomes_over(name: "probe_transition_lease_authored_lease_acquired_guard", lease_store_extra: "", transition_extra: ", lease_acquisition_of", body: "fn f(c: TransitionContext, s: TransitionSubject, a: TransitionActor, h: TransitionLeaseHeld) -> LeaseAcquisition {\n  lease_acquisition_of(context: c, subject: s, holder: a, outcome: TransitionLeaseAcquired { held: h })\n}\n")
+
+fn probe_outcomes(name: String, body: String) -> String {
+  test.claim.transition_lease_store_seal_witness_census_gap.probe_outcomes_over(name: name, lease_store_extra: "", transition_extra: "", body: body)
+}
+fn probe_outcomes_over(name: String, lease_store_extra: String, transition_extra: String, body: String) -> String {
+  join([
+    "module ", name, "\n",
+    "import std.types { NonEmptyStr, String }\n",
+    "import std.durable_exclusive_hold { DurableHoldSlotKey, DurableHoldOwnerRef }\n",
+    "import std.durable_compare_and_set { CasGeneration }\n",
+    "import gunbc.durable_exclusive_hold_file_store { FileHoldAcquireOutcome, FileHoldAcquired }\n",
+    "import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\n",
+    "import gunbc.deploy_transition_lease_store { TransitionLeaseStore, TransitionLeaseStoreReading, TransitionLeaseStoreReady, TransitionLeaseStoreUnready, TransitionLeaseHeld, TransitionLeaseAcquire, TransitionLeaseAcquired, TransitionLeaseRefused, transition_lease_store", lease_store_extra, " }\n",
+    "import gunbc.deploy_transition_store { TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\n",
+    "import gunbc.deploy_transition { TransitionSubject, TransitionActor, TransitionGuard, LeaseAcquisition, LeaseAcquired, LeaseUnobtainable, acquire_transition_lease", transition_extra, " }\n",
+    body,
+  ], "")
+}
+fn laundering_route_is_gone(source: String, deleted_callable: String) -> std.process.ProcessExit {
+  gunbc.compile_census_probe.deleted_callable_route_is_gone(source: source, baseline: test.claim.transition_lease_store_seal_witness_census_gap.closure_outcomes_baseline_source, deleted_callable: deleted_callable)
+}
+test fn no_outcome_can_be_folded_into_a_held_lease() -> std.process.ProcessExit {
+  test.claim.transition_lease_store_seal_witness_census_gap.laundering_route_is_gone(source: test.claim.transition_lease_store_seal_witness_census_gap.authored_acquired_outcome_route_source, deleted_callable: "transition_lease_acquire_of")
+}
+
+test fn no_outcome_from_another_store_can_be_rebound() -> std.process.ProcessExit {
+  test.claim.transition_lease_store_seal_witness_census_gap.laundering_route_is_gone(source: test.claim.transition_lease_store_seal_witness_census_gap.foreign_outcome_rebind_route_source, deleted_callable: "transition_lease_acquire_of")
+}
+
+test fn no_outcome_can_be_folded_into_a_guard() -> std.process.ProcessExit {
+  test.claim.transition_lease_store_seal_witness_census_gap.laundering_route_is_gone(source: test.claim.transition_lease_store_seal_witness_census_gap.authored_lease_acquired_guard_route_source, deleted_callable: "lease_acquisition_of")
+}
