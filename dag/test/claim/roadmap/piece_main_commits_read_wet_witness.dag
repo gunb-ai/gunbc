@@ -1,0 +1,119 @@
+module test.claim.roadmap.piece_main_commits_read_wet_witness
+
+fn calm() -> String {
+  "HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null "
+}
+
+fn identity() -> String {
+  "-c user.name=witness -c user.email=witness@invalid"
+}
+
+fn scoped(body: fn(String) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_main_commits_read.XXXXXX" as std.types.NonEmptyStr,
+      body: fn(scratch) { body(scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}
+
+fn sh(dir: String, script: String) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "/bin/sh", args: ["-c", script]), workdir: dir) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => false
+  }
+}
+
+fn sh_out(dir: String, script: String) -> String {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "/bin/sh", args: ["-c", script]), workdir: dir) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout } => std.algebra.trim(s: stdout)
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => ""
+  }
+}
+
+fn write_commit(dir: String, date: String, message: String) -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "GIT_AUTHOR_DATE='", date, "' GIT_COMMITTER_DATE='", date, "' git ", test.claim.roadmap.piece_main_commits_read_wet_witness.identity(), " commit --allow-empty -q -m '", message, "'"], ""))
+}
+
+fn build_main(dir: String) -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git init -q -b main '", dir, "'"], ""))
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: dir, date: "2026-12-14 23:59:59 +0000", message: "before")
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: dir, date: "2026-12-15 00:00:00 +0000", message: "boundary")
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: concat(test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git checkout -q -b side"))
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: dir, date: "2026-12-15 10:00:00 +0000", message: "side")
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: concat(test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git checkout -q main"))
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "GIT_AUTHOR_DATE='2026-12-16 12:00:00 +0000' GIT_COMMITTER_DATE='2026-12-16 12:00:00 +0000' git ", test.claim.roadmap.piece_main_commits_read_wet_witness.identity(), " merge -q --no-ff side -m 'merge'"], ""))
+}
+
+fn layout_for(dir: String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
+  gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout { repo_root: dir as std.types.FilePath, worktree: dir as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install", remote: "origin" }
+}
+
+fn rev(dir: String, what: String) -> String {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.sh_out(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git rev-parse ", what], ""))
+}
+
+fn shallow_clone(dir: String) -> String {
+  if test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git clone -q --depth 1 file://", dir, " b-clone"], "")) { concat(dir, "/b-clone") } else { "" }
+}
+
+fn masked_git(dir: String) -> Bool {
+  let path = concat(dir, "/stand-in-git")
+  test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([
+    test.claim.roadmap.piece_main_commits_read_wet_witness.calm(),
+    "printf '#!/bin/sh\\nif [ $1 = rev-parse ] && [ $2 = --is-shallow-repository ]; then exit 1; fi\\nexec /usr/bin/git \"$@\"\\n' > ",
+    path, " && chmod +x ", path], ""))
+}
+
+fn layout_with_git(dir: String, program: String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
+  gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout { repo_root: dir as std.types.FilePath, worktree: dir as std.types.FilePath, git_program: program, directory_program: "/usr/bin/install", remote: "origin" }
+}
+
+test fn the_first_parent_reads_answer_exactly_mains_commits_from_the_start_on() -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.scoped(body: fn(root) {
+    let built = test.claim.roadmap.piece_main_commits_read_wet_witness.build_main(dir: root)
+    let tip = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: root, what: "main")
+    let boundary = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: root, what: "main~1")
+    let side = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: root, what: "side")
+    built && tip != "" && boundary != "" && side != ""
+      && match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_main_commits_read_wet_witness.layout_for(dir: root), tip: tip, since: "2026-12-15") {
+        gunbc.roadmap.piece_store.Commits { shas } => shas == [tip, boundary]
+          && !any(shas, sha => sha == side)
+        gunbc.roadmap.piece_store.Unreadable { reason: _ } => false }
+  })
+}
+
+test fn a_shallow_clone_reads_unreadable_naming_the_history() -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.scoped(body: fn(root) {
+    let built = test.claim.roadmap.piece_main_commits_read_wet_witness.build_main(dir: root)
+    let clone = test.claim.roadmap.piece_main_commits_read_wet_witness.shallow_clone(dir: root)
+    let tip = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: clone, what: "main")
+    built && clone != "" && tip != ""
+      && match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_main_commits_read_wet_witness.layout_for(dir: clone), tip: tip, since: "2026-12-15") {
+        gunbc.roadmap.piece_store.Unreadable { reason } => reason == "main history is shallow, the start day is not reachable"
+        gunbc.roadmap.piece_store.Commits { shas: _ } => false }
+  })
+}
+
+test fn a_shallow_question_that_cannot_be_read_refuses_with_its_own_reason() -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.scoped(body: fn(root) {
+    let built = test.claim.roadmap.piece_main_commits_read_wet_witness.build_main(dir: root)
+    let clone = test.claim.roadmap.piece_main_commits_read_wet_witness.shallow_clone(dir: root)
+    let masked = test.claim.roadmap.piece_main_commits_read_wet_witness.masked_git(dir: root)
+    let tip = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: clone, what: "main")
+    built && clone != "" && masked && tip != ""
+      && match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_main_commits_read_wet_witness.layout_with_git(dir: clone, program: concat(root, "/stand-in-git")), tip: tip, since: "2026-12-15") {
+        gunbc.roadmap.piece_store.Unreadable { reason } => reason == "the shallow question could not be read on the main checkout"
+        gunbc.roadmap.piece_store.Commits { shas: _ } => false }
+  })
+}
+
+test fn a_tip_the_store_lacks_reads_unreadable_not_the_empty_list() -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.scoped(body: fn(root) {
+    test.claim.roadmap.piece_main_commits_read_wet_witness.build_main(dir: root)
+      && match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_main_commits_read_wet_witness.layout_for(dir: root), tip: "0000000000000000000000000000000000000000", since: "2026-12-15") {
+        gunbc.roadmap.piece_store.Unreadable { reason } => reason == "main first-parent history unread"
+        gunbc.roadmap.piece_store.Commits { shas: _ } => false }
+  })
+}
