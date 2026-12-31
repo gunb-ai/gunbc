@@ -1,0 +1,102 @@
+module test.claim.roadmap.session_attestation_witness
+
+
+fn claim(session: String, manager: String) -> gunbc.roadmap.session_attestation.NoteClaim {
+  gunbc.roadmap.session_attestation.NoteClaim { session: session, worker: "eager-ant-688", manager: manager, piece: "one-piece" }
+}
+
+fn rows() -> std.types.List<gunbc.roadmap.session_attestation.Delegation> {
+  [gunbc.roadmap.session_attestation.Delegation { delegate: "deep-ant-617", pieces: ["one-piece"] }]
+}
+
+fn held(c: gunbc.roadmap.session_attestation.NoteClaim, recorded: String, branches: std.types.List<String>) -> Bool {
+  match gunbc.roadmap.session_attestation.note_authority(claim: c, recorded: recorded, branches: branches, rows: rows()) {
+    gunbc.roadmap.session_attestation.NoteAuthorityHeld { words: _ } => true
+    gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason: _ } => false
+  }
+}
+
+data worker_branch: String = "session/eager-ant-688-names"
+
+test fn a_manager_or_a_delegate_accepts_with_a_note_and_no_other_session() -> Bool {
+  [held(claim(session: "calm-elk-1", manager: "calm-elk-1"), "", [worker_branch]),
+    held(claim(session: "deep-ant-617", manager: ""), "", [worker_branch]),
+    held(claim(session: "tidy-fox-2", manager: "calm-elk-1"), "", [worker_branch]),
+    held(gunbc.roadmap.session_attestation.NoteClaim { session: "deep-ant-617", worker: "eager-ant-688", manager: "", piece: "another-piece" }, "", [worker_branch])] == [true, true, false, false]
+}
+
+test fn the_session_that_did_the_work_never_accepts_it() -> Bool {
+  let own = claim(session: "eager-ant-688", manager: "eager-ant-688")
+  let helped = claim(session: "deep-ant-617", manager: "deep-ant-617")
+  [held(own, "", [worker_branch]), held(helped, "deep-ant-617", [worker_branch]), held(helped, "eager-ant-688", [worker_branch, "session/deep-ant-617-help"])] == [false, false, false]
+}
+
+test fn an_unknown_worker_is_left_to_the_operator() -> Bool {
+  let c = claim(session: "deep-ant-617", manager: "")
+  [held(c, "", []),
+    held(c, "", ["test-defaults-remote"]),
+    held(c, "", [worker_branch, "test-defaults-remote"]),
+    held(c, "", [worker_branch, "session/tidy-fox-2"]),
+    held(c, "tidy-fox-2", [worker_branch]),
+    held(c, "eager-ant-688", ["test-defaults-remote"])] == [false, false, false, false, false, true]
+}
+
+test fn a_branch_names_its_session() -> Bool {
+  map(["session/eager-ant-688", worker_branch, "eager-ant-688", "session/names", "session/eager-ant-names", "session/Eager-ant-688"], b => gunbc.roadmap.session_attestation.branch_session(branch: b)) == ["eager-ant-688", "eager-ant-688", "", "", "", ""]
+}
+
+test fn the_named_delegation_covers_no_work_of_its_delegate_by_record() -> Bool {
+  let d = gunbc.roadmap.session_attestation.delegations
+  gunbc.roadmap.session_attestation.delegated(rows: d, session: "deep-ant-617", piece: "boot-nic-from-observation")
+    && !gunbc.roadmap.session_attestation.delegated(rows: d, session: "deep-ant-617", piece: "native-gunbc-runs-an-entry")
+    && !gunbc.roadmap.session_attestation.delegated(rows: d, session: "tidy-fox-2", piece: "boot-nic-from-observation")
+}
+
+fn session_ref(name: String) -> gunbc.principal_projection.PrincipalRef {
+  match gunbc.roadmap.session_attestation.session_principal(session: name) {
+    Present { value: p } => p
+    Absent => test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else()
+  }
+}
+
+fn refused(note: String, by: gunbc.principal_projection.PrincipalRef, vouched: String, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  match gunbc.roadmap.operator_attestation.refusal(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, notes: true, events: events, event: test.claim.roadmap.roadmap_attested_acceptance_witness.attestation(note: note, by: by), vouched: vouched) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn the_record_admits_a_session_only_where_its_authority_was_checked() -> Bool {
+  let ref = session_ref(name: "deep-ant-617")
+  let one = test.claim.roadmap.roadmap_attested_acceptance_witness.merge_one
+  let ready = test.claim.roadmap.roadmap_attested_acceptance_witness.referred_on(digest: test.claim.roadmap.roadmap_attested_acceptance_witness.note_digest(),
+    deliveries: [test.claim.roadmap.roadmap_attested_acceptance_witness.delivery_event(url: test.claim.roadmap.roadmap_attested_acceptance_witness.delivered, commit: one)], judged: [one])
+  [refused("I ran it", ref, "deep-ant-617", ready),
+    refused("I ran it", ref, "", ready),
+    refused("I ran it", ref, "tidy-fox-2", ready),
+    refused("I ran it", test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else(), "deep-ant-617", ready),
+    refused("  ", ref, "deep-ant-617", ready),
+    refused("I ran it", ref, "deep-ant-617", test.claim.roadmap.roadmap_attested_acceptance_witness.piece_in(action: "piece_finished"))] == [false, true, true, true, true, true]
+}
+
+fn roster(number: Int, branch: std.types.NonEmptyStr?) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+  gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow { number: number, state: none, merged_at: none, head_sha: none, head_branch: branch }] }
+}
+
+fn branches_text(urls: std.types.List<String>, read: fn(String, Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback) -> String {
+  match gunbc.roadmap.roadmap_serve.delivery_branches(urls: urls, read: read) {
+    gunbc.roadmap.roadmap_serve.DeliveryBranchesRead { branches } => join(branches, ",")
+    gunbc.roadmap.roadmap_serve.DeliveryBranchesUnread { reason: _ } => "unread"
+  }
+}
+
+test fn every_delivering_pull_request_is_read_for_its_branch() -> Bool {
+  let read = fn(repo: String, number: Int) { if repo == "gunb-ai/gunbc" && number < 9 { roster(number: number, branch: Present { value: concat("b", to_string(value: number)) as std.types.NonEmptyStr }) } else { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "down" as std.types.NonEmptyStr } } }
+  let u = "https://github.com/gunb-ai/gunbc/pull/"
+  [branches_text(urls: [concat(u, "1"), concat(u, "2")], read: read), branches_text(urls: [concat(u, "1"), concat(u, "9")], read: read), branches_text(urls: ["elsewhere"], read: read)] == ["b1,b2", "unread", "unread"]
+}
+
+test fn a_note_request_signs_who_asks_who_worked_and_who_manages() -> Bool {
+  let fields = gunbc.roadmap.roadmap_fabric_write.fabric_write_signed_fields(action: gunbc.roadmap.roadmap_fabric_write.FabricRecordNote)
+  all(["node", "repo", "pr", "note", "revision", "worker_session", "manager_session", "session", "issued_at_ms"], f => any(fields, x => x == f))
+}
