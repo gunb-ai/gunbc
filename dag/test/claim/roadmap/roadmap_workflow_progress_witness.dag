@@ -71,6 +71,8 @@ fn fixture_evidence(
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
     worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   }
 }
 
@@ -107,6 +109,8 @@ fn fixture_evidence_with_standing(
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   }
 }
 
@@ -401,6 +405,8 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   }
   let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: forged)
   segment_state(progress.segments, "environment") != "" 
@@ -439,6 +445,8 @@ test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail } =>
@@ -492,6 +500,8 @@ fn legacy_attempt_progress() -> gunbc.roadmap.roadmap_workflow_progress.Workflow
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
     worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   })
 }
 
@@ -540,6 +550,8 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "environment admission refused", detail: _ } =>
@@ -675,6 +687,8 @@ fn publication_segment_of(
     goal_audit: [],
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   })
   fold(progress.segments, init: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
     kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment,
@@ -828,6 +842,8 @@ fn evidence_with_worktree(base: gunbc.roadmap.roadmap_workflow_progress.Workflow
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   }
 }
 
@@ -909,6 +925,8 @@ fn evidence_with_capture(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowA
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
     worker_newest_started_slot: base.worker_newest_started_slot,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   }
 }
 

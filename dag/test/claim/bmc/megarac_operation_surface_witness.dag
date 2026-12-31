@@ -14,9 +14,6 @@ test fn mtcollins1_grounded_read_is_automatic_with_two_live_pairs() -> Bool {
         && match extdeps.bmc.megarac_fan_policy.megarac_manager_disabled_of_wire(manager_disabled: 1) {
           extdeps.bmc.megarac_fan_policy.MegaRacManagerDisabledAdmitted { standing: s } =>
             s == extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual
-              && gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_boot_phase_desire.phase == gunbc.machine_intake.megarac_fan_mode_observation.BootThroughTerminal
-              && gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_bringup_phase_desire.phase == gunbc.machine_intake.megarac_fan_mode_observation.HostBringupAndAfter
-              && gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_bringup_phase_desire.manager == extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic
               && (extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic) as String)
                 == "{\"manager_disabled\":0}"
               && gunbc.machine_intake.megarac_fan_mode_observation.mtcollins1_megarac_thermal_snapshot_2026_10_14.system_inlet_suspect
@@ -156,11 +153,11 @@ test fn fan_control_paths_are_the_served_ui_routes() -> Bool {
     && (extdeps.bmc.megarac.megarac_op_fan_set_fan_speed.http_method as String) == "POST"
 }
 
-test fn executed_megarac_ops_exclude_all_four_cited_fan_rows() -> Bool {
-  filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_get_manager_status).length() == 0
-    && filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_get_fan_info).length() == 0
-    && filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_set_manager_status).length() == 0
-    && filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_set_fan_speed).length() == 0
+test fn the_four_fan_requests_are_among_the_operations() -> Bool {
+  filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_get_manager_status).length() == 1
+    && filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_get_fan_info).length() == 1
+    && filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_set_manager_status).length() == 1
+    && filter(extdeps.bmc.megarac.megarac_api_operations, op => op == extdeps.bmc.megarac.megarac_op_fan_set_fan_speed).length() == 1
 }
 
 test fn missing_socket1_fans_are_physically_absent_not_zero_duty() -> Bool {
@@ -197,122 +194,51 @@ fn megarac_guard_readable_fixture(soc: Int) -> std.types.List<gunbc.machine_inta
   ]
 }
 
-test fn thermal_guard_trip_re_enables_the_cooling_manager() -> Bool {
-  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: megarac_guard_readable_fixture(soc: 85), cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: s, temperature: t } =>
-      (s as String) == "CPU0_SOC_Temp"
-        && match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: megarac_guard_readable_fixture(soc: 84), cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardHolds =>
-            match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_safety_restore(
-              verdict: (gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: s, temperature: t }),
-            ) {
-              std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.ThermalGuardTripped { sensor: _, temperature: _ } } } =>
-                true
-              std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.TemperatureUnreadable { sensor: _ } } } =>
-                false
-              std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.CeilingUnestablished { sensor: _, model: _, read_obligation: _ } } } =>
-                false
-              std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.RunExited } } => false
-              std.optional.Absent => false
-            }
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: _, temperature: _ } => false
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: _ } => false
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => false
-        }
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardHolds => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: _ } => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => false
+data designed_own_duty: product.fleet_fan_policy.LostReadingAnswer = product.fleet_fan_policy.LostReadingAnswered { response: product.fleet_fan_policy.KeepTheFansOwnDuty, because: "designed", ground: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy") }
+
+fn control_after(readings: std.types.List<gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempReading>, lost_temperature: product.fleet_fan_policy.LostReadingAnswer) -> product.fleet_fan_policy.FleetFanControlAfter {
+  gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_control_after(
+    policy: product.fleet_fan_policy.fleet_fan_policy,
+    lost_temperature: lost_temperature,
+    verdict: gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: readings, cpu: extdeps.cpu.ampere.altra_max_m12830_catalog),
+  )
+}
+
+test fn a_reading_at_the_limit_asks_for_full_cooling_and_one_below_it_does_not() -> Bool {
+  control_after(readings: megarac_guard_readable_fixture(soc: 85), lost_temperature: designed_own_duty) == product.fleet_fan_policy.FleetFanControlOrdered { control: product.fleet_fan_policy.fleet_fan_full_cooling }
+    && control_after(readings: megarac_guard_readable_fixture(soc: 84), lost_temperature: designed_own_duty) == product.fleet_fan_policy.FleetFanControlOrdered { control: product.fleet_fan_policy.fleet_fan_policy.control }
+}
+
+test fn a_memory_module_at_its_limit_asks_for_full_cooling() -> Bool {
+  let hot = concat(
+    [gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMG0_Temp", value: std.measure.celsius(85) }],
+    megarac_guard_readable_fixture(soc: 36),
+  )
+  control_after(readings: hot, lost_temperature: designed_own_duty) == product.fleet_fan_policy.FleetFanControlOrdered { control: product.fleet_fan_policy.fleet_fan_full_cooling }
+}
+
+test fn an_unread_processor_gets_the_answer_for_a_lost_temperature() -> Bool {
+  let unread = concat(
+    [gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempUnreadable { sensor: "CPU0_SOC_Temp" }],
+    megarac_guard_readable_fixture(soc: 36),
+  )
+  let ask: std.types.NonEmptyStr = "designed question"
+  control_after(readings: unread, lost_temperature: designed_own_duty) == product.fleet_fan_policy.FleetFanControlOrdered { control: product.fleet_fan_policy.fleet_fan_policy.control }
+    && control_after(readings: unread, lost_temperature: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: ask }) == product.fleet_fan_policy.FleetFanControlNotDefined { read_obligation: ask }
+}
+
+fn write_bodies(control: product.fleet_fan_policy.FleetFanControl) -> String {
+  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_write_plan(control: control) {
+    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanWritesReady { manager_body, pwm_body } =>
+      concat(manager_body as String, match pwm_body { std.optional.Present { value: b } => b as String  std.optional.Absent => "" })
+    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanPwmRefused { duty: _ } => "refused"
   }
 }
 
-test fn unreadable_temperature_re_enables_the_cooling_manager() -> Bool {
-  let readings = [
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempUnreadable { sensor: "CPU0_SOC_Temp" },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMG0_Temp", value: std.measure.celsius(34) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMG1_Temp", value: std.measure.celsius(32) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_SOC_VRDTemp", value: std.measure.celsius(36) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMVRDTemp", value: std.measure.celsius(33) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "Outlet_1_Temp", value: std.measure.celsius(33) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "Outlet_2_Temp", value: std.measure.celsius(35) },
-  ]
-  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: readings, cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: s } =>
-      (s as String) == "CPU0_SOC_Temp"
-        && match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_safety_restore(
-          verdict: (gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: s }),
-        ) {
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.TemperatureUnreadable { sensor: _ } } } =>
-            true
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.CeilingUnestablished { sensor: _, model: _, read_obligation: _ } } } =>
-            false
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.ThermalGuardTripped { sensor: _, temperature: _ } } } =>
-            false
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.RunExited } } => false
-          std.optional.Absent => false
-        }
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardHolds => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: _, temperature: _ } => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => false
-  }
-}
-
-test fn boot_job_admits_the_fan_pwm_all_write_plan() -> Bool {
-  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_boot_phase_write_plan() {
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanPhaseWritesReady { manager_body: m, pwm_body: p } =>
-      (m as String) == "{\"manager_disabled\":1}"
-        && match p {
-          std.optional.Present { value: b } => (b as String) == "{\"fan_pwm_all\":\"20\"}"
-          std.optional.Absent => false
-        }
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanPhasePwmRefused { duty: _ } => false
-  }
-}
-
-test fn mid_boot_exit_leaves_the_cooling_manager_enabled() -> Bool {
-  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_run_exit_restore() {
-    gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.RunExited } =>
-      (gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_exit_manager_readback_body() as String) == "{\"manager_disabled\":0}"
-        && match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: megarac_guard_readable_fixture(soc: 36), cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardHolds => true
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: _, temperature: _ } => false
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: _ } => false
-          gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => false
-        }
-    gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.ThermalGuardTripped { sensor: _, temperature: _ } } => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.TemperatureUnreadable { sensor: _ } } => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.CeilingUnestablished { sensor: _, model: _, read_obligation: _ } } => false
-  }
-}
-
-test fn dimm_over_uncited_ceiling_re_enables_the_manager() -> Bool {
-  let readings = [
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_SOC_Temp", value: std.measure.celsius(36) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMG0_Temp", value: std.measure.celsius(85) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMG1_Temp", value: std.measure.celsius(32) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_SOC_VRDTemp", value: std.measure.celsius(36) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "CPU0_DIMMVRDTemp", value: std.measure.celsius(33) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "Outlet_1_Temp", value: std.measure.celsius(33) },
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacTempObserved { sensor: "Outlet_2_Temp", value: std.measure.celsius(35) },
-  ]
-  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: readings, cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: s, temperature: _ } =>
-      (s as String) == "CPU0_DIMMG0_Temp"
-        && match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_safety_restore(
-          verdict: (gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: s, temperature: std.measure.celsius(85) }),
-        ) {
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.ThermalGuardTripped { sensor: _, temperature: _ } } } =>
-            true
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.TemperatureUnreadable { sensor: _ } } } =>
-            false
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.CeilingUnestablished { sensor: _, model: _, read_obligation: _ } } } =>
-            false
-          std.optional.Present { value: gunbc.machine_intake.megarac_fan_thermal_guard.ReEnableCoolingManager { cause: gunbc.machine_intake.megarac_fan_thermal_guard.RunExited } } => false
-          std.optional.Absent => false
-        }
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardHolds => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: _ } => false
-    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => false
-  }
+test fn a_held_duty_is_the_manual_mode_and_one_duty_for_all_fans() -> Bool {
+  write_bodies(control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(20) }) == "{\"manager_disabled\":1}{\"fan_pwm_all\":\"20\"}"
+    && write_bodies(control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(22) }) == "refused"
+    && write_bodies(control: product.fleet_fan_policy.FirmwareAutomatic) == "{\"manager_disabled\":0}"
 }
 
 test fn set_fan_speed_body_is_fan_pwm_all_as_a_string() -> Bool {
@@ -323,9 +249,6 @@ test fn set_fan_speed_body_is_fan_pwm_all_as_a_string() -> Bool {
           std.optional.Present { value: body } => (body as String) == "{\"fan_pwm_all\":\"25\"}"
           std.optional.Absent => false
         }
-        && gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_boot_pwm_admitted(duty: std.measure.percent(20))
-        && gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_boot_pwm_admitted(duty: std.measure.percent(30))
-        && !gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_boot_pwm_admitted(duty: std.measure.percent(35))
         && match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: std.measure.percent(22)) {
           extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllRefused { duty: _ } => true
           extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: _ } => false

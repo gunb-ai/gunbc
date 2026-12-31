@@ -21,24 +21,48 @@ fn selected_prior() -> gunbc.live_deploy.instance_release_move.CurrentSelectionR
   gunbc.live_deploy.instance_release_move.CurrentPairSelected { head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr }
 }
 
-fn admission(row: gunbc.live_deploy.desired.DesiredDeployment, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
+fn supplied_approval(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc.live_deploy.instance_release_move.InstanceMoveAction, rev: String, sum: String) -> gunbc.live_deploy.instance_release_move.InstanceMoveApproval {
+  match action {
+    gunbc.live_deploy.instance_release_move.MoveEffect => gunbc.live_deploy.instance_release_move.instance_move_approval(row: row, legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: row, revision: rev as std.types.CommitSha, triggers: []))
+    _ => gunbc.live_deploy.instance_release_move.instance_move_owed_approval(row: row, action: action, revision: rev, digest: sum)
+  }
+}
+
+fn admission_for(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc.live_deploy.instance_release_move.InstanceMoveAction, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
+  admission_over(row: row, action: action, rev: rev, sum: sum, current: current, lineage: on_branch(rev: rev))
+}
+
+fn admission_over(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc.live_deploy.instance_release_move.InstanceMoveAction, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading, lineage: extdeps.git.inspect.MergeBaseOutcome?) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
   gunbc.live_deploy.instance_release_move.instance_move_admit(
     row: row, revision: rev, digest: sum, current: current, disposition: gunbc.convergence_failure_disposition.LeaveRefused,
-    approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalNotOwed { risk: gunbc.deployment_risk.TestRisk } },
+    approval: fn() { supplied_approval(row: row, action: action, rev: rev, sum: sum) },
+    lineage: fn() { lineage },
   )
 }
 
+fn on_branch(rev: String) -> extdeps.git.inspect.MergeBaseOutcome? {
+  std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: rev } }
+}
+
+fn admission(row: gunbc.live_deploy.desired.DesiredDeployment, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
+  admission_for(row: row, action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: rev, sum: sum, current: current)
+}
+
 fn refusal(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> String {
+  gunbc.live_deploy.instance_release_move.instance_move_admission_refusal(admission: a)
+}
+
+fn admitted(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> gunbc.live_deploy.instance_release_move.InstanceMove? {
   match a {
-    gunbc.live_deploy.instance_release_move.MoveRefused { reason } => reason
-    gunbc.live_deploy.instance_release_move.MoveAdmitted { move: _ } => ""
+    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => std.optional.Present { value: move }
+    _ => std.optional.Absent
   }
 }
 
 test fn the_lab_admits_a_full_revision_and_digest_against_its_selected_release() -> Bool {
-  match admission(row: lab(), rev: next, sum: held, current: selected_prior()) {
-    gunbc.live_deploy.instance_release_move.MoveRefused { reason: _ } => false
-    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } =>
+  match admitted(a: admission(row: lab(), rev: next, sum: held, current: selected_prior())) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } =>
       (move.current.head as String) == prior && (move.target.head as String) == next && !move.bootstrap
         && move.target.locus == gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: lab().instance.instance_root as String, head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr).locus
   }
@@ -53,9 +77,31 @@ test fn malformed_or_contradictory_requests_refuse_before_any_effect() -> Bool {
 }
 
 test fn a_fixed_install_is_admitted_only_as_a_bootstrap_from_its_own_receipt() -> Bool {
-  match admission(row: lab(), rev: prior, sum: held, current: gunbc.live_deploy.instance_release_move.CurrentFixedOnly { head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr }) {
-    gunbc.live_deploy.instance_release_move.MoveRefused { reason: _ } => false
-    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => move.bootstrap && move.current == move.target
+  match admitted(a: admission(row: lab(), rev: prior, sum: held, current: gunbc.live_deploy.instance_release_move.CurrentFixedOnly { head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr })) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } => move.bootstrap && move.current == move.target
+  }
+}
+
+fn prod() -> gunbc.live_deploy.desired.DesiredDeployment {
+  gunbc.live_deploy.desired.srv1_production_desired_deployment()
+}
+
+fn unreceipted(head: String, sum: String) -> gunbc.live_deploy.instance_release_move.CurrentSelectionReading {
+  gunbc.live_deploy.instance_release_move.CurrentFixedUnreceipted { head: head as std.types.CommitSha, digest: sum as std.types.NonEmptyStr }
+}
+
+fn admitted_standing(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> gunbc.live_deploy.instance_release_move.MoveApprovalStanding? {
+  match a {
+    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => std.optional.Present { value: move.approval }
+    _ => std.optional.Absent
+  }
+}
+
+fn owes_operator_capability(standing: gunbc.live_deploy.instance_release_move.MoveApprovalStanding?) -> Bool {
+  match standing {
+    std.optional.Present { value: gunbc.live_deploy.instance_release_move.MoveOwesCapability { selection } } => gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: selection)
+    _ => false
   }
 }
 
@@ -70,7 +116,7 @@ fn lab_target() -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelecti
 test fn the_lab_owes_no_approval_by_derivation() -> Bool {
   match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: lab(), target: lab_target()) {
     gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
-    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units } => {
+    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept: _ } => {
       let legs = gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: lab(), revision: next as std.types.CommitSha, triggers: units)
       let effect = gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: lab(), legs: legs)
       count(legs) > 0
@@ -81,22 +127,159 @@ test fn the_lab_owes_no_approval_by_derivation() -> Bool {
   }
 }
 
-test fn a_prod_move_refuses_at_admission_naming_the_filing_frontier() -> Bool {
-  let prod = admitted_at_root(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
-  let owed = gunbc.live_deploy.instance_release_move.instance_move_approval(row: prod, legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: prod, revision: next as std.types.CommitSha, triggers: []))
-  let prod_refusal = refusal(a: gunbc.live_deploy.instance_release_move.instance_move_admit(
-    row: prod, revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: fn() { owed },
-  ))
-  gunbc.auth.authorization_pattern_selection.witness_required(e: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: prod, legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: prod, revision: next as std.types.CommitSha, triggers: [])))
-    && std.algebra.string_contains(s: prod_refusal, pattern: "derives a witness")
-    && std.algebra.string_contains(s: prod_refusal, pattern: gunbc.live_deploy.provisioned_host_fact.live_deploy_host_provisioning_route_frontier)
+test fn the_real_approval_of_a_prod_move_is_owed_over_its_derived_triggers() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_owed_approval(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, revision: next, digest: held) {
+    gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection } => gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: selection)
+    _ => false
+  }
+}
+
+test fn a_prod_move_admits_owing_the_operator_capability_and_a_lab_move_runs_unwitnessed() -> Bool {
+  gunbc.auth.authorization_pattern_selection.witness_required(e: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: prod(), legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: prod(), revision: next as std.types.CommitSha, triggers: [])))
+    && owes_operator_capability(standing: admitted_standing(a: admission(row: prod(), rev: next, sum: held, current: selected_prior())))
+    && admitted_standing(a: admission(row: lab(), rev: next, sum: held, current: selected_prior())) == (std.optional.Present { value: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed })
+}
+
+test fn an_owed_selection_that_is_not_the_operator_capability_refuses_at_admission() -> Bool {
+  let manual = gunbc.live_deploy.instance_release_move.instance_move_root_step_selection(row: prod())
+  let a = gunbc.live_deploy.instance_release_move.instance_move_admit(
+    row: prod(), revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection: manual } },
+    lineage: fn() { on_branch(rev: next) },
+  )
+  !gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: manual)
+    && match a {
+      gunbc.live_deploy.instance_release_move.MoveApprovalUnadmissible { instance_id: _, selection: _ } => std.algebra.string_contains(s: refusal(a: a), pattern: "not the operator-approved capability")
+      _ => false
+    }
+}
+
+test fn a_move_owing_a_capability_runs_no_root_leg_until_it_holds_one() -> Bool {
+  match admitted(a: admission(row: prod(), rev: next, sum: held, current: selected_prior())) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } =>
+      std.algebra.string_contains(
+        s: match gunbc.live_deploy.instance_release_move.instance_move_admits_legs(move: move, legs: [gunbc.live_deploy.instance_release_move.instance_move_daemon_reload_leg()]) { std.optional.Present { value } => value  std.optional.Absent => "" },
+        pattern: "does not hold",
+      )
+      && gunbc.live_deploy.instance_release_move.instance_move_admits_legs(move: move, legs: []) == (std.optional.Present { value: "the move owes an operator approval it does not hold, so no root leg runs" })
+  }
 }
 
 test fn an_underivable_trigger_set_owes_an_approval_and_never_admits() -> Bool {
   match gunbc.live_deploy.instance_release_move.instance_move_approval_over(row: lab(), revision: next as std.types.CommitSha, triggers: gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: "a unit-emitting step refused" }) {
-    gunbc.live_deploy.instance_release_move.MoveApprovalNotOwed { risk: _ } => false
-    gunbc.live_deploy.instance_release_move.MoveApprovalOwed { reason } => std.algebra.string_contains(s: reason, pattern: "a unit-emitting step refused")
+    gunbc.live_deploy.instance_release_move.MoveApprovalUnderivable { cause } => std.algebra.string_contains(s: cause, pattern: "a unit-emitting step refused")
+    _ => false
   }
+}
+
+test fn the_production_row_is_an_operator_admitted_pair_with_its_own_admitted_ref() -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_pair_root(row: prod()) == (std.optional.Present { value: "/opt/gunbc" })
+    && (gunbc.live_deploy.instance_release_move.instance_move_admitted_ref(row: prod()) as String) == "refs/gunbc/srv1-prod-admitted"
+    && (gunbc.live_deploy.instance_release_move.instance_move_admitted_ref(row: lab()) as String) == "refs/gunbc/srv1-lab-admitted"
+    && gunbc.live_deploy.instance_release_move.instance_move_pair_root(row: gunbc.live_deploy.desired.srv2_deploy_desired_deployment()) == std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: "/opt/gunbc") == (std.optional.Present { value: prod() })
+}
+
+test fn reading_owes_no_approval_and_a_prod_bootstrap_is_the_selected_human_root_step() -> Bool {
+  let fixed = unreceipted(head: prior, sum: held)
+  let plan = admitted(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MovePlan, rev: prior, sum: held, current: fixed))
+  let boot = admitted(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveBootstrap, rev: prior, sum: held, current: fixed))
+  let step_selected = match gunbc.live_deploy.instance_release_move.instance_move_root_step_selection(row: prod()) {
+    gunbc.auth.authorization_pattern_selection.ManualStepRequired { step, receipt: _ } => step == gunbc.live_deploy.instance_release_move.instance_move_root_step(row: prod())
+    _ => false
+  }
+  step_selected
+    && plan != std.optional.Absent && boot != std.optional.Absent
+    && admitted(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveVerify, rev: next, sum: held, current: selected_prior())) != std.optional.Absent
+    && match plan { std.optional.Present { value: m } => m.approval == gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed  std.optional.Absent => false }
+    && match boot { std.optional.Present { value: m } => m.approval == gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed  std.optional.Absent => false }
+    && owes_operator_capability(standing: admitted_standing(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior())))
+    && owes_operator_capability(standing: admitted_standing(a: admission_for(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: prior, sum: held, current: fixed)))
+}
+
+test fn an_unreceipted_fixed_install_is_admitted_only_at_its_observed_revision_and_digest() -> Bool {
+  let fixed = unreceipted(head: prior, sum: held)
+  let boot = gunbc.live_deploy.instance_release_move.MoveBootstrap
+  match admitted(a: admission_for(row: prod(), action: boot, rev: prior, sum: held, current: fixed)) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } =>
+      move.bootstrap && move.current == move.target && (move.current.head as String) == prior && (move.current.digest as String) == held
+        && move.current.locus == "/opt/gunbc/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        && admitted(a: admission_for(row: prod(), action: boot, rev: next, sum: held, current: fixed)) == std.optional.Absent
+        && admitted(a: admission_for(row: prod(), action: boot, rev: prior, sum: other, current: fixed)) == std.optional.Absent
+        && std.algebra.string_contains(s: refusal(a: admission_for(row: prod(), action: boot, rev: next, sum: held, current: fixed)), pattern: "run plan again")
+  }
+}
+
+fn prod_root_step(receipted: Bool, ref_head: String?) -> String {
+  prod_root_step_owned(receipted: receipted, ref_head: ref_head, root_owner: std.optional.Present { value: prod().instance.directory_owner.user as String })
+}
+
+fn prod_root_step_owned(receipted: Bool, ref_head: String?, root_owner: String?) -> String {
+  let move = gunbc.live_deploy.instance_release_move.InstanceMove {
+    row: prod(),
+    current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
+    target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
+    bootstrap: true,
+    disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
+  }
+  gunbc.live_deploy.instance_release_move.instance_move_root_step_text(move: move, checkout: "/work/gunbc", receipted: receipted, admitted_ref_head: ref_head, root_owner: root_owner)
+}
+
+test fn the_one_time_root_step_names_every_write_and_the_exact_bootstrap_invocation() -> Bool {
+  let text = prod_root_step(receipted: false, ref_head: std.optional.Absent)
+  let units = gunbc.live_deploy.instance_release_move.instance_move_release_unit_names(row: prod())
+  count(units) > 0
+    && all(units, u => std.algebra.string_contains(s: text, pattern: join(["/etc/systemd/system/", u, ".d/gunbc-release-pair.conf"], "")))
+    && std.algebra.string_contains(s: text, pattern: "refs/gunbc/srv1-prod-admitted -> aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (created only if absent)")
+    && std.algebra.string_contains(s: text, pattern: "admitted ref refs/gunbc/srv1-prod-admitted absent")
+    && std.algebra.string_contains(s: text, pattern: "/opt/gunbc/bin/.gunbc-tree-receipt absent")
+    && std.algebra.string_contains(s: text, pattern: "/opt/gunbc/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    && std.algebra.string_contains(s: text, pattern: "/opt/gunbc/serving (created if absent)")
+    && std.algebra.string_contains(s: text, pattern: "every other entry under /opt/gunbc/releases untouched")
+    && std.algebra.string_contains(s: text, pattern: "no unit is restarted")
+    && std.algebra.string_contains(s: text, pattern: "requires the human step instance-release-move-root-step-srv1-live")
+    && std.algebra.string_contains(s: text, pattern: join([
+      "/work/gunbc/target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/live_deploy/instance_release_move.dag --function instance_release_move_cli",
+      " --arg instance_id=srv1-live --arg action=bootstrap --arg revision=", prior, " --arg digest=", held,
+    ], ""))
+    && std.algebra.string_contains(s: prod_root_step(receipted: true, ref_head: std.optional.Present { value: prior }), pattern: concat("admitted ref refs/gunbc/srv1-prod-admitted ", prior))
+    && !std.algebra.string_contains(s: prod_root_step(receipted: true, ref_head: std.optional.Present { value: prior }), pattern: ".gunbc-tree-receipt absent")
+}
+
+
+test fn a_root_owned_instance_root_keeps_its_owner_and_the_root_step_creates_the_move_entries_first() -> Bool {
+  let owner = prod().instance.directory_owner
+  let u = owner.user as String
+  let g = owner.group as String
+  let rooted = prod_root_step_owned(receipted: false, ref_head: std.optional.Absent, root_owner: std.optional.Present { value: "root" })
+  let before_writes = match split(s: rooted, delimiter: "it writes, each read back") {
+    std.algebra.Cons { head, tail: _ } => head
+    std.algebra.Empty => ""
+  }
+  let owned = prod_root_step(receipted: false, ref_head: std.optional.Absent)
+  let unread = prod_root_step_owned(receipted: false, ref_head: std.optional.Absent, root_owner: std.optional.Absent)
+  std.algebra.string_contains(s: before_writes, pattern: "the instance root /opt/gunbc is owned by root and stays so")
+    && std.algebra.string_contains(s: before_writes, pattern: join(["  test -d /opt/gunbc/releases || sudo install -d -o ", u, " -g ", g, " -m 0755 /opt/gunbc/releases\n"], ""))
+    && std.algebra.string_contains(s: before_writes, pattern: join(["  test -d /opt/gunbc/serving || sudo install -d -o ", u, " -g ", g, " -m 0755 /opt/gunbc/serving\n"], ""))
+    && std.algebra.string_contains(s: before_writes, pattern: "  test -e /opt/gunbc/.gunbc-deployment-execution.")
+    && std.algebra.string_contains(s: before_writes, pattern: join(["set -C; printf \"%s\\n\" \"$2\" > \"$1\" && chown \"$3\" \"$1\"' sh /opt/gunbc/.gunbc-deployment-execution."], ""))
+    && std.algebra.string_contains(s: before_writes, pattern: join([" 'gunbc-deployment-execution-lease/1 host=", prod().instance.host_identity as String, " deployment="], ""))
+    && !std.algebra.string_contains(s: rooted, pattern: "sudo chown")
+    && !std.algebra.string_contains(s: owned, pattern: "sudo install")
+    && !std.algebra.string_contains(s: owned, pattern: "\n\nit writes")
+    && std.algebra.string_contains(s: unread, pattern: "the owner of the instance root /opt/gunbc could not be read")
+    && !std.algebra.string_contains(s: unread, pattern: "sudo install")
+    && gunbc.live_deploy.instance_release_move.instance_move_owner_of_kernel_report(report: "directory 755 root\n") == (std.optional.Present { value: "root" })
+    && gunbc.live_deploy.instance_release_move.instance_move_owner_of_kernel_report(report: "") == std.optional.Absent
+}
+
+test fn the_move_keeps_its_own_records_in_the_serving_directory_and_never_at_the_instance_root() -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_state_dir(row: prod()) == "/opt/gunbc/serving"
+    && gunbc.live_deploy.instance_release_move.instance_move_paused_path(row: prod()) == "/opt/gunbc/serving/.gunbc-move-paused-triggers"
+    && gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: gunbc.live_deploy.instance_release_move.instance_move_state_dir(row: prod()) as std.types.NonEmptyStr) == "/opt/gunbc/serving/.gunbc-move-approval"
 }
 
 fn failed_move(disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition, bootstrap: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMove {
@@ -107,6 +290,7 @@ fn failed_move(disposition: gunbc.convergence_failure_disposition.ConvergenceFai
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     bootstrap: bootstrap,
     disposition: disposition,
+    approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
 }
 
@@ -205,7 +389,7 @@ fn same_set(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
 test fn the_trigger_set_derives_while_the_oidc_readback_is_expired() -> Bool {
   let row = lab()
   let excluded = gunbc.live_deploy.instance_release_move.instance_move_excluded_units(row: row)
-  let oidc = gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: gunbc.live_deploy.instance_release_move.instance_move_install_plan(spec: lab_spec(), target: lab_target()), oidc_now: lab_readback_expired())
+  let oidc = gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: gunbc.live_deploy.instance_release_move.instance_move_release_target_plan(spec: lab_spec(), target: lab_target()), oidc_now: lab_readback_expired())
   lab_readback_expired() != std.optional.Absent
     && match oidc {
       gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason: _ } => step == "oidc-config"
@@ -213,12 +397,25 @@ test fn the_trigger_set_derives_while_the_oidc_readback_is_expired() -> Bool {
     }
     && match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: row, target: lab_target()) {
       gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
-      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units } =>
+      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept: _ } =>
         same_set(a: units, b: lab_trigger_names())
           && !any(units, t => any(excluded, e => e == t))
           && all(gunbc.live_deploy.instance_release_move.instance_move_release_unit_names(row: row), u => any(excluded, e => e == u))
           && any(excluded, e => e == (gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String))
     }
+}
+
+test fn confirm_starts_no_trigger_the_lab_release_retires() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: lab(), target: lab_target()) {
+    gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
+    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept } => {
+      let names = lab().names
+      let retired = [gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: names) as String, gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: names) as String]
+      let stay = [gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: names) as String, gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: names) as String]
+      map(retired, r => any(units, u => u == r)) == [true, true]
+        && gunbc.live_deploy.instance_release_move.instance_move_resumable(row: lab(), kept: kept, units: concat(retired, stay)) == stay
+    }
+  }
 }
 
 test fn the_steps_classified_as_emitting_no_trigger_emit_no_path_or_timer_unit() -> Bool {
@@ -229,7 +426,7 @@ test fn the_steps_classified_as_emitting_no_trigger_emit_no_path_or_timer_unit()
     gunbc.membership_reconcile.EffectsReady { effects } =>
       match gunbc.live_deploy.apply_legs.deploy_apply_steps_plan(
         steps: filter(spec.steps, s => !gunbc.live_deploy.apply_legs.deploy_step_emits_trigger_units(step: s)),
-        effects: effects, spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_install_plan(spec: spec, target: target),
+        effects: effects, spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_release_target_plan(spec: spec, target: target),
         source_root: target.source_root, oidc_now: lab_now(),
       ) {
         gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
@@ -251,7 +448,7 @@ test fn a_refusing_unit_emitting_step_still_refuses_the_move() -> Bool {
   }
   gunbc.live_deploy.apply_legs.deploy_step_emits_trigger_units(step: timer_step)
     && match gunbc.live_deploy.instance_release_move.instance_move_trigger_units_of_plan(plan: gunbc.live_deploy.instance_release_move.instance_move_trigger_plan(spec: widened, target: lab_target())) {
-      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: _ } => false
+      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: _, kept: _ } => false
       gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause } => std.algebra.string_contains(s: cause, pattern: "fleet-converge-timer")
     }
 }
@@ -265,7 +462,8 @@ test fn a_worker_deferral_reaches_the_operator_as_the_lease_held_exit() -> Bool 
 
 test fn the_operator_admitted_pair_is_found_by_its_base_root_and_nothing_else() -> Bool {
   gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: lab().instance.instance_root as String) != none
-    && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.instance_root as String) == none
+    && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.instance_root as String) != none
+    && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: gunbc.live_deploy.desired.srv2_deploy_desired_deployment().instance.instance_root as String) == none
     && gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: "/nowhere") == none
 }
 
@@ -286,9 +484,11 @@ test fn a_service_with_its_own_install_route_is_served_but_never_moved() -> Bool
 }
 
 test fn a_row_that_is_not_pair_delivered_renders_no_launcher() -> Bool {
-  let spec = broker_spec()
-  all(gunbc.live_deploy.served_ingress.deployment_release_bound_units(spec: spec), i => gunbc.live_deploy.emit.pair_drop_in(spec: spec, unit: i) == std.optional.Absent)
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv2_deploy_desired_deployment())
+  count(gunbc.live_deploy.served_ingress.deployment_release_bound_units(spec: spec)) > 0
+    && all(gunbc.live_deploy.served_ingress.deployment_release_bound_units(spec: spec), i => gunbc.live_deploy.emit.pair_drop_in(spec: spec, unit: i) == std.optional.Absent)
     && all(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), i => gunbc.live_deploy.emit.pair_drop_in(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: lab()), unit: i) != std.optional.Absent)
+    && all(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: prod()), i => gunbc.live_deploy.emit.pair_drop_in(spec: broker_spec(), unit: i) != std.optional.Absent)
 }
 
 fn lab_ingresses() -> std.types.List<gunbc.live_deploy.served_ingress.ServedIngress> {
@@ -451,4 +651,325 @@ test fn confirm_refreshes_the_standings_once_only_when_their_timer_was_paused() 
     )]
     && count(gunbc.live_deploy.instance_release_move.instance_move_refresh_legs(row: row, paused: [])) == 0
     && count(gunbc.live_deploy.instance_release_move.instance_move_refresh_legs(row: row, paused: [gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: row.names) as String])) == 0
+}
+
+fn lab_unit(port: Bool) -> gunbc.live_deploy.served_ingress.ServedIngress? {
+  first(filter(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), u => (gunbc.live_deploy.instance_release_move.instance_move_unit_port(unit: u) != std.optional.Absent) == port))
+}
+
+fn answer_kind(unit: gunbc.live_deploy.served_ingress.ServedIngress?, run: gunbc.live_deploy.release_pair_activation_exec.PairActivationRun) -> String {
+  match unit {
+    std.optional.Absent => "no-unit"
+    std.optional.Present { value: u } => match gunbc.live_deploy.instance_release_move.instance_move_unit_answer_of(unit: u, run: run) {
+      gunbc.live_deploy.instance_release_move.UnitAnswers => "answers"
+      gunbc.live_deploy.instance_release_move.UnitPending { text: _ } => "pending"
+      gunbc.live_deploy.instance_release_move.UnitRefused { text: _ } => "refused"
+    }
+  }
+}
+
+fn verdict_run(v: gunbc.live_deploy.release_pair_activation.PairActivationVerdict) -> gunbc.live_deploy.release_pair_activation_exec.PairActivationRun {
+  gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: v }
+}
+
+test fn a_launching_or_cold_starting_unit_is_pending_and_a_moved_or_foreign_invocation_refuses() -> Bool {
+  let launching = verdict_run(v: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: "launcher" })
+  let cold = verdict_run(v: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: "cold start" })
+  let digest = verdict_run(v: gunbc.live_deploy.release_pair_activation.Refused { cause: "executes digest x instead of the admitted digest y" })
+  let moved = gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause: "moved" }
+  answer_kind(unit: lab_unit(port: true), run: launching) == "pending"
+    && answer_kind(unit: lab_unit(port: false), run: launching) == "pending"
+    && answer_kind(unit: lab_unit(port: true), run: cold) == "pending"
+    && answer_kind(unit: lab_unit(port: false), run: cold) == "answers"
+    && answer_kind(unit: lab_unit(port: true), run: digest) == "refused"
+    && answer_kind(unit: lab_unit(port: false), run: moved) == "refused"
+    && gunbc.live_deploy.instance_release_move.instance_move_verification_of(answers: [gunbc.live_deploy.instance_release_move.UnitPending { text: "a" }, gunbc.live_deploy.instance_release_move.UnitRefused { text: "b" }]) == (gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "b; a" })
+}
+
+fn pending_until(ready_at: Int, attempt: Int) -> gunbc.live_deploy.instance_release_move.MoveVerification {
+  if attempt >= ready_at { gunbc.live_deploy.instance_release_move.MoveVerified } else { gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" } }
+}
+
+fn refused_at(at: Int, attempt: Int) -> gunbc.live_deploy.instance_release_move.MoveVerification {
+  if attempt >= at { gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "digest" } } else { gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" } }
+}
+
+fn await_kind(v: gunbc.live_deploy.instance_release_move.MoveVerification) -> String {
+  match v {
+    gunbc.live_deploy.instance_release_move.MoveVerified => "verified"
+    gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: _ } => "pending"
+    gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: _ } => "refused"
+  }
+}
+
+fn wait(observe: fn(Int) -> gunbc.live_deploy.instance_release_move.MoveVerification, delay: Bool, attempts: Int) -> String {
+  await_kind(v: gunbc.live_deploy.instance_release_move.instance_move_await_over(observe: observe, delay: fn() { delay }, attempt: 0, attempts: attempts))
+}
+
+test fn confirm_waits_a_bounded_time_for_readiness_and_never_waits_out_a_refusal() -> Bool {
+  wait(observe: fn(i) { pending_until(ready_at: 3, attempt: i) }, delay: true, attempts: 5) == "verified"
+    && wait(observe: fn(i) { pending_until(ready_at: 9, attempt: i) }, delay: true, attempts: 5) == "pending"
+    && wait(observe: fn(i) { refused_at(at: 1, attempt: i) }, delay: true, attempts: 5) == "refused"
+    && wait(observe: fn(i) { pending_until(ready_at: 3, attempt: i) }, delay: false, attempts: 5) == "refused"
+    && gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_max_attempts() > 1
+}
+
+test fn readiness_pending_at_the_bound_has_its_own_exit_and_moves_forward() -> Bool {
+  let pending = gunbc.live_deploy.instance_release_move.instance_move_verification_exit(verification: gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" })
+  let refused = gunbc.live_deploy.instance_release_move.instance_move_verification_exit(verification: gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "digest" })
+  exit_code(e: pending) == gunbc.live_deploy.instance_release_move.instance_move_readiness_pending_exit
+    && exit_code(e: refused) == 1
+    && gunbc.live_deploy.instance_release_move.instance_move_readiness_pending_exit != gunbc.live_deploy.instance_release_move.instance_move_publication_pending_exit
+    && gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" }, confirmed: true, paused: []) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: [] })
+    && gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "digest" }, confirmed: true, paused: ["t.timer"]) == gunbc.live_deploy.instance_release_move.MoveFull
+}
+
+test fn the_lab_launchers_retire_the_hand_era_drop_in_beside_the_move_drop_in() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_launcher_legs(row: lab(), revision: next as std.types.CommitSha) {
+    std.optional.Absent => false
+    std.optional.Present { value: legs } => {
+      let units = gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab())
+      let retired = flat_map(legs, l => match l {
+        gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: gunbc.live_deploy.retract_legs.RetractRemoveForce { paths } } => concat([paths.head as String], map(paths.tail, p => p as String))
+        _ => []
+      })
+      count(units) >= 2
+        && all(units, u => any(retired, p => p == join(["/etc/systemd/system/", u.unit as String, ".d/60-lab-pair.conf"], "")))
+        && !any(retired, p => std.algebra.string_contains(s: p, pattern: "gunbc-release-pair.conf"))
+        && count(gunbc.live_deploy.instance_release_move.instance_move_retired_drop_in_paths(row: prod(), unit: "gunbc-roadmap.service")) == 0
+    }
+  }
+}
+
+fn off_branch_refusal(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> Bool {
+  match a {
+    gunbc.live_deploy.instance_release_move.MoveRevisionOffAdmittedBranch { instance_id: _, revision, admitted_ref, cause: _ } =>
+      revision == next && (admitted_ref as String) == "refs/remotes/origin/main"
+        && std.algebra.string_contains(s: refusal(a: a), pattern: next)
+        && std.algebra.string_contains(s: refusal(a: a), pattern: "refs/remotes/origin/main")
+        && std.algebra.string_contains(s: refusal(a: a), pattern: "no approval was filed")
+    _ => false
+  }
+}
+
+test fn a_production_revision_not_reachable_from_main_refuses_at_admission_naming_the_revision_and_the_ref() -> Bool {
+  let effect = gunbc.live_deploy.instance_release_move.MoveEffect
+  off_branch_refusal(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } }))
+    && off_branch_refusal(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Present { value: extdeps.git.inspect.NoCommonAncestor }))
+    && off_branch_refusal(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Present { value: extdeps.git.inspect.MergeBaseRefused { exit_code: 128, stderr: "fatal: Not a valid object name" } }))
+    && owes_operator_capability(standing: admitted_standing(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: on_branch(rev: next))))
+}
+
+test fn only_an_owed_approval_consults_the_revision_lineage() -> Bool {
+  let off_main = std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } }
+  admitted_standing(a: admission_over(row: lab(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior(), lineage: off_main)) == (std.optional.Present { value: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed })
+    && admitted(a: admission_over(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveVerify, rev: next, sum: held, current: selected_prior(), lineage: off_main)) != std.optional.Absent
+    && owes_operator_capability(standing: admitted_standing(a: admission_over(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Absent)))
+    && gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "move")
+    && gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "prepare")
+    && gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "switch")
+    && !gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "rollback")
+    && !gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "confirm")
+}
+
+fn rehearsal_target(sum: String) -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelection {
+  gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: next as std.types.CommitSha, digest: sum as std.types.NonEmptyStr)
+}
+
+test fn a_switch_refuses_without_the_admitted_rehearsal_of_its_own_revision_and_digest() -> Bool {
+  let target = rehearsal_target(sum: held)
+  let admitted_line = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_admitted_line(target: target)
+  let other_digest = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_admitted_line(target: rehearsal_target(sum: other))
+  gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: concat(admitted_line, "\nreport") }) == std.optional.Absent
+    && std.algebra.string_contains(
+      s: match gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Absent) { std.optional.Present { value } => value  std.optional.Absent => "" },
+      pattern: "there is none; run prepare first",
+    )
+    && gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: other_digest }) != std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: "startup rehearsal refused\nreport" }) != std.optional.Absent
+}
+
+fn prod_move() -> gunbc.live_deploy.instance_release_move.InstanceMove {
+  let root = prod().instance.instance_root as String
+  gunbc.live_deploy.instance_release_move.InstanceMove {
+    row: prod(),
+    current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
+    target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: other as std.types.NonEmptyStr),
+    bootstrap: false, disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
+  }
+}
+
+fn rehearsal_ports(present: fn(String) -> Bool, observed: String?, known: Bool) -> gunbc.live_deploy.instance_release_move.MoveRehearsalPorts {
+  gunbc.live_deploy.instance_release_move.MoveRehearsalPorts { present: present, observe: fn(l) { observed }, unit_known: fn(u) { known } }
+}
+
+fn rehearsal_steps(shortfalls: std.types.List<gunbc.live_deploy.instance_release_move.MoveLegShortfall>) -> std.types.List<String> {
+  map(shortfalls, x => gunbc.live_deploy.instance_release_move.instance_move_shortfall_text(shortfall: x))
+}
+
+test fn a_helper_snapshot_reads_the_executable_delivered_beside_the_release_checkout() -> Bool {
+  let move = prod_move()
+  let target = move.target
+  let leg = gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot {
+    locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: move.row.instance), spine: [],
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: target.head }, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall,
+  }
+  let placed = [concat(target.source_root, "/dag"), concat(target.source_root, "/src/v2"), target.executable]
+  let after_prepare = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: move, legs: [leg], source_root: target.source_root, relocate: p => p, ports: rehearsal_ports(present: p => any(placed, x => x == p), observed: std.optional.Absent, known: true),
+  )
+  let unplaced = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: move, legs: [leg], source_root: target.source_root, relocate: p => p, ports: rehearsal_ports(present: p => p != target.executable, observed: std.optional.Absent, known: true),
+  )
+  count(after_prepare) == 0
+    && rehearsal_steps(shortfalls: unplaced) == [join(["leg ", gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg), " lacks its input: no file at ", target.executable], "")]
+}
+
+test fn a_rehearsal_refuses_naming_each_leg_and_the_input_it_lacks() -> Bool {
+  let legs = [
+    gunbc.live_deploy.apply_legs.apply_install_file_leg(step: "u-unit", dest: "/etc/systemd/system/u.service", mode: "0644", owner: "root", group: "root", source: gunbc.live_deploy.apply_legs.Staged { source: "/stage/u.service" }),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "u-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "u.service"),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "v-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "v.service"),
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: next as std.types.CommitSha } },
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: "front-door-readback", fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: "front-door" } },
+  ]
+  let shortfalls = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: prod_move(), legs: legs, source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => false, observed: std.optional.Present { value: "unconverged" }, known: false),
+  )
+  let verdict = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: shortfalls)
+  rehearsal_steps(shortfalls: shortfalls) == [
+    "leg u-unit lacks its input: no file at /stage/u.service",
+    "leg v-restart lacks its input: no loaded unit and no earlier leg installs v.service",
+    concat("leg approval-broker-tree lacks its input: ", gunbc.live_deploy.instance_release_move.instance_move_broker_route_refusal),
+    "leg front-door-readback lacks its input: unconverged",
+  ]
+    && exit_code(e: verdict) == 1
+    && std.algebra.string_contains(s: exit_reason(e: verdict), pattern: "nothing ran and nothing was filed")
+}
+
+test fn a_rehearsal_admits_a_move_whose_every_leg_input_resolves() -> Bool {
+  let legs = [
+    gunbc.live_deploy.apply_legs.apply_install_file_leg(step: "u-unit", dest: "/etc/systemd/system/u.service", mode: "0644", owner: "root", group: "root", source: gunbc.live_deploy.apply_legs.Staged { source: "/stage/u.service" }),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "u-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "u.service"),
+  ]
+  let shortfalls = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: prod_move(), legs: legs, source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => p == "/stage/u.service", observed: std.optional.Absent, known: false),
+  )
+  count(shortfalls) == 0
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: shortfalls) == std.process.ExitSuccess
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_report(legs: legs, shortfalls: shortfalls) == "u-unit: ok\nu-restart: ok"
+}
+
+test fn a_rehearsal_reads_release_paths_from_the_scratch_placement() -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_relocated(path: "/opt/x/releases/b/source/dag", from: "/opt/x/releases/b", to: "/out/release/releases/b") == "/out/release/releases/b/source/dag"
+    && gunbc.live_deploy.instance_release_move.instance_move_relocated(path: "/opt/x/releases/bb/gunbc", from: "/opt/x/releases/b", to: "/out") == "/opt/x/releases/bb/gunbc"
+    && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "plan", candidate: "/c") == "move"
+    && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "plan", candidate: "") == "plan"
+    && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "switch", candidate: "/c") == "switch"
+}
+
+fn unreceipted_prior() -> gunbc.live_deploy.instance_release_move.CurrentSelectionReading {
+  gunbc.live_deploy.instance_release_move.CurrentFixedUnreceipted { head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr }
+}
+
+fn plan_admission(composing: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
+  let row = prod()
+  gunbc.live_deploy.instance_release_move.instance_move_admit(
+    row: row, revision: next, digest: other, current: unreceipted_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: fn() { supplied_approval(row: row, action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: other) },
+    lineage: fn() { std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } } },
+    composing: composing,
+  )
+}
+
+fn owed_bootstrap() -> gunbc.live_deploy.instance_release_move.MovePlanPrecondition {
+  gunbc.live_deploy.instance_release_move.PlanBootstrapOwed { root_step: "/out/root-step" }
+}
+
+fn owed_landing() -> gunbc.live_deploy.instance_release_move.MovePlanPrecondition {
+  gunbc.live_deploy.instance_release_move.PlanRevisionOffAdmittedBranch { refusal: "not on refs/remotes/origin/main" }
+}
+
+fn missing_unit() -> gunbc.live_deploy.instance_release_move.MoveLegShortfall {
+  gunbc.live_deploy.instance_release_move.MoveLegShortfall { step: "u-restart", missing: "no loaded unit and no earlier leg installs u.service" }
+}
+
+test fn a_composed_plan_exits_zero_only_when_every_leg_composes_and_nothing_is_owed() -> Bool {
+  let ok = std.process.ExitSuccess
+  gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: [], preconditions: []) == std.process.ExitSuccess
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: std.process.ExitSuccess, startup: ok, reported: true, output: "/out") == std.process.ExitSuccess
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: std.process.ExitSuccess, startup: std.process.exit_failure(reason: "refused"), reported: true, output: "/out")) == 1
+}
+
+test fn a_composed_plan_that_owes_a_precondition_exits_its_own_code_listing_each() -> Bool {
+  let owed = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: [], preconditions: [owed_bootstrap(), owed_landing()])
+  let lines = split(s: exit_reason(e: owed), delimiter: "\n")
+  exit_code(e: owed) == gunbc.live_deploy.instance_release_move.instance_move_preconditions_owed_exit
+    && gunbc.live_deploy.instance_release_move.instance_move_preconditions_owed_exit == 82
+    && count(lines) == 3
+    && any(lines, l => l == "precondition: bootstrap owed (root-step written at /out/root-step)")
+    && any(lines, l => starts_with(s: l, prefix: "precondition: revision not admitted yet") && std.algebra.string_contains(s: l, pattern: "not on refs/remotes/origin/main"))
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: owed, startup: std.process.ExitSuccess, reported: true, output: "/out") == owed
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: owed, startup: std.process.exit_failure(reason: "refused"), reported: true, output: "/out")) == 1
+}
+
+test fn a_leg_that_lacks_its_input_exits_one_even_when_preconditions_are_owed() -> Bool {
+  let refused = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: [missing_unit()], preconditions: [owed_bootstrap(), owed_landing()])
+  exit_code(e: refused) == 1
+    && std.algebra.string_contains(s: exit_reason(e: refused), pattern: "leg u-restart lacks its input: no loaded unit and no earlier leg installs u.service")
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: refused, startup: std.process.ExitSuccess, reported: true, output: "/out")) == 1
+}
+
+test fn a_plan_composes_an_unlanded_revision_over_an_owed_bootstrap_that_a_move_refuses() -> Bool {
+  let composed = admitted(a: plan_admission(composing: true))
+  let refused = plan_admission(composing: false)
+  let move_refuses = match refused {
+    gunbc.live_deploy.instance_release_move.MoveRevisionOffAdmittedBranch { instance_id: _, revision: _, admitted_ref: _, cause: _ } => true
+    _ => false
+  }
+  match composed {
+    std.optional.Absent => false
+    std.optional.Present { value: move } => {
+      let preconditions = gunbc.live_deploy.instance_release_move.instance_move_plan_preconditions(move: move, output: "/out", off_branch: std.optional.Present { value: refused })
+      move_refuses && move.bootstrap
+        && (move.current.head as String) == prior && (move.target.head as String) == next
+        && map(preconditions, p => gunbc.live_deploy.instance_release_move.instance_move_precondition_text(precondition: p)) == [
+          "bootstrap owed (root-step written at /out/root-step)",
+          concat("revision not admitted yet; prepare, switch and move refuse until it is: ", refusal(a: refused)),
+        ]
+    }
+  }
+}
+
+fn bootstrap_reading(clean: Bool, sum: std.optional.Optional<String>, ref_head: std.optional.Optional<String>) -> gunbc.live_deploy.instance_release_move.MoveBootstrapReading {
+  gunbc.live_deploy.instance_release_move.MoveBootstrapReading { checkout_at_head: clean, executable_digest: sum, admitted_ref_head: ref_head, fixed_receipt: std.optional.Absent }
+}
+
+test fn an_owed_bootstrap_checks_its_own_inputs_and_declares_its_post_state_to_the_move() -> Bool {
+  match admitted(a: plan_admission(composing: true)) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } => {
+      let reads_current = gunbc.live_deploy.apply_legs.apply_install_file_leg(step: "current-digest", dest: "/etc/x", mode: "0644", owner: "root", group: "root", source: gunbc.live_deploy.apply_legs.Staged { source: concat(move.current.locus, "/gunbc") })
+      let over_bootstrap = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+        move: move, legs: [reads_current], source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => false, observed: std.optional.Absent, known: true),
+      )
+      let without = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+        move: steady_move(move: move), legs: [reads_current], source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => false, observed: std.optional.Absent, known: true),
+      )
+      count(gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: bootstrap_reading(clean: true, sum: std.optional.Present { value: held }, ref_head: std.optional.Absent))) == 0
+        && count(gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: bootstrap_reading(clean: true, sum: std.optional.Present { value: held }, ref_head: std.optional.Present { value: prior }))) == 0
+        && rehearsal_steps(shortfalls: gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: bootstrap_reading(clean: false, sum: std.optional.Present { value: other }, ref_head: std.optional.Present { value: next }))) == [
+          join(["leg bootstrap lacks its input: no clean checkout of ", prior, " at ", move.row.instance.repo_root as String], ""),
+          join(["leg bootstrap lacks its input: the fixed executable ", move.row.instance.serve_binary as String, " has sha256 ", other, ", not the fixed release's ", held], ""),
+          join(["leg bootstrap lacks its input: the admitted ref ", gunbc.live_deploy.instance_release_move.instance_move_admitted_ref(row: move.row) as String, " names ", next, ", not the fixed release ", prior], ""),
+        ]
+        && count(gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: steady_move(move: move), reading: bootstrap_reading(clean: false, sum: std.optional.Absent, ref_head: std.optional.Absent))) == 0
+        && count(over_bootstrap) == 0
+        && rehearsal_steps(shortfalls: without) == [join(["leg current-digest lacks its input: no file at ", move.current.locus, "/gunbc"], "")]
+    }
+  }
+}
+
+fn steady_move(move: gunbc.live_deploy.instance_release_move.InstanceMove) -> gunbc.live_deploy.instance_release_move.InstanceMove {
+  gunbc.live_deploy.instance_release_move.InstanceMove { row: move.row, current: move.current, target: move.target, bootstrap: false, disposition: move.disposition, approval: move.approval }
 }

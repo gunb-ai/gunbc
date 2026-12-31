@@ -1,0 +1,470 @@
+module gunbc.machine_intake.supermicro_h8dg6_start_gap
+
+
+type MemoryPart = FittedModules | MemorySlots | ProcessorMemoryControllers | MemorySupply
+
+data memory_parts: std.types.List<MemoryPart> = [FittedModules, MemorySlots, ProcessorMemoryControllers, MemorySupply]
+
+type H8dg6StartStep
+  = MemoryPartWorks { part: MemoryPart }
+  | StandbyPowerPresent
+  | HostPowered
+  | CheckpointShown { code: Int }
+  | MemoryFound
+  | RuntimeCodesStarted
+  | BiosTextReceived
+  | VideoAdapterFound
+  | SetupEntered
+  | BmcSensorsRead
+  | NetworkBootStarted
+  | LiveSystemAnswered
+  | GraphicsCardsMapped
+
+fn same_h8dg6_step(a: H8dg6StartStep, b: H8dg6StartStep) -> Bool { a == b }
+
+type H8dg6StepChain {
+  last: std.types.List<H8dg6StartStep>
+  steps: std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<H8dg6StartStep>>
+}
+
+fn followed_by(chain: H8dg6StepChain, step: H8dg6StartStep, also_needs: std.types.List<H8dg6StartStep>) -> H8dg6StepChain {
+  H8dg6StepChain {
+    last: [step],
+    steps: concat(chain.steps, [gunbc.machine_intake.recorded_start_gap.StartStep { step: step, needs: concat(chain.last, also_needs) }]),
+  }
+}
+
+fn after(step: H8dg6StartStep, needed: H8dg6StartStep) -> gunbc.machine_intake.recorded_start_gap.StartStep<H8dg6StartStep> {
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: step, needs: [needed] }
+}
+
+fn h8dg6_start_steps() -> std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<H8dg6StartStep>> {
+  let memory = map(memory_parts, p => MemoryPartWorks { part: p })
+  let parts = H8dg6StepChain { last: [], steps: map(memory, m => gunbc.machine_intake.recorded_start_gap.StartStep { step: m, needs: [] }) }
+  let powered = followed_by(chain: followed_by(chain: parts, step: StandbyPowerPresent, also_needs: []), step: HostPowered, also_needs: [])
+  let initialized = fold(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_initialization_checkpoints, init: powered, f: (acc, r) => {
+    let shown = followed_by(chain: acc, step: CheckpointShown { code: r.first }, also_needs: [])
+    if (r.first == extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_memory_sizing_checkpoint) {
+      followed_by(chain: shown, step: MemoryFound, also_needs: memory)
+    } else {
+      shown
+    }
+  })
+  let text = followed_by(chain: followed_by(chain: initialized, step: RuntimeCodesStarted, also_needs: []), step: BiosTextReceived, also_needs: [])
+  concat(text.steps, [
+    after(step: VideoAdapterFound, needed: RuntimeCodesStarted),
+    after(step: SetupEntered, needed: BiosTextReceived),
+    after(step: BmcSensorsRead, needed: BiosTextReceived),
+    after(step: NetworkBootStarted, needed: BiosTextReceived),
+    after(step: LiveSystemAnswered, needed: NetworkBootStarted),
+    after(step: GraphicsCardsMapped, needed: NetworkBootStarted),
+  ])
+}
+
+fn reading(step: H8dg6StartStep, signal: gunbc.machine_intake.recorded_start_gap.StepSignal) -> gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep> {
+  gunbc.machine_intake.recorded_start_gap.StepReading { step: step, signal: signal }
+}
+
+fn seen(step: H8dg6StartStep) -> gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep> {
+  reading(step: step, signal: gunbc.machine_intake.recorded_start_gap.SignalSeen)
+}
+
+fn watched_and_absent(step: H8dg6StartStep) -> gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep> {
+  reading(step: step, signal: gunbc.machine_intake.recorded_start_gap.SignalWatchedAndAbsent)
+}
+
+type PlaceScan {
+  at: Int
+  place: Int?
+}
+
+fn place_in(listed: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>, code: Int) -> Int? {
+  fold(listed, init: PlaceScan { at: 1, place: none }, f: (acc, r) =>
+    if (r.first == code) {
+      PlaceScan { at: acc.at + 1, place: std.optional.Present { value: acc.at } }
+    } else {
+      PlaceScan { at: acc.at + 1, place: acc.place }
+    }).place
+}
+
+type CodeChanges {
+  codes: std.types.List<Int>
+  last: Int?
+}
+
+fn after_polled_code(changes: CodeChanges, code: Int) -> CodeChanges {
+  let same = match changes.last {
+    std.optional.Present { value: l } => l == code
+    std.optional.Absent => false
+  }
+  if same { changes } else { CodeChanges { codes: concat(changes.codes, [code]), last: std.optional.Present { value: code } } }
+}
+
+fn code_changes(codes: std.types.List<Int>) -> std.types.List<Int> {
+  fold(codes, init: CodeChanges { codes: [], last: none }, f: (acc, c) => after_polled_code(changes: acc, code: c)).codes
+}
+
+type AttemptScan {
+  attempts: std.types.List<std.types.List<Int>>
+  open: std.types.List<Int>
+  furthest: Int
+}
+
+fn after_code(scan: AttemptScan, code: Int) -> AttemptScan {
+  match place_in(listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_initialization_checkpoints, code: code) {
+    std.optional.Present { value: p } =>
+      if (count(scan.open) > 0) && (p <= scan.furthest) {
+        AttemptScan { attempts: concat(scan.attempts, [scan.open]), open: [code], furthest: p }
+      } else {
+        AttemptScan { attempts: scan.attempts, open: concat(scan.open, [code]), furthest: p }
+      }
+    std.optional.Absent =>
+      if count(scan.open) == 0 { scan } else {
+        AttemptScan { attempts: scan.attempts, open: concat(scan.open, [code]), furthest: scan.furthest }
+      }
+  }
+}
+
+fn attempts_in(codes: std.types.List<Int>) -> std.types.List<std.types.List<Int>> {
+  let scan = fold(code_changes(codes: codes), init: AttemptScan { attempts: [], open: [], furthest: 0 }, f: (acc, c) => after_code(scan: acc, code: c))
+  if count(scan.open) == 0 { [] } else { concat(scan.attempts, [scan.open]) }
+}
+
+fn rows_shown(codes: std.types.List<Int>, listed: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>) -> std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow> {
+  flat_map(codes, c => filter(listed, r => r.first == c))
+}
+
+type PhaseWalk {
+  furthest: Int
+  follows: Bool
+}
+
+type CodesContradict {
+  shown: Int
+  then_shown: Int
+}
+
+type AttemptWalk {
+  initialization_shown: Int
+  recovery: PhaseWalk
+  runtime: PhaseWalk
+  entries: std.types.List<Int>
+  contradictions: std.types.List<CodesContradict>
+}
+
+fn after_initialization_code(walk: AttemptWalk, code: Int) -> AttemptWalk {
+  AttemptWalk {
+    initialization_shown: walk.initialization_shown + 1,
+    recovery: walk.recovery,
+    runtime: walk.runtime,
+    entries: walk.entries,
+    contradictions: concat(walk.contradictions, map(walk.entries, e => CodesContradict { shown: e, then_shown: code })),
+  }
+}
+
+fn after_phase_code(walk: AttemptWalk, phase: PhaseWalk, place: Int) -> PhaseWalk {
+  let initialized = walk.initialization_shown == count(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_initialization_checkpoints)
+  PhaseWalk {
+    furthest: place,
+    follows: phase.follows && initialized && (place >= phase.furthest) && ((phase.furthest > 0) || (place == 1)),
+  }
+}
+
+fn after_entry(walk: AttemptWalk, code: Int, place: Int) -> AttemptWalk {
+  let others = filter(walk.entries, e => e != code)
+  if place != 1 { walk } else {
+    AttemptWalk {
+      initialization_shown: walk.initialization_shown,
+      recovery: walk.recovery,
+      runtime: walk.runtime,
+      entries: concat(others, [code]),
+      contradictions: concat(walk.contradictions, map(others, e => CodesContradict { shown: e, then_shown: code })),
+    }
+  }
+}
+
+fn after_walked_code(walk: AttemptWalk, code: Int) -> AttemptWalk {
+  match place_in(listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_initialization_checkpoints, code: code) {
+    std.optional.Present { value: _ } => after_initialization_code(walk: walk, code: code)
+    std.optional.Absent => match place_in(listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_bootblock_recovery_checkpoints, code: code) {
+      std.optional.Present { value: p } => after_entry(walk: AttemptWalk {
+        initialization_shown: walk.initialization_shown,
+        recovery: after_phase_code(walk: walk, phase: walk.recovery, place: p),
+        runtime: walk.runtime,
+        entries: walk.entries,
+        contradictions: walk.contradictions,
+      }, code: code, place: p)
+      std.optional.Absent => match place_in(listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_runtime_checkpoints, code: code) {
+        std.optional.Present { value: p } => after_entry(walk: AttemptWalk {
+          initialization_shown: walk.initialization_shown,
+          recovery: walk.recovery,
+          runtime: after_phase_code(walk: walk, phase: walk.runtime, place: p),
+          entries: walk.entries,
+          contradictions: walk.contradictions,
+        }, code: code, place: p)
+        std.optional.Absent => walk
+      }
+    }
+  }
+}
+
+fn rows_that_follow(codes: std.types.List<Int>, phase: PhaseWalk, listed: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>) -> std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow> {
+  if phase.follows { rows_shown(codes: codes, listed: listed) } else { [] }
+}
+
+type AttemptCodes
+  = CodesInOrder {
+      initialization: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>
+      recovery: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>
+      runtime: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>
+    }
+  | CodesOutOfOrder { contradictions: std.types.List<CodesContradict> }
+
+fn attempt_codes(codes: std.types.List<Int>) -> AttemptCodes {
+  let start = PhaseWalk { furthest: 0, follows: true }
+  let walk = fold(codes, init: AttemptWalk { initialization_shown: 0, recovery: start, runtime: start, entries: [], contradictions: [] }, f: (acc, c) => after_walked_code(walk: acc, code: c))
+  if count(walk.contradictions) > 0 {
+    CodesOutOfOrder { contradictions: walk.contradictions }
+  } else {
+    CodesInOrder {
+      initialization: rows_shown(codes: codes, listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_initialization_checkpoints),
+      recovery: rows_that_follow(codes: codes, phase: walk.recovery, listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_bootblock_recovery_checkpoints),
+      runtime: rows_that_follow(codes: codes, phase: walk.runtime, listed: extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_runtime_checkpoints),
+    }
+  }
+}
+
+fn beep_readings(beeps: extdeps.boards.supermicro_h8dg6.H8dg6BeepPattern?) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep>> {
+  match beeps {
+    std.optional.Absent => []
+    std.optional.Present { value: pattern } => match extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_beep_meaning(pattern: pattern) {
+      std.optional.Absent => []
+      std.optional.Present { value: meaning } => match meaning {
+        extdeps.boards.supermicro_h8dg6.CircuitsReset => []
+        extdeps.boards.supermicro_h8dg6.NoMemoryDetected => [watched_and_absent(step: MemoryFound)]
+        extdeps.boards.supermicro_h8dg6.VideoAdapterDisabledOrMissing => [watched_and_absent(step: VideoAdapterFound)]
+      }
+    }
+  }
+}
+
+fn power_led_readings(power_led: extdeps.boards.supermicro_h8dg6.H8dg6LedState?) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep>> {
+  match power_led {
+    std.optional.Absent => []
+    std.optional.Present { value: state } => match extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_led_meaning(led: extdeps.boards.supermicro_h8dg6.OnboardPowerLed, state: state) {
+      std.optional.Absent => []
+      std.optional.Present { value: meaning } => match meaning {
+        extdeps.boards.supermicro_h8dg6.StandbyPowerOnBoard => [seen(step: StandbyPowerPresent)]
+        extdeps.boards.supermicro_h8dg6.NoPowerConnected => [watched_and_absent(step: StandbyPowerPresent)]
+        _ => []
+      }
+    }
+  }
+}
+
+type RecordedH8dg6Start {
+  unit: gunbc.machine_intake.supermicro_h8dg6_unit.H8dg6Unit
+  began: std.types.NonEmptyStr
+  captures: std.types.List<gunbc.machine_intake.held_evidence.HeldEvidence>
+  fitted_slots: std.types.List<std.types.NonEmptyStr>
+  startup_codes: std.types.List<Int>?
+  beeps: extdeps.boards.supermicro_h8dg6.H8dg6BeepPattern?
+  power_led: extdeps.boards.supermicro_h8dg6.H8dg6LedState?
+  throughout: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep>>
+  at_the_end: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep>>
+}
+
+type H8dg6AttemptReading {
+  gap: gunbc.machine_intake.recorded_start_gap.StartGap<H8dg6StartStep>
+  explained: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>
+  faults: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>
+  unexplained: std.types.List<Int>
+}
+
+type H8dg6AttemptReport
+  = AttemptRead { reading: H8dg6AttemptReading }
+  | AttemptCodesContradict { codes: std.types.List<Int>, contradictions: std.types.List<CodesContradict> }
+
+fn attempt_reading(codes: std.types.List<Int>, initialization: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>, recovery: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>, runtime: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow>, others: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep>>) -> H8dg6AttemptReading {
+  let explained = concat(concat(initialization, recovery), runtime)
+  let later = if count(recovery) > 0 {
+    [watched_and_absent(step: RuntimeCodesStarted)]
+  } else if count(runtime) > 0 {
+    [seen(step: RuntimeCodesStarted)]
+  } else {
+    []
+  }
+  H8dg6AttemptReading {
+    gap: gunbc.machine_intake.recorded_start_gap.recorded_start_gap(start: gunbc.machine_intake.recorded_start_gap.RecordedStart {
+      steps: h8dg6_start_steps(),
+      readings: concat(concat(map(initialization, r => seen(step: CheckpointShown { code: r.first })), later), others),
+      same: same_h8dg6_step,
+    }),
+    explained: explained,
+    faults: filter(explained, r => any(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_fault_checkpoints, c => c == r.first)),
+    unexplained: filter(codes, c => !any(explained, r => r.first == c)),
+  }
+}
+
+fn attempt_report(codes: std.types.List<Int>, others: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<H8dg6StartStep>>) -> H8dg6AttemptReport {
+  match attempt_codes(codes: codes) {
+    CodesOutOfOrder { contradictions } => AttemptCodesContradict { codes: codes, contradictions: contradictions }
+    CodesInOrder { initialization, recovery, runtime } => AttemptRead { reading: attempt_reading(codes: codes, initialization: initialization, recovery: recovery, runtime: runtime, others: others) }
+  }
+}
+
+fn attempts_shown(start: RecordedH8dg6Start) -> std.types.List<std.types.List<Int>> {
+  match start.startup_codes {
+    std.optional.Present { value: codes } => attempts_in(codes: codes)
+    std.optional.Absent => []
+  }
+}
+
+fn h8dg6_start_report(start: RecordedH8dg6Start) -> std.types.List<H8dg6AttemptReport> {
+  let attempts = attempts_shown(start: start)
+  let throughout = concat(start.throughout, power_led_readings(power_led: start.power_led))
+  let at_the_end = concat(concat(throughout, beep_readings(beeps: start.beeps)), start.at_the_end)
+  if count(attempts) == 0 {
+    [attempt_report(codes: [], others: at_the_end)]
+  } else {
+    concat(
+      map(attempts.take(n: count(attempts) - 1), a => attempt_report(codes: a, others: throughout)),
+      map(attempts.skip(n: count(attempts) - 1), a => attempt_report(codes: a, others: at_the_end)),
+    )
+  }
+}
+
+fn symptoms_of(step: H8dg6StartStep) -> std.types.List<extdeps.boards.supermicro_h8dg6.H8dg6Symptom> {
+  match step {
+    MemoryPartWorks { part: _ } => [extdeps.boards.supermicro_h8dg6.MemoryErrors]
+    StandbyPowerPresent => [extdeps.boards.supermicro_h8dg6.BeforePowerOn]
+    HostPowered => [extdeps.boards.supermicro_h8dg6.NoPower]
+    CheckpointShown { code: _ } => []
+    MemoryFound => [extdeps.boards.supermicro_h8dg6.MemoryErrors]
+    RuntimeCodesStarted => []
+    BiosTextReceived => []
+    VideoAdapterFound => [extdeps.boards.supermicro_h8dg6.NoVideo]
+    SetupEntered => []
+    BmcSensorsRead => []
+    NetworkBootStarted => []
+    LiveSystemAnswered => []
+    GraphicsCardsMapped => []
+  }
+}
+
+type H8dg6ControllerReading = HostPowerState | StartupCodes
+
+type StepChecks {
+  rows: std.types.List<extdeps.boards.supermicro_h8dg6.H8dg6CheckRow>
+  steps_without_a_check: std.types.List<H8dg6StartStep>
+}
+
+type H8dg6NextChecks
+  = NoStepMissed
+  | ReadTheControllerFirst { readings: std.types.List<H8dg6ControllerReading> }
+  | ManualChecks { for_the_missed: StepChecks, for_the_unread: StepChecks }
+  | NoCheckListedFor { missed: std.types.List<H8dg6StartStep>, unread: std.types.List<H8dg6StartStep> }
+  | StartRecordUnusable
+
+type MissedSteps {
+  unusable: Bool
+  missed: std.types.List<H8dg6StartStep>
+  unread_before_them: std.types.List<H8dg6StartStep>
+}
+
+fn with_an_unusable_attempt(acc: MissedSteps) -> MissedSteps {
+  MissedSteps { unusable: true, missed: acc.missed, unread_before_them: acc.unread_before_them }
+}
+
+fn missed_steps(start: RecordedH8dg6Start) -> MissedSteps {
+  fold(h8dg6_start_report(start: start), init: MissedSteps { unusable: false, missed: [], unread_before_them: [] }, f: (acc, r) => match r {
+    AttemptCodesContradict { codes: _, contradictions: _ } => with_an_unusable_attempt(acc: acc)
+    AttemptRead { reading: taken } => match taken.gap {
+      gunbc.machine_intake.recorded_start_gap.StartReachedEveryStep => acc
+      gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: _, unread: _ } => acc
+      gunbc.machine_intake.recorded_start_gap.StartStoppedBetween { last_proven: _, unread_between: u, first_missed: m } => MissedSteps { unusable: acc.unusable, missed: concat(acc.missed, m), unread_before_them: concat(acc.unread_before_them, u) }
+      gunbc.machine_intake.recorded_start_gap.StartReadingsContradict { absent_but_needed: _ } => with_an_unusable_attempt(acc: acc)
+      gunbc.machine_intake.recorded_start_gap.StartRecordMalformed { steps: _ } => with_an_unusable_attempt(acc: acc)
+    }
+  })
+}
+
+fn listed_checks(symptoms: std.types.List<extdeps.boards.supermicro_h8dg6.H8dg6Symptom>) -> std.types.List<extdeps.boards.supermicro_h8dg6.H8dg6CheckRow> {
+  filter(extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_troubleshooting_checks, r => any(symptoms, s => s == r.symptom))
+}
+
+fn each_in_step_order(steps: std.types.List<H8dg6StartStep>) -> std.types.List<H8dg6StartStep> {
+  filter(map(h8dg6_start_steps(), s => s.step), s => any(steps, m => m == s))
+}
+
+fn step_checks(steps: std.types.List<H8dg6StartStep>) -> StepChecks {
+  StepChecks {
+    rows: listed_checks(symptoms: flat_map(steps, s => symptoms_of(step: s))),
+    steps_without_a_check: filter(steps, s => count(listed_checks(symptoms: symptoms_of(step: s))) == 0),
+  }
+}
+
+fn checks_after(scan: MissedSteps) -> H8dg6NextChecks {
+  let missed = each_in_step_order(steps: scan.missed)
+  let unread = filter(each_in_step_order(steps: scan.unread_before_them), s => !any(missed, m => m == s))
+  let for_the_missed = step_checks(steps: missed)
+  let for_the_unread = step_checks(steps: unread)
+  if (count(for_the_missed.rows) == 0) && (count(for_the_unread.rows) == 0) {
+    NoCheckListedFor { missed: missed, unread: unread }
+  } else {
+    ManualChecks { for_the_missed: for_the_missed, for_the_unread: for_the_unread }
+  }
+}
+
+fn power_step(step: H8dg6StartStep) -> Bool { (step == StandbyPowerPresent) || (step == HostPowered) }
+
+fn h8dg6_next_checks(start: RecordedH8dg6Start) -> H8dg6NextChecks {
+  let scan = missed_steps(start: start)
+  if scan.unusable {
+    StartRecordUnusable
+  } else if count(scan.missed) == 0 {
+    NoStepMissed
+  } else if all(scan.missed, s => power_step(step: s)) || (count(attempts_shown(start: start)) > 0) {
+    checks_after(scan: scan)
+  } else if any(scan.unread_before_them, s => s == HostPowered) {
+    ReadTheControllerFirst { readings: [HostPowerState, StartupCodes] }
+  } else {
+    ReadTheControllerFirst { readings: [StartupCodes] }
+  }
+}
+
+fn h8dg6_start_sent_text(start: RecordedH8dg6Start) -> Bool {
+  any(start.at_the_end, r => (r.step == BiosTextReceived) && (r.signal == gunbc.machine_intake.recorded_start_gap.SignalSeen))
+}
+
+type H8dg6StartCondition = EverySlotFitted | NetworkBootFlagSet | F12Pressed
+
+type DrivenH8dg6Start {
+  start: RecordedH8dg6Start
+  network_boot_flag: Bool
+  f12_pressed: Bool
+}
+
+fn start_condition_held(driven: DrivenH8dg6Start, condition: H8dg6StartCondition) -> Bool {
+  match condition {
+    EverySlotFitted => count(driven.start.fitted_slots) == 16
+    NetworkBootFlagSet => driven.network_boot_flag
+    F12Pressed => driven.f12_pressed
+  }
+}
+
+fn conditions_only_stopped_starts_share(stopped: std.types.List<DrivenH8dg6Start>, others: std.types.List<DrivenH8dg6Start>) -> std.types.List<H8dg6StartCondition> {
+  filter([EverySlotFitted, NetworkBootFlagSet, F12Pressed], c =>
+    all(stopped, s => start_condition_held(driven: s, condition: c)) && !any(others, s => start_condition_held(driven: s, condition: c)))
+}
+
+fn last_startup_code(start: RecordedH8dg6Start) -> Int? {
+  match start.startup_codes {
+    std.optional.Absent => none
+    std.optional.Present { value: codes } => codes.skip(n: count(codes) - 1).first()
+  }
+}
+
+data supermicro_h8dg6_start_gap_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: this module and the starts recorded in gunbc.machine_intake.supermicro_h8dg6_start_observation are what gunbc.planning.piece.h8dg6_start_reports_its_gap delivers; only claims read them today. TRIGGER: gunbc.planning.piece.h8dg6_serves_after_power_on_with_no_hand_step, which needs that piece, lands: the run that powers this board on passes what it read to h8dg6_start_report, and a start that stops short is reported with its h8dg6_next_checks, which ask for a controller reading before any hand work, keep the missed steps apart from the unread ones before them, and name the steps nobody has a check for. SUFFICIENT FOR: h8dg6_start_report, h8dg6_next_checks and h8dg6_start_sent_text have a production reader. Before that, gunbc.planning.piece.board_starts_report_where_they_stopped reads this board's report beside every other board's in its closing claims." as std.types.NonEmptyStr
+)

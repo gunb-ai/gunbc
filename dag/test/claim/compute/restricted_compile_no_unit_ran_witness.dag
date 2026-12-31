@@ -37,6 +37,7 @@ test fn the_door_refuses_without_taking_a_seat_while_the_build_service_is_off() 
 
 fn w_probe(service: gunbc.compute.remote_build_serve_front_door.RemoteBuildBuildService) -> String {
   match gunbc.compute.remote_build_serve_front_door.remote_build_restricted_probe_answer(host: "srv3", principal: gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipalAdmitted, key: none,
+    setup_standing: _ => gunbc.compute.remote_build_wire.SetupStandingHolds,
     ask_admission: (_, _) => gunbc.compute.remote_build_serve_front_door.remote_build_door_admission_listening(service: service, admit: _ => (gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 0, seats: 5 }))) {
     gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } => match ending {
       gunbc.compute.remote_build_wire.ServeReady => concat("ready ", detail)

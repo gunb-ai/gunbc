@@ -917,6 +917,8 @@ fn completed_attempt_progress(node_id: String) -> gunbc.roadmap.roadmap_workflow
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
     worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+    process_slot: std.optional.Absent,
   })
 }
 
@@ -1009,6 +1011,8 @@ test fn agent_incomplete_attempt_defers_verification() -> Bool {
       goal_audit: [],
       session_placement: (gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" }),
       worker_newest_started_slot: gunbc.roadmap.roadmap_session_placement.SlotCensusNotAsked,
+      spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber,
+      process_slot: std.optional.Absent,
     })),
     mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
   ) {
@@ -2721,7 +2725,7 @@ fn belt_unit_process(node_id: String) -> gunbc.worker_lifecycle.WorkerProcessEvi
     panes: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesObserved { panes: [] },
     node_id: node_id,
     attempt_key: "k",
-  )
+  ).process
 }
 
 test fn an_empty_node_id_is_an_unreadable_worker_process_observation() -> Bool {
@@ -2906,7 +2910,7 @@ test fn a_refused_pane_listing_reads_the_worker_unobserved_never_absent() -> Boo
     panes: (gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesRefused { reason: "tmux server unavailable: connection refused" }),
     node_id: "legacy-stale-reconcile-test",
     attempt_key: "0000000000000000",
-  ) {
+  ).process {
     gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } => string_contains(s: reason as String, pattern: "tmux server unavailable")
     gunbc.worker_lifecycle.WorkerProcessAbsent => false
     gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => false

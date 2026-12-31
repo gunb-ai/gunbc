@@ -61,7 +61,6 @@ type RoadmapServeHandler
   | IssueReturnHandler
   | FabricNodeEventHandler
   | FabricAcceptanceHandler
-  | FabricPiecesHandler
   | AuthSessionHandler
   | AuthLoginHandler
   | AuthGoogleCallbackHandler
@@ -109,7 +108,6 @@ fn roadmap_serve_own_route_specs() -> std.types.List<extdeps.http.server.ServedR
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.POST, raw: "/issue/\{node_id\}/return", handler: IssueReturnHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.POST, raw: "/fabric/node/\{node_id\}/event", handler: FabricNodeEventHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.POST, raw: "/fabric/acceptance", handler: FabricAcceptanceHandler },
-    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.POST, raw: "/fabric/pieces", handler: FabricPiecesHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/auth/session", handler: AuthSessionHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.POST, raw: "/issues/query", handler: IssueQueryHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/preferences/issues", handler: IssueViewPreferencesReadHandler },
@@ -701,10 +699,11 @@ fn serve_issue_close_response_over(
     std.access.Deny { refusal } => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: std.access.access_refusal_reason(refusal: refusal))
     std.access.Permit => {
       let proj = plan()
-      if !gunbc.roadmap.roadmap_page.issue_detail_node_exists(proj: proj, node_id: node_id) { serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: unknown node\n") }
+      let known = serve_close_ticket(proj: proj, node_id: node_id)
+      if known == std.optional.Absent { serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: unknown node\n") }
       else { match authenticated_write_author_principal(security: request.security) {
         Absent => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: "authenticated principal required")
-        Present { value: author } => match roadmap_plan_node_ticket(proj: proj, node_id: node_id) {
+        Present { value: author } => match known {
           Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: unknown node\n")
           Present { value: ticket } => {
             let get = fn(name) { issue_form_field(body: request.body, name: name) }
@@ -736,7 +735,8 @@ fn serve_issue_close_response_over(
                     ),
                     at: extdeps.clock.epoch_secs_of_millis(millis: ms),
                   },
-                  readback: read(repo, pr_number)
+                  readback: read(repo, pr_number),
+                  seen: note_revision(body: request.body)
                 ) }
                   }
                 }
@@ -750,6 +750,10 @@ fn serve_issue_close_response_over(
 }
 
 fn close_by_note(body: String) -> Bool { issue_form_field(body: body, name: "basis") == "note" }
+
+fn note_revision(body: String) -> String? {
+  if close_by_note(body: body) && issue_form_has_field(body: body, name: "expected_revision") { Present { value: issue_form_field(body: body, name: "expected_revision") } } else { none }
+}
 
 type CloseEvidence
   = CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlEvidence, first_artifact: String }
@@ -790,7 +794,7 @@ fn serve_cause_words(cause: gunbc.roadmap.roadmap_status.RedObservationCause) ->
   }
 }
 
-fn serve_close_answer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: String, inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs, readback: gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback) -> extdeps.http.server.ServeHttpResponse {
+fn serve_close_answer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: String, inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs, readback: gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback, seen: String?) -> extdeps.http.server.ServeHttpResponse {
   let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
   match serve_node_identity(node_id: node_id) {
     Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node_id))
@@ -802,7 +806,8 @@ fn serve_close_answer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDas
     instance: instance,
     inputs: inputs,
     readback: readback,
-    standing: if count(envs) == 0 { none } else { Present { value: gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envs).standing } }
+    standing: if count(envs) == 0 { none } else { Present { value: gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envs).standing } },
+    seen: seen
   ) {
     gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: id } => serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorIssueWrite, response:serve_text_response(status: 200, content_type: extdeps.http.server.text_plain_utf8, body: join(["closed: ", node_id, " (event ", id as String, ")\n"], "")))
     gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: id } => serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorIssueWrite, response:serve_text_response(status: 200, content_type: extdeps.http.server.text_plain_utf8, body: join(["closed: ", node_id, " (already recorded event ", id as String, ")\n"], "")))
@@ -823,7 +828,7 @@ fn serve_close_refusal_response(node_id: String, reason: gunbc.roadmap.roadmap_o
     CloseHistoryUnreadable { reason: r } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the roadmap event log is unreadable, and a log nobody read is not a history: ", r, "\n"], ""))
     CloseInvalidHistory { detail: d } => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance history refuses this event: ", d, "\n"], ""))
     CloseCapacityFull { budget: b } => serve_text_response(status: 507, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance log is at its read budget (", to_string(value: b), ")\n"], ""))
-    CloseStaleHead => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: the acceptance chain moved under this request; retry\n")
+    CloseStaleHead => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: the piece changed after this page was loaded; reload it and decide again\n")
     CloseAttestationRefused { reason: r } => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", r, "\n"], ""))
     CloseChainWriteRefused { step: st, reason: r } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: acceptance write refused at ", st, ": ", r, "\n"], ""))
   }
@@ -867,6 +872,21 @@ fn serve_close_scalar_text(v: extdeps.languages.json.emit.JsonValue) -> String {
     extdeps.languages.json.emit.JsonNumber { lexeme: l } => l
     extdeps.languages.json.emit.JsonBool { value: b } => if b { "true" } else { "false" }
     _ => ""
+  }
+}
+
+fn serve_close_ticket(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, node_id: String) -> gunbc.roadmap.roadmap_status.TicketFields? {
+  match roadmap_plan_node_ticket(proj: proj, node_id: node_id) {
+    Present { value } => Present { value: value }
+    Absent => match proj {
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => none
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted, withheld: _, receipt_mismatched: _ } =>
+        if !any(accepted, id => (id as String) == node_id) { none }
+        else { match filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == node_id).first() {
+          Absent => none
+          Present { value: n } => gunbc.roadmap.roadmap_status.line_ticket(item: n.line)
+        } }
+    }
   }
 }
 
@@ -1047,29 +1067,6 @@ fn serve_piece_reply(reply: gunbc.roadmap.piece_transaction.Response) -> extdeps
   serve_text_response(status: reply.status, content_type: extdeps.http.server.application_json_utf8, body: reply.body)
 }
 
-fn serve_fabric_pieces(
-  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
-  revision: std.types.CommitSha,
-) -> extdeps.http.server.ServeHttpResponse {
-  let path = "/fabric/pieces"
-  if !gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "automatic acceptance is off") }
-  else {
-    let keyring = gunbc.auth.mac_keyring.read_mac_keyring(path: concat(instance.instance_root as String, "/piece-recorder-key") as std.types.NonEmptyStr, key_id: "piece-recorder/1" as extdeps.crypto.mac.MacKeyId)
-    match gunbc.roadmap.roadmap_fabric_write.fabric_write_verify(action: gunbc.roadmap.roadmap_fabric_write.FabricRecordPieces, path: path, body: request.body, keyring: keyring, now: extdeps.clock.clock_unix_millis_read()) {
-      gunbc.roadmap.roadmap_fabric_write.FabricWriteRefused { status, reason } => serve_fabric_refusal(status: status, reason: reason)
-      gunbc.roadmap.roadmap_fabric_write.FabricWriteVerified { fields, session } => match gunbc.auth.request_authentication.service_write_authentication_decision(
-        route_path: path as std.types.NonEmptyStr, action: gunbc.auth.request_authentication.ServeActionRecordAcceptance, security: serve_fabric_service_security(request: request)) {
-        std.access.Deny { refusal: _ } => serve_fabric_refusal(status: 403, reason: "service evidence required")
-        std.access.Permit => match extdeps.languages.json.parse.parse_json_document(s: gunbc.roadmap.roadmap_fabric_write.fabric_verified_value(fields: fields, name: "event")) {
-          extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => serve_fabric_refusal(status: 400, reason: "invalid event")
-          extdeps.languages.json.parse.JsonDocumentParsed { value } => serve_piece_reply(reply: gunbc.roadmap.piece_transaction.execute(instance: instance, request: Present { value: value }, revision: revision, principal: session))
-        }
-      }
-    }
-  }
-}
-
 fn serve_fabric_acceptance_response_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
@@ -1107,7 +1104,7 @@ fn issue_command_form_valid(body: String) -> Bool {
 }
 
 fn issue_command_refusal_response(step: String, reason: String) -> extdeps.http.server.ServeHttpResponse {
-  serve_text_response(status: if step == "revision-conflict" || step == "operation-conflict" { 409 } else if step == "attestation" { 403 } else { 503 },
+  serve_text_response(status: if step == "revision-conflict" || step == "operation-conflict" { 409 } else if step == "attestation" || step == "piece-authority" { 403 } else { 503 },
     content_type: extdeps.http.server.text_plain_utf8, body: join(["issue command refused at ", step, ": ", reason, "\n"], ""))
 }
 
@@ -1408,7 +1405,6 @@ fn roadmap_serve_invoke_over(
     IssueReturnHandler => serve_issue_return_response_over(instance: instance, plan: plan, request: request, params: params)
     IssueRetireHandler => serve_issue_retire_response_over(instance: instance, plan: plan, request: request, params: params)
     FabricNodeEventHandler => serve_fabric_node_event_response_over(instance: instance, request: request, params: params)
-    FabricPiecesHandler => serve_fabric_pieces(instance: instance, request: request, revision: release_revision)
     FabricAcceptanceHandler => if gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns verdicts") } else { serve_fabric_acceptance_response_over(instance: instance, request: request) }
     IssueQueryHandler => serve_issue_query(instance: instance, request: request)
     IssueViewPreferencesReadHandler => serve_issue_view_preferences_over(instance: instance, request: request, saving: false)
@@ -1418,7 +1414,7 @@ fn roadmap_serve_invoke_over(
     AttemptsJsonHandler => serve_attempts_response_for_instance(instance: instance)
     WorkflowJsonHandler => serve_workflow_response_for_instance(instance: instance)
     ObservationJsonHandler => gunbc.roadmap.roadmap_served_observation.served_observation_standing_response_for_instance(instance: instance)
-    PiecesJsonHandler => serve_piece_reply(reply: gunbc.roadmap.piece_transaction.execute(instance: instance, request: none, revision: release_revision, principal: ""))
+    PiecesJsonHandler => serve_piece_reply(reply: gunbc.roadmap.piece_transaction.execute(instance: instance, revision: release_revision))
     StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     ProjectionJsonHandler => serve_projection_response_for_instance(instance: instance)
     ClaimBalanceJsonHandler => serve_claim_balance_response_for_instance(instance: instance)
@@ -2168,17 +2164,30 @@ fn serve_issue_query(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDash
       Absent => issue_view_response(status: 400, body: "Invalid issue offset.")
       Present { value: offset } => if offset < 0 || offset > 100000 { issue_view_response(status: 400, body: "Invalid issue offset.") } else {
         let stored = gunbc.roadmap.roadmap_served_observation.served_observation_surface_response_for_instance(instance: instance, kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows)
-        if stored.status != 200 { stored } else {
-          let identity = gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: stored.body)
-          let expected = issue_form_field(body: request.body, name: "snapshot")
-          if offset > 0 && expected != identity { issue_view_response(status: 409, body: "Issues changed; refresh the results before loading more.") }
-          else { match gunbc.roadmap.roadmap_issue_query.issue_query_rows_of(body: stored.body) {
-            Absent => issue_view_response(status: 503, body: "Issue query observation unreadable.")
-            Present { value: rows } => issue_view_response(status: 200, body: gunbc.roadmap.roadmap_issue_query.issue_query_response_body(rows: rows, prefs: prefs, offset: offset, snapshot: identity))
-          } }
-        }
+        gunbc.roadmap.roadmap_serve.serve_issue_query_answer_over(stored: stored, prefs: prefs, offset: offset, expected: issue_form_field(body: request.body, name: "snapshot"))
       }
     }
+  }
+}
+
+fn serve_issue_query_answer_over(stored: extdeps.http.server.ServeHttpResponse, prefs: gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences, offset: Int, expected: String) -> extdeps.http.server.ServeHttpResponse {
+  if stored.status != 200 { stored } else {
+    let identity = gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: stored.body)
+    if offset > 0 && expected != identity { gunbc.roadmap.roadmap_serve.serve_issue_query_answer_rebuilt(stored: stored, status: 409, body: "Issues changed; refresh the results before loading more.") }
+    else { match gunbc.roadmap.roadmap_issue_query.issue_query_rows_of(body: stored.body) {
+      Absent => gunbc.roadmap.roadmap_serve.serve_issue_query_answer_rebuilt(stored: stored, status: 503, body: "Issue query observation unreadable.")
+      Present { value: rows } => gunbc.roadmap.roadmap_serve.serve_issue_query_answer_rebuilt(stored: stored, status: 200, body: gunbc.roadmap.roadmap_issue_query.issue_query_response_body(rows: rows, prefs: prefs, offset: offset, snapshot: identity))
+    } }
+  }
+}
+
+fn serve_issue_query_answer_rebuilt(stored: extdeps.http.server.ServeHttpResponse, status: std.types.HttpStatus, body: String) -> extdeps.http.server.ServeHttpResponse {
+  let has_no_store = fold(stored.headers, init: false, f: (acc, h) => acc || match h { extdeps.http.server.ServeResponseHeaderNoStore => true _ => false })
+  extdeps.http.server.ServeHttpResponse {
+    status: status,
+    content_type: extdeps.http.server.application_json_utf8,
+    body: body,
+    headers: if has_no_store { stored.headers } else { concat(stored.headers, [extdeps.http.server.ServeResponseHeaderNoStore]) },
   }
 }
 

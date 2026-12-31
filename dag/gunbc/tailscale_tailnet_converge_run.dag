@@ -10,24 +10,11 @@ data tailnet_oauth_form_file_name: String = "tailnet-admin-oauth-token.form"
 data tailnet_policy_submit_body_file_name: String = "tailnet-policy-approval-submit.json"
 data tailnet_device_tags_submit_body_file_name: String = "tailnet-device-tags-approval-submit.json"
 
-data tailnet_approval_poll_cadence: std.measure.Second = std.measure.second(count: 15)
-data tailnet_approval_dispatch_wait: std.measure.Second = std.measure.second(count: 900)
 data tailnet_step_prelude_allowance: std.measure.Second = std.measure.second(count: 120)
 data tailnet_step_effect_allowance: std.measure.Second = std.measure.second(count: 300)
 
-fn tailnet_approval_poll_tick_budget() -> Int {
-  gunbc.auth.approval_gate.approval_poll_tick_budget(window: tailnet_approval_dispatch_wait, cadence: tailnet_approval_poll_cadence, overrun_ticks: 0)
-}
-
-fn tailnet_approval_poll_wait() -> std.measure.Second {
-  std.measure.second(count: tailnet_approval_poll_tick_budget() * (std.measure.second_count(s: tailnet_approval_poll_cadence) as Int))
-}
-
 fn tailnet_apply_step_timeout_minutes() -> std.measure.Minute {
-  let secs = std.measure.second_count(s: tailnet_step_prelude_allowance)
-    + std.measure.second_count(s: tailnet_approval_poll_wait())
-    + std.measure.second_count(s: tailnet_step_effect_allowance)
-  std.measure.minute(count: (secs + 59) / 60)
+  gunbc.auth.approval_gate.approval_dispatch_step_minutes(other_work: std.measure.second(count: std.measure.second_count(s: tailnet_step_prelude_allowance) + std.measure.second_count(s: tailnet_step_effect_allowance)))
 }
 
 fn tailnet_plan_step_timeout_minutes() -> std.measure.Minute {
@@ -167,69 +154,14 @@ fn tailnet_policy_post(token: Secret, policy: String, if_match: std.types.NonEmp
   }
 }
 
-type TailnetRunIdentity
-  = TailnetRunIdentified { attempt: std.scoped_authorization.AttemptIdentity, revision: std.types.NonEmptyStr }
-  | TailnetRunUnidentified { cause: String }
-
-fn tailnet_run_identity() -> TailnetRunIdentity {
-  let sha = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_sha_variable_name as std.types.NonEmptyStr)
-  match gunbc.auth.approval_run_identity.run_attempt() {
-    std.optional.Absent =>
-      TailnetRunUnidentified { cause: "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must both be decimal (gunbc.auth.approval_run_identity); the approval slot binds the run attempt" }
-    std.optional.Present { value: attempt } =>
-      if sha == "" {
-        TailnetRunUnidentified { cause: "GITHUB_SHA is unset; the approved revision binds it" }
-      } else {
-        TailnetRunIdentified { attempt: attempt, revision: sha as std.types.NonEmptyStr }
-      }
-  }
-}
-
 type TailnetApproval<Subject>
   = TailnetApproved { subject: Subject, escalation: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr }
   | TailnetNotApproved { cause: String }
 
-fn tailnet_after_gate<Subject>(gate: gunbc.auth.approval_gate.ApprovalGate<Subject>, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> TailnetApproval<Subject> {
-  match gate {
-    gunbc.auth.approval_gate.GateRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.TailnetNotApproved { cause: gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(cause: c) }
-    gunbc.auth.approval_gate.GateAdmitted { authorization: auth } => match gunbc.auth.approval_gate.approval_instant_now() {
-      std.optional.Absent => TailnetNotApproved { cause: "the clock is unreadable after admission" }
-      std.optional.Present { value: at } => match std.scoped_authorization.authorize(authorization: auth, request: request, observed_at: at) {
-        std.scoped_authorization.AuthorizationRefused { cause: cause } => gunbc.tailscale_tailnet_converge_run.TailnetNotApproved { cause: gunbc.tailscale_tailnet_converge.tailnet_authorization_refusal_line(cause: cause) }
-        std.scoped_authorization.AuthorizationPermitted { grant: g } => TailnetApproved { subject: g.subject, escalation: g.escalation_id, decided_by: g.granted_by }
-      }
-    }
-  }
-}
-
 fn tailnet_file_and_wait<Subject>(request: std.scoped_authorization.AuthorizationRequest<Subject>, body_file_name: String) -> TailnetApproval<Subject> {
-  if gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env) == "" {
-    return TailnetNotApproved { cause: concat(gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset, so no approval can be filed") }
-  }
-  match gunbc.auth.approval_gate.approval_instant_now() {
-    std.optional.Absent => TailnetNotApproved { cause: "the clock is unreadable; no approval window can be minted; nothing filed" }
-    std.optional.Present { value: issued } => {
-      let expires = gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: gunbc.auth.approval_gate.approval_request_window)
-      match gunbc.auth.approval_gate.approval_file_stored_request(
-        stored: gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
-        body_file_name: body_file_name,
-        submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout,
-      ) {
-        gunbc.auth.approval_gate.ApprovalFilingRefused { reason: reason } => gunbc.tailscale_tailnet_converge_run.TailnetNotApproved { cause: gunbc.tailscale_tailnet_converge.tailnet_approval_filing_refusal_line(reason: reason) }
-        gunbc.auth.approval_gate.ApprovalFiled => tailnet_after_gate(
-          gate: gunbc.auth.approval_gate.approval_gate_from_outcome(
-            outcome: gunbc.auth.approval_gate.approval_poll_ticks(
-              remaining: tailnet_approval_poll_tick_budget(),
-              cadence: tailnet_approval_poll_cadence,
-              escalation_id: request.escalation_id,
-              expires_at: expires,
-            ),
-            request: request,
-          ),
-          request: request,
-        )
-      }
-    }
+  match gunbc.auth.approval_gate.approval_file_and_wait(request: request, body_file_name: body_file_name, pace: gunbc.auth.approval_gate.approval_dispatch_pace) {
+    gunbc.auth.approval_gate.ApprovalNotAnswered { cause: c } => TailnetNotApproved { cause: gunbc.auth.approval_gate.approval_answer_refusal_public_text(cause: c) }
+    gunbc.auth.approval_gate.ApprovalAnswered { grant: g } => TailnetApproved { subject: g.subject, escalation: g.escalation_id, decided_by: g.granted_by }
   }
 }
 
@@ -270,9 +202,9 @@ fn tailnet_policy_apply_wet() -> std.process.ProcessExit uses net: std.resources
   match tailnet_apply_host() {
     gunbc.tailscale_tailnet_converge_run.TailnetApplyHostRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_refusal_receipt(cause: c))
     TailnetApplyHostAdmitted =>
-      match tailnet_run_identity() {
-        gunbc.tailscale_tailnet_converge_run.TailnetRunUnidentified { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_refusal_receipt(cause: c))
-        TailnetRunIdentified { attempt: attempt, revision: revision } =>
+      match gunbc.auth.approval_run_identity.run_identity() {
+        gunbc.auth.approval_run_identity.RunUnidentified { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_refusal_receipt(cause: c))
+        gunbc.auth.approval_run_identity.RunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
             gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_policy_apply_refusal_receipt(cause: c))
             gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: token, scopes: _ } =>
@@ -393,9 +325,9 @@ fn tailnet_device_tags_apply_wet() -> std.process.ProcessExit uses net: std.reso
   match tailnet_apply_host() {
     gunbc.tailscale_tailnet_converge_run.TailnetApplyHostRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
     TailnetApplyHostAdmitted =>
-      match tailnet_run_identity() {
-        gunbc.tailscale_tailnet_converge_run.TailnetRunUnidentified { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
-        TailnetRunIdentified { attempt: attempt, revision: revision } =>
+      match gunbc.auth.approval_run_identity.run_identity() {
+        gunbc.auth.approval_run_identity.RunUnidentified { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
+        gunbc.auth.approval_run_identity.RunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
             gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: c } => gunbc.tailscale_tailnet_converge_run.tailnet_receipt(path: path, receipt: gunbc.tailscale_tailnet_converge.tailnet_device_tags_apply_refusal_receipt(cause: c))
             gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: token, scopes: _ } =>

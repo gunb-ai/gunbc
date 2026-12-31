@@ -25,6 +25,7 @@ fn client_reading(response: gunbc.cli_wire.CliWireResponse) -> gunbc.compute.rem
 
 fn answered(admission: gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmission) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
   match admission {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerInFlight { response } => client_reading(response: response)
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAnswered { response } => client_reading(response: response)
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmitted { hold: _ } => none
   }
@@ -33,6 +34,7 @@ fn answered(admission: gunbc.compute.restricted_compile_serve.RestrictedCompileP
 fn admitted_identity(admission: gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmission) -> String {
   match admission {
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmitted { hold } => hold.identity
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerInFlight { response: _ } => ""
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAnswered { response: _ } => ""
   }
 }
@@ -100,4 +102,34 @@ test fn a_lease_root_that_exists_but_cannot_be_listed_is_not_read_as_empty() -> 
     _ => false
   }
   denied && unclassified
+}
+
+fn acquire_answer(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquire? {
+  match gunbc.compute.compute_producer_lease.compute_producer_lease_attempt_of(location: "/witness/leases", identity: witness_identity, owner: witness_holder(), outcome: outcome) {
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseAttempted { answer } => std.optional.Present { value: answer }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseHoldFound { holder: _, generation: _ } => none
+  }
+}
+
+fn attaches(acquired: gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquire?) -> Bool {
+  match acquired {
+    std.optional.Absent => false
+    std.optional.Present { value } =>
+      match answered(admission: gunbc.compute.restricted_compile_serve.restricted_compile_producer_admission(identity: witness_identity, acquired: value)) {
+        std.optional.Present { value: gunbc.compute.remote_build.HostWorkInFlight { receipt } } => reads_as_an_attach_still_running(a: gunbc.compute.remote_build.HostWorkInFlight { receipt: receipt })
+        _ => false
+      }
+  }
+}
+
+test fn a_request_that_loses_the_race_for_a_lease_attaches_and_a_broken_store_still_refuses() -> Bool {
+  let slot = witness_identity as std.types.NonEmptyStr
+  let first = std.durable_compare_and_set.cas_generation_first()
+  let other = witness_holder() as std.types.NonEmptyStr as std.durable_exclusive_hold.DurableHoldOwnerRef
+  let reclaim: fn(std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquire? = r => std.optional.Present { value: gunbc.compute.compute_producer_lease.compute_producer_lease_reclaim_refusal(refusal: r) }
+  attaches(acquired: acquire_answer(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: slot }))
+    && attaches(acquired: reclaim(std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: first, holder: other }))
+    && attaches(acquired: reclaim(std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: first, observed: first }))
+    && !attaches(acquired: acquire_answer(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: slot }))
+    && !attaches(acquired: reclaim(std.durable_exclusive_hold.HoldReleaseSlotAbsent))
 }

@@ -897,39 +897,19 @@ fn executed_reset_route_evaluation() -> v2.std.witness_evaluation.WitnessEvaluat
   test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.run_reset_route(world: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.world_for_reset_route(observer_label: "host-dc8318", run_id: "77001"), evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence())
 }
 
-fn executed_reset_route_drove_the_subject_back() -> Bool {
+test fn w_the_executed_reset_route_writes_the_controller_and_consumes_the_current_release_identity() -> Bool {
   match executed_reset_route_evaluation() {
-    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route: _, state: _ } => true
-    _ => false
-  }
-}
-
-test fn w_the_executed_reset_route_consumes_the_current_release_identity() -> Bool {
-  match executed_reset_route_evaluation() {
-    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route: _, state: Present { value: w } } =>
+    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route, state: Present { value: w } } =>
       match std.list.first_where(xs: w.fs.files, keep: fn(f) { f.path == "/home/runner/work/gunbc/gunbc/target/host-reset-return.txt" }) {
         Present { value: receipt } =>
           std.algebra.string_contains(s: receipt.content, pattern: " consumed=".concat(extdeps.bmc.megarac.megarac_firmware_0_45_reported.raw_version as String).concat("\n"))
+            && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") != 0
+            && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") != 0
         Absent => false
       }
     _ => false
   }
 }
-
-fn executed_reset_route_wrote_the_controller() -> Bool {
-  match executed_reset_route_evaluation() {
-    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route, state: _ } =>
-      test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") != 0
-        && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") != 0
-    _ => false
-  }
-}
-
-test fn w_the_identity_the_executed_reset_route_reported_came_from_writing_the_controller() -> Bool {
-  executed_reset_route_drove_the_subject_back() && executed_reset_route_wrote_the_controller()
-}
-
-
 
 test fn w_the_real_peer_roster_excludes_every_reset_subject_and_the_assignment_is_minted() -> Bool {
   let subjects = gunbc.host.host_reset_subject_roster.reset_roster_hosts(entries: gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence()))

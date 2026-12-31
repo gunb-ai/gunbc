@@ -57,8 +57,18 @@ test fn the_zero_width_sudoers_is_the_full_content_not_the_refused_reduction() -
 
 
 test fn a_host_with_slots_or_none_still_plans_its_fabric_cell_apply_lines() -> Bool {
-  match gunbc.fleet.fleet_converge_plan.fleet_converge_host_job_user(host: "srv1" as std.types.NonEmptyStr) {
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_host_job_user(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
-    std.optional.Present { value: _ } => length(gunbc.fleet.fleet_converge_plan.fabric_cell_apply_executable_lines(host: "srv1" as std.types.NonEmptyStr, effects: [])) > 0
+    std.optional.Present { value: _ } =>
+      any(
+        gunbc.fleet.fleet_converge_plan.fabric_cell_apply_executable_lines(
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+          effects: [gunbc.fabric.fabric_cell_effect.FabricCellDirectoryEnsure {
+            path: "/var/lib/gunbc/fabric-cell-effect-probe" as std.types.NonEmptyStr,
+            owner: gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned,
+          }],
+        ),
+        l => std.algebra.string_contains(s: l, pattern: "/var/lib/gunbc/fabric-cell-effect-probe"),
+      )
   }
 }

@@ -1719,7 +1719,7 @@ fn harness_resume_turn(config: HarnessTurnConfig, step_budget: Int) -> HarnessTu
       gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: wakes, last_delivery_at: _, resumable: _, interrupted_calls: interrupted, resume_round: round } =>
         match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
           Absent => TurnResumeRefused { cause: "the clock could not be read as epoch seconds, so this re-delivery of the pending round could not be stamped; the request still stands pending" }
-          Present { value: now } => gunbc.harness.harness_turn.harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now, unit_ordinal: config.unit_ordinal))
+          std.optional.Present { value: now } => gunbc.harness.harness_turn.harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now, unit_ordinal: config.unit_ordinal))
         }
       gunbc.harness.harness_session_recovery.SessionRecoveryPending { causes: causes, resumes_made: made, wakes_made: wakes, interrupted_calls: interrupted, resume_round: round } =>
         if made >= gunbc.harness.harness_session_recovery.session_resume_bound {

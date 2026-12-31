@@ -64,6 +64,26 @@ fn lock_post(l:product.printed_chassis.cassette_layout.CassetteLayout,k:product.
   product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>[]
  }
 }
+data lock_radial_allowance:std.measure.Micrometer = std.measure.micrometer(count:200)
+fn farther(low:Int,high:Int) -> Int {
+ let at=(low+high)/2000*1000
+ let a=at-low let b=high-at
+ if a>b {a} else {b}
+}
+fn post_reaches(xl:Int,xh:Int,yl:Int,yh:Int,allowance_nm:Int) -> Bool {
+ let x=farther(low:xl,high:xh) let y=farther(low:yl,high:yh)
+ allowance_nm>=0 && x<=allowance_nm && y<=allowance_nm && x*x+y*y<=allowance_nm*allowance_nm
+}
+fn unsettled_pads(r:product.printed_chassis.board_mechanical_reference.MeasuredMountReading,entry_high_nm:Int) -> std.types.List<String> {
+ map(filter(r.points,q=>!post_reaches(xl:q.from_left_low_nm,xh:q.from_left_high_nm,yl:q.from_front_low_nm,yh:q.from_front_high_nm,allowance_nm:(um(m:pad_diameter)*1000-entry_high_nm)/2)),q=>q.label as String)
+}
+fn unsettled_locks(locks:std.types.List<product.printed_chassis.board_mechanical_reference.MeasuredLockScrew>) -> std.types.List<String> {
+ map(filter(locks,k=>match k.position {
+  product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:_,assignment:_,contact:_,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>!post_reaches(xl:xl,xh:xh,yl:yl,yh:yh,allowance_nm:um(m:lock_radial_allowance)*1000)
+  product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible {diagonal_high_nm:_,perpendicular_low_nm:_}=>true
+  product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>true
+ }),k=>k.silkscreen as String)
+}
 fn measured_seat(bearings:std.types.List<product.printed_chassis.cassette_profile.BearingStrip>,l:product.printed_chassis.cassette_layout.CassetteLayout,r:product.printed_chassis.board_mechanical_reference.MeasuredMountReading) -> BoardSeat {
  if l.board_width!=r.envelope_width || l.board_depth!=r.envelope_depth {return BoardSeatRefused {cause:"Mount survey and board outline disagree."}}
  match r.fastening {
@@ -72,6 +92,8 @@ fn measured_seat(bearings:std.types.List<product.printed_chassis.cassette_profil
    let screws=flat_map(locks,k=>lock_post(l:l,k:k))
    let pads=map(r.points,q=>surveyed_post(l:l,xl:q.from_left_low_nm,xh:q.from_left_high_nm,yl:q.from_front_low_nm,yh:q.from_front_high_nm))
    if count(screws)!=count(locks) || count(screws)<2 || count(pads)==0 {return BoardSeatRefused {cause:"Unresolved M3 locks or missing keyhole supports."}}
+   let unsettled=concat(unsettled_pads(r:r,entry_high_nm:d.high_nm),unsettled_locks(locks:locks))
+   if count(unsettled)>0 {return BoardSeatRefused {cause:concat("The survey does not place these mounts closely enough for fixed posts; read them again with a gauge or caliper: ",join(unsettled,", ")) as std.types.NonEmptyStr}}
    BoardSeatReady {geometry:SeatGeometry {bearings:bearings,layout:l,screws:screws,pads:pads,windows:[],thickness_um:(t.low_nm+t.high_nm)/2000,instruction:"Stationary fit trial. Rest the round keyhole entries on flat pads. Verify lock centres before fitting M3 x 8 screws at the lock positions only. No sliding capture or transport rating."}}
   }
  }

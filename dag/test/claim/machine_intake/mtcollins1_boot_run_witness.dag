@@ -599,7 +599,7 @@ test fn a_boot_dispatch_naming_another_host_is_refused_on_srv1_before_any_creden
   runner_labels(r: gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_runner()) == ["self-hosted", "linux", "arm64", "srv1"]
     && !string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_job_if, pattern: "inputs.host")
     && string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_job_if, pattern: "github.event.inputs.mode == 'mtcollins1_boot'")
-    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_concurrency_group == "gunbc-host-mutation-srv1"
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_concurrency_group == join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String], "")
     && filter(ids, i => i == "mtcollins1_boot_admit" || i == "branch_run_grant_await" || i == "wif_auth") == ["mtcollins1_boot_admit", "wif_auth"]
 }
 
