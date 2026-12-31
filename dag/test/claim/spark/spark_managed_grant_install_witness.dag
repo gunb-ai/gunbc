@@ -326,14 +326,13 @@ test fn a_machine_that_has_left_the_fleet_gets_no_administrator_credential() -> 
 
 test fn the_awaiting_credential_arm_asks_for_a_credential_and_not_a_hand_mutation() -> Bool {
   let text = gunbc.spark.grant_privileged_operation.spark_grant_install_outcome_wire(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential {
-    host: "srv6",
+    host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9,
     grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
     principal: installer(),
   })
   string_contains(text, "AWAITING-OPERATOR-CREDENTIAL")
     && string_contains(text, "REQUIRED: an administrator credential")
-    && string_contains(text, "enrolled at ")
-    && string_contains(text, "spark-administrator-password")
+    && string_contains(text, "enrolled at NO ENROLLED SECRET for host-5b57b9 in spark_administrator_credential_roster")
     && !string_contains(text, "no secret is enrolled for this host yet")
     && !string_contains(text, "NOPASSWD:")
     && !string_contains(text, "visudo -c -f")
