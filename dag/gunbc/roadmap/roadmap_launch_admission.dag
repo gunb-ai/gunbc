@@ -177,6 +177,7 @@ type LaunchRefusal
   | LaunchNotReady { missing: std.types.List<gunbc.roadmap.roadmap_readiness.ReadinessGap> }
   | LaunchSessionsUnobservable { reason: String }
   | LaunchAlreadyLive { session_name: String }
+  | LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.NothingToStartCause, detail: String }
   | LaunchStaleSession { session_name: String, detail: String }
   | LaunchLivenessUnobserved { session_name: String, reason: String }
   | LaunchSessionMultiplicityConflict { session_names: std.types.List<String>, session_count: Int }
@@ -190,10 +191,52 @@ type LaunchRefusal
   | LaunchClaimStandsNoAttempt { claim: String, holder: String }
   | LaunchClaimStateUnreadable { reason: String }
 
+type NothingToStartOrigin
+  = VerificationRefused
+  | ReviewRefused
+  | RetriesSpent { attempts: Int }
+  | GoalAuditRefused
+  | TimerMayNotContinue
+  | CallsWithoutRecordedResult
+
+type NothingToStartCause
+  = WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.NothingToStartOrigin }
+  | WorkerAlreadyLive { attempt_key: String }
+  | ReviewAwaited { attempt_key: String }
+  | GoalAuditAwaited { attempt_key: String }
+  | ReviewRetryOwed { attempt_key: String }
+  | HeldUntil { attempt_key: String, redeliver_at: std.types.EpochSecs }
+  | LineageComplete
+  | BeltOwedStep { attempt_key: String, awaited: String }
+
 type LaunchAdmission
   = LaunchAdmitted { identity: LaunchIdentity }
   | LaunchRefused { refusal: LaunchRefusal }
 
+
+fn nothing_to_start_origin_text(origin: gunbc.roadmap.roadmap_launch_admission.NothingToStartOrigin) -> String {
+  match origin {
+    gunbc.roadmap.roadmap_launch_admission.VerificationRefused => "a person must resume the verification the belt refused for this candidate"
+    gunbc.roadmap.roadmap_launch_admission.ReviewRefused => "the review was refused for a reason no belt re-run is owed for, so nothing resumes on its own"
+    gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts } => join(["a person must decide: the refused-retry bound was spent after ", to_string(attempts), " attempts"], "")
+    gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused => "a person must decide: the goal audit refused and publication stays withheld"
+    gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue => "a person must give the next step: the timer may not continue this lineage"
+    gunbc.roadmap.roadmap_launch_admission.CallsWithoutRecordedResult => gunbc.harness.harness_session_recovery.interrupted_calls_person_words
+  }
+}
+
+fn nothing_to_start_cause_text(cause: gunbc.roadmap.roadmap_launch_admission.NothingToStartCause) -> String {
+  match cause {
+    gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin } => join(["nothing to start, a person is awaited: ", gunbc.roadmap.roadmap_launch_admission.nothing_to_start_origin_text(origin: origin)], "")
+    gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key } => join(["the worker for attempt ", attempt_key, " is already running"], "")
+    gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key } => join(["the review verdict on attempt ", attempt_key, " is awaited"], "")
+    gunbc.roadmap.roadmap_launch_admission.GoalAuditAwaited { attempt_key } => join(["the goal audit on attempt ", attempt_key, " is awaited"], "")
+    gunbc.roadmap.roadmap_launch_admission.ReviewRetryOwed { attempt_key } => join(["the review for attempt ", attempt_key, " is owed a retry: a person resumes the review with belt review resume --node <id> --attempt ", attempt_key, " --receipt <key>, which re-runs only the reviewers still lacking a verdict"], "")
+    gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key, redeliver_at } => join(["attempt ", attempt_key, " is held until ", to_string(redeliver_at)], "")
+    gunbc.roadmap.roadmap_launch_admission.LineageComplete => "the lineage is complete, nothing is owed"
+    gunbc.roadmap.roadmap_launch_admission.BeltOwedStep { attempt_key: _, awaited } => join(["nothing to start: ", awaited], "")
+  }
+}
 
 fn launch_refusal_label(r: LaunchRefusal) -> String {
   match r {
@@ -207,6 +250,17 @@ fn launch_refusal_label(r: LaunchRefusal) -> String {
     LaunchNotReady { missing: _ } => "not_ready"
     LaunchSessionsUnobservable { reason: _ } => "observe_refused"
     LaunchAlreadyLive { session_name: _ } => "already_live"
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail: _ } =>
+      match cause {
+        gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: _ } => "waiting_for_operator"
+        gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: _ } => "worker_already_live"
+        gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: _ } => "review_awaited"
+        gunbc.roadmap.roadmap_launch_admission.GoalAuditAwaited { attempt_key: _ } => "goal_audit_awaited"
+        gunbc.roadmap.roadmap_launch_admission.ReviewRetryOwed { attempt_key: _ } => "review_retry_owed"
+        gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: _, redeliver_at: _ } => "held_until"
+        gunbc.roadmap.roadmap_launch_admission.LineageComplete => "lineage_complete"
+        gunbc.roadmap.roadmap_launch_admission.BeltOwedStep { attempt_key: _, awaited: _ } => "belt_owed_step"
+      }
     LaunchStaleSession { session_name: _, detail: _ } => "stale_session"
     LaunchLivenessUnobserved { session_name: _, reason: _ } => "session_liveness_unobserved"
     LaunchSessionMultiplicityConflict { session_names: _, session_count: _ } => "session_multiplicity_conflict"
@@ -235,6 +289,7 @@ fn launch_refusal_reason(r: LaunchRefusal) -> String {
     LaunchNotReady { missing } => join([gunbc.roadmap.roadmap_readiness.readiness_text(r: gunbc.roadmap.roadmap_readiness.NotReady { missing: missing }), " -- ", gunbc.roadmap.roadmap_readiness.readiness_reason_text(r: gunbc.roadmap.roadmap_readiness.NotReady { missing: missing })], "")
     LaunchSessionsUnobservable { reason } => join(["live session set could not be observed: ", reason], "")
     LaunchAlreadyLive { session_name } => join(["attempt already live in ", session_name], "")
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail } => join([gunbc.roadmap.roadmap_launch_admission.nothing_to_start_cause_text(cause: cause), " -- ", detail], "")
     LaunchStaleSession { session_name, detail } => join([session_name, ": ", detail], "")
     LaunchLivenessUnobserved { session_name, reason } => join([session_name, ": ", reason], "")
     LaunchSessionMultiplicityConflict { session_names, session_count } => join([to_string(session_count), " sessions claim this node: ", join(session_names, ", ")], "")
@@ -262,6 +317,14 @@ fn launch_refusal_exemplars() -> std.types.List<LaunchRefusal> {
     LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapDispatch] },
     LaunchSessionsUnobservable { reason: "r" },
     LaunchAlreadyLive { session_name: "s" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }, detail: "the line is held for operator resume" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: "a" }, detail: "the worker stands nonterminal" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: "a" }, detail: "the review verdict is awaited" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.GoalAuditAwaited { attempt_key: "a" }, detail: "the goal audit is awaited" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.ReviewRetryOwed { attempt_key: "a" }, detail: "the review owes its retry" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: "a", redeliver_at: 1767225600 }, detail: "the attempt is held" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.LineageComplete, detail: "the lineage is complete" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.BeltOwedStep { attempt_key: "a", awaited: "the verifier is running" }, detail: "the belt owes the next step" },
     LaunchStaleSession { session_name: "s", detail: "d" },
     LaunchLivenessUnobserved { session_name: "s", reason: "r" },
     LaunchSessionMultiplicityConflict { session_names: ["s1", "s2"], session_count: 2 },

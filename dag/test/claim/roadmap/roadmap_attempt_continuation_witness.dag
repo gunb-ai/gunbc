@@ -300,19 +300,19 @@ test fn segments_in_motion_join_and_stopped_refuses() -> Bool {
   let refused = pri(capture: ready_capture(), verification: segment(kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused, detail: "toolchain missing"), review: none, goal_audit: none)
   let stopped = pri(capture: ready_capture(), verification: segment(kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped, detail: "stopped"), review: none, goal_audit: none)
   (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: owed }) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("verification is owed")
+    gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason, attempt_key: _, awaited: _ } => reason.contains("verification is owed")
     _ => false
   })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pending }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("still pending")
+      gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason, attempt_key: _, awaited: _ } => reason.contains("still pending")
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: active }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("running")
+      gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason, attempt_key: _, awaited: _ } => reason.contains("running")
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("about the candidate") && !reason.contains("environment fact") && reason.contains("operator resumes") && !reason.contains("retries")
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key: _, origin: _ } => reason.contains("about the candidate") && !reason.contains("environment fact") && reason.contains("operator resumes") && !reason.contains("retries")
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: stopped }) {
@@ -373,7 +373,7 @@ test fn reaped_worktree_with_a_verdict_in_flight_joins_not_double_spawns() -> Bo
     goal_audit: none,
   )
   (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: o }) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key } => attempt_key == "a1" && reason.contains("no attempt spawns beside it")
+    gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason, attempt_key, awaited: _ } => attempt_key == "a1" && reason.contains("no attempt spawns beside it")
     _ => false
   })
     && !(match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: o }) { gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: _, from_branch: _ } => true, _ => false })
@@ -477,11 +477,11 @@ fn review_refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetrySt
 
 test fn refused_verification_retry_bound_joins_while_owed_and_refuses_when_spent_or_unreadable() -> Bool {
   (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryOwed { ordinal: 2 })) }) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("retry 2")
+    gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason, attempt_key: _, awaited: _ } => reason.contains("retry 2")
     _ => false
   })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts: 3 })) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryExhausted { attempts }, reason: _ } => attempts == 3
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: _, attempt_key, origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts } } => attempts == 3 && attempt_key == "a1"
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason: "ledger torn" })) }) {
@@ -489,7 +489,15 @@ test fn refused_verification_retry_bound_joins_while_owed_and_refuses_when_spent
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("operator resumes") && !reason.contains("retry ")
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key, origin } =>
+        attempt_key == "a1"
+          && reason.contains("operator resumes")
+          && !reason.contains("retry ")
+          && match origin { gunbc.roadmap.roadmap_launch_admission.VerificationRefused => true  _ => false }
+      _ => false
+    })
+    && !(match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
+      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } => true
       _ => false
     })
 }
@@ -513,9 +521,10 @@ test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key } =>
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key, origin } =>
         attempt_key == "a1"
           && reason == "the prior attempt verified green and its review refused: minimize-redundancy: reviewer exited 218 without a verdict"
+          && match origin { gunbc.roadmap.roadmap_launch_admission.ReviewRefused => true  _ => false }
       _ => false
     })
     && !(match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly) }) {
@@ -523,7 +532,10 @@ test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts: 4 })) }) {
-      gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryExhausted { attempts }, reason: _ } => attempts == 4
+      gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key, origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts } } =>
+        attempts == 4 && attempt_key == "a1"
+          && reason == "RetryExhausted: the review was refused by its infrastructure 3 time(s) and the belt's bound of 3 retries is spent; a person decides: resuming the review is admitted for this attempt"
+          && !reason.contains("verification")
       _ => false
     })
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryUnreadable { reason: "standings unreadable" })) }) {
@@ -670,4 +682,140 @@ test fn a_never_started_worker_with_an_unreadable_recovery_record_stays_refused(
   let unreadable = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryUnreadable { detail: "EIO" }) })
   (match malformed { gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordMalformed { mismatch: m }, reason: _ } => m == "bad line", _ => false })
     && (match unreadable { gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordUnreadable { detail: d }, reason: _ } => d == "EIO", _ => false })
+}
+
+fn quiet_answer_band_and_cause(plan: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan) -> std.optional.Optional<gunbc.roadmap.roadmap_launch_admission.LaunchRefusal> {
+  let route = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: plan, cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "a1", route: route) {
+    std.optional.Present { value } => match value {
+      gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal } => std.optional.Present { value: refusal }
+      _ => std.optional.Absent
+    }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+test fn an_interrupted_calls_record_answers_a_loud_person_decides_at_the_start() -> Bool {
+  let recovery = gunbc.harness.harness_session_recovery.SessionRecoveryPending { causes: ["engine refused"], resumes_made: 0, wakes_made: 0, interrupted_calls: ["read_file(arg=path)", "write_file(arg=path)"], resume_round: 9 }
+  let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_standing(recovery: recovery, now: 2000) })
+  (match plan {
+    gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key: _, origin } =>
+      match origin { gunbc.roadmap.roadmap_launch_admission.CallsWithoutRecordedResult => true  _ => false }
+        && reason.contains("a person must give the next step")
+    _ => false
+  })
+    && (match test.claim.roadmap.roadmap_attempt_continuation_witness.quiet_answer_band_and_cause(plan: plan) {
+      std.optional.Present { value } =>
+        gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: value) == gunbc.roadmap.roadmap_belt_actuate.BandLoud
+          && gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: value).contains("the tool calls of the interrupted attempt have no recorded result")
+      std.optional.Absent => false
+    })
+}
+
+test fn an_interrupted_request_pending_record_answers_a_loud_person_decides_at_the_start() -> Bool {
+  let recovery = gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: gunbc.harness.harness_session_recovery.PendingUpstreamBusy, since: 1000, re_deliveries: 0, wakes_made: 0, last_delivery_at: 1000, resumable: true, interrupted_calls: ["shell(arg=ls)"], resume_round: 46 }
+  let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_standing(recovery: recovery, now: 2000) })
+  (match plan {
+    gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key: _, origin } =>
+      match origin { gunbc.roadmap.roadmap_launch_admission.CallsWithoutRecordedResult => true  _ => false }
+        && reason.contains("a person must give the next step")
+    _ => false
+  })
+    && (match test.claim.roadmap.roadmap_attempt_continuation_witness.quiet_answer_band_and_cause(plan: plan) {
+      std.optional.Present { value } =>
+        gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: value) == gunbc.roadmap.roadmap_belt_actuate.BandLoud
+      std.optional.Absent => false
+    })
+}
+
+test fn a_pending_verification_answers_its_own_quiet_belt_owed_cause() -> Bool {
+  let pending = test.claim.roadmap.roadmap_attempt_continuation_witness.pri(capture: test.claim.roadmap.roadmap_attempt_continuation_witness.ready_capture(), verification: test.claim.roadmap.roadmap_attempt_continuation_witness.segment(kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, detail: "queued"), review: none, goal_audit: none)
+  let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pending })
+  (match plan {
+    gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason: _, attempt_key, awaited } => attempt_key == "a1" && awaited.contains("pending")
+    _ => false
+  })
+    && (match test.claim.roadmap.roadmap_attempt_continuation_witness.quiet_answer_band_and_cause(plan: plan) {
+      std.optional.Present { value } =>
+        gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: value) == gunbc.roadmap.roadmap_belt_actuate.BandOk
+          && match value {
+            gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail: _ } =>
+              match cause { gunbc.roadmap.roadmap_launch_admission.BeltOwedStep { attempt_key: _, awaited: _ } => true  _ => false }
+            _ => false
+          }
+          && gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: value).contains("nothing to start:")
+      std.optional.Absent => false
+    })
+}
+
+test fn a_live_worker_still_answers_its_worker_already_live_cause() -> Bool {
+  let running = test.claim.roadmap.roadmap_attempt_continuation_witness.pri(capture: test.claim.roadmap.roadmap_attempt_continuation_witness.ready_capture(), verification: none, review: none, goal_audit: none)
+  let joined = gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
+    attempt_key: running.attempt_key,
+    branch: running.branch,
+    standing: gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt", capture: test.claim.roadmap.roadmap_attempt_continuation_witness.ready_capture(), recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone },
+    worker_terminal: false,
+    prior_run_host_liveness: test.claim.roadmap.roadmap_attempt_continuation_witness.holder_unobservable_for_test(),
+    operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
+    worker_slot_ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [] },
+    capture_obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding,
+    verification: none,
+    review: none,
+    goal_audit: none,
+    verification_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
+    review_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
+    now: none,
+  }
+  let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: joined })
+  (match plan {
+    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key } => attempt_key == "a1" && reason.contains("its worker is not terminal")
+    _ => false
+  })
+    && (match test.claim.roadmap.roadmap_attempt_continuation_witness.quiet_answer_band_and_cause(plan: plan) {
+      std.optional.Present { value } =>
+        gunbc.roadmap.roadmap_belt_actuate.launch_refusal_band(r: value) == gunbc.roadmap.roadmap_belt_actuate.BandOk
+          && match value {
+            gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail: _ } =>
+              match cause { gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key } => attempt_key == "a1"  _ => false }
+            _ => false
+          }
+          && gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: value).contains("the worker for attempt a1 is already running")
+      std.optional.Absent => false
+    })
+}
+
+test fn an_unreadable_clock_on_a_request_pending_attempt_stays_loud() -> Bool {
+  let recovery = gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: gunbc.harness.harness_session_recovery.PendingUpstreamBusy, since: 1000, re_deliveries: 0, wakes_made: 0, last_delivery_at: 1000, resumable: true, interrupted_calls: [], resume_round: 46 }
+  let obs = gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
+    attempt_key: "a1",
+    branch: "roadmap/n1/a1",
+    standing: gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt", capture: gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, recovery: recovery },
+    worker_terminal: true,
+    prior_run_host_liveness: test.claim.roadmap.roadmap_attempt_continuation_witness.holder_unobservable_for_test(),
+    operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
+    worker_slot_ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [1] },
+    capture_obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding,
+    verification: none,
+    review: none,
+    goal_audit: none,
+    verification_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
+    review_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
+    now: std.optional.Absent,
+  }
+  let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: obs })
+  (match plan {
+    gunbc.roadmap.roadmap_attempt_continuation.RedeliveryClockUnreadable { reason, attempt_key } =>
+      attempt_key == "a1" && reason.contains("could not read the clock") && reason.contains("the belt re-delivers it on a sweep that can read the clock")
+    _ => false
+  })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: plan, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) {
+      gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail } =>
+        step == "attempt-clock" && detail.contains("could not read the clock")
+      _ => false
+    })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "a1", route: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: plan, cause: gunbc.roadmap.roadmap_spawn_mode.Timer)) {
+      std.optional.Absent => true
+      _ => false
+    })
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: "a1", step: "attempt-clock", detail: "the clock could not be read", provider: "systemd_user", launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "a1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, instance_id: "belt-test" as std.types.NonEmptyStr, revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() } }]).failed == 1
 }

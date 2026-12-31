@@ -551,7 +551,15 @@ fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
 }
 
 test fn witness_band_fold_pins_operator_vocabulary() -> Bool {
-  gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_label_band_rows().length() == 25
+  gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_label_band_rows().length() == 33
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "waiting_for_operator") == "loud"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "review_retry_owed") == "loud"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "worker_already_live") == "ok"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "review_awaited") == "ok"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "goal_audit_awaited") == "ok"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "held_until") == "ok"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "lineage_complete") == "ok"
+    && test.claim.roadmap.roadmap_belt_actuate_witness.band_key_for_label(label: "belt_owed_step") == "ok"
     && band_key_for_label(label: "node_retired") == "loud"
     && band_key_for_label(label: "claim_still_open") == "fail"
     && band_key_for_label(label: "claim_stands_no_attempt") == "loud"
@@ -583,7 +591,7 @@ test fn witness_only_launch_pending_maps_to_in_progress() -> Bool {
 }
 
 test fn witness_ok_labels_derive_from_band_fold() -> Bool {
-  gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_ok_status_labels() == ["spawned", "already_live"]
+  gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_ok_status_labels() == ["spawned", "already_live", "worker_already_live", "review_awaited", "goal_audit_awaited", "held_until", "lineage_complete", "belt_owed_step"]
 }
 
 test fn witness_label_band_cover_reds_on_missing_row() -> Bool {
@@ -621,6 +629,14 @@ fn d4_wire_contract_labels() -> std.types.List<String> {
     "claim_still_open",
     "claim_stands_no_attempt",
     "claim_state_unreadable",
+    "waiting_for_operator",
+    "worker_already_live",
+    "review_awaited",
+    "goal_audit_awaited",
+    "review_retry_owed",
+    "held_until",
+    "lineage_complete",
+    "belt_owed_step",
   ]
 }
 
@@ -2165,8 +2181,8 @@ test fn no_spawn_command_is_reachable_from_an_unresolved_lineage() -> Bool {
   let complete = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: gunbc.roadmap.roadmap_attempt_continuation.AlreadyComplete { reason: "the lineage is complete" }, cause: gunbc.roadmap.roadmap_spawn_mode.Operator)
   let refused = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.BranchAbsent, reason: "x" }, cause: gunbc.roadmap.roadmap_spawn_mode.Operator)
   let fresh = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial { reason: "no prior" }, cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
-  (match joined { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation-already-running"  _ => false })
-    && (match complete { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation-complete"  _ => false })
+  (match joined { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key }, detail: _ } => attempt_key == "a1"  _ => false })
+    && (match complete { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.LineageComplete, detail: _ } => true  _ => false })
     && (match refused { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
     && (match fresh { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteWorker => true  _ => false })
     && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: (gunbc.roadmap.roadmap_attempt_continuation.Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer) {
@@ -2183,7 +2199,9 @@ test fn the_operators_dispatch_continues_a_lineage_the_timer_may_not() -> Bool {
   (match by_operator { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"  _ => false })
     && (match by_order { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"  _ => false })
     && (match by_timer {
-      gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail } => step == "continuation-await-operator" && string_contains(s: detail, pattern: "review requested changes")
+      gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNothingToStart { cause, detail } =>
+        string_contains(s: detail, pattern: "review requested changes")
+          && match cause { gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin } => match origin { gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue => true  _ => false }  _ => false }
       _ => false
     })
 }
@@ -2207,35 +2225,22 @@ test fn the_operator_cli_dispatch_continues_an_ended_lineage() -> Bool {
 }
 
 test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
-  let attempt = gunbc.dispatch_attempt.DispatchAttempt {
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
-    node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "belt-continue-node", prs: [], title: "Belt continue"),
-    attempt_key: "feedfacefeedface",
-  }
-  let ex = gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()
-  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
-    requested: attempt,
-    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot }),
-    effort: extdeps.llm.cli.ReasoningMedium,
-    model: extdeps.llm.cli.ProviderAccountDefaultModel,
-  ) {
-    none => false
-    Present { value: prepared } =>
-      match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
-        probed_at: "2026-12-04T00:00:00Z",
-        workdir: "/nonexistent-witness-workdir",
-        admission_receipt: "",
-        provider_wire_label: "codex",
-        launch: (gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: ex.node_id, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: ex.mode, instance_id: ex.instance_id, revision: ex.revision }),
-        prepared: prepared,
-        request: LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
-        decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" }),
-      ) {
-        gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id, step, detail: _, provider: _, launch } =>
-          node_id == "belt-continue-node" && step == "continuation-await-operator"
-            && (match launch.cause { gunbc.roadmap.roadmap_spawn_mode.Timer => true  _ => false })
+  let route = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(
+    decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" }),
+    cause: gunbc.roadmap.roadmap_spawn_mode.Timer,
+  )
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "belt-continue-node", route: route) {
+    std.optional.Present { value } =>
+      match value {
+        gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id, refusal } =>
+          node_id == "belt-continue-node"
+            && (match refusal { gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail } =>
+              string_contains(s: detail, pattern: "review requested changes")
+                && match cause { gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin } => match origin { gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue => true  _ => false }  _ => false }
+              _ => false })
         _ => false
       }
+    std.optional.Absent => false
   }
 }
 
@@ -2303,9 +2308,9 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
   )
   live_refusal
     && (match decision {
-      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } =>
+      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key } =>
         match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: decision, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) {
-          gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation-already-running"
+          gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: routed }, detail: _ } => routed == attempt_key
           _ => false
         }
       _ => false
@@ -2886,12 +2891,10 @@ fn belt_claim_passes_beside_a_longer_name_that_fails() -> Bool {
     && !string_contains(s: gunbc.roadmap.roadmap_belt_actuate.belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "holds" as std.types.NonEmptyStr), pattern: "DID-NOT-HOLD")
 }
 
-test fn a_tick_past_the_retry_bound_or_with_an_unreadable_ledger_spawns_nothing() -> Bool {
-  let spent = gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryExhausted { attempts: 3 }, reason: "spent" }
+test fn a_tick_with_an_unreadable_retry_ledger_spawns_nothing_loudly() -> Bool {
   let torn = gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryLedgerUnreadable { reason: "torn" }, reason: "torn" }
-  (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: spent, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
-    && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: spent, cause: gunbc.roadmap.roadmap_spawn_mode.Operator) { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
-    && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Operator) { gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
     && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: (gunbc.roadmap.roadmap_attempt_continuation.Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }), cause: gunbc.roadmap.roadmap_spawn_mode.Timer) {
       gunbc.roadmap.roadmap_belt_actuate.SpawnRouteResume { attempt_key: _, ordinal: _ } => true
       _ => false
