@@ -62,13 +62,28 @@ test fn off_the_prod_role_holder_the_real_route_reads_files_and_runs_nothing() -
   }
 }
 
-test fn a_repeated_move_keeps_its_record_and_a_new_request_replaces_it() -> Bool {
+fn kept_body(ports: gunbc.live_deploy.instance_move_approval.MoveApprovalPorts) -> String {
+  match ports.record() {
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body } => body
+    gunbc.live_deploy.instance_move_approval.NoApprovalRecord => "none"
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordUnread { reason: _ } => "unread"
+  }
+}
+
+test fn a_kept_record_is_replaced_and_one_that_cannot_be_read_or_removed_is_said() -> Bool {
   let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
   if !tmp.success || (tmp.path as String) == "" { false } else {
     let dir = tmp.path as String as std.types.NonEmptyStr
     let ports = gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: dir)
-    let kept = map(["one", "one", "two"], text => if ports.keep(text) { match ports.record() { std.optional.Present { value } => value  std.optional.Absent => "" } } else { "refused" })
+    let first = kept_body(ports: ports)
+    let kept = map(["one", "two"], text => if ports.keep(text) { kept_body(ports: ports) } else { "refused" })
+    let gone = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir) && gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir)
+    let path = gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: dir)
+    let blocked = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(path, "/x"), content: "").success
+    let made = extdeps.shell.shell.Mkdir.Parents(path: concat(path, "/x") as std.types.FilePath).success
+    let unread = kept_body(ports: ports)
+    let stuck = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir)
     let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String as std.types.FilePath)
-    kept == ["one", "one", "two"] && removed.success
+    first == "none" && kept == ["one", "two"] && gone && !blocked && made && unread == "unread" && !stuck && removed.success
   }
 }
