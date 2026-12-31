@@ -1528,8 +1528,7 @@ test fn a_directory_emptied_by_the_withdrawal_is_pruned_and_the_family_roots_sta
 
 fn stale_three_folder_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading {
   gunbc.fleet.site_pxe_edge_converge.TreeReadingRead {
-    file_entries: [
-      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: "/srv/gunbc-site-pxe-edge" },
+    entries: [
       gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
         kind: "f",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data",
@@ -1538,8 +1537,6 @@ fn stale_three_folder_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdg
         kind: "f",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data",
       },
-    ],
-    directory_entries: [
       gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
         kind: "d",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
@@ -1552,6 +1549,7 @@ fn stale_three_folder_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdg
         kind: "d",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9e",
       },
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: "/srv/gunbc-site-pxe-edge" },
     ],
   }
 }
@@ -1999,6 +1997,56 @@ test fn a_folder_the_edge_removed_that_stands_again_while_another_folder_was_ref
   }
 }
 
+test fn two_folders_the_edge_removed_that_both_stand_again_are_both_named_in_the_receipt() -> Bool {
+  match stale_tree_run_with(
+    files_records: [
+      stale_record(kind: "f", path: stale_second_reading_grub_file),
+      stale_record(kind: "f", path: stale_second_reading_seed_file),
+      stale_record(kind: "f", path: stale_second_reading_second_file),
+    ],
+    dirs_records: [
+      stale_record(kind: "d", path: stale_stood_again_dir),
+      stale_record(kind: "d", path: stale_refused_parent_dir),
+    ],
+    appearing_records: [],
+    raw_records: [],
+    refused_dirs: [],
+    appearing_from_call: stale_tree_unreachable_call,
+    unreadable_from_call: stale_tree_unreachable_call,
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_removed_answer(),
+    keep_files: [],
+    keep_dirs: [stale_stood_again_dir, stale_refused_parent_dir],
+    name: "stale-tree-27",
+  ) {
+    std.optional.Present { value: witness } => match witness.standing {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+        removed: files_removed,
+        not_tried: _,
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+        dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: _, reason: _, found: dir_found },
+          removed: dirs_removed,
+          not_tried: _,
+          stood_again: dirs_stood,
+        },
+      } => {
+        let detail = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: witness.standing) as String
+        length(files_removed) == 3
+          && dirs_removed == []
+          && dirs_stood == [stale_stood_again_dir, stale_refused_parent_dir]
+          && dir_found == gunbc.fleet.site_pxe_edge_converge.StillThereAfterRemoval
+          && std.algebra.string_contains(s: detail, pattern: stale_stood_again_dir)
+          && std.algebra.string_contains(s: detail, pattern: stale_refused_parent_dir)
+          && std.algebra.string_contains(s: detail, pattern: "stands again")
+          && !serving_of(standing: witness.standing).completion
+      }
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
 fn cleanup_refused_standing(found: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalFound) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
   gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
     removed: [],
@@ -2364,17 +2412,31 @@ fn stale_tree_removal_leg(
   }
 }
 
+fn stale_tree_folder_removal_leg(
+  answer: gunbc.host_command_binding.HostLeg,
+  keep: std.types.List<String>,
+  refused: std.types.List<String>,
+  path: String,
+) -> gunbc.host_command_binding.HostLeg {
+  if any(refused, r => r == path) {
+    stale_folder_refusal_answer()
+  } else {
+    stale_tree_removal_leg(answer: answer, keep: keep, path: path)
+  }
+}
+
 fn stale_tree_legs(
   file_answer: gunbc.host_command_binding.HostLeg,
   dir_answer: gunbc.host_command_binding.HostLeg,
   keep_files: std.types.List<String>,
   keep_dirs: std.types.List<String>,
+  refused_dirs: std.types.List<String>,
 ) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
   gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
     root_entry: fn() { stale_tree_listing_read(key: stale_tree_root_key) }
     listed_tree: fn() { stale_tree_listing_read(key: stale_tree_files_key) }
     removed_file: fn(path) { stale_tree_removal_leg(answer: file_answer, keep: keep_files, path: path) }
-    emptied_dir: fn(dir) { stale_tree_removal_leg(answer: dir_answer, keep: keep_dirs, path: dir) }
+    emptied_dir: fn(dir) { stale_tree_folder_removal_leg(answer: dir_answer, keep: keep_dirs, refused: refused_dirs, path: dir) }
   }
 }
 
@@ -3045,8 +3107,7 @@ test fn a_refused_file_removal_leaves_the_emptied_folders_untried() -> Bool {
 
 fn stale_two_client_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading {
   gunbc.fleet.site_pxe_edge_converge.TreeReadingRead {
-    file_entries: [
-      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: "/srv/gunbc-site-pxe-edge" },
+    entries: [
       gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
         kind: "f",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data",
@@ -3055,12 +3116,11 @@ fn stale_two_client_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeT
         kind: "f",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data",
       },
-    ],
-    directory_entries: [
       gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
         kind: "d",
         path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
       },
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: "/srv/gunbc-site-pxe-edge" },
     ],
   }
 }

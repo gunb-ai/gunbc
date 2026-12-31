@@ -3177,6 +3177,7 @@ fn site_pxe_edge_cleanup_answer(
             outcome: RemovalNotAttempted { paths: emptied },
             removed: [],
             not_tried: emptied,
+            stood_again: [],
           },
           removed: files.removed,
           not_tried: files.not_tried,
@@ -3187,6 +3188,7 @@ fn site_pxe_edge_cleanup_answer(
             outcome: RemovalNotAttempted { paths: emptied },
             removed: [],
             not_tried: emptied,
+            stood_again: [],
           },
           removed: files.removed,
           not_tried: files.not_tried,
@@ -3197,6 +3199,7 @@ fn site_pxe_edge_cleanup_answer(
             outcome: RemovalNotAttempted { paths: emptied },
             removed: [],
             not_tried: emptied,
+            stood_again: [],
           },
           removed: files.removed,
           not_tried: std.algebra.list_append(left: files.not_tried, right: planned),
@@ -3706,29 +3709,24 @@ fn site_pxe_edge_stale_file_cause(standing: SitePxeEdgeStaleStanding) -> std.opt
   }
 }
 
-fn site_pxe_edge_stood_again_detail(dirs: SitePxeEdgeRemovalRun) -> std.optional.Optional<std.types.NonEmptyStr> {
-  if length(dirs.stood_again) == 0 {
+fn site_pxe_edge_stood_again_sentence(paths: std.types.List<String>) -> std.optional.Optional<std.types.NonEmptyStr> {
+  if length(paths) == 0 {
     std.optional.Absent
   } else {
-    match dirs.outcome {
-      RemovalRefused { path: refused, subject: _, reason: _, found: _ } =>
-        if refused == site_pxe_edge_first_path(paths: dirs.stood_again) {
-          std.optional.Absent
-        } else {
-          std.optional.Present {
-            value: join(
-              ["a folder the edge had removed stands again in the served install tree: ", join(dirs.stood_again, " ")],
-              "",
-            ) as std.types.NonEmptyStr
-          }
-        }
-      _ => std.optional.Present {
-        value: join(
-          ["a folder the edge had removed stands again in the served install tree: ", join(dirs.stood_again, " ")],
-          "",
-        ) as std.types.NonEmptyStr
-      }
+    std.optional.Present {
+      value: join(
+        ["a folder the edge had removed stands again in the served install tree: ", join(paths, " ")],
+        "",
+      ) as std.types.NonEmptyStr
     }
+  }
+}
+
+fn site_pxe_edge_stood_again_detail(dirs: SitePxeEdgeRemovalRun) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match dirs.outcome {
+    RemovalRefused { path: refused, subject: _, reason: _, found: _ } =>
+      site_pxe_edge_stood_again_sentence(paths: filter(dirs.stood_again, p => p != refused))
+    _ => site_pxe_edge_stood_again_sentence(paths: dirs.stood_again)
   }
 }
 
