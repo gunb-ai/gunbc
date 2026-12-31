@@ -2,7 +2,9 @@ module gunbc.machine_intake.sol_capture
 
 type SolCaptureSubject {
   label: String,
-  endpoint: std.types.NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 }
 
 
@@ -97,7 +99,7 @@ fn sol_establishment_failure(subject: SolCaptureSubject, collector: SolCollector
     match extdeps.bmc.ipmi.ipmitool_sol_activate_refusal(output: client_diagnostics) {
       std.optional.Present { value: r } => SolActivateRefused { refusal: r }
       std.optional.Absent =>
-        match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_session_cause(endpoint: subject.endpoint, at: at, step: "the SOL session", stderr: client_diagnostics) {
+        match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_session_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint_of_controller(controller: subject.controller), at: at, step: "the SOL session", stderr: client_diagnostics) {
           std.optional.Present { value: c } => SolSessionRefused { cause: c }
           std.optional.Absent => if client_read { SolCollectorLeftUnexplained { collector: collector } } else { SolClientDiagnosticsUnread { collector: collector } }
         }
@@ -239,4 +241,194 @@ fn sol_capture_opens_with_banner(capture: String) -> Bool {
     std.optional.Present { value: l } => string_contains(s: l, pattern: extdeps.bmc.ipmi.ipmitool_sol_operational_banner)
     std.optional.Absent => false
   }
+}
+
+fn sol_client_diagnostic_path(capture_path: String) -> String {
+  concat(capture_path, sol_client_suffix)
+}
+
+data sol_incident_suffix: String = ".loss"
+
+data sol_workflow_suffix: String = ".workflow"
+
+data sol_client_suffix: String = ".client"
+
+data sol_workflow_event_prefix: String = "gunbc-workflow: "
+
+fn sol_workflow_events_path(capture_path: String) -> String {
+  concat(capture_path, sol_workflow_suffix)
+}
+
+fn sol_incident_path(capture_path: String) -> String {
+  concat(capture_path, sol_incident_suffix)
+}
+
+
+fn sol_collector_observe(pid_path: String) -> gunbc.machine_intake.sol_capture.SolCollectorObservation {
+  if pid_path == "" {
+    gunbc.machine_intake.sol_capture.SolCollectorPathUnset
+  } else {
+    let pid_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path)
+    let pid_file = gunbc.machine_intake.sol_capture.proc_read_outcome(success: pid_read.success, content: pid_read.content, error_kind: pid_read.error_kind)
+    match pid_file {
+      gunbc.machine_intake.sol_capture.ProcRead { content: c } =>
+        match gunbc.owned_process.owned_process_record(content: c) {
+          gunbc.owned_process.OwnedRecorded { pid: pid, start_time: _ } => {
+            let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat("/proc/", concat(pid, "/stat")))
+            let cmdline = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat("/proc/", concat(pid, "/cmdline")))
+            gunbc.machine_intake.sol_capture.sol_collector_observation_of(
+              pid_path_set: true,
+              pid_file: pid_file,
+              stat: gunbc.machine_intake.sol_capture.proc_read_outcome(success: stat.success, content: stat.content , error_kind: stat.error_kind),
+              cmdline: gunbc.machine_intake.sol_capture.proc_read_outcome(success: cmdline.success, content: cmdline.content , error_kind: cmdline.error_kind),
+            )
+          }
+          gunbc.owned_process.OwnedUnrecorded { detail: _ } => gunbc.machine_intake.sol_capture.SolCollectorUnrecorded
+        }
+      gunbc.machine_intake.sol_capture.ProcReadRefused { kind: _ } =>
+        gunbc.machine_intake.sol_capture.sol_collector_observation_of(pid_path_set: true, pid_file: pid_file, stat: gunbc.machine_intake.sol_capture.ProcRead { content: "" }, cmdline: gunbc.machine_intake.sol_capture.ProcRead { content: "" })
+    }
+  }
+}
+
+fn sol_is_held(pid_path: String) -> Bool {
+  match sol_collector_observe(pid_path: pid_path) {
+    gunbc.machine_intake.sol_capture.SolCollectorHeld => true
+    _ => false
+  }
+}
+
+fn sol_release(
+  subject: SolCaptureSubject,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+) -> Bool
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
+  ]
+{
+  match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: subject.host, label: concat(subject.label, " SOL release")) {
+    std.optional.Present { value: _ } => return false
+    std.optional.Absent => {}
+  }
+  dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
+    bmc_host: subject.controller.host,
+    username: username,
+    password_file: password_file,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
+  )
+  dropped.success
+}
+
+fn sol_bind_capture_to_attempt(capture_path: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path), content: "").success
+}
+
+data sol_teardown_act: String = "SOL deactivate requested by this run's teardown"
+
+data sol_pre_teardown_suffix: String = ".pre-teardown"
+
+fn sol_teardown_record(capture_path: String, act: String) -> Bool {
+  let client_path = gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path)
+  let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
+  let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: client_path)
+  let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
+  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, sol_pre_teardown_suffix), content: if capture.success { capture.content } else { "" }).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, sol_pre_teardown_suffix), content: if client.success { client.content } else { "" }).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
+}
+
+data sol_activation_suffix: String = ".activated"
+
+type SolReleaseOutcome
+  = SolReleased { evidence: gunbc.machine_intake.sol_capture.SolExitEvidence }
+  | SolReleaseNoRecord
+  | SolReleaseForeignRecord
+  | SolReleaseStillHeld
+  | SolReleaseUnobservable { cause: String }
+  | SolReleaseRetireFailed { pid_failed: Bool, receipt_failed: Bool }
+
+data sol_release_observe_allowance: std.measure.Second = std.measure.second(count: 5)
+
+fn sol_release_outcome_text(outcome: SolReleaseOutcome) -> String {
+  match outcome {
+    SolReleased { evidence: _ } => "released: our collector was observed gone and its record retired"
+    SolReleaseNoRecord => "released: no collector record was held"
+    SolReleaseForeignRecord => "SOL pid record is not confirmed as this attempt's collector; nothing signalled or retired"
+    SolReleaseStillHeld => concat("SOL collector still held after its stop was attempted and up to ", concat(to_string(std.measure.second_count(s: sol_release_observe_allowance)), " s of waiting"))
+    SolReleaseUnobservable { cause: c } => concat("SOL collector state could not be observed: ", c)
+    SolReleaseRetireFailed { pid_failed: pf, receipt_failed: rf } => concat("SOL collector observed gone but its record could not be retired (", concat(join(if pf { if rf { ["pid file", "activation receipt"] } else { ["pid file"] } } else { if rf { ["activation receipt"] } else { [] } }, ", "), ")"))
+  }
+}
+
+fn sol_release_is_clean(outcome: SolReleaseOutcome) -> Bool {
+  match outcome {
+    SolReleased { evidence: _ } => true
+    SolReleaseNoRecord => true
+    SolReleaseForeignRecord => false
+    SolReleaseStillHeld => false
+    SolReleaseUnobservable { cause: _ } => false
+    SolReleaseRetireFailed { pid_failed: _, receipt_failed: _ } => false
+  }
+}
+
+fn sol_record_is_ours(record: String, receipt: String) -> Bool {
+  gunbc.machine_intake.sol_capture.sol_activation_receipt_names(receipt: receipt, identity: std.algebra.trim(s: record))
+}
+
+fn sol_release_no_record() -> SolReleaseOutcome {
+  SolReleaseNoRecord
+}
+
+fn sol_release_await_gone(pid_path: String, remaining: Int) -> SolReleaseOutcome {
+  match sol_collector_observe(pid_path: pid_path) {
+    gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: e } => SolReleased { evidence: e }
+    gunbc.machine_intake.sol_capture.SolCollectorUnrecorded => sol_release_no_record()
+    gunbc.machine_intake.sol_capture.SolCollectorPathUnset => sol_release_no_record()
+    gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: c } => SolReleaseUnobservable { cause: c }
+    gunbc.machine_intake.sol_capture.SolCollectorHeld =>
+      if remaining <= 0 {
+        SolReleaseStillHeld
+      } else {
+        let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
+        sol_release_await_gone(pid_path: pid_path, remaining: remaining - 1)
+      }
+  }
+}
+
+fn sol_release_retire(pid_path: String, released: SolReleaseOutcome) -> SolReleaseOutcome {
+  match released {
+    SolReleased { evidence: _ } => {
+      let pid = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: pid_path)
+      let receipt = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: concat(pid_path, sol_activation_suffix))
+      if pid.success && receipt.success { released } else { SolReleaseRetireFailed { pid_failed: !pid.success, receipt_failed: !receipt.success } }
+    }
+    other => other
+  }
+}
+
+fn sol_release_owned(pid_path: String) -> SolReleaseOutcome {
+  if pid_path == "" {
+    return sol_release_no_record()
+  }
+  let record = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path)
+  if !record.success && record.error_kind == "not_found" {
+    return sol_release_no_record()
+  }
+  if !record.success {
+    return SolReleaseUnobservable { cause: gunbc.machine_intake.sol_capture.proc_read_refused_text(what: "the pid file", kind: record.error_kind) }
+  }
+  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(pid_path, sol_activation_suffix))
+  let receipt_text = if receipt.success { std.algebra.trim(s: receipt.content) } else { "" }
+  if !sol_record_is_ours(record: record.content, receipt: receipt_text) {
+    return SolReleaseForeignRecord
+  }
+  let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
+  sol_release_retire(pid_path: pid_path, released: sol_release_await_gone(pid_path: pid_path, remaining: std.measure.second_count(s: sol_release_observe_allowance) as Int))
 }
