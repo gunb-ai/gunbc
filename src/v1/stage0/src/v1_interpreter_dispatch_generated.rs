@@ -251,6 +251,7 @@ pub enum EvalAlgebraMethodArm {
     MethodCallTake,
     MethodCallEnumerate,
     MethodCallContains,
+    MethodCallMember,
     MethodCallJoin,
     MethodCallChars,
     MethodCallMapGet,
@@ -298,6 +299,7 @@ pub fn lookup_eval_algebra_method_inner(spelling: &str) -> Option<EvalAlgebraMet
         "take" => Some(EvalAlgebraMethodArm::MethodCallTake),
         "enumerate" => Some(EvalAlgebraMethodArm::MethodCallEnumerate),
         "contains" => Some(EvalAlgebraMethodArm::MethodCallContains),
+        "member" => Some(EvalAlgebraMethodArm::MethodCallMember),
         "join" => Some(EvalAlgebraMethodArm::MethodCallJoin),
         "chars" => Some(EvalAlgebraMethodArm::MethodCallChars),
         "map_get" => Some(EvalAlgebraMethodArm::MethodCallMapGet),
@@ -344,6 +346,7 @@ macro_rules! eval_algebra_method_inner_arm {
     ("method_call.take") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallTake };
     ("method_call.enumerate") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallEnumerate };
     ("method_call.contains") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallContains };
+    ("method_call.member") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallMember };
     ("method_call.join") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallJoin };
     ("method_call.chars") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallChars };
     ("method_call.map_get") => { $crate::v1_interpreter_dispatch_generated::EvalAlgebraMethodArm::MethodCallMapGet };
