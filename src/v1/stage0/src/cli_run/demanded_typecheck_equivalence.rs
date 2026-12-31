@@ -783,13 +783,13 @@ fn service_op_surface_in_the_pull_request_decode_witness_entry_is_realized() {
 fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
     use super::{load_entry_for_functions, EntrySession, ProgramEntry};
     let root = corpus_root();
-    let artifact = "provisioning/host-dc8318/gunbc-ghrunner.sudoers";
+    let artifact = "dag/gunbc/stage0/stage0_crate_partition_generated.dag";
     let child_dir = "GUNBC_WET_ONE_TEST_DIR";
     if let Some(dir) = std::env::var_os(child_dir) {
         let cwd = std::env::current_dir().unwrap();
         assert_eq!(cwd, std::path::PathBuf::from(dir));
         assert_eq!(cwd.parent().unwrap(), root.join("target"));
-        assert!(!cwd.join("provisioning").exists());
+        assert!(!cwd.join("dag").exists());
         on_demand_stack(512, move || {
             let file = root.join("dag/gunbc/instruments/generated_artifact_gate.dag");
             let roots = ["dag".to_owned(), "src/v1".to_owned(), "src/v2".to_owned()];

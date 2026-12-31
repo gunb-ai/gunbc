@@ -355,8 +355,21 @@ fn local_tracker_lines(place: SitePlace) -> std.types.List<String> {
   })
 }
 
+fn pending_zones(zones: std.types.List<std.types.NonEmptyStr>, route: String) -> std.types.List<String> {
+  if (zones |> count) == 0 { [] } else { [join([route, " in ", join(map(zones, z => z as String), ", ")], "")] }
+}
+
+fn pending_lines(place: SitePlace) -> std.types.List<String> {
+  let here = filter([extdeps.municipality.easton_zoning_draft_2027.easton_zoning_draft], a =>
+    text_eq(a: place.region_code, b: a.county.region_code as String) && text_eq(a: place.county, b: a.county.name as String) && text_eq(a: place.town, b: a.town as String))
+  flat_map(here, a => concat(
+    [join(["  Draft zoning change, council hearing ", a.council_hearing as String, gunbc.land_use.use_lines.standing_text(standing: a.standing)], "")],
+    map(a.uses, u => join(["    ", u.name as String, ": ", join(concat(pending_zones(zones: u.by_right, route: "by right"), pending_zones(zones: u.by_special_exception, route: "special exception")), "; "), ". Covers ", u.covers as String], "")),
+  ))
+}
+
 fn data_center_lines(place: SitePlace, ask: gunbc.site_county_survey.SiteAsk) -> std.types.List<String> {
-  let ruled = flat_map([map(place_rules(place: place), r => concat("  ", gunbc.site_county_survey.rule_text(rule: r))), local_tracker_lines(place: place), tracker_lines(place: place)], xs => xs)
+  let ruled = flat_map([map(place_rules(place: place), r => concat("  ", gunbc.site_county_survey.rule_text(rule: r))), local_tracker_lines(place: place), tracker_lines(place: place), pending_lines(place: place)], xs => xs)
   let said = if (ruled |> count) == 0 { ["  no data center rule on record for this town, which is not proof there is none"] } else { ruled }
   flat_map([said, county_lines(place: place), definition_lines(place: place, ask: ask)], xs => xs)
 }
