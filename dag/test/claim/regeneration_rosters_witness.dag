@@ -25,3 +25,22 @@ test fn witness_the_design_document_is_in_neither_roster() -> Bool {
 test fn witness_the_two_rosters_share_no_artifact() -> Bool {
   !any(gunbc.seed_build_artifact_emit.seed_build_artifacts(), a => any(gunbc.tier_o_artifact_emit.tier_o_artifacts(), b => gunbc.generated_artifact.artifact_path(a: b) == gunbc.generated_artifact.artifact_path(a: a)))
 }
+
+fn occurrences(paths: List<String>, path: String) -> Int {
+  count(filter(paths, p => p == path))
+}
+
+test fn witness_the_registry_and_the_productions_name_the_same_artifacts_once_each() -> Bool {
+  let registered = map(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_path(a: a))
+  let produced = map(gunbc.generated_artifact_emit.artifact_productions(), p => gunbc.generated_artifact.artifact_path(a: p.artifact))
+  count(registered) > 0
+    && all(registered, path => occurrences(paths: registered, path: path) == 1 && occurrences(paths: produced, path: path) == 1)
+    && all(produced, path => occurrences(paths: registered, path: path) == 1)
+}
+
+test fn witness_an_artifact_with_no_production_is_refused() -> Bool {
+  match gunbc.generated_artifact_emit.artifact_generate(a: gunbc.generated_artifact.GeneratedArtifact { directory: "docs", name: "undeclared.md" }) {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => string_contains(s: reason, pattern: "docs/undeclared.md")
+    gunbc.generated_artifact_production.ArtifactGenerated { content: _ } => false
+  }
+}

@@ -3,8 +3,6 @@ module test.claim.gitattributes_emit_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data witness_note: String = "Lane 2 executable model surface for the .gitattributes Git compatibility projection (generated-file conflict policy charter). The load-bearing claims: (1) every committed_generated_artifact_paths() entry — including .gitattributes itself — carries merge=generated-artifact derived from registry membership, not a hand-maintained roster; (2) the **/*.dag linguist row is an independent presentation-policy fact; (3) committed bytes match expected_gitattributes() (drift-gated via GitattributesArtifact). RED controls: dropping a path from the emission while it remains committed, or omitting the linguist row, must fail."
-
 fn emitted_content_has_merge_row_for(content: String, path: String) -> Bool {
   string_contains(
     s: content,
@@ -63,7 +61,7 @@ test fn witness_presentation_policy_row_present_holds() -> Bool {
 }
 
 test fn witness_committed_matches_emit_holds() -> Bool {
-  let committed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.GitattributesArtifact))
+  let committed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.gitattributes_artifact))
   match gunbc.gitattributes_emit.expected_gitattributes() {
     gunbc.gitattributes_emit.GitattributesGenerationRefused => false
     gunbc.gitattributes_emit.GitattributesGenerated { content } => committed.success && committed.content == content
@@ -75,7 +73,7 @@ test fn witness_red_missing_merge_row_fails() -> Bool {
 }
 
 test fn witness_red_perturbed_emit_drifts() -> Bool {
-  let committed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.GitattributesArtifact))
+  let committed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.gitattributes_artifact))
   match gunbc.gitattributes_emit.expected_gitattributes() {
     gunbc.gitattributes_emit.GitattributesGenerationRefused => false
     gunbc.gitattributes_emit.GitattributesGenerated { content } => committed.success && !(concat(committed.content, "\n# perturb") == content)
