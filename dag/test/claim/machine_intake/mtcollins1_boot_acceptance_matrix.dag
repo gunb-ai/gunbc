@@ -2770,7 +2770,7 @@ fn ui_claim_receipt_of(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.M
 fn ui_receipt_is_complete(text: String) -> Bool {
   string_contains(s: text, pattern: "EXCERPT release=")
     && string_contains(s: text, pattern: "label=Ejected")
-    && string_contains(s: text, pattern: "excerpt windows=1 closing command_ok=1")
+    && string_contains(s: text, pattern: "excerpt windows=1 closing ordinary_ok=1")
     && !string_contains(s: text, pattern: "partial=1")
 }
 
@@ -2966,7 +2966,7 @@ test fn a_ui_asset_observation_of_a_page_with_no_asset_reference_names_the_refer
       count_named(route: route, name: "megarac.Media.OpenSession") >= 1
         && count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
         && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
-        && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing command_ok=1")
+        && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing ordinary_ok=1")
         && no_controller_call_outlives_the_hold(route: route)
         && match value {
           std.process.ExitSuccess => false
@@ -3086,6 +3086,25 @@ test fn a_ui_asset_observation_with_a_broken_transfer_at_200_names_the_transport
               && string_contains(s: reason, pattern: "could not be written")
               && string_contains(s: reason, pattern: "Is a directory")
               && ui_claim_receipt_of(w: after) == ""
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_broken_transfer_answering_200_reports_the_asset_refusal_in_the_receipt() -> Bool {
+  match run_ui_claim(realization: ui_broken_transfer_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the assets")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && !string_contains(s: reason, pattern: "could not be written")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the transport broke after the controller answered 200")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the body is partial")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "no 0: mapping")
           _ => false
         }
     _ => false
@@ -3261,12 +3280,14 @@ test fn a_ui_asset_observation_that_cannot_stage_its_header_file_reports_the_ses
 
 data ui_fixture_page_with_two_refs: String = "<html><head><script src=\"app.js\"></script><script src=\"app.js?v=1\"></script></head><body></body></html>"
 
+data ui_fixture_asset_no_mapping: String = "/* this asset carries no status mapping to quote */"
+
 fn ui_get_resource_disclosure_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
   let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
     std.optional.Present { value: p } => p
     std.optional.Absent => ""
   }
-  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset } else { ui_fixture_page_with_two_refs }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset_no_mapping } else { ui_fixture_page_with_two_refs }
   v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
 }
 
@@ -3285,12 +3306,14 @@ test fn a_ui_asset_observation_with_a_refused_release_hides_the_admitted_referen
         && match value {
           std.process.ExitFailure { code: _, reason: reason } =>
             starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
+              && ui_receipt_has_line(w: after, pattern: "disposition=admitted")
+              && ui_receipt_has_line(w: after, pattern: "disposition=query_or_fragment")
               && ui_receipt_has_line(w: after, pattern: "jar:")
-              && ui_receipt_has_line(w: after, pattern: "asset_ref length=")
               && !string_contains(s: reason, pattern: "app.js")
-              && !string_contains(s: reason, pattern: "jar")
+              && !string_contains(s: reason, pattern: "v=1")
               && !string_contains(s: reason, pattern: "asset_ref")
               && !string_contains(s: reason, pattern: "sha256")
+              && !string_contains(s: reason, pattern: "jar")
           _ => false
         }
     _ => false
@@ -3304,13 +3327,82 @@ test fn a_ui_asset_observation_with_a_refused_release_hides_the_refused_referenc
         && match value {
           std.process.ExitFailure { code: _, reason: reason } =>
             starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
-              && ui_receipt_has_line(w: after, pattern: "asset_ref length=")
+              && ui_receipt_has_line(w: after, pattern: "disposition=admitted")
+              && ui_receipt_has_line(w: after, pattern: "disposition=query_or_fragment")
               && !string_contains(s: reason, pattern: "v=1")
               && !string_contains(s: reason, pattern: "app.js")
-              && !string_contains(s: reason, pattern: "jar")
               && !string_contains(s: reason, pattern: "asset_ref")
+              && !string_contains(s: reason, pattern: "sha256")
+              && !string_contains(s: reason, pattern: "jar")
           _ => false
         }
+    _ => false
+  }
+}
+
+fn ui_close_session_failing_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "0\n", stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_close_session_failing_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let close_op = gunbc.bmc_dry_realization.megarac_operation(operation: "CloseSession")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == close_op.service && b.at.operation == close_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: close_op, handler: ui_close_session_failing_handler }]),
+  }
+}
+
+test fn a_ui_observation_with_a_failed_closing_command_reports_the_closing_command_in_the_receipt() -> Bool {
+  match run_ui_claim(realization: ui_close_session_failing_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the assets")
+              && string_contains(s: reason, pattern: "the closing command did not succeed")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing ordinary_ok=0")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_login_failure_reports_the_closing_as_not_attempted() -> Bool {
+  match run_ui_claim(realization: ui_login_failed_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: reason, prefix: "mtcollins1 UI asset observation: ended at the login")
+            && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing not_attempted")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_ui_unreadable_token_reports_the_sentinel_closing_command_in_the_receipt() -> Bool {
+  match run_ui_claim(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the session token")
+            && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing sentinel_ok=1")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_ui_unreadable_token_with_a_failed_closing_command_reports_the_sentinel_command() -> Bool {
+  match run_ui_claim(realization: ui_close_session_failing_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the session token")
+            && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing sentinel_ok=0")
+        _ => false
+      }
     _ => false
   }
 }
