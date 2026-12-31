@@ -52,17 +52,23 @@ test fn srv4_card_one_carries_srv4s_own_cap_and_port() -> Bool {
   ])
 }
 
+fn with_class(p: gunbc.serving.serving_layout.CardPlan, class: gunbc.serving.serving_layout.ServingCardClass) -> gunbc.serving.serving_layout.CardPlan {
+  gunbc.serving.serving_layout.CardPlan { machine: p.machine, setup: p.setup, class: class, launch: p.launch, deployments: p.deployments, cards: p.cards, grant: p.grant, layout: p.layout }
+}
+
+fn rendered_with(class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow) -> gunbc.serving.strata_card_unit.StrataCardRenderResult {
+  gunbc.serving.strata_card_unit.strata_card_render_one(p: with_class(p: test.claim.serving.card_fixtures.srv3, class: class), i: gunbc.serving.serving_deployment.install_74c35a, row: row)
+}
+
+fn card_zero() -> gunbc.serving.serving_layout.ServingCardRow { test.claim.serving.card_fixtures.row(p: test.claim.serving.card_fixtures.srv3, card: 0) }
+
 test fn a_card_class_with_an_unread_memory_high_refuses_to_render() -> Bool {
-  refused(r: gunbc.serving.strata_card_unit.strata_card_render_one(
-    h: gunbc.serving.strata_card_unit.StrataCardHost { install: gunbc.serving.strata_card_unit.srv3_strata_card_host.install, class: gunbc.serving.serving_layout.tesla_t10_sm75_card_class, cards: gunbc.serving.strata_card_unit.srv3_strata_card_host.cards, layout: gunbc.serving.strata_card_unit.srv3_strata_card_host.layout },
-    row: gunbc.serving.serving_layout.srv3_card_0,
-  ))
+  refused(r: rendered_with(class: test.claim.serving.card_fixtures.t10_class, row: card_zero())) && !refused(r: rendered_with(class: test.claim.serving.card_fixtures.srv3.class, row: card_zero()))
 }
 
 test fn a_card_whose_board_has_no_cap_intent_refuses_rather_than_inventing_a_cap() -> Bool {
-  let row = gunbc.serving.serving_layout.ServingCardRow { bus: gunbc.serving.serving_layout.srv3_card_0.bus, card: gunbc.serving.serving_layout.srv3_card_0.card, board: "fixture-uncapped-board" as product.placement_supply.PhysicalAssetIdentity, port: gunbc.serving.serving_layout.srv3_card_0.port, vram: gunbc.serving.serving_layout.srv3_card_0.vram }
-  refused(r: gunbc.serving.strata_card_unit.strata_card_render_one(h: gunbc.serving.strata_card_unit.srv3_strata_card_host, row: row))
-    && !refused(r: gunbc.serving.strata_card_unit.strata_card_render_one(h: gunbc.serving.strata_card_unit.srv3_strata_card_host, row: gunbc.serving.serving_layout.srv3_card_0))
+  let row = card_zero()
+  refused(r: rendered_with(class: test.claim.serving.card_fixtures.srv3.class, row: gunbc.serving.serving_layout.ServingCardRow { bus: row.bus, card: row.card, board: "fixture-uncapped-board" as product.placement_supply.PhysicalAssetIdentity, port: row.port, vram: row.vram }))
 }
 
 test fn an_unmodeled_host_or_card_refuses() -> Bool {

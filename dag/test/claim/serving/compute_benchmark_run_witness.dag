@@ -2,7 +2,7 @@ module test.claim.serving.compute_benchmark_run_witness
 
 
 fn bench() -> gunbc.instruments.compute_benchmark_run.Bench {
-  gunbc.instruments.compute_benchmark_run.john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0, server: gunbc.instruments.compute_benchmark_run.compact_server)
+  gunbc.instruments.compute_benchmark_run.one_card_bench(instead_of: gunbc.serving.serving_deployment.cards_ba61f9, setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_14, server: gunbc.instruments.compute_benchmark_run.compact_server)
 }
 
 fn put_back_steps(b: gunbc.instruments.compute_benchmark_run.Bench, hold: gunbc.instruments.compute_benchmark_run.HostHold) -> std.types.List<gunbc.instruments.compute_benchmark_run.Step> {
@@ -304,7 +304,7 @@ test fn a_check_wants_the_published_number_and_the_state_the_file_says() -> Bool
   checked("2 2 in", "serving") == "done" && checked("2 2 out", "withdrawn") == "done"
     && checked("2 2 in", "withdrawn") == "the router disagrees" && checked("2 2 out", "serving") == "the router disagrees"
     && checked("1 1 in", "serving") == "the router does not send the published number"
-    && all(gunbc.instruments.compute_benchmark_run.deployments(), b => gunbc.instruments.compute_benchmark_run.owns_launch(b: b) || b.setup.configuration.seats >= gunbc.serving.request_count.deployed(setup: b.setup))
+    && all(map(gunbc.instruments.compute_benchmark_run.running_deployments, r => r.bench), b => gunbc.instruments.compute_benchmark_run.owns_launch(b: b) || b.setup.configuration.seats >= gunbc.serving.request_count.deployed(setup: b.setup))
 }
 
 test fn putting_a_change_back_loads_the_engine_before_traffic_returns() -> Bool {

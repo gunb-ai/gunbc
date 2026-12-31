@@ -20,7 +20,7 @@ type OwedRun {
   why: OwedReason
 }
 
-fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String { replace(s: setup.name as String, from: " ", to: "-") }
+fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String { replace(s: setup.key as String, from: " ", to: "-") }
 
 fn number(t: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: t)) }
 
@@ -176,7 +176,7 @@ fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workl
   let second = map(filter(requests, r => is_prime(r) && r.round > 0), r => r.round)
   let last = gunbc.serving.compute_benchmark.total(xs: map(requests, r => r.round)) + 1
   let cut = gunbc.serving.compute_benchmark.at_percent(values: concat(second, [last]), percent: 0)
-  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { drafts: read_drafts(path: path, requests: rows), setup: setup.name, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
+  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { drafts: read_drafts(path: path, requests: rows), setup: setup.key, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
   let before = filter(requests, r => r.round < cut)
   let deltas = gunbc.serving.compute_benchmark.distinct(xs: map(filter(before, r => !is_prime(r)), r => std.measure.token_count_value(t: r.delta_tokens)))
   let main = map(deltas, d => own(filter(before, r => is_prime(r) || std.measure.token_count_value(t: r.delta_tokens) == d), false))
@@ -228,7 +228,7 @@ fn needs_longer_replies(cells: std.types.List<gunbc.serving.compute_benchmark_co
   let short = workload.prompts
   limit(c) == std.optional.Present { value: workload.output }
     && (!gunbc.serving.compute_benchmark_coverage.together(d: decode)
-      || (first(short) == std.optional.Present { value: c.prompt } && any(cells, o => o.setup.name == c.setup.name && o.width == c.width && limit(o) == std.optional.Present { value: workload.long_output })))
+      || (first(short) == std.optional.Present { value: c.prompt } && any(cells, o => o.setup.key == c.setup.key && o.width == c.width && limit(o) == std.optional.Present { value: workload.long_output })))
 }
 
 fn owed_runs(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<OwedRun> {

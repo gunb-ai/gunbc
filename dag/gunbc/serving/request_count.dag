@@ -181,7 +181,7 @@ fn model_for(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>) -> S
 }
 
 fn count_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cells: std.types.List<Measured>) -> RequestCount {
-  match model_for(setup: setup.name, cells: cells) {
+  match model_for(setup: setup.key, cells: cells) {
     std.optional.Absent => NeedsOneTest { requests: 1, sizings: [] }
     std.optional.Present { value: m } => request_count(m: if gunbc.serving.benchmark_engine.runs_together(c: setup.configuration) { m } else { SpeedModel { setup: m.setup, prompt: m.prompt, reading: m.reading, alone: m.alone, batching: OneAtATime, tested: m.tested } }, fit: most_that_fit(setup: setup, turns: real_turns), turns: real_turns, policy: gunbc.serving.decode_policy.fleet_policy)
   }
@@ -242,7 +242,7 @@ fn cold_rate(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) ->
 
 fn deployed_cell(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> DeployedCell? {
   let cells = published_cells(setup: setup)
-  match model_for(setup: setup.name, cells: cells) {
+  match model_for(setup: setup.key, cells: cells) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: m } => match proven(c: published(setup: setup)) {
       std.optional.Absent => std.optional.Absent

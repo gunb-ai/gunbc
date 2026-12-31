@@ -2,7 +2,7 @@ module gunbc.serving.compute_benchmark_results
 
 
 fn saved_cells(results: gunbc.serving.compute_benchmark_coverage.BenchmarkResults, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SavedCell> {
-  flat_map(filter(results.setups, s => s.setup == setup.name && s.configuration == gunbc.serving.compute_benchmark_records.setup_receipt(setup: setup, workload: workload)), s => s.cells)
+  flat_map(filter(results.setups, s => s.setup == setup.key && s.configuration == gunbc.serving.compute_benchmark_records.setup_receipt(setup: setup, workload: workload)), s => s.cells)
 }
 
 fn covered(results: gunbc.serving.compute_benchmark_coverage.BenchmarkResults, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, runs: std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
@@ -110,9 +110,9 @@ fn archive_of(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, added: S
 }
 
 fn setup_source(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, added: String) -> String {
-  let measured = flat_map(filter(cells, c => c.setup.name == setup.name), c => cell_source(c: c, added: added))
+  let measured = flat_map(filter(cells, c => c.setup.key == setup.key), c => cell_source(c: c, added: added))
   if count(measured) == 0 { "" } else {
-    join(["    gunbc.serving.compute_benchmark_coverage.SavedSetup \{ setup: ", quoted(s: setup.name as String), " as std.types.NonEmptyStr, configuration: ", quoted(s: gunbc.serving.compute_benchmark_records.setup_receipt(setup: setup, workload: workload)), ", cells: [\n", join(measured, ""), "    ] },\n"], "")
+    join(["    gunbc.serving.compute_benchmark_coverage.SavedSetup \{ setup: ", quoted(s: setup.key as String), " as std.types.NonEmptyStr, configuration: ", quoted(s: gunbc.serving.compute_benchmark_records.setup_receipt(setup: setup, workload: workload)), ", cells: [\n", join(measured, ""), "    ] },\n"], "")
   }
 }
 
