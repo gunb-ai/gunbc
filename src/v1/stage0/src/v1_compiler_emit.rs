@@ -40,11 +40,11 @@ use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{AlgebraFieldKind, BinOp, LiteralValue};
 pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
-pub use crate::v1_compiler_infer::InferScope;
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, SharedTypes};
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
+pub use crate::v1_compiler_infer_queries::InferScope;
 pub use crate::v1_compiler_infer_sigs::ResolvedFuncSig;
 use crate::v1_compiler_languages::CharSanitization::*;
 use crate::v1_compiler_languages::NamingCase::*;
@@ -83,20 +83,20 @@ pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BlockEmitState {
     pub text: Rc<Vec<String>>,
-    pub scope: Rc<crate::v1_compiler_infer::InferScope>,
+    pub scope: Rc<crate::v1_compiler_infer_queries::InferScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TcoFrame {
     pub expr: Rc<crate::v1_std_core::Node>,
-    pub scope: Rc<crate::v1_compiler_infer::InferScope>,
+    pub scope: Rc<crate::v1_compiler_infer_queries::InferScope>,
     pub depth: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TcoReassignInput {
     pub args: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
-    pub scope: Rc<crate::v1_compiler_infer::InferScope>,
+    pub scope: Rc<crate::v1_compiler_infer_queries::InferScope>,
     pub depth: i64,
 }
 
@@ -418,7 +418,7 @@ if has_interpolations.clone() {
 }
 
 pub fn empty_emit_scope() -> Rc<InferScope> {
-    Rc::new(crate::v1_compiler_infer::InferScope {
+    Rc::new(crate::v1_compiler_infer_queries::InferScope {
         type_env: Rc::new(crate::v1_compiler_infer_env::TypeEnv {
             module_path: "".to_string(),
             bindings: v1_rt::rc_empty_map::<i64, Rc<crate::v1_compiler_infer_env::TypeBinding>>(),
@@ -476,7 +476,7 @@ pub fn empty_emit_scope() -> Rc<InferScope> {
 }
 
 pub fn module_emit_scope(typed_module: Rc<TypedModule>) -> Rc<InferScope> {
-    Rc::new(crate::v1_compiler_infer::InferScope {
+    Rc::new(crate::v1_compiler_infer_queries::InferScope {
         type_env: typed_module.type_env.clone(),
         func_env: typed_module.func_env.clone(),
         locals: v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>(),
@@ -509,7 +509,7 @@ pub fn scope_after_expr(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<InferScope
             if (has_body.clone() == false) {
                 {
                     let value = crate::v1_std_core::let_value(texpr.clone());
-                    crate::v1_compiler_infer::extend_scope(
+                    crate::v1_compiler_infer_queries::extend_scope(
                         scope.clone(),
                         crate::v1_std_core::let_binding_name_at(
                             texpr.clone(),
@@ -599,7 +599,7 @@ pub fn order_typed_call_args(
                     let param_label_set = sig.params.clone().iter().cloned().fold(
                         v1_rt::rc_empty_map::<String, bool>(),
                         |acc: Rc<HashMap<String, bool>>, param: Rc<crate::v1_std_core::Node>| {
-                            crate::v1_compiler_infer::call_param_caller_labels(
+                            crate::v1_compiler_infer_queries::call_param_caller_labels(
                                 crate::v1_std_core::param_node_name_at(
                                     param.clone(),
                                     scope.type_env.source_indices.clone(),
@@ -618,40 +618,17 @@ pub fn order_typed_call_args(
                     let ordered = Rc::new({
                         let mut __result = Vec::new();
                         for param in sig.params.clone().iter().cloned() {
-                            __result.extend(
-                                (*{
-                                    let param_name = crate::v1_std_core::param_node_name_at(
-                                        param.clone(),
-                                        scope.type_env.source_indices.clone(),
-                                    );
-                                    let matching = Rc::new({
-                                        let mut __result = Vec::new();
-                                        for label in
-                                            crate::v1_compiler_infer::call_param_caller_labels(
-                                                param_name.clone(),
-                                            )
-                                            .iter()
-                                            .cloned()
-                                        {
-                                            __result.extend(
-                                                (*match v1_rt::map_get(&arg_map, label.clone()) {
-                                                    Some(arg) => Rc::new(vec![arg.clone()]),
-                                                    std::option::Option::None => Rc::new(vec![]),
-                                                })
-                                                .iter()
-                                                .cloned(),
-                                            );
-                                        }
-                                        __result
-                                    });
-                                    match matching.clone().first().cloned() {
-                                        Some(arg) => Rc::new(vec![arg.clone()]),
-                                        std::option::Option::None => Rc::new(vec![]),
-                                    }
-                                })
-                                .iter()
-                                .cloned(),
-                            );
+                            __result.extend((*{
+                    let param_name = crate::v1_std_core::param_node_name_at(param.clone(), scope.type_env.source_indices.clone());
+let matching = Rc::new({ let mut __result = Vec::new(); for label in crate::v1_compiler_infer_queries::call_param_caller_labels(param_name.clone()).iter().cloned() { __result.extend((*match v1_rt::map_get(&arg_map, label.clone()) {
+    Some(arg) => Rc::new(vec![arg.clone()]),
+    std::option::Option::None => Rc::new(vec![]),
+}).iter().cloned()); } __result });
+match matching.clone().first().cloned() {
+    Some(arg) => Rc::new(vec![arg.clone()]),
+    std::option::Option::None => Rc::new(vec![]),
+}
+}).iter().cloned());
                         }
                         __result
                     });
@@ -4244,7 +4221,7 @@ pub fn shared_tco_let(
             let bd = crate::v1_std_core::let_body(frame.expr.clone());
             let val_str = recurse_expr(v.clone(), frame.scope.clone(), frame.depth.clone());
             let let_line = emit_let_binding(n.clone(), val_str, target.clone());
-            let next_scope = crate::v1_compiler_infer::extend_scope(
+            let next_scope = crate::v1_compiler_infer_queries::extend_scope(
                 frame.scope.clone(),
                 n.clone(),
                 crate::v1_compiler_infer_types::resolved_type(v.clone()),
@@ -4909,7 +4886,7 @@ pub fn emit_unified_typed_func_body(
                     (emit_let_binding(n.clone(), val_str, target.clone())).as_str(),
                 ]
                 .concat();
-                let next_scope = crate::v1_compiler_infer::extend_scope(
+                let next_scope = crate::v1_compiler_infer_queries::extend_scope(
                     scope.clone(),
                     n.clone(),
                     crate::v1_compiler_infer_types::resolved_type(v.clone()),
@@ -6357,12 +6334,12 @@ pub fn target_realizes_rest_result(target: RenderTarget) -> bool {
 }
 
 pub fn rest_result_not_realized_fact(target: RenderTarget) -> String {
-    ["the ", (render_target_name(target)).as_str(), ([" target has no realization of ", ([(crate::v1_compiler_infer::rest_result_carrier_qualified_name()).as_str(), ": a rest operation's answered and refused arms are lowered only by the rust renderer"].concat()).as_str()].concat()).as_str()].concat()
+    ["the ", (render_target_name(target)).as_str(), ([" target has no realization of ", ([(crate::v1_compiler_infer_queries::rest_result_carrier_qualified_name()).as_str(), ": a rest operation's answered and refused arms are lowered only by the rust renderer"].concat()).as_str()].concat()).as_str()].concat()
 }
 
 pub fn rest_result_module_in_closure(typed: Rc<ResolvedGraph>) -> bool {
     {
-        let home = crate::v1_compiler_infer::rest_result_carrier_declaration()
+        let home = crate::v1_compiler_infer_queries::rest_result_carrier_declaration()
             .module_path
             .clone();
         {
@@ -6375,13 +6352,7 @@ pub fn rest_result_module_in_closure(typed: Rc<ResolvedGraph>) -> bool {
                     && {
                         let mut __found = false;
                         for item in tm.items.clone().iter().cloned() {
-                            if crate::v1_compiler_infer::rest_result_carrier_declaration_is_valid(
-                                item.clone(),
-                                tm.type_env.clone(),
-                            ) {
-                                __found = true;
-                                break;
-                            }
+                            if crate::v1_compiler_infer_queries::rest_result_carrier_declaration_is_valid(item.clone(), tm.type_env.clone()) { __found = true; break; }
                         }
                         __found
                     })
@@ -6403,7 +6374,7 @@ pub fn rest_emission_refusal_fact(
         Some(rest_result_not_realized_fact(target.clone()))
     } else {
         if !result_module_in_closure.clone() {
-            Some([(crate::v1_compiler_infer::rest_result_carrier_qualified_name()).as_str(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module"].concat())
+            Some([(crate::v1_compiler_infer_queries::rest_result_carrier_qualified_name()).as_str(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module"].concat())
         } else {
             std::option::Option::None
         }
@@ -6756,7 +6727,7 @@ pub fn representation_carrier(
                 if (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional) {
                     break std::option::Option::None;
                 } else {
-                    if crate::v1_compiler_infer::is_where_refinement_type(n.clone()) {
+                    if crate::v1_compiler_infer_queries::is_where_refinement_type(n.clone()) {
                         match n.children.clone().first().cloned() {
                             Some(base) => {
                                 let __tco_0 = base.clone();
@@ -6840,7 +6811,7 @@ pub fn unidentified_representation_carrier(
 }
 
 pub fn node_is_identified_or_refinement(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
-    if crate::v1_compiler_infer::is_where_refinement_type(n.clone()) {
+    if crate::v1_compiler_infer_queries::is_where_refinement_type(n.clone()) {
         true
     } else {
         match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(n.clone(), env.source_indices.clone(), env.clone())).clone() {
@@ -6956,7 +6927,7 @@ pub fn non_alias_declaration_edge(
 }
 
 pub fn edge_moves_past(next: Rc<Node>, d: Rc<DeclarationRef>, env: Rc<TypeEnv>) -> bool {
-    if crate::v1_compiler_infer::is_where_refinement_type(next.clone()) {
+    if crate::v1_compiler_infer_queries::is_where_refinement_type(next.clone()) {
         true
     } else {
         match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(next.clone(), env.source_indices.clone(), env.clone())).clone() {
@@ -7271,7 +7242,7 @@ pub fn emit_typed_for_each_shared(
             crate::v1_compiler_infer_types::resolved_type(collection.clone()),
             source_indices,
         );
-        let body_scope = crate::v1_compiler_infer::extend_scope(
+        let body_scope = crate::v1_compiler_infer_queries::extend_scope(
             scope.clone(),
             variable.clone(),
             elem_type,
@@ -7716,7 +7687,7 @@ pub fn emit_typed_let_shared(
         let let_line = emit_let_binding(name.clone(), value_str, target);
         match body.clone() {
             Some(bd) => {
-                let next_scope = crate::v1_compiler_infer::extend_scope(
+                let next_scope = crate::v1_compiler_infer_queries::extend_scope(
                     scope,
                     name.clone(),
                     crate::v1_compiler_infer_types::resolved_type(value_node),
