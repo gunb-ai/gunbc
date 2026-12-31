@@ -2283,7 +2283,7 @@ fn withdrawing_committing_ports() -> gunbc.host.network_install.NetworkInstallRu
     read_hold: _ => gunbc.host.network_install.HoldFree,
     acquire_hold: _ => gunbc.host.network_install.HoldAcquired { fence: acquired_fence },
     stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack {
-      client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+      client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
       path: seed_path,
     },
     withdraw_binding: _ => {
@@ -2309,7 +2309,7 @@ fn left_binding_dispatch_progress(
     std.optional.Present { value: s } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
       frame: test.claim.fleet.site_pxe_edge_converge_witness.live_reads_frame(),
       subject: fn(_scope) {
-        let receipt = match gunbc.host.network_install.network_install_after_binding(
+        match gunbc.host.network_install.network_install_after_binding(
           dispatch: gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause },
           ports: withdrawing_committing_ports(),
           provision_subject: s,
@@ -2345,7 +2345,7 @@ test fn a_dispatch_refused_for_a_left_binding_never_calls_the_withdrawal_port() 
   match left_binding_dispatch_progress(
     cause: gunbc.host.network_install.EdgeBindingLeftAsItWas {
       host: witness_host,
-      client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
+      client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
       reason: "witness: the desired install set is unknown",
     }
   ) {
