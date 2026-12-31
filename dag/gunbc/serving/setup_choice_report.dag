@@ -71,7 +71,7 @@ fn estimate_columns(e: gunbc.serving.setup_choice.Estimate) -> std.types.List<St
     join([to_string(e.work.succeeded), " of ", to_string(e.work.attempted)], ""),
     concat(tenths(milli: gunbc.serving.task_benchmark.success_permille(p: e.work) * 100), "%"),
     on_setup_text(runs: e.work.on_setup),
-    to_string(e.speed.requests), rate(r: e.speed.read), rate(r: e.speed.decode), to_string(e.speed.read_watts), to_string(e.speed.decode_watts),
+    to_string(e.speed.requests), if e.speed.read_with == e.speed.requests { rate(r: e.speed.read) } else { join([rate(r: e.speed.read), ", read with ", to_string(e.speed.read_with), " waiting"], "") }, rate(r: e.speed.decode), to_string(e.speed.read_watts), to_string(e.speed.decode_watts),
     match e.speed.power { gunbc.serving.setup_choice.PowerMeasured => "measured", gunbc.serving.setup_choice.PowerMeasuredAt { prompt: p } => join(["measured with ", to_string(std.measure.token_count_value(t: p)), "-token prompts"], ""), gunbc.serving.setup_choice.PowerLimitAssumed => "assumed at the limit" },
     tenths(milli: gunbc.serving.setup_choice.succeeded_per_hour_milli(e: e)),
     tenths(milli: gunbc.serving.setup_choice.work_joules(e: e) * 10 / 36 / e.work.succeeded),

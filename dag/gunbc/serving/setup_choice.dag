@@ -17,6 +17,7 @@ type SetupSpeed {
   requests: std.nat.Nat
   prompt: std.measure.TokenCount
   read: std.measure.MilliTokensPerSecond
+  read_with: std.nat.Nat
   decode: std.measure.MilliTokensPerSecond
   read_watts: std.nat.Nat
   decode_watts: std.nat.Nat
@@ -53,28 +54,37 @@ fn attempt_ms(read_tokens: std.nat.Nat, written_tokens: std.nat.Nat, speed: Setu
   read_tokens * 1000000 / std.measure.milli_tokens_per_second_count(r: speed.read) + written_tokens * 1000000 / std.measure.milli_tokens_per_second_count(r: speed.decode)
 }
 
-fn read_rates(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.types.List<std.measure.MilliTokensPerSecond> {
+type ReadSpeed {
+  requests: std.nat.Nat
+  rate: std.measure.MilliTokensPerSecond
+}
+
+fn read_speeds(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.types.List<ReadSpeed> {
   flat_map(cells, c => match c.standing {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: _, returned: _, card: _ } => [r]
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: _, returned: _, card: _ } => if std.measure.milli_tokens_per_second_count(r: r) > 0 { [ReadSpeed { requests: c.width, rate: r }] } else { [] }
     _ => []
   })
 }
 
-fn read_rate(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.measure.MilliTokensPerSecond {
-  match first(read_rates(cells: concat([c], filter(cells, x => x.prompt == c.prompt)))) { std.optional.Present { value: r } => r, std.optional.Absent => std.measure.milli_tokens_per_second(count: 0) }
+fn read_speed(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> ReadSpeed {
+  match first(sort_by(read_speeds(cells: concat([c], filter(cells, x => x.prompt == c.prompt))), x => distance(a: x.requests, b: c.width))) {
+    std.optional.Present { value: r } => r
+    std.optional.Absent => ReadSpeed { requests: c.width, rate: std.measure.milli_tokens_per_second(count: 0) }
+  }
 }
 
 fn cell_speed(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> std.types.List<SetupSpeed> {
   match c.standing {
     gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: card } => {
-      let rate = read_rate(c: c, cells: cells)
-      let limit = SetupSpeed { requests: c.width, prompt: c.prompt, read: rate, decode: d.every_round, read_watts: total_watts(setup: c.setup), decode_watts: total_watts(setup: c.setup), power: PowerLimitAssumed }
+      let own_read = read_speed(c: c, cells: cells)
+      let rate = own_read.rate
+      let limit = SetupSpeed { requests: c.width, prompt: c.prompt, read: rate, read_with: own_read.requests, decode: d.every_round, read_watts: total_watts(setup: c.setup), decode_watts: total_watts(setup: c.setup), power: PowerLimitAssumed }
       let usable = std.measure.milli_tokens_per_second_count(r: rate) > 0 && std.measure.milli_tokens_per_second_count(r: d.every_round) > 0 && (c.width == 1 || (d.rounds > 0 && d.rounds_counted == d.rounds))
       if !usable { [] } else {
         match card {
           std.optional.Present { value: k } => match k.cold_watts {
             std.optional.Present { value: rw } => match k.decode_watts {
-              std.optional.Present { value: dw } => [SetupSpeed { requests: limit.requests, prompt: limit.prompt, read: limit.read, decode: limit.decode, read_watts: rw, decode_watts: dw, power: PowerMeasured }]
+              std.optional.Present { value: dw } => [SetupSpeed { requests: limit.requests, prompt: limit.prompt, read: limit.read, read_with: limit.read_with, decode: limit.decode, read_watts: rw, decode_watts: dw, power: PowerMeasured }]
               std.optional.Absent => [limit]
             }
             std.optional.Absent => [limit]
@@ -102,7 +112,7 @@ fn speed_for(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.Cove
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: s } => match nearest(speeds: filter(same_requests, x => x.power == PowerMeasured), prompt: prompt) {
           std.optional.Absent => std.optional.Present { value: s }
-          std.optional.Present { value: p } => std.optional.Present { value: SetupSpeed { requests: s.requests, prompt: s.prompt, read: s.read, decode: s.decode, read_watts: p.read_watts, decode_watts: p.decode_watts, power: if p.prompt == s.prompt { PowerMeasured } else { PowerMeasuredAt { prompt: p.prompt } } } }
+          std.optional.Present { value: p } => std.optional.Present { value: SetupSpeed { requests: s.requests, prompt: s.prompt, read: s.read, read_with: s.read_with, decode: s.decode, read_watts: p.read_watts, decode_watts: p.decode_watts, power: if p.prompt == s.prompt { PowerMeasured } else { PowerMeasuredAt { prompt: p.prompt } } } }
         }
       }
     }
@@ -412,20 +422,26 @@ fn borrowed_power(p: PowerBasis) -> Bool { match p { PowerMeasuredAt { prompt: _
 fn at_the_limit(e: Estimate) -> Estimate {
   if !borrowed_power(p: e.speed.power) { e } else {
     let limit = total_watts(setup: e.setup)
-    Estimate { setup: e.setup, work: e.work, speed: SetupSpeed { requests: e.speed.requests, prompt: e.speed.prompt, read: e.speed.read, decode: e.speed.decode, read_watts: limit, decode_watts: limit, power: PowerLimitAssumed } }
+    Estimate { setup: e.setup, work: e.work, speed: SetupSpeed { requests: e.speed.requests, prompt: e.speed.prompt, read: e.speed.read, read_with: e.speed.read_with, decode: e.speed.decode, read_watts: limit, decode_watts: limit, power: PowerLimitAssumed } }
   }
 }
 
-fn without_borrowed_power(candidates: std.types.List<Candidate>) -> std.types.List<Candidate> {
-  map(candidates, c => match c { CanEstimate { estimate: e, price: p } => CanEstimate { estimate: at_the_limit(e: e), price: p }, _ => c })
+fn at_the_limit_where(candidates: std.types.List<Candidate>, names: std.types.List<std.types.NonEmptyStr>) -> std.types.List<Candidate> {
+  map(candidates, c => match c { CanEstimate { estimate: e, price: p } => if any(names, n => n == e.setup.name) { CanEstimate { estimate: at_the_limit(e: e), price: p } } else { c }, _ => c })
+}
+
+fn power_changes_the_winner(candidates: std.types.List<Candidate>, names: std.types.List<std.types.NonEmptyStr>, winner: Pick, r: Requirement) -> Bool {
+  match cheapest(plans: priced_plans(candidates: at_the_limit_where(candidates: candidates, names: names), r: r), limits: limits(r: r)) {
+    Picked { plan: o } => !is_picked(winner: winner, p: o)
+    other => other != winner
+  }
 }
 
 fn power_gaps(candidates: std.types.List<Candidate>, winner: Pick, r: Requirement) -> std.types.List<DecidingGap> {
-  let other = cheapest(plans: priced_plans(candidates: without_borrowed_power(candidates: candidates), r: r), limits: limits(r: r))
-  let same = match other { Picked { plan: o } => is_picked(winner: winner, p: o), _ => other == winner }
-  if same { [] } else {
-    map(filter(estimates(candidates: candidates), e => borrowed_power(p: e.speed.power) && any([winner, other], w => match w { Picked { plan: p } => p.estimate.setup.name == e.setup.name, _ => false })), e => MeasurePower { setup: e.setup.name })
-  }
+  let borrowed = map(filter(estimates(candidates: candidates), e => borrowed_power(p: e.speed.power)), e => e.setup.name)
+  let alone = filter(borrowed, n => power_changes_the_winner(candidates: candidates, names: [n], winner: winner, r: r))
+  let asked = if count(alone) > 0 { alone } else { if power_changes_the_winner(candidates: candidates, names: borrowed, winner: winner, r: r) { borrowed } else { [] } }
+  map(asked, n => MeasurePower { setup: n })
 }
 
 type Choice {

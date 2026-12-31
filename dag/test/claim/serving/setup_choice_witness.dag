@@ -9,7 +9,7 @@ fn work(succeeded: std.nat.Nat) -> gunbc.serving.task_benchmark.WorkProfile {
 
 fn speed(rate: std.nat.Nat, watts: std.nat.Nat) -> gunbc.serving.setup_choice.SetupSpeed {
   gunbc.serving.setup_choice.SetupSpeed {
-    requests: 1, prompt: std.measure.token_count(count: 1000), read: std.measure.milli_tokens_per_second(count: rate * 1000), decode: std.measure.milli_tokens_per_second(count: rate * 1000),
+    requests: 1, prompt: std.measure.token_count(count: 1000), read: std.measure.milli_tokens_per_second(count: rate * 1000), read_with: 1, decode: std.measure.milli_tokens_per_second(count: rate * 1000),
     read_watts: watts, decode_watts: watts, power: gunbc.serving.setup_choice.PowerMeasured,
   }
 }
@@ -197,7 +197,7 @@ test fn another_setups_speed_is_not_borrowed() -> Bool {
 fn powered(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, watts: std.nat.Nat, basis: gunbc.serving.setup_choice.PowerBasis) -> gunbc.serving.setup_choice.Candidate {
   gunbc.serving.setup_choice.CanEstimate {
     estimate: gunbc.serving.setup_choice.Estimate { setup: setup, work: work(succeeded: 80), speed: gunbc.serving.setup_choice.SetupSpeed {
-      requests: 1, prompt: std.measure.token_count(count: 1000), read: std.measure.milli_tokens_per_second(count: 100000), decode: std.measure.milli_tokens_per_second(count: 100000), read_watts: watts, decode_watts: watts, power: basis,
+      requests: 1, prompt: std.measure.token_count(count: 1000), read: std.measure.milli_tokens_per_second(count: 100000), read_with: 1, decode: std.measure.milli_tokens_per_second(count: 100000), read_watts: watts, decode_watts: watts, power: basis,
     } },
     price: at(dollars: 100),
   }
@@ -218,4 +218,17 @@ test fn the_decision_cites_the_results_it_read() -> Bool {
   let e = gunbc.serving.setup_choice.choice_evidence
   e.speed.module_path as String == concat("gunbc.serving.compute_benchmark_", gunbc.instruments.compute_benchmark_run.latest.date)
     && e.grades.module_path as String == concat("gunbc.serving.task_benchmark_", gunbc.instruments.setup_choice_run.results.date)
+}
+
+test fn a_read_speed_from_another_number_of_requests_says_so() -> Bool {
+  let read_with = fn(setup, prompt) { match gunbc.serving.setup_choice.speed_for(cells: cells(setup: setup), prompt: prompt) { std.optional.Present { value: s } => [s.requests, s.read_with], std.optional.Absent => [] } }
+  read_with(gunbc.serving.compute_benchmark_coverage.john_three_cards, 11475) == [1, 4] && read_with(gunbc.serving.compute_benchmark_coverage.john_v100_16, 11475) == [4, 4]
+}
+
+test fn each_borrowed_reading_is_tested_on_its_own() -> Bool {
+  let r = need(per_hour: 100, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 2000000)
+  let borrowed = gunbc.serving.setup_choice.PowerMeasuredAt { prompt: std.measure.token_count(count: 47000) }
+  let both = [powered(setup: small, watts: 40, basis: borrowed), powered(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, watts: 50, basis: borrowed)]
+  let gaps = gap_names(candidates: both, runs: [], r: r)
+  any(gaps, g => g == concat("watts ", small.name as String)) && !any(gaps, g => g == "watts john V100 16 GB")
 }
