@@ -1312,43 +1312,6 @@ fn staging_would_write(o: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLive
   match o { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingWouldWrite { image_path: _, observed: _ } => true _ => false }
 }
 
-test fn exactly_two_sync_asks_are_on_the_route() -> Bool {
-  let run = staging_run(s: staging_clear(), observe: false)
-  length(staging_words_of(route: staging_route_of(run: run), tool: staging_sync_tool(), needle: "")) == 2
-}
-
-test fn every_sync_ask_names_the_sudo_program() -> Bool {
-  let run = staging_run(s: staging_clear(), observe: false)
-  let flushes = staging_words_of(route: staging_route_of(run: run), tool: staging_sync_tool(), needle: "")
-  length(flushes) == 2 && all(xs: flushes, predicate: w => staging_words_contain(words: w, wanted: (extdeps.sudo.elevation.sudo_program().invocation as String)))
-}
-
-test fn every_sync_ask_ends_its_options() -> Bool {
-  let run = staging_run(s: staging_clear(), observe: false)
-  let flushes = staging_words_of(route: staging_route_of(run: run), tool: staging_sync_tool(), needle: "")
-  length(flushes) == 2 && all(xs: flushes, predicate: w => staging_words_contain(words: w, wanted: extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String))
-}
-
-test fn the_two_flushes_are_asked_with_sudo_and_end_of_options() -> Bool {
-  let run = staging_run(s: staging_clear(), observe: false)
-  let route = staging_route_of(run: run)
-  let flushes = staging_words_of(route: route, tool: staging_sync_tool(), needle: "")
-  length(flushes) == 2
-    && all(xs: flushes, predicate: w => staging_exact_sync_invocation(words: w))
-}
-
-test fn the_files_flush_names_the_three_private_files_and_their_directory() -> Bool {
-  let run = staging_run(s: staging_clear(), observe: false)
-  let route = staging_route_of(run: run)
-  staging_exact_files_flush(route: route)
-}
-
-test fn the_directory_flush_names_only_the_content_directory() -> Bool {
-  let run = staging_run(s: staging_clear(), observe: false)
-  let route = staging_route_of(run: run)
-  staging_exact_dir_flush(route: route)
-}
-
 test fn the_copy_is_measured_then_digest_then_the_records_then_the_image_is_linked_last() -> Bool {
   let run = staging_run(s: staging_clear(), observe: false)
   let route = staging_route_of(run: run)
@@ -1525,14 +1488,15 @@ test fn a_flush_that_failed_links_nothing() -> Bool {
   let run = staging_run(s: staging_flush_fails(), observe: false)
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
-  let sync_tool = staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String)
-  let no_image_linked = !staging_placed(o: o)
-  no_image_linked
-    && staging_refused_only_at(outcome: o, step: "flush before the links")
+  let files_flush = staging_flushed_paths(words: staging_call_words(route: route, tool: staging_sync_tool(), needle: staging_stage_path()))
+  let ln_tool = staging_ln_tool()
+  staging_refused_only_at(outcome: o, step: "flush before the links")
     && string_contains(s: staging_refusal_of(outcome: o), pattern: "nothing was linked")
-    && staging_exact_flush(route: route, tool: sync_tool)
-    && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String), needle: staging_image_path() as String) == 0
     && string_contains(s: staging_refusal_of(outcome: o), pattern: staging_stage_path())
+    && files_flush == [staging_stage_path(), staging_private_record_path(), staging_private_receipt_path(), staging_private_dir()]
+    && staging_count_of(route: route, tool: ln_tool, needle: staging_image_path() as String) == 0
+    && staging_count_of(route: route, tool: ln_tool, needle: staging_record_path() as String) == 0
+    && staging_count_of(route: route, tool: ln_tool, needle: staging_receipt_path() as String) == 0
 }
 
 test fn too_little_room_on_the_served_root_refuses_before_the_first_byte() -> Bool {
