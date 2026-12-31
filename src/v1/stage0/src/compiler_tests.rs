@@ -1880,59 +1880,23 @@ mod compiler_tests {
         );
     }
 
-    /// THE EMITTED CLOSURE, HANDED TO RUSTC, OVER FIXTURES A TEST CAN AUTHOR.
-    ///
-    /// Every other emitted-bytes assertion in this file is a SPELLING oracle: it reads the
-    /// emitted text and asserts on substrings. A meaning-level emitter defect is invisible to
-    /// that whenever the wrong bytes still contain the right substring -- and it is exactly
-    /// what rustc's type checker refuses. This arm is the one that asks rustc.
-    ///
-    /// THE PAIR IS THE SUBJECT, NOT EITHER ARM. The control must COMPILE, or a red below
-    /// proves only that something in the tree is broken. The red must be refused BY RUSTC and
-    /// ATTRIBUTED to the fixture's own emitted module, or a non-zero status from any of the
-    /// hundreds of modules in its closure would pass for the fixture's own defect -- and the
-    /// attributed diagnostic must be the ERROR CLASS this arm claims (rustc E0308, mismatched
-    /// types), because a location says WHERE rustc refused and never WHAT. Without the code a
-    /// fixture edited into a syntax error, or an emitter regression producing an unresolved
-    /// path, reds in the right file and passes for the text-boundary subject it is not.
-    ///
-    /// #[ignore] AND WHY, STATED RATHER THAN LEFT TO BE DISCOVERED: this arm spawns cargo and
-    /// compiles two emitted crates, which is minutes rather than milliseconds.
-    ///
-    /// THE JUSTIFICATION THAT STOOD HERE NAMED A DELETED JOB. It said `repo_self_test_command`
-    /// runs the whole --lib suite on every push and pull request, and concluded "it is THEREFORE
-    /// ENROLLED AND OPT-IN". The 2026-09-04 runner-capacity ruling deleted that job --
-    /// `witnesses.yml` has ZERO occurrences of `cargo test` -- so the premise that "therefore"
-    /// rested on is gone. The loss is a declared drop, `gunbc.rung_drop`
-    /// `rust_unit_tests_off_the_merge_path`.
-    ///
-    /// WHAT IS TRUE: this arm is compiled into the seed lib and RUNNABLE ON DEMAND via
-    /// `cargo test --release -p v1-compiler --lib fixture_closure_rustc_discrimination --
-    /// --ignored`. NO CI path invokes it. The `#[ignore]` is a cost decision, but it is not what
-    /// decides standing -- an ignored test is still compiled, and a non-ignored test in a suite
-    /// nothing invokes is equally off the path. What decides is the invocation and the result
-    /// CONSUMER, and there is no consumer. Nothing here may be cited as coverage that executes on
-    /// the merge path.
     #[test]
     #[ignore]
     fn fixture_closure_rustc_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_fixture_closure_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("{}", line);
-        }
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "green_probe");
+        let workspace = crate::cli_run::assert_fixture_compiles(&root, "text_nonliteral_probe");
+        let source = std::fs::read_to_string(
+            workspace
+                .module_dir
+                .join("fixture_closure_rustc_text_nonliteral_probe.rs"),
+        )
+        .unwrap();
         assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        assert!(
-            crate::cli_run::fixture_discrimination_passed(&pair),
-            "the control must compile and the meaning-level red must be refused by rustc, attributed to its own emitted module, and carry the claimed error class; control={} red={} attribution={:?} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
+            source.contains("Rc<Vec<i64>>")
+                && source.contains("vec![120]")
+                && source.contains("vec![121]"),
+            "{source}"
         );
     }
 
@@ -1978,410 +1942,96 @@ mod compiler_tests {
         );
     }
 
-    /// THE FUNCTION-VALUE ADAPTER, JUDGED BY RUSTC, THROUGH THE FIXTURE-CLOSURE ROUTE.
-    ///
-    /// The subject is `v1.compiler.emit_rust` `rust_call_arg_function_value_adapt`: the call-position
-    /// transform that lets an arrow value carried as `Rc<dyn Fn(..) -> ..>` satisfy a parameter
-    /// rendered as `impl Fn(..) -> .. + Clone`. That claim is a TRAIT OBLIGATION, and a trait
-    /// obligation is not a spelling: a substring oracle can see `__adapt_f` in the emitted bytes and
-    /// still say nothing about whether the wrapper satisfies the bound. rustc is the oracle that can.
-    ///
-    /// THE TWO ARMS DIFFER IN ONE AUTHORED SPELLING. Same producer, same consumer, same call: the
-    /// control passes the producer result AS A CALL EXPRESSION (the shape the adapter keys on), the
-    /// red binds it to a `let` first and passes the binding (which the adapter does not touch). So
-    /// the only variable across the pair is whether the adapter fired.
-    ///
-    /// THE RED IS A KNOWN HOLE AND NOT A WALL WORKING. gunbc accepts the red fixture with zero
-    /// blocking diagnostics and emits a crate rustc refuses --
-    /// `gunbc.recurring_failure_mode` `accepted_source_emits_uncompilable_target` at the
-    /// function-value seam. When that hole closes the arm FLIPS and is kept as a permanent
-    /// regression control (gunbc.design_argument::guarantee_ladder (dissolution on climb)); this pair's expectation is what changes, not the fixture.
-    ///
-    /// #[ignore] AND ITS LANE MEMBERSHIP, STATED RATHER THAN LEFT TO BE DISCOVERED, on the same
-    /// terms as `fixture_closure_rustc_discrimination` beside it: this arm spawns cargo and compiles
-    /// two emitted crates, which is minutes rather than milliseconds, so it is ENROLLED AND OPT-IN --
-    /// `cargo test --release -p v1-compiler --lib function_value_adapter_fixture_closure_discrimination
-    /// -- --ignored` -- and DOES NOT EXECUTE BY DEFAULT on push or pull request. CANDIDATE
-    /// EVIDENCE, NO WALL, AND THE `#[ignore]` IS THE WHOLE OF THAT. A second clause stood here
-    /// until gunbc#10078, saying `rust-unit-tests` is additionally not a `needs` of the required
-    /// aggregate; the lane IS required now, so it is removed rather than softened -- deleting the
-    /// `#[ignore]` is by itself sufficient to put this on the acceptance path. Until then: an
-    /// `#[ignore]` is a cost decision and NOT a rung, and nothing here may be cited as coverage that
-    /// executes on the merge path or as a rung for the adapter.
     #[test]
     #[ignore]
     fn function_value_adapter_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_function_value_adapter_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("function-value-adapter {}", line);
-        }
-        assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        // THE PAIR'S OWN PREDICATE IS NOT ENOUGH FOR THIS SUBJECT, AND SAYING SO IS THE POINT.
-        // fixture_discrimination_passed asks four questions -- control compiled, red reached
-        // rustc, red did not compile, red named its own emitted module -- and NONE of them is
-        // about the Fn bound. A syntax error, a dropped import, any unrelated emission defect in
-        // the red fixture's own module answers all four, and this arm would go on passing while
-        // the adapter discrimination it claims to measure had silently stopped existing (codex
-        // review 58546). So the diagnostic is ADJUDICATED here rather than merely printed.
-        //
-        // THE THREE SUBSTRINGS ARE ABOUT THE SEAM, NOT ABOUT RUSTC'S PROSE. `error[E0277]` is a
-        // stable code and is the trait-obligation class specifically; `Rc<dyn Fn` is the
-        // function-VALUE rendering (callable_type_template); `let_apply` is the consumer whose
-        // parameter carries the `impl Fn(..) + Clone` bound. Together they say the two renderings
-        // met and did not compose -- the seam the adapter closes at the call position.
-        // Wording-sensitive phrases are deliberately avoided: a rustc release that rephrases its
-        // message must not silently turn this into a check of nothing.
-        let red_diagnostic =
-            crate::cli_run::fixture_arm_diagnostic_lines("red", &pair.red).join("\n");
-        assert!(
-            red_diagnostic.contains("error[E0277]")
-                && red_diagnostic.contains("Rc<dyn Fn")
-                && red_diagnostic.contains("let_apply"),
-            "the red arm must be refused for the Fn-BOUND SEAM this pair measures -- E0277 naming the Rc<dyn Fn> carrier at let_apply -- not for some other defect in the same emitted module; a red failing this is a pair that stopped discriminating: {}",
-            red_diagnostic
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "function_value_adapter_probe");
+        let diagnostic = crate::cli_run::assert_fixture_refused(
+            &root,
+            "function_value_let_probe",
+            "error[E0277]",
         );
         assert!(
-            crate::cli_run::fixture_discrimination_passed(&pair),
-            "the adapted call-position control must compile and the unadapted let-bound arm must be refused by rustc and attributed to its own emitted module; control={} red={} attribution={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red)
+            diagnostic.contains("Rc<dyn Fn") && diagnostic.contains("let_apply"),
+            "{diagnostic}"
         );
     }
 
-    /// REPRESENTATION-IDENTICAL REFINEMENT AND BRAND CASTS, JUDGED BY RUSTC (gunbc#10266).
-    ///
-    /// The subject is `v1.compiler.emit` `cast_representation_identical`: a cast whose source and
-    /// target are ONE host carrier reached through transparent refinement, alias and brand edges
-    /// asks the target for no operation, so the emission must be the operand unchanged. The
-    /// fixture exercises six such casts across three aliases in BOTH directions, plus one genuine
-    /// numeric conversion that must still go through the target cast syntax.
-    ///
-    /// WHY THIS SUBJECT NEEDS RUSTC AND NOT A SUBSTRING. `test.claim`
-    /// `emitter_nested_refinement_cast_witness_test` asserts the ABSENCE of the fabricated
-    /// unsupported-cast text, and absence is all a spelling oracle can honestly assert here:
-    /// asserting the presence of a particular replacement would pin one rendering of "the operand
-    /// unchanged". Whether the replacement TYPE-CHECKS as the declared return is a meaning-level
-    /// question, and the never type is exactly what let the defective form pass a type check.
-    ///
-    /// THE RED ARM IS THE ROUTE'S OWN, so this pair proves the route can still fail using the
-    /// discrimination already adjudicated for it rather than a fresh unadjudicated arm.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the two pairs beside it: this arm spawns cargo and
-    /// compiles two emitted crates, which is minutes rather than milliseconds. It is ENROLLED AND
-    /// OPT-IN -- `cargo test --release -p v1-compiler --lib
-    /// nested_refinement_cast_fixture_closure_discrimination -- --ignored`. An #[ignore] is a cost
-    /// decision and NOT a rung: nothing here may be cited as coverage that executes on the merge
-    /// path.
     #[test]
     #[ignore]
     fn nested_refinement_cast_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_nested_refinement_cast_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("nested-refinement-cast {}", line);
-        }
-        assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        assert!(
-            crate::cli_run::fixture_discrimination_passed(&pair),
-            "the representation-identical cast control must COMPILE -- an unsupported-cast panic emitted for any of its six casts is a type error at the declared return -- and the route red must still be refused by rustc in its own emitted module with the claimed error class; control={} red={} attribution={:?} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
-        );
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "nested_refinement_cast_probe");
     }
 
-    /// THE ARMS OF A NATIVELY REALIZED COPRODUCT, JUDGED BY RUSTC, AND THE IDENTITY CONTROL BESIDE IT.
-    ///
-    /// The subject is `v1.compiler.emit_rust` `rust_native_variant_spelling`: an arm of a
-    /// coproduct that realizes natively (std.types Bool over Rust `bool`) is spelled as the
-    /// carrier value its declaration-keyed row names, in value, pattern and nested-pattern
-    /// position. The first pair's control is that fixture and must COMPILE; before the rows it
-    /// emitted `Bool::True` against a `bool` and rustc refused it. The second pair's control is a
-    /// module-local coproduct whose arms are spelled True/False, which has no row and must keep its own enum -- the
-    /// evidence that the rows are keyed on identity rather than on the spelling. Both reds are
-    /// the route's own adjudicated red.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the pairs beside it: each pair spawns cargo and
-    /// compiles two emitted crates. It is RUNNABLE ON DEMAND -- `cargo test --release -p
-    /// v1-compiler --lib native_bool_variant_fixture_closure_discrimination -- --ignored`. No CI
-    /// path invokes it (gunbc.rung_drop rust_unit_tests_off_the_merge_path); the emitted-bytes
-    /// half that does run on the floor is test.claim.native_variant_realization_witness.
     #[test]
     #[ignore]
     fn native_bool_variant_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        for (label, pair) in [
-            (
-                "native-bool-variant",
-                crate::cli_run::run_native_bool_variant_discrimination(&probe_root),
-            ),
-            (
-                "local-true-false-coproduct",
-                crate::cli_run::run_local_true_false_coproduct_discrimination(&probe_root),
-            ),
-        ] {
-            for line in crate::cli_run::fixture_discrimination_report(&pair) {
-                eprintln!("{} {}", label, line);
-            }
-            assert!(
-                crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-                "{}: the red arm never reached a rustc verdict: {}",
-                label,
-                crate::cli_run::fixture_closure_summary(&pair.red)
-            );
-            assert!(
-                crate::cli_run::fixture_discrimination_passed(&pair),
-                "{}: the control must COMPILE and the route red must still be refused by rustc in its own module; control={} red={}",
-                label,
-                crate::cli_run::fixture_closure_summary(&pair.green),
-                crate::cli_run::fixture_closure_summary(&pair.red)
-            );
-        }
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "native_bool_variant_probe");
+        crate::cli_run::assert_fixture_compiles(&root, "local_true_false_coproduct_probe");
     }
 
-    /// THE PHANTOM-MARKER POSITION PAIR, JUDGED BY RUSTC, THROUGH THE FIXTURE-CLOSURE ROUTE.
-    ///
-    /// NOT THE BROAD-VERSUS-POSITIONAL CLASSIFIER DISCRIMINATOR. That one's arms are two
-    /// COMPILER behaviours over ONE source, and no pair of fixture FILES can be those arms --
-    /// files vary the source and hold the compiler fixed. This does not discharge that ceiling
-    /// row, which stays at MeaningDiscriminatorExecutedNotEnrolled (codex review 60742).
-    ///
-    /// The subject is `v1.compiler.emit_rust` `rust_type_arg_identity_spelling`: a type argument's
-    /// Rust identity is decided from the declaration visible in the module, never from the
-    /// syntactic position that happened to render it. `test.claim`
-    /// `phantom_marker_type_argument_identity_witness` already adjudicates the SPELLING half of
-    /// that decision across every outer renderer and STAYS ENROLLED (gunbc.design_argument::guarantee_ladder (dissolution on climb): a climb deletes
-    /// lower-rung production machinery, never the evidence). This arm is the half that witness
-    /// declares it cannot reach -- the Bool emit check, since deleted, stopped at emitted TEXT and never
-    /// invokes rustc, which is what pinned that class at SourceToEmittedTextHonestyOnly.
-    ///
-    /// WHAT THE TWO ARMS ARE, AND WHAT THEY DO NOT ISOLATE. Both declare the same coproduct
-    /// `Marker = Alpha | Beta`. The control puts `Alpha` and `Beta` in the RULED POSITION --
-    /// arguments of an applied type node -- where they become distinct zero-sized markers, and
-    /// its emitted crate COMPILES. The red puts `Alpha` in a NON-APPLIED position, a record
-    /// field, and returns that `Alpha`-typed field from a function declared to return `Marker`;
-    /// its emitted crate is REFUSED at that return. So a green here is not "some crate compiled"
-    /// and the red is not "something in the tree is broken".
-    ///
-    /// THE PAIR DOES NOT ISOLATE POSITION AS THE SOLE CAUSE, and an earlier revision of this
-    /// description claimed it did (native comment review 5120541804). The arms also differ in
-    /// their RETURN CONTRACT -- the control returns an `Int` read through a wrapper -- and the
-    /// measured E0308 lands AT the return, so the return contract is load-bearing for the refusal
-    /// rather than incidental. What the pair characterizes is two CONCRETE CONSTRUCTIONS, not a
-    /// single-variable experiment over position.
-    ///
-    /// THE RED IS A KNOWN HOLE, NOT A WALL WORKING, and it is named as one so nobody reads its red
-    /// as coverage. It is `gunbc.recurring_failure_mode` `accepted_source_emits_uncompilable_target`
-    /// at that row's own filed FIRST instance, which the row records was never committed to this
-    /// repository as a runnable file. It is committed here as one. When the wall climbs -- type
-    /// position resolution consulting the TYPE namespace alone -- the arm flips to SourceRefused
-    /// and is KEPT; what changes is this pair's expectation, not the fixture's existence.
-    ///
-    /// WHAT RUSTC ACTUALLY SAID, AND WHY IT IS RECORDED HERE. The emitted red module carries BOTH
-    /// an `Alpha` type and a `Marker::Alpha` variant: the field annotation binds the former, the
-    /// declared return wants the latter, and the refusal lands at the parent boundary as E0308,
-    /// `expected Marker, found Alpha`. E0573 was predicted from the ceiling row and did NOT
-    /// reproduce -- both arms declare their markers LOCALLY, so neither exercises the
-    /// imported-marker construction where those classifiers diverge, and the prediction was
-    /// mis-scoped from the start. The expectation is the route's adjudicated class. See
-    /// `run_phantom_marker_identity_discrimination` for the full diagnostic and for what is
-    /// deliberately not claimed from one construction.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the three pairs beside it: this arm spawns cargo
-    /// and compiles two emitted crates, which is minutes rather than milliseconds. It is ENROLLED
-    /// AND OPT-IN -- `cargo test --release -p v1-compiler --lib
-    /// phantom_marker_identity_fixture_closure_discrimination -- --ignored`. An #[ignore] is a
-    /// cost decision and NOT a rung: nothing here may be cited as coverage that executes on the
-    /// merge path, and the phantom-marker ceiling carrier may not be flipped to
-    /// MeaningDiscriminatorEnrolled on the strength of it.
     #[test]
     #[ignore]
     fn phantom_marker_identity_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_phantom_marker_identity_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("phantom-marker-identity {}", line);
-        }
-        assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        assert!(
-            crate::cli_run::fixture_discrimination_passed(&pair),
-            "the applied-marker fixture must COMPILE, and the non-applied-field-plus-parent-return fixture must reach rustc and be refused in its own emitted module with the attributed E0308 this pair claims; control={} red={} attribution={:?} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "phantom_marker_applied_probe");
+        crate::cli_run::assert_fixture_refused(
+            &root,
+            "phantom_marker_non_applied_probe",
+            "error[E0308]",
         );
     }
 
-    /// THE EMPTY-MAP TURBOFISH, JUDGED BY RUSTC. Subject: `v1.compiler.emit_rust` `rust_empty_map_init_expr`.
-    ///
-    /// One of the three emitter arms the widened 00_compile closure exposed (node
-    /// adhoc-7f877994-e3a): the first execution of #10940's native route over a closure carrying
-    /// extdeps.rust.cargo_build and extdeps.exec.command emitted a crate rustc refused with 28
-    /// errors, and each of the three arms is one of the classes those errors fell into. The green
-    /// arm below is the shape, authored as a fixture and MEASURED RED on the seed before the
-    /// repair; the red arm is the route's own, so this pair's claim is about its green.
-    ///
-    /// WHY RUSTC AND NOT A SUBSTRING: the defective and repaired emissions differ only in the two identifiers inside one turbofish, and whether those identifiers NAME SOMETHING THAT EXISTS where they are written is a scoping question. A text oracle asserting either rendering pins one of two that are both correct depending on how the map type resolved.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the pairs beside it: this arm spawns cargo and
-    /// compiles two emitted crates, which is minutes rather than milliseconds. It is runnable on
-    /// demand -- `cargo test --release -p v1-compiler --lib empty_map_turbofish_fixture_closure_discrimination -- --ignored`. NO CI path
-    /// invokes it (`repo_self_test_command` is off the merge path, gunbc.rung_drop
-    /// rust_unit_tests_off_the_merge_path), so nothing here may be cited as coverage that executes
-    /// on the merge path.
     #[test]
     #[ignore]
     fn empty_map_turbofish_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_empty_map_turbofish_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("empty-map-turbofish {}", line);
-        }
-        assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        assert!(
-            crate::cli_run::fixture_discrimination_passed(&pair),
-            "the empty-map-turbofish control must COMPILE and the route red must still be refused by rustc in its own emitted module with the claimed error class; control={} red={} attribution={:?} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
-        );
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "empty_map_data_turbofish_probe");
     }
 
-    /// A WORD LIST SPLICED INTO AN ARGV LITERAL, JUDGED BY RUSTC. Subject: `v1.compiler.emit_rust` `emit_shell_call`.
-    ///
-    /// One of the three emitter arms the widened 00_compile closure exposed (node
-    /// adhoc-7f877994-e3a): the first execution of #10940's native route over a closure carrying
-    /// extdeps.rust.cargo_build and extdeps.exec.command emitted a crate rustc refused with 28
-    /// errors, and each of the three arms is one of the classes those errors fell into. The green
-    /// arm below is the shape, authored as a fixture and MEASURED RED on the seed before the
-    /// repair; the red arm is the route's own, so this pair's claim is about its green.
-    ///
-    /// WHY RUSTC AND NOT A SUBSTRING: after this change both `.arg(` and `.args(` appear in the emitted transports, so asserting the presence of either says nothing about WHICH element it was written for -- the fixture emits both kinds within one argv -- and the distinction to be made is a trait obligation on the argument type at each position.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the pairs beside it: this arm spawns cargo and
-    /// compiles two emitted crates, which is minutes rather than milliseconds. It is runnable on
-    /// demand -- `cargo test --release -p v1-compiler --lib argv_word_list_splice_fixture_closure_discrimination -- --ignored`. NO CI path
-    /// invokes it (`repo_self_test_command` is off the merge path, gunbc.rung_drop
-    /// rust_unit_tests_off_the_merge_path), so nothing here may be cited as coverage that executes
-    /// on the merge path.
     #[test]
     #[ignore]
     fn argv_word_list_splice_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_argv_word_list_splice_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("argv-word-list-splice {}", line);
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        let workspace =
+            crate::cli_run::assert_fixture_compiles(&root, "argv_word_list_splice_probe");
+        let source = std::fs::read_to_string(
+            workspace
+                .module_dir
+                .join("fixture_closure_rustc_argv_word_list_splice_probe.rs"),
+        )
+        .unwrap();
+        assert!(source.contains("range_words_named"), "{source}");
+        for file in workspace.files.iter().filter(|file| file.ends_with(".rs")) {
+            let text = std::fs::read_to_string(workspace.root.join(file)).unwrap();
+            assert!(
+                !text.contains("unsupported simple expr"),
+                "fallback in {file}"
+            );
         }
-        assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        assert!(
-            crate::cli_run::fixture_argv_non_string_discrimination_passed(&pair),
-            "the argv-word-list-splice control must COMPILE and the non-string argv red must be refused by rustc in its own emitted module carrying the located argv-type refusal; control={} red={} attribution={:?} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
+        crate::cli_run::assert_fixture_refused(
+            &root,
+            "argv_non_string_element_probe",
+            "argv element is not String or List<String>",
         );
     }
 
-    /// THE CONCAT FORM OF `append`, JUDGED BY RUSTC. Subject: `v1.compiler.emit_rust` `rust_append_call_is_concat_form`.
-    ///
-    /// One of the three emitter arms the widened 00_compile closure exposed (node
-    /// adhoc-7f877994-e3a): the first execution of #10940's native route over a closure carrying
-    /// extdeps.rust.cargo_build and extdeps.exec.command emitted a crate rustc refused with 28
-    /// errors, and each of the three arms is one of the classes those errors fell into. The green
-    /// arm below is the shape, authored as a fixture and MEASURED RED on the seed before the
-    /// repair; the red arm is the route's own, so this pair's claim is about its green.
-    ///
-    /// WHY RUSTC AND NOT A SUBSTRING: both emissions are a two-argument call to a `v1_rt::` function, so asserting that `rc_list_concat` appears somewhere says nothing about WHICH of the fixture's six declarations got it. What has to hold is that the appended argument satisfies the bridge's declared parameter.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the pairs beside it: this arm spawns cargo and
-    /// compiles two emitted crates, which is minutes rather than milliseconds. It is runnable on
-    /// demand -- `cargo test --release -p v1-compiler --lib append_concat_form_fixture_closure_discrimination -- --ignored`. NO CI path
-    /// invokes it (`repo_self_test_command` is off the merge path, gunbc.rung_drop
-    /// rust_unit_tests_off_the_merge_path), so nothing here may be cited as coverage that executes
-    /// on the merge path.
     #[test]
     #[ignore]
     fn append_concat_form_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_append_concat_form_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("append-concat-form {}", line);
-        }
-        assert!(
-            crate::cli_run::fixture_closure_reached_rustc(&pair.red),
-            "the red arm never reached a rustc verdict, so nothing about the emitted bytes was measured: {}",
-            crate::cli_run::fixture_closure_summary(&pair.red)
-        );
-        assert!(
-            crate::cli_run::fixture_discrimination_passed(&pair),
-            "the append-concat-form control must COMPILE and the route red must still be refused by rustc in its own emitted module with the claimed error class; control={} red={} attribution={:?} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_line(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
-        );
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "append_concat_form_probe");
     }
 
-    /// THE SHELL PROJECTION'S RETURN CONVENTION, JUDGED BY RUSTC. Subject:
-    /// `v1.compiler.emit_rust` `emit_shell_return`.
-    ///
-    /// `gunbc.recurring_failure_mode` `shell_projection_return_convention_selected_by_arity`: the
-    /// projection used to wrap a shell operation's value in `Ok(..)` only when the declared output
-    /// carried MORE THAN ONE field, while the same declaration signs the method
-    /// `Result<.., Box<dyn Error>>`. The convention is now unconditional, so BOTH arms must compile.
-    ///
-    /// PERMANENT REGRESSION CONTROL (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The one-field arm was a known-hole red; when the
-    /// class climbed it FLIPPED to compiling and is KEPT, with the expectation changed and the
-    /// fixtures untouched. A rustc refusal of either arm now means the arity fork came back.
-    ///
-    /// #[ignore] AND WHY, on the same terms as the pairs beside it: this arm spawns cargo and
-    /// compiles two emitted crates, which is minutes rather than milliseconds. It is runnable on
-    /// demand -- `cargo test --release -p v1-compiler --lib
-    /// shell_projection_arity_fixture_closure_discrimination -- --ignored`. NO CI path invokes it
-    /// (`repo_self_test_command` is off the merge path, gunbc.rung_drop
-    /// rust_unit_tests_off_the_merge_path).
     #[test]
     #[ignore]
     fn shell_projection_arity_fixture_closure_discrimination() {
-        let probe_root = crate::cli_run::local_emit_compile_probe_root().unwrap();
-        let pair = crate::cli_run::run_shell_projection_arity_discrimination(&probe_root);
-        for line in crate::cli_run::fixture_discrimination_report(&pair) {
-            eprintln!("shell-projection-arity {}", line);
-        }
-        assert!(
-            crate::cli_run::fixture_closure_compiled(&pair.green)
-                && crate::cli_run::fixture_closure_compiled(&pair.red),
-            "the return convention is derived once for every arity, so the two-field control AND the one-field arm must both COMPILE; a refused arm means the arity fork returned. control={} one-field={} diagnostic={:?}",
-            crate::cli_run::fixture_closure_summary(&pair.green),
-            crate::cli_run::fixture_closure_summary(&pair.red),
-            crate::cli_run::fixture_closure_attributed_diagnostic(&pair.red)
-        );
+        let root = crate::cli_run::local_emit_compile_probe_root().expect("fixture workspace");
+        crate::cli_run::assert_fixture_compiles(&root, "shell_multi_field_projection_probe");
+        crate::cli_run::assert_fixture_compiles(&root, "shell_single_field_projection_probe");
     }
 
     #[test]

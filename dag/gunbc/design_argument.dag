@@ -3,11 +3,13 @@ module gunbc.design_argument
 
 type ReviewAnswerAlgebra
   = YesIsADefect
+  | YesIsADefectNoIsAccounted
   | ConformanceThreeValued
 
 type PropositionReview
   = DefectReview {
       part: String
+      answer: ReviewAnswerAlgebra
       question: String
       tells: std.types.List<String>
     }
@@ -615,7 +617,11 @@ fn conformance_review_part(d: ConformanceDomain) -> PropositionReview {
 }
 
 fn yes_no_review(part: String, question: String, tells: std.types.List<String>) -> PropositionReview {
-  DefectReview { part: part, question: question, tells: tells }
+  DefectReview { part: part, answer: YesIsADefect, question: question, tells: tells }
+}
+
+fn accounted_review(part: String, question: String, tells: std.types.List<String>) -> PropositionReview {
+  DefectReview { part: part, answer: YesIsADefectNoIsAccounted, question: question, tells: tells }
 }
 
 type PropositionReviewDisposition
@@ -697,7 +703,7 @@ data explicit_composition: DesignRow = design_row(
   title: "Composition: model the causes, derive the consequences",
   statement: "Model the independently governed facts, relationships, constraints and choices that determine an outcome, and compose them under an explicit contract that receives the decisions owned elsewhere and owns the rule that combines them; wherever that composition determines the answer, the answer is derived from it and never independently specified.",
   premises: ["method_separate_order_compose"],
-  review: ReviewableOnChange { parts: [yes_no_review(
+  review: ReviewableOnChange { parts: [accounted_review(
       part: "explicit-composition",
       question: join([
         "Does the change specify an answer that its causes determine, or decide from inputs that have already lost a distinction the answer depends on? Ask this of the first implementation: it needs no duplicate and no second case. It covers quantities, classifications, eligibility, permissions, placement, behavior and structure.",
@@ -920,14 +926,15 @@ data consumption: DesignRow = design_row(
   premises: ["minimize_redundancy", "fail_closed"],
   review: ReviewableOnChange { parts: [yes_no_review(
       part: "consumption",
-      question: concat("Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, or the later change that will consume it with its trigger; a declaration with neither is dangling. Request changes for a String data row with no executing reader. A promised reader cannot justify commentary. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it? ", plan_check_guidance),
+      question: concat("Does the change add a declaration -- a type, function, data row, module or witness -- that nothing consumes by execution, or whose only consumer is a typecheck, a grep, or a witness asserting it exists? For each added declaration name the consumer and the route by which it is reached at execution, read at the change's final version after its merge with main; a declaration without one is dangling, and a promised later consumer does not admit it: a shared base lands with its first real consumer. A correct, cited fact that fits its existing structure is admitted without one. A command run by hand names who runs it and for what. Request changes for a String data row with no executing reader. Does the change enable, install or keep on a dependency -- a package, service, port, kernel module, firmware behaviour or device -- without naming what uses it? ", plan_check_guidance),
       tells: [
         "a change that enables or installs a dependency without naming the consumer that needs it, or that masks a dependency's errors where switching it off was available",
         "a pub declaration with no call site anywhere in the closure the change compiles",
         "a data row no fold reads, or a module no module imports",
         "a witness that asserts a declaration exists or has a shape, rather than exercising it through its consumer",
         "consumption described in the change's prose or PR body but absent from the diff",
-        "a frontier row naming a future consumer with no trigger beside it"
+        "a shared type or module landing before the first consumer that would show it fits",
+        "a call the merge with main dropped, leaving the function and its tests green"
       ]
     )] },
 )

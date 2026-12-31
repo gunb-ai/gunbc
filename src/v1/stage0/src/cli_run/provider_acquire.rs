@@ -477,10 +477,10 @@ impl BatchFrontend {
         let parsed = compile::parse_frontend_files(
             Rc::new(im::vector![source.clone()]),
             self.symbols.clone(),
-            self.occurrences.clone(),
+            self.occurrences,
         );
         self.symbols = parsed.intern_table.clone();
-        self.occurrences = parsed.occurrence_allocator.clone();
+        self.occurrences = parsed.occurrence_allocator;
         let row = Rc::new(ParsedSource {
             source: source.clone(),
             result: parsed.parse_results[0].clone(),
@@ -522,7 +522,7 @@ impl BatchFrontend {
             module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
             newline_indices: Rc::new(rows.map(|r| r.lines.clone()).collect()),
             intern_table: self.symbols.clone(),
-            occurrence_allocator: self.occurrences.clone(),
+            occurrence_allocator: self.occurrences,
         };
         let mut checked = Retained::new();
         let mut unchanged = None;
@@ -641,14 +641,12 @@ impl BatchFrontend {
 /// result's diagnostics, so each surface reports it exactly as it reports any blocking diagnostic.
 /// A hermetic fixture's pool is empty (its manifest is its whole closure), so a demand outside the
 /// manifest refuses there rather than reaching into the tree.
+#[allow(clippy::type_complexity)]
 pub(crate) fn compile_to_provider_fixed_point(
-    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+    sources: Vec<Rc<SourceFile>>,
     pool: &dyn Fn(&str) -> PoolAnswer,
-    closure_of: &dyn Fn(
-        &str,
-    )
-        -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
-) -> Result<Rc<crate::v1_compiler_compile::ResolvedPipelineResult>, String> {
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
+) -> Result<Rc<ResolvedPipelineResult>, String> {
     compile_in_closed_pool(
         sources,
         compile::default_compile_pipeline_options(),
@@ -659,6 +657,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     .map_err(ResolveFailure::into_message)
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn compile_in_closed_pool(
     sources: Vec<Rc<SourceFile>>,
     options: Rc<CompilePipelineOptions>,
@@ -688,34 +687,23 @@ pub(super) fn compile_in_closed_pool(
 /// What a builder does with providers its pool holds but its index does not: it rebuilds the whole
 /// ordered source list with those modules acquired, or refuses. The loop never guesses the order.
 pub(crate) type OutsideIndexRebuild<'a> =
-    &'a dyn Fn(
-        &[String],
-        &[Rc<crate::v1_compiler_compile::SourceFile>],
-    ) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ResolveFailure>;
+    &'a dyn Fn(&[String], &[Rc<SourceFile>]) -> Result<Vec<Rc<SourceFile>>, ResolveFailure>;
 
 /// THE LOOP, WITH THE CALLER'S COMPILE OPTIONS AND ITS OWN ANSWER FOR A PROVIDER OUTSIDE ITS INDEX.
 /// Every iteration is a complete `.dag` compile over a closure that only grows; the result returned
 /// is the last iteration's, so the settled closure is resolved once and emission starts from it.
+#[allow(clippy::type_complexity)]
 pub(crate) fn compile_to_provider_fixed_point_with(
-    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+    sources: Vec<Rc<SourceFile>>,
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
     mut extend_scoped: impl FnMut(
         &ProviderDemands,
         &compile::ResolvedGraph,
     ) -> Result<Option<Vec<Rc<SourceFile>>>, ResolveFailure>,
     pool: &dyn Fn(&str) -> PoolAnswer,
-    closure_of: &dyn Fn(
-        &str,
-    )
-        -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
     outside_index: OutsideIndexRebuild,
-) -> Result<
-    (
-        Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
-        Rc<crate::v1_compiler_compile::ResolvedPipelineResult>,
-    ),
-    ResolveFailure,
-> {
+) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
     let mut sources = sources;
     loop {
         let shadow = super::materialization_shadow::begin(&sources)?;
@@ -739,7 +727,7 @@ pub(crate) fn compile_to_provider_fixed_point_with(
         let refused = |diagnostics: Rc<im::Vector<Rc<ErrorNode>>>| {
             let mut all = (*resolved.diagnostics).clone();
             all.extend(diagnostics.iter().cloned());
-            Rc::new(crate::v1_compiler_compile::ResolvedPipelineResult {
+            Rc::new(ResolvedPipelineResult {
                 diagnostics: Rc::new(all),
                 ..(*resolved).clone()
             })
@@ -756,43 +744,27 @@ pub(crate) fn compile_to_provider_fixed_point_with(
                 return Ok((sources, refused(diagnostics)))
             }
             ClosureProviderStep::Acquire(modules) => {
-                let typed_refusal =
-                    match extend_with_acquired(sources.clone(), &modules, closure_of)? {
-                        Extension::Extended(extended) => {
-                            sources = extended;
-                            continue;
-                        }
-                        Extension::Stalled => stalled(&resolved.provider_demands, &modules),
-                        Extension::OutsideIndex(outside) => {
-                            sources = outside_index(&outside, &sources)?;
-                            continue;
-                        }
-                        Extension::Unreadable(failed) => unreadable(
-                            &resolved.provider_demands,
-                            graph.modules.clone(),
-                            resolved.diagnostics.clone(),
-                            resolved.source_indices.clone(),
-                            &failed,
-                            pool,
-                        ),
-                    };
-                match typed_refusal {
-                    ClosureProviderStep::Refused(diagnostics) => {
-                        return Ok((sources, refused(diagnostics)))
+                sources = match extend_with_acquired(sources.clone(), &modules, closure_of)? {
+                    Extension::Extended(extended) => extended,
+                    Extension::OutsideIndex(outside) => outside_index(&outside, &sources)?,
+                    Extension::Stalled => {
+                        let ClosureProviderStep::Refused(diagnostics) =
+                            stalled(&resolved.provider_demands, &modules)
+                        else {
+                            unreachable!("a stalled acquisition always refuses")
+                        };
+                        return Ok((sources, refused(diagnostics)));
                     }
-                    _ => unreachable!("a stalled or unreadable acquisition always refuses"),
-                }
+                };
             }
         }
     }
 }
 
-/// WHY A PROVIDER'S CLOSURE COULD NOT JOIN. A read failure is the model's ModuleUnreadable, decided by
-/// re-judging the closure with that module answered Unreadable; anything else is an ordinary closure
-/// failure (the provider's own imports did not resolve), loud and located like any other.
+/// An indexed provider can fail closure resolution or require a larger index.
+/// A layout read failure is already a `PoolAnswer::Unreadable` at discovery.
 #[derive(Debug)]
 pub(crate) enum ClosureOfError {
-    Unreadable,
     /// The pool holds the module but this index's acquired closure does not (the demand-acquired
     /// path): the builder rebuilds its closure with it rather than reading it here.
     OutsideIndex,
@@ -801,25 +773,20 @@ pub(crate) enum ClosureOfError {
 
 /// What one acquisition step produced.
 pub(crate) enum Extension {
-    Extended(Vec<Rc<crate::v1_compiler_compile::SourceFile>>),
+    Extended(Vec<Rc<SourceFile>>),
     /// The pools' closures added nothing: the model's AcquisitionMadeNoProgress ([`stalled`]).
     Stalled,
-    /// This module's source could not be read: the model's ModuleUnreadable ([`unreadable`]).
-    Unreadable(String),
     /// These modules are in the pool but outside the builder's index; the builder rebuilds.
     OutsideIndex(Vec<String>),
 }
 
 /// ONE ACQUISITION STEP FOR EVERY BUILDER: each acquired module's own closure joins the sources,
-/// deduplicated by path. Neither an empty extension nor a read failure is decided here: both are
-/// returned typed and refused through the model, never looped on and never rendered as prose.
+/// deduplicated by path. An empty extension is refused through the model.
+#[allow(clippy::type_complexity)]
 pub(crate) fn extend_with_acquired(
-    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+    sources: Vec<Rc<SourceFile>>,
     modules: &[String],
-    closure_of: &dyn Fn(
-        &str,
-    )
-        -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
 ) -> Result<Extension, String> {
     let mut sources = sources;
     let before = sources.len();
@@ -827,7 +794,6 @@ pub(crate) fn extend_with_acquired(
     for module in modules {
         let closure = match closure_of(module) {
             Ok(closure) => closure,
-            Err(ClosureOfError::Unreadable) => return Ok(Extension::Unreadable(module.clone())),
             Err(ClosureOfError::OutsideIndex) => {
                 outside.push(module.clone());
                 continue;
@@ -847,27 +813,6 @@ pub(crate) fn extend_with_acquired(
         Extension::Stalled
     } else {
         Extension::Extended(sources)
-    })
-}
-
-/// The model's refusal for a provider whose source the pool named but could not read: the same
-/// closure judged again through the builder's own pool, with only the failed module's answer replaced
-/// by Unreadable. Every other demanded module keeps the answer its pool gives -- a readable provider
-/// beside the failed one is never reported absent.
-pub(crate) fn unreadable(
-    demands: &ProviderDemands,
-    modules: Rc<im::Vector<Rc<TypedModule>>>,
-    diagnostics: Rc<im::Vector<Rc<ErrorNode>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    failed: &str,
-    pool: &dyn Fn(&str) -> PoolAnswer,
-) -> ClosureProviderStep {
-    judge_closure(demands, modules, diagnostics, source_indices, &|m: &str| {
-        if m == failed {
-            PoolAnswer::Unreadable
-        } else {
-            pool(m)
-        }
     })
 }
 
@@ -976,7 +921,6 @@ pub(super) mod tests {
         match e {
             Extension::Extended(sources) => sources,
             Extension::Stalled => panic!("expected an extension, got Stalled"),
-            Extension::Unreadable(m) => panic!("expected an extension, got Unreadable({m})"),
             Extension::OutsideIndex(m) => panic!("expected an extension, got OutsideIndex({m:?})"),
         }
     }

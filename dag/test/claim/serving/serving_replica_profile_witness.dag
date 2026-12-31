@@ -25,7 +25,7 @@ fn one_replica_per_card(rows: std.types.List<gunbc.serving.serving_replica_profi
 }
 
 test fn srv3_and_srv4_run_one_replica_per_card() -> Bool {
-  one_replica_per_card(rows: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profiles) && one_replica_per_card(rows: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profiles)
+  one_replica_per_card(rows: gunbc.serving.serving_replica_profile.plan_profiles(plan: test.claim.serving.card_fixtures.srv3)) && one_replica_per_card(rows: gunbc.serving.serving_replica_profile.plan_profiles(plan: test.claim.serving.card_fixtures.srv4))
 }
 
 test fn srv1_replicas_and_h11_run_one_device_each() -> Bool {
@@ -70,13 +70,13 @@ test fn srv1_replica_throughput_resolves_from_the_pair_reading() -> Bool {
 
 test fn restart_durability_reads_the_ladder_per_host() -> Bool {
   gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile)
-    && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0))
+    && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv4, card: 0))
     && !gunbc.serving.serving_replica_profile.replica_survives_restart(p: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: "85"))
 }
 
 test fn warm_mechanisms_come_off_the_rungs() -> Bool {
   gunbc.serving.serving_replica_profile.replica_warm_mechanisms(p: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_profile) == [gunbc.serving.serving_capacity_anchor.SwapByEngineEviction]
-    && gunbc.serving.serving_replica_profile.replica_warm_mechanisms(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0)).length() == 0
+    && gunbc.serving.serving_replica_profile.replica_warm_mechanisms(p: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv3, card: 0)).length() == 0
 }
 
 test fn no_row_measures_at_the_fleet_cap() -> Bool {
@@ -88,9 +88,9 @@ test fn no_row_measures_at_the_fleet_cap() -> Bool {
 }
 
 test fn per_card_rows_carry_no_assumed_admission() -> Bool {
-  gunbc.serving.serving_replica_profile.replica_assumed_admission(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0)).length() == 0
+  gunbc.serving.serving_replica_profile.replica_assumed_admission(p: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv4, card: 0)).length() == 0
     && gunbc.serving.serving_replica_profile.replica_assumed_admission(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile).length() == 0
-    && gunbc.serving.serving_replica_profile.replica_assumed_admission(p: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0)).length() == 0
+    && gunbc.serving.serving_replica_profile.replica_assumed_admission(p: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv3, card: 0)).length() == 0
 }
 
 test fn engine_kind_is_typed_per_row() -> Bool {
