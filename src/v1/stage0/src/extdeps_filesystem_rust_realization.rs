@@ -13,15 +13,15 @@ pub fn rust_file_create_staging_candidate_attempt_limit() -> i64 {
 }
 
 pub fn rust_file_create_staging_candidate_attempt_limit_def() -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT: u32 = ".to_string(),
-            crate::std_integer::int_to_decimal_string(
-                rust_file_create_staging_candidate_attempt_limit(),
-            ),
-        ),
-        ";\n".to_string(),
-    )
+    [
+        "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT: u32 = ",
+        (crate::std_integer::int_to_decimal_string(
+            rust_file_create_staging_candidate_attempt_limit(),
+        ))
+        .as_str(),
+        ";\n",
+    ]
+    .concat()
 }
 
 pub fn rust_file_write_create_new_fn_def() -> String {
@@ -44,37 +44,18 @@ pub fn expected_gunbc_file_transport_generated_rs() -> String {
 }
 
 pub fn rust_file_create_new_canonical_block() -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            rust_file_create_staging_candidate_attempt_limit_def(),
-                                            "\n".to_string(),
-                                        ),
-                                        "pub ".to_string(),
-                                    ),
-                                    rust_file_write_create_new_fn_def(),
-                                ),
-                                "\n".to_string(),
-                            ),
-                            "pub ".to_string(),
-                        ),
-                        rust_file_link_create_new_fn_def(),
-                    ),
-                    "\n".to_string(),
-                ),
-                rust_stage_stdin_fn_def(),
-            ),
-            "\n".to_string(),
-        ),
-        rust_process_stage_fn_def(),
-    )
+    [
+        (rust_file_create_staging_candidate_attempt_limit_def()).as_str(),
+        "\npub ",
+        (rust_file_write_create_new_fn_def()).as_str(),
+        "\npub ",
+        (rust_file_link_create_new_fn_def()).as_str(),
+        "\n",
+        (rust_stage_stdin_fn_def()).as_str(),
+        "\n",
+        (rust_process_stage_fn_def()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn rust_file_link_create_new_fn_def() -> String {

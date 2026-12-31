@@ -183,30 +183,41 @@ pub fn declaration_ref_in_list(
 
 pub fn declaration_ref_display_key(ref_: Rc<DeclarationRef>) -> String {
     match (*ref_.field.clone()).clone() {
-        crate::std_decl_ref::DeclField::WholeDeclaration => v1_rt::concat(
-            ref_.module_path.clone(),
-            v1_rt::concat("::".to_string(), ref_.decl_name.clone()),
-        ),
-        crate::std_decl_ref::DeclField::NamedField { field_name: f, .. } => v1_rt::concat(
-            ref_.module_path.clone(),
-            v1_rt::concat(
-                "::".to_string(),
-                v1_rt::concat(
-                    ref_.decl_name.clone(),
-                    v1_rt::concat("::".to_string(), f.clone()),
-                ),
-            ),
-        ),
-        crate::std_decl_ref::DeclField::TypeParameter { name: t, .. } => v1_rt::concat(
-            ref_.module_path.clone(),
-            v1_rt::concat(
-                "::".to_string(),
-                v1_rt::concat(
-                    ref_.decl_name.clone(),
-                    v1_rt::concat("::<".to_string(), v1_rt::concat(t.clone(), ">".to_string())),
-                ),
-            ),
-        ),
+        crate::std_decl_ref::DeclField::WholeDeclaration => [
+            (ref_.module_path.clone()).as_str(),
+            (["::", (ref_.decl_name.clone()).as_str()].concat()).as_str(),
+        ]
+        .concat(),
+        crate::std_decl_ref::DeclField::NamedField { field_name: f, .. } => [
+            (ref_.module_path.clone()).as_str(),
+            ([
+                "::",
+                ([
+                    (ref_.decl_name.clone()).as_str(),
+                    (["::", (f.clone()).as_str()].concat()).as_str(),
+                ]
+                .concat())
+                .as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat(),
+        crate::std_decl_ref::DeclField::TypeParameter { name: t, .. } => [
+            (ref_.module_path.clone()).as_str(),
+            ([
+                "::",
+                ([
+                    (ref_.decl_name.clone()).as_str(),
+                    (["::<", ([(t.clone()).as_str(), ">"].concat()).as_str()].concat()).as_str(),
+                ]
+                .concat())
+                .as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat(),
     }
 }
 
@@ -338,27 +349,23 @@ pub fn requested_declaration(
 }
 
 pub fn requested_declaration_refusal_text(refusal: Rc<RequestedDeclarationRefusal>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "requested declaration '".to_string(),
-                    refusal.requested.clone(),
-                ),
-                "' has an empty name at dotted component ".to_string(),
-            ),
-            (refusal.empty_component.clone()).to_string(),
-        ),
-        "; a request is a declaration name, or a module path and a declaration name joined by dots"
-            .to_string(),
-    )
+    [
+        "requested declaration '",
+        (refusal.requested.clone()).as_str(),
+        "' has an empty name at dotted component ",
+        ((refusal.empty_component.clone()).to_string()).as_str(),
+        "; a request is a declaration name, or a module path and a declaration name joined by dots",
+    ]
+    .concat()
 }
 
 pub fn declaration_ref_dotted_path(reference: Rc<DeclarationRef>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(reference.module_path.clone(), ".".to_string()),
-        reference.decl_name.clone(),
-    )
+    [
+        (reference.module_path.clone()).as_str(),
+        ".",
+        (reference.decl_name.clone()).as_str(),
+    ]
+    .concat()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

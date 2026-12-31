@@ -268,10 +268,10 @@ pub fn binding_cause_text<A: Clone>(
     match (*c.clone()).clone() {
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::MemoryControllerUnavailable => "the memory controller is not available in this cgroup2 tree, so no memory.max can be written here; the executor cannot give itself an enforceable limit and must not proceed as though it had one".to_string(),
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::CgroupTreeNotWritable => "the cgroup2 tree is not writable by this process, so the requested bound cannot be created; a bound that cannot be written is not a bound and this run has none".to_string(),
-    crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestNotBelowMachineMemory { requested, machine, .. } => v1_rt::concat("the requested memory bound is not strictly below this machine's memory (requested ".to_string(), v1_rt::concat(decimal(requested.clone()), v1_rt::concat(" bytes, machine ".to_string(), v1_rt::concat(decimal(machine.clone()), " bytes), so the limit could never be reached and would bound nothing while being cited as a bound; size the executor larger than the bound rather than raising the bound to the executor".to_string())))),
+    crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestNotBelowMachineMemory { requested, machine, .. } => ["the requested memory bound is not strictly below this machine's memory (requested ", ([(decimal(requested.clone())).as_str(), ([" bytes, machine ", ([(decimal(machine.clone())).as_str(), " bytes), so the limit could never be reached and would bound nothing while being cited as a bound; size the executor larger than the bound rather than raising the bound to the executor"].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::MachineMemoryUnreadable => "this machine's memory is unreadable, so whether the requested bound could bind at all is UNKNOWN; refuse rather than write a limit that may be a decoration".to_string(),
-    crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestUnreadable { raw: raw, .. } => v1_rt::concat("a memory bound was REQUESTED and cannot be read as a byte count (".to_string(), v1_rt::concat(raw.clone(), "); a request that cannot be understood is refused rather than treated as no request, because proceeding unbounded is precisely what the operator asked not to happen".to_string())),
-    crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestNotAboveCurrentUsage { requested, current, .. } => v1_rt::concat("the requested memory bound is not above what this process ALREADY holds (requested ".to_string(), v1_rt::concat(decimal(requested.clone()), v1_rt::concat(" bytes, currently resident ".to_string(), v1_rt::concat(decimal(current.clone()), " bytes), so writing it would kill the run at the moment it takes effect, before any later admission check could report anything; this says nothing about whether the bound is large enough for the work, only that it is not instantly fatal".to_string())))),
+    crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestUnreadable { raw: raw, .. } => ["a memory bound was REQUESTED and cannot be read as a byte count (", ([(raw).as_str(), "); a request that cannot be understood is refused rather than treated as no request, because proceeding unbounded is precisely what the operator asked not to happen"].concat()).as_str()].concat(),
+    crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestNotAboveCurrentUsage { requested, current, .. } => ["the requested memory bound is not above what this process ALREADY holds (requested ", ([(decimal(requested.clone())).as_str(), ([" bytes, currently resident ", ([(decimal(current.clone())).as_str(), " bytes), so writing it would kill the run at the moment it takes effect, before any later admission check could report anything; this says nothing about whether the bound is large enough for the work, only that it is not instantly fatal"].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::CurrentUsageUnreadable => "this process's own resident size is unreadable, so whether the requested bound would be instantly fatal is UNKNOWN; refuse rather than write a limit that may kill the run before it can diagnose anything".to_string(),
 }
 }
@@ -291,10 +291,11 @@ pub fn binding_refusal_text<A: Clone, S: Clone>(
         } => "".to_string(),
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindRefused {
             cause: cause, ..
-        } => v1_rt::concat(
-            "MemoryCgroupBindRefused: ".to_string(),
-            binding_cause_text(cause.clone(), decimal),
-        ),
+        } => [
+            "MemoryCgroupBindRefused: ",
+            (binding_cause_text(cause.clone(), decimal)).as_str(),
+        ]
+        .concat(),
     }
 }
 
@@ -310,17 +311,19 @@ pub fn binding_note<A: Clone, S: Clone>(
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindUnnecessaryLimitAlreadyBinds {
             source: source,
             ..
-        } => v1_rt::concat(
-            "memory-cgroup-bind: unnecessary, a limit already binds this process: ".to_string(),
-            label(source.clone()),
-        ),
+        } => [
+            "memory-cgroup-bind: unnecessary, a limit already binds this process: ",
+            (label(source.clone())).as_str(),
+        ]
+        .concat(),
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindApplicable {
             bound: bound,
             ..
-        } => v1_rt::concat(
-            "memory-cgroup-bind: applying memory.max=".to_string(),
-            decimal(bound.clone()),
-        ),
+        } => [
+            "memory-cgroup-bind: applying memory.max=",
+            (decimal(bound.clone())).as_str(),
+        ]
+        .concat(),
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindRefused {
             cause: cause, ..
         } => binding_refusal_text(d.clone(), decimal.clone()),

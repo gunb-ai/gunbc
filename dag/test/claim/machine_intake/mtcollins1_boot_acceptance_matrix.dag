@@ -727,7 +727,7 @@ test fn the_right_filename_on_the_wrong_share_refuses_before_any_power_action() 
   match run_attempt(world: media_varied(media: media_with(images: [(gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 5 })], share: wrong, cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(), ready_after: 12, withdraw_after_ready: no_withdrawal()))) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
       string_contains(s: outcome_reason(a: value), pattern: "remote-media share is not this unit's boot share")
-        && string_contains(s: outcome_reason(a: value), pattern: "observed 192.168.1.99:/srv/bmc")
+        && !string_contains(s: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.outcome_reason(a: value), pattern: "192.168.1.99")
         && count_named(route: route, name: "megarac.Media.StartMedia") == 0
         && reached_no_power_action(route: route)
     _ => false
@@ -738,8 +738,8 @@ test fn a_listing_that_names_the_image_twice_starts_nothing() -> Bool {
   let twice = [gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 5 }, gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 6 }]
   match run_attempt(world: media_varied(media: media_with(images: twice, share: real_share, cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(), ready_after: 12, withdraw_after_ready: no_withdrawal()))) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
-      string_contains(s: outcome_reason(a: value), pattern: "more than once (image_index 5, 6)")
-        && !string_contains(s: outcome_reason(a: value), pattern: "not valid JSON")
+      string_contains(s: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.outcome_reason(a: value), pattern: "more than once (2 image_index values are listed for it)")
+        && !string_contains(s: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.outcome_reason(a: value), pattern: "could not be read as an images list")
         && count_named(route: route, name: "megarac.Media.StartMedia") == 0
         && reached_no_power_action(route: route)
     _ => false

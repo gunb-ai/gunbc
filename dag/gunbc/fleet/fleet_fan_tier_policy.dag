@@ -433,10 +433,6 @@ fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSu
   }
 }
 
-type ChassisZoneAccelerators
-  = NoPassiveAcceleratorInZone
-  | PassiveAcceleratorsInZone { cards: std.types.NonEmptyStr }
-
 type ShapeAcousticCalibration
   = ShapeUncalibrated
   | ShapeCalibrated { correction: extdeps.units.iec_61672.AWeightedLevelDifference, instrument: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr }
@@ -446,7 +442,6 @@ type HostFanShape {
   cpu_headers: std.types.List<std.types.NonEmptyStr>
   chassis_headers: std.types.List<std.types.NonEmptyStr>
   chassis: FanGroupMembers
-  accelerators: ChassisZoneAccelerators
   calibration: ShapeAcousticCalibration
 }
 
@@ -502,7 +497,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4", "FAN5"],
     chassis: srv1_case_fans,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -510,7 +504,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: [],
     chassis: FanGroupWithoutFans { evidence: gunbc.fleet.fleet_host_assembly.srv2_only_fan_statement },
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -518,7 +511,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN3", "FAN4", "FAN5"],
     chassis: arctic_p8_three_chassis_fans,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -526,7 +518,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
     chassis: arctic_p8_three_chassis_fans,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -534,7 +525,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
     chassis: arctic_80mm_case_fans_of_a_2u_machine,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -542,7 +532,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
     chassis: arctic_80mm_case_fans_of_a_2u_machine,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -550,7 +539,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN4"],
     chassis: arctic_80mm_case_fans_of_a_2u_machine,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -558,7 +546,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
     chassis: arctic_80mm_case_fans_of_a_2u_machine,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -566,7 +553,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN3"],
     chassis_headers: ["FANB"],
     chassis: dan_fanb_chassis_fans,
-    accelerators: PassiveAcceleratorsInZone { cards: "one NVIDIA T10 (passive)" },
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -577,7 +563,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
       members: [catalog_member(row: extdeps.fans.arctic.arctic_p12_pro_pst_catalog, fan_count: 3)],
       read_obligation: "ken's case fans are the ARCTIC P12 Pro PST (operator, 2026-12-27); three is assumed from the three front positions of its case: how many are fitted?" as std.types.NonEmptyStr,
     },
-    accelerators: PassiveAcceleratorsInZone { cards: "three NVIDIA T10 (passive)" },
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -588,7 +573,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
       members: [catalog_member(row: extdeps.fans.arctic.arctic_p12_pro_pst_catalog, fan_count: 3)],
       read_obligation: "john's case fans are the ARCTIC P12 Pro PST (operator, 2026-12-27, of all the machines in a 3U case); three is assumed: how many are fitted?" as std.types.NonEmptyStr,
     },
-    accelerators: PassiveAcceleratorsInZone { cards: "NVIDIA P100, V100 and M40 (passive)" },
     calibration: ShapeUncalibrated,
   },
 ]
@@ -610,7 +594,6 @@ type HostFanTierPolicy {
   cpu: FanGroupCeiling
   chassis_headers: std.types.List<std.types.NonEmptyStr>
   chassis: FanGroupCeiling
-  accelerators: ChassisZoneAccelerators
   host_level: extdeps.units.iec_61672.AWeightedSoundPressureLevel?
   clock_cap: CpuClockCap
 }
@@ -663,7 +646,6 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWei
     cpu: cpu,
     chassis_headers: shape.chassis_headers,
     chassis: chassis,
-    accelerators: shape.accelerators,
     host_level: host_level,
     clock_cap: match subject {
       std.optional.Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
@@ -719,6 +701,13 @@ data operator_interim_fan_duty_holds: std.types.List<FanGroupDutyHold> = [
   FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
   FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
 ]
+
+fn group_is_held(host: product.host_identity.HostIdentity, group: FanGroupRole, holds: std.types.List<FanGroupDutyHold>) -> Bool {
+  any(filter(holds, h => product.host_identity.host_identity_eq(a: h.host, b: host)), h => match (match group { CpuCoolerFans => h.cpu  ChassisFans => h.chassis }) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  })
+}
 
 fn held_group_duty(ceiling: std.measure.Percent, hold: std.measure.Percent?) -> std.measure.Percent? {
   match hold {

@@ -37,3 +37,20 @@ service coreutils.Od {
     }
   }
 }
+
+type OdDumpText
+  = OdDumpDecoded { text: String }
+  | OdDumpNotWholeBytes
+  | OdDumpNotAscii
+
+fn od_hex_dump_text(stdout: String) -> OdDumpText {
+  let digits = join(filter(split(s: join(split(s: stdout, delimiter: "\n"), " "), delimiter: " "), w => w != ""), "")
+  match extdeps.numeric.base16.base16_decode_lower(hex: digits) {
+    std.optional.Absent => OdDumpNotWholeBytes
+    std.optional.Present { value: q } =>
+      match std.encoding.ascii_decode_octets(octets: std.integer.qualified_octet_members(q: q)) {
+        std.encoding.AsciiNonAscii { at: _, octet: _ } => OdDumpNotAscii
+        std.encoding.AsciiDecoded { text: t } => OdDumpDecoded { text: t }
+      }
+  }
+}

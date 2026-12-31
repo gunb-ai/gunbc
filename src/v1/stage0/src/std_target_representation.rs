@@ -232,14 +232,16 @@ pub fn variant_parent_key_label(k: Rc<VariantParentKey>) -> String {
         crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
             declaration: d,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(d.module_path.clone(), ".".to_string()),
-            d.decl_name.clone(),
-        ),
+        } => [
+            (d.module_path.clone()).as_str(),
+            ".",
+            (d.decl_name.clone()).as_str(),
+        ]
+        .concat(),
         crate::std_target_representation::VariantParentKey::VariantParentKernelType {
             kernel_name: n,
             ..
-        } => v1_rt::concat("kernel ".to_string(), n.name.clone()),
+        } => ["kernel ", (n.name.clone()).as_str()].concat(),
     }
 }
 
@@ -381,8 +383,8 @@ pub fn variant_value_realization_refusal_message(r: Rc<VariantValueRealization>)
     match (*r.clone()).clone() {
     crate::std_target_representation::VariantValueRealization::VariantRealizesAsTargetValue { value_spelling: _, .. } => std::option::Option::None,
     crate::std_target_representation::VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
-    crate::std_target_representation::VariantValueRealization::VariantTargetValueUnbound { parent: p, variant: v, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant realization: ".to_string(), variant_parent_key_label(p.clone())), " realizes natively on this target but its arm `".to_string()), v.clone()), "` has no target value row; the source spelling cannot be emitted against the native carrier".to_string())),
-    crate::std_target_representation::VariantValueRealization::VariantTargetValueAmbiguous { parent: p, variant: v, candidate_count: n, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant realization: arm `".to_string(), v.clone()), "` of ".to_string()), variant_parent_key_label(p.clone())), " has ".to_string()), (n.clone()).to_string()), " target value rows (corpus authoring defect)".to_string())),
-    crate::std_target_representation::VariantValueRealization::VariantParentIdentityUnavailable { cause: c, .. } => Some(v1_rt::concat(v1_rt::concat("variant realization: the coproduct this variant belongs to was not recovered (".to_string(), c.clone()), "), so whether it realizes natively cannot be decided".to_string())),
+    crate::std_target_representation::VariantValueRealization::VariantTargetValueUnbound { parent: p, variant: v, .. } => Some(["variant realization: ", (variant_parent_key_label(p.clone())).as_str(), " realizes natively on this target but its arm `", (v.clone()).as_str(), "` has no target value row; the source spelling cannot be emitted against the native carrier"].concat()),
+    crate::std_target_representation::VariantValueRealization::VariantTargetValueAmbiguous { parent: p, variant: v, candidate_count: n, .. } => Some(["variant realization: arm `", (v.clone()).as_str(), "` of ", (variant_parent_key_label(p.clone())).as_str(), " has ", ((n.clone()).to_string()).as_str(), " target value rows (corpus authoring defect)"].concat()),
+    crate::std_target_representation::VariantValueRealization::VariantParentIdentityUnavailable { cause: c, .. } => Some(["variant realization: the coproduct this variant belongs to was not recovered (", (c.clone()).as_str(), "), so whether it realizes natively cannot be decided"].concat()),
 }
 }

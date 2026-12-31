@@ -270,13 +270,7 @@ pub fn service_receiver_str(spec: Rc<LanguageSpec>, service_name: String) -> Str
         crate::v1_compiler_languages::ServiceMethodStrategy::ExternalReceiver {
             var_name: v,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(v1_rt::concat("(".to_string(), v.clone()), " *".to_string()),
-                service_name.clone(),
-            ),
-            ") ".to_string(),
-        ),
+        } => ["(", (v).as_str(), " *", (service_name).as_str(), ") "].concat(),
     }
 }
 
@@ -306,22 +300,15 @@ pub fn service_methods_inside_class(spec: Rc<LanguageSpec>) -> bool {
 
 pub fn service_return_str(spec: Rc<LanguageSpec>, ret_type: String) -> String {
     match (*spec.service_return.clone()).clone() {
-        crate::v1_compiler_languages::ServiceReturnStrategy::ArrowReturn => {
-            v1_rt::concat(spec.items.return_arrow.clone(), ret_type.clone())
-        }
+        crate::v1_compiler_languages::ServiceReturnStrategy::ArrowReturn => [
+            (spec.items.return_arrow.clone()).as_str(),
+            (ret_type).as_str(),
+        ]
+        .concat(),
         crate::v1_compiler_languages::ServiceReturnStrategy::ErrorTupleReturn {
             error_type: et,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(" (".to_string(), ret_type.clone()),
-                    ", ".to_string(),
-                ),
-                et.clone(),
-            ),
-            ")".to_string(),
-        ),
+        } => [" (", (ret_type).as_str(), ", ", (et).as_str(), ")"].concat(),
     }
 }
 

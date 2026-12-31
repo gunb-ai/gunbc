@@ -1,0 +1,21 @@
+module test.fixture.tailscale_key_answer_probe
+
+service test.TailscaleKeyAnswers {
+  config {
+    endpoint: "https://key-answers.invalid"
+  }
+
+  operation ListedKeys {
+    output { keys: std.types.List<extdeps.tailscale.key_api.TailscaleKey> }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.tailscale.key_api.TailscaleKeyList }
+  }
+
+  operation CreatedKey {
+    output { id: String, key: Secret, capabilities: extdeps.tailscale.key_api.TailscaleKeyCapabilities? }
+    readonly
+    transport rest { method: GET, path: "/answer" }
+    response { 200 => extdeps.tailscale.key_api.TailscaleCreatedKey }
+  }
+}

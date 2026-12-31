@@ -121,10 +121,11 @@ pub fn ascii_uppercase_first(s: String) -> String {
         if (n.clone() == 0) {
             "".to_string()
         } else {
-            v1_rt::concat(
-                ascii_uppercase(v1_rt::substring(&s, 0, 1)),
-                v1_rt::substring(&s, 1, n.clone()),
-            )
+            [
+                (ascii_uppercase(v1_rt::substring(&s, 0, 1))).as_str(),
+                (v1_rt::substring(&s, 1, n.clone())).as_str(),
+            ]
+            .concat()
         }
     }
 }

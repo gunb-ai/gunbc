@@ -89,7 +89,6 @@ pub struct ScanResult {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceRef {
     pub file: String,
-    pub text: String,
     pub source_chars: Rc<Vec<i64>>,
 }
 
@@ -245,17 +244,16 @@ pub fn is_trivia_shape(shape: TokenShape) -> bool {
 }
 
 pub fn last_code_token_end(tokens: Rc<Vec<Rc<Token>>>) -> Option<i64> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for t in tokens.iter().cloned() {
             if !is_trivia_shape(t.shape.clone()) {
                 __result.push(t);
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(std::option::Option::None, |acc: _, t: Rc<Token>| {
         Some(t.span.end.clone())
     })
@@ -299,7 +297,6 @@ pub fn tokenize_artifact(
         let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
-            text: source.clone(),
             source_chars: c.clone(),
         });
         let initial = Rc::new(TokPos {
@@ -882,8 +879,8 @@ pub fn scan_token(
                 });
             }
         }
-        let ch_text = v1_rt::substring(
-            &source.text.clone(),
+        let ch_text = source_substring(
+            source.clone(),
             pos.pos.clone(),
             v1_rt::int_add(pos.pos.clone(), 1),
         );

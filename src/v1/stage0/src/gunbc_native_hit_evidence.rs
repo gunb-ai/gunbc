@@ -86,7 +86,7 @@ pub fn fresh_product_required(consumer: NativeProductConsumer, missing: String) 
                 "native_program_spawn".to_string()
             }
         };
-        Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("V2-NATIVE REFUSAL ".to_string(), cause.clone()), " missing=".to_string()), missing.clone()), " — ".to_string()), check.clone()), " requires a fresh product. Unbind GUNBC_NATIVE_CACHE_ROOT to emit and build it here. ".to_string()), "GUNBC_NATIVE_PRODUCT_REUSE=fresh also requires an unbound store.".to_string()))
+        Some(["V2-NATIVE REFUSAL ", (cause).as_str(), " missing=", (missing).as_str(), " — ", (check).as_str(), " requires a fresh product. Unbind GUNBC_NATIVE_CACHE_ROOT to emit and build it here. GUNBC_NATIVE_PRODUCT_REUSE=fresh also requires an unbound store."].concat())
     }
 }
 
