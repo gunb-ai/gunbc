@@ -39,43 +39,18 @@ fn lines(text: String) -> std.types.List<String> { filter(split(s: text, delimit
 
 fn shown_paths(paths: Paths) -> std.types.List<String> { concat(paths.shown, map(paths.hidden, p => concat(":(exclude)", p))) }
 
-fn undone(control: String, main: String, at: std.types.List<String>) -> Ran {
-  gunbc.roadmap.piece_control.raw(dir: control, args: concat(["-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames", main, "--"], at))
+fn undo(control: String, paths: Paths, patch: String, id: String) -> Ran {
+  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: concat(
+    ["diff", concat("--output=", patch), "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", id, concat(id, "^1"), "--"], gunbc.roadmap.piece_control.compared_paths(paths: paths))), next: _ =>
+    gunbc.roadmap.piece_control.git(dir: control, args: ["apply", "--3way", "--allow-empty", "--whitespace=nowarn", patch]))
 }
 
-fn conflicts(control: String, at: std.types.List<String>) -> Ran {
-  gunbc.roadmap.piece_control.raw(dir: control, args: concat(["-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U", "--"], at))
+fn undone(control: String, paths: Paths, patch: String, order: std.types.List<String>) -> Ran {
+  fold(order, init: gunbc.roadmap.piece_control.Done { text: "" }, f: (acc, id) => gunbc.roadmap.piece_control.chain(before: acc, next: _ => gunbc.roadmap.piece_control.undo(control: control, paths: paths, patch: patch, id: id)))
 }
 
 fn compared_paths(paths: Paths) -> std.types.List<String> {
   concat(gunbc.roadmap.piece_control.shown_paths(paths: paths), map(paths.tests, p => concat(":(exclude)", p)))
-}
-
-fn taken_from_main(control: String, main: String, files: std.types.List<String>) -> Ran {
-  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.raw(dir: control, args: concat(["--literal-pathspecs", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", main, "--"], files)), next: kept =>
-    gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: concat(["--literal-pathspecs", "rm", "-q", "-f", "--ignore-unmatch", "--"], files)), next: _ =>
-      if kept == "" { gunbc.roadmap.piece_control.Done { text: "" } }
-      else { gunbc.roadmap.piece_control.git(dir: control, args: concat(["--literal-pathspecs", "checkout", main, "--"], gunbc.roadmap.piece_control.lines(text: kept))) }))
-}
-
-fn settled(control: String, main: String, paths: Paths, stopped: Ran) -> Ran {
-  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.conflicts(control: control, at: []), next: all_of =>
-    gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.conflicts(control: control, at: gunbc.roadmap.piece_control.compared_paths(paths: paths)), next: compared =>
-      if all_of == "" || compared != "" { stopped }
-      else { gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.taken_from_main(control: control, main: main, files: gunbc.roadmap.piece_control.lines(text: all_of)), next: _ =>
-        gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: ["revert", "--quit"]), next: _ =>
-          gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.conflicts(control: control, at: []), next: left =>
-            if left == "" { gunbc.roadmap.piece_control.Done { text: "" } } else { stopped }))) }))
-}
-
-fn revert(control: String, main: String, paths: Paths, id: String) -> Ran {
-  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: ["show", "-s", "--format=%P", id]), next: parents => {
-    let tried = gunbc.roadmap.piece_control.git(dir: control, args: concat(concat(["-c", "merge.renames=false", "-c", "merge.directoryRenames=false", "revert", "--no-commit"], if count(split(s: parents, delimiter: " ")) > 1 { ["-m", "1"] } else { [] }), [id]))
-    match tried {
-      gunbc.roadmap.piece_control.Done { text: _ } => tried
-      gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => gunbc.roadmap.piece_control.settled(control: control, main: main, paths: paths, stopped: tried)
-    }
-  })
 }
 
 fn restore_tests(control: String, main: String, tests: std.types.List<String>) -> Ran {
@@ -83,26 +58,6 @@ fn restore_tests(control: String, main: String, tests: std.types.List<String>) -
     if kept == "" { gunbc.roadmap.piece_control.Done { text: "" } } else {
       gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: concat(["rm", "-r", "-q", "-f", "--ignore-unmatch", "--"], gunbc.roadmap.piece_control.lines(text: kept))), next: _ =>
         gunbc.roadmap.piece_control.git(dir: control, args: concat(["checkout", main, "--"], gunbc.roadmap.piece_control.lines(text: kept))))
-    })
-}
-
-fn unseen_changes(control: String, main: String, paths: Paths) -> Ran {
-  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.undone(control: control, main: main, at: gunbc.roadmap.piece_control.shown_paths(paths: paths)), next: visible =>
-    gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.undone(control: control, main: main, at: []), next: all_of => {
-      let seen = gunbc.roadmap.piece_control.lines(text: visible)
-      gunbc.roadmap.piece_control.Done { text: join(filter(gunbc.roadmap.piece_control.lines(text: all_of), f => !any(seen, v => v == f)), "\n") }
-    }))
-}
-
-fn restore_unseen(control: String, main: String, paths: Paths, list: String) -> Ran {
-  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.unseen_changes(control: control, main: main, paths: paths), next: unseen =>
-    if unseen == "" { gunbc.roadmap.piece_control.Done { text: "" } }
-    else {
-      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: list, content: concat(unseen, "\n"))
-      if !written.success { gunbc.roadmap.piece_control.Stopped { step: "write path list", reason: written.error } }
-      else { gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: ["--literal-pathspecs", "reset", "--quiet", main, concat("--pathspec-from-file=", list)]), next: _ =>
-        gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.unseen_changes(control: control, main: main, paths: paths), next: left =>
-          if left == "" { gunbc.roadmap.piece_control.Done { text: "" } } else { gunbc.roadmap.piece_control.Stopped { step: "restore unseen files", reason: left } })) }
     })
 }
 
@@ -135,10 +90,6 @@ fn failed(r: Ran) -> Control {
   }
 }
 
-fn reverted(control: String, main: String, paths: Paths, order: std.types.List<String>) -> Ran {
-  fold(order, init: gunbc.roadmap.piece_control.Done { text: "" }, f: (acc, id) => gunbc.roadmap.piece_control.chain(before: acc, next: _ => gunbc.roadmap.piece_control.revert(control: control, main: main, paths: paths, id: id)))
-}
-
 fn sealed(current: String, control: String, main: String, evidence: String, paths: Paths, tree: String) -> Control {
   match gunbc.roadmap.piece_control.commit_control(current: current, control: control, main: main, tree: tree, evidence: evidence) {
     gunbc.roadmap.piece_control.Stopped { step, reason } => gunbc.roadmap.piece_control.ControlFailed { step: step, reason: reason }
@@ -163,12 +114,10 @@ fn build(source: String, evidence: String, dir: String, main: String, merges: st
       gunbc.roadmap.piece_control.Done { text: _ } => {
         let order = gunbc.roadmap.piece_control.on_main(checkout: current, main: main, merges: merges)
         if count(order) != count(merges) { gunbc.roadmap.piece_control.ControlFailed { step: "selection", reason: "the change is not on main" } }
-        else { match gunbc.roadmap.piece_control.reverted(control: control, main: main, paths: paths, order: order) {
+        else { match gunbc.roadmap.piece_control.undone(control: control, paths: paths, patch: concat(dir, "/undo"), order: order) {
           gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => gunbc.roadmap.piece_control.ControlOverlaid { last: join(order.take(n: 1), "") }
           gunbc.roadmap.piece_control.Done { text: _ } => {
-            let kept = gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.restore_tests(control: control, main: main, tests: paths.tests), next: _ =>
-              gunbc.roadmap.piece_control.restore_unseen(control: control, main: main, paths: paths, list: concat(dir, "/unseen")))
-            let trees = gunbc.roadmap.piece_control.chain(before: kept, next: _ => gunbc.roadmap.piece_control.git(dir: control, args: ["write-tree"]))
+            let trees = gunbc.roadmap.piece_control.git(dir: control, args: ["write-tree"])
             match trees {
               gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => gunbc.roadmap.piece_control.failed(r: trees)
               gunbc.roadmap.piece_control.Done { text: tree } => match gunbc.roadmap.piece_control.git(dir: current, args: ["rev-parse", concat(main, "^\{tree\}")]) {

@@ -130,7 +130,8 @@ fn a_quoted_name(root: String) -> Bool {
   let first = put(repo: repo, files: ["src/b"], text: "new")
   let second = put(repo: repo, files: ["src/a", "test/q\"t"], text: "newer")
   let main = put(repo: repo, files: ["test/q\"t"], text: "later")
-  ready && base != first && said(c: built(root: root, name: "one", main: main, merges: [first, second])) == concat("overlaid ", second)
+  let c = built(root: root, name: "one", main: main, merges: [first, second])
+  ready && base != first && code_at(c: c, path: "src/a") == "old" && code_at(c: c, path: "src/b") == "old" && code_at(c: c, path: "test/q\"t") == "later"
 }
 
 fn a_test_turned_code(root: String) -> Bool {
@@ -160,7 +161,7 @@ fn in_scratch(body: fn(String) -> Bool) -> Bool {
   }
 }
 
-test fn a_conflict_left_in_the_index_stops_the_undo() -> Bool { in_scratch(body: root => a_quoted_name(root: root)) }
+test fn a_test_with_an_odd_name_does_not_stop_the_undo() -> Bool { in_scratch(body: root => a_quoted_name(root: root)) }
 
 test fn a_test_that_became_code_is_not_taken_out_unseen() -> Bool { in_scratch(body: root => a_test_turned_code(root: root)) }
 
