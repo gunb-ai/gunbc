@@ -124,7 +124,7 @@ fn strata_deployment_render(d: gunbc.serving.serving_deployment.ServingDeploymen
     gunbc.serving.serving_deployment.UnitByHand { installed: i } => StrataCardRenderRefused { cause: concat(i.unit, " was installed by hand; nothing renders it") as std.types.NonEmptyStr }
     gunbc.serving.serving_deployment.UnitFromLayout { install: i } => match first(filter(p.cards, r => r.card == d.card)) {
       std.optional.Absent => StrataCardRenderRefused { cause: concat(gunbc.serving.serving_deployment.deployment_name(d: d), " names no board") as std.types.NonEmptyStr }
-      std.optional.Present { value: row } => if gunbc.serving.serving_deployment.driver_index(host: p.grant.host, board: row.board, seen: facts.boards) == std.optional.Present { value: row.card } { strata_card_render_one(p: p, i: i, row: row) } else {
+      std.optional.Present { value: row } => if gunbc.serving.serving_deployment.driver_counts_it_as(card: row.card, host: p.grant.host, board: row.board, seen: facts.boards) { strata_card_render_one(p: p, i: i, row: row) } else {
         StrataCardRenderRefused { cause: join([gunbc.serving.serving_deployment.deployment_name(d: d), " names board ", row.board as String, ", and the driver does not count that board as card ", to_string(row.card)], "") as std.types.NonEmptyStr }
       }
     }

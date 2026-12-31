@@ -148,6 +148,10 @@ fn driver_index(host: product.host_identity.HostIdentity, board: product.placeme
   }
 }
 
+fn driver_counts_it_as(card: std.nat.Nat, host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> Bool {
+  match driver_index(host: host, board: board, seen: seen) { std.optional.Present { value: n } => n == card, std.optional.Absent => false }
+}
+
 fn board_catalog(board: product.placement_supply.PhysicalAssetIdentity, assets: std.types.List<product.placement_supply.PhysicalAsset>) -> std.decl_ref.DeclarationRef? {
   first(map(filter(assets, a => (a.identity as String) == (board as String)), a => a.catalog))
 }
