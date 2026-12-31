@@ -1323,36 +1323,11 @@ pub fn algebra_child_or_placeholder(
         } else {
             Rc::new(vec![])
         };
-        match Rc::new({
-            let mut __result = Vec::new();
-            for pair in {
-                let mut __result = std::vec::Vec::new();
-                for pair in Rc::new(
-                    base.children
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
-                    if (pair.0.clone() == child_index.clone()) {
-                        __result.push(pair);
-                    }
-                }
-                __result
-            }
-            .into_iter()
-            {
-                __result.push(pair.1.clone());
-            }
-            __result
-        })
-        .first()
-        .cloned()
+        match base
+            .children
+            .clone()
+            .get((child_index.clone()) as usize)
+            .cloned()
         {
             Some(child) => Rc::new(KernelTypeBuild {
                 ty: child_type_node(child.clone()),
@@ -1857,37 +1832,7 @@ pub fn build_type_substitution(
         pairs.iter().cloned().fold(
             base_subst.clone(),
             |subst: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<AlgebraTypeTemplate>)| {
-                let arg_type = match Rc::new({
-                    let mut __result = Vec::new();
-                    for ap in {
-                        let mut __result = std::vec::Vec::new();
-                        for ap in Rc::new(
-                            arg_types
-                                .clone()
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, v)| (i as i64, v))
-                                .collect::<Vec<_>>(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            if (ap.0.clone() == pair.0.clone()) {
-                                __result.push(ap);
-                            }
-                        }
-                        __result
-                    }
-                    .into_iter()
-                    {
-                        __result.push(ap.1.clone());
-                    }
-                    __result
-                })
-                .first()
-                .cloned()
-                {
+                let arg_type = match arg_types.clone().get((pair.0.clone()) as usize).cloned() {
                     Some(a) => a.clone(),
                     std::option::Option::None => crate::v1_std_core::error_type(),
                 };
