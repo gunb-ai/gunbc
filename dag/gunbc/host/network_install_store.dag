@@ -412,7 +412,7 @@ fn network_install_store_unwritten_reason(
   mac: extdeps.network.mac.Eui48Address,
 ) -> std.types.NonEmptyStr {
   if run.serving.staging {
-    network_install_edge_unsettled_reason(
+    let permitted_no_write = network_install_edge_unsettled_reason(
       reason: (
         match network_install_edge_install_outcome(installs: run.installs, mac: mac, chains: run.chains) {
           EdgeInstallAdmitted => "the edge admitted this client and permitted no write" as std.types.NonEmptyStr
@@ -422,6 +422,10 @@ fn network_install_store_unwritten_reason(
       ),
       gate_causes: run.gate_causes,
     )
+    join(
+      [permitted_no_write] + gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: run.stale_install_files),
+      "; ",
+    ) as std.types.NonEmptyStr
   } else {
     network_install_store_staging_causes(run: run, mac: mac, refusal: network_install_store_serving_refusal(run: run))
   }
@@ -581,7 +585,7 @@ fn network_install_store_withdrawal_refusal(
       let refused = match outcome {
         gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => true
         gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _, found: _, beside: _ } => true
-        gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: _, subject: _, reason: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: _, subject: _, reason: _, beside: _ } => false
         _ => match dirs.outcome {
           gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: _, subject: _, reason: _, found: _ } => true
           _ => false

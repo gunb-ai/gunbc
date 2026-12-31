@@ -1995,6 +1995,7 @@ test fn a_folder_the_edge_removed_that_stands_again_while_another_folder_was_ref
     refused_dirs: [stale_refused_parent_dir],
     appearing_from_call: stale_tree_unreachable_call,
     unreadable_from_call: stale_tree_unreachable_call,
+    failing_file: std.optional.Absent,
     file_answer: stale_removed_answer(),
     dir_answer: stale_removed_answer(),
     keep_files: [],
@@ -2051,6 +2052,7 @@ test fn two_folders_the_edge_removed_that_both_stand_again_are_both_named_in_the
     refused_dirs: [],
     appearing_from_call: stale_tree_unreachable_call,
     unreadable_from_call: stale_tree_unreachable_call,
+    failing_file: std.optional.Absent,
     file_answer: stale_removed_answer(),
     dir_answer: stale_removed_answer(),
     keep_files: [],
@@ -2461,8 +2463,25 @@ fn stale_tree_folder_removal_leg(
   }
 }
 
+type StaleFailingFile {
+  path: String
+  answer: gunbc.host_command_binding.HostLeg
+}
+
+fn stale_file_answer_for(
+  path: String,
+  file_answer: gunbc.host_command_binding.HostLeg,
+  failing_file: std.optional.Optional<StaleFailingFile>,
+) -> gunbc.host_command_binding.HostLeg {
+  match failing_file {
+    std.optional.Present { value: failing } => if failing.path == path { failing.answer } else { file_answer }
+    std.optional.Absent => file_answer
+  }
+}
+
 fn stale_tree_legs(
   file_answer: gunbc.host_command_binding.HostLeg,
+  failing_file: std.optional.Optional<StaleFailingFile>,
   dir_answer: gunbc.host_command_binding.HostLeg,
   keep_files: std.types.List<String>,
   keep_dirs: std.types.List<String>,
@@ -2471,7 +2490,7 @@ fn stale_tree_legs(
   gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
     root_entry: fn() { stale_tree_listing_read(key: stale_tree_root_key) }
     listed_tree: fn() { stale_tree_listing_read(key: stale_tree_files_key) }
-    removed_file: fn(path) { stale_tree_removal_leg(answer: file_answer, keep: keep_files, path: path) }
+    removed_file: fn(path) { stale_tree_removal_leg(answer: stale_file_answer_for(path: path, file_answer: file_answer, failing_file: failing_file), keep: keep_files, path: path) }
     emptied_dir: fn(dir) { stale_tree_folder_removal_leg(answer: dir_answer, keep: keep_dirs, refused: refused_dirs, path: dir) }
   }
 }
@@ -2496,6 +2515,7 @@ fn stale_tree_run(
     refused_dirs: [],
     appearing_from_call: appearing_from_call,
     unreadable_from_call: unreadable_from_call,
+    failing_file: std.optional.Absent,
     file_answer: file_answer,
     dir_answer: dir_answer,
     keep_files: keep_files,
@@ -2512,6 +2532,7 @@ fn stale_tree_run_with(
   refused_dirs: std.types.List<String>,
   appearing_from_call: Int,
   unreadable_from_call: Int,
+  failing_file: std.optional.Optional<StaleFailingFile>,
   file_answer: gunbc.host_command_binding.HostLeg,
   dir_answer: gunbc.host_command_binding.HostLeg,
   keep_files: std.types.List<String>,
@@ -2531,6 +2552,7 @@ fn stale_tree_run_with(
     subject: fn(_scope) {
       let legs = stale_tree_legs(
         file_answer: file_answer,
+        failing_file: failing_file,
         dir_answer: dir_answer,
         keep_files: keep_files,
         keep_dirs: keep_dirs,
@@ -3125,6 +3147,7 @@ fn stale_three_causes_witness(
     refused_dirs: [stale_refused_parent_dir],
     appearing_from_call: 1,
     unreadable_from_call: unreadable_from_call,
+    failing_file: std.optional.Absent,
     file_answer: stale_removed_answer(),
     dir_answer: stale_removed_answer(),
     keep_files: [],
@@ -3335,6 +3358,7 @@ test fn an_unreadable_second_reading_after_folders_alone_names_no_file() -> Bool
     refused_dirs: [],
     appearing_from_call: stale_tree_unreachable_call,
     unreadable_from_call: 1,
+    failing_file: std.optional.Absent,
     file_answer: stale_removed_answer(),
     dir_answer: stale_removed_answer(),
     keep_files: [],
@@ -3380,6 +3404,80 @@ test fn of_two_removed_files_the_one_the_second_reading_still_finds_is_not_repor
         && !serving_of(standing: standing).completion
     _ => false
   }
+}
+
+fn stale_stopped_removal(
+  failure: gunbc.host_command_binding.HostLeg,
+  keep_files: std.types.List<String>,
+  unreadable_from_call: Int,
+  name: String,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  stale_second_reading_standing(
+    reading: stale_tree_run_with(
+      files_records: stale_second_reading_two_files(),
+      dirs_records: stale_second_reading_dirs(),
+      appearing_records: [],
+      raw_records: [],
+      refused_dirs: [],
+      appearing_from_call: stale_tree_unreachable_call,
+      unreadable_from_call: unreadable_from_call,
+      failing_file: std.optional.Present { value: StaleFailingFile { path: stale_second_reading_second_file, answer: failure } },
+      file_answer: stale_removed_answer(),
+      dir_answer: stale_removed_answer(),
+      keep_files: keep_files,
+      keep_dirs: [],
+      name: name,
+    )
+  )
+}
+
+fn stale_reported_as_removed(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.types.List<String> {
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: removed, not_tried: _, outcome: _, dirs: _ } => removed
+    _ => ["witness: no removal was planned"]
+  }
+}
+
+fn stale_refusal_says(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding, texts: std.types.List<String>) -> Bool {
+  match serving_refusal_of(standing: standing) {
+    std.optional.Present { value: refusal } => all(texts, t => std.algebra.string_contains(s: refusal as String, pattern: t))
+    std.optional.Absent => false
+  }
+}
+
+data stale_first_file_still_stands: String = "still finds the stale install file at /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data"
+
+test fn a_removal_before_a_refused_one_is_reported_only_when_the_second_reading_finds_it_gone() -> Bool {
+  let survived = stale_stopped_removal(failure: stale_file_refusal_answer(), keep_files: [stale_second_reading_seed_file], unreadable_from_call: stale_tree_unreachable_call, name: "stale-tree-63")
+  let gone = stale_stopped_removal(failure: stale_file_refusal_answer(), keep_files: [], unreadable_from_call: stale_tree_unreachable_call, name: "stale-tree-64")
+  stale_reported_as_removed(standing: survived) == []
+    && stale_refusal_says(standing: survived, texts: ["Permission denied", stale_second_reading_second_file, stale_first_file_still_stands])
+    && stale_reported_as_removed(standing: gone) == [stale_second_reading_seed_file]
+    && stale_refusal_says(standing: gone, texts: ["Permission denied"])
+    && !stale_refusal_says(standing: gone, texts: [stale_second_reading_seed_file])
+    && !serving_of(standing: gone).staging
+}
+
+test fn a_removal_before_an_unanswered_one_is_reported_only_when_the_second_reading_finds_it_gone() -> Bool {
+  let survived = stale_stopped_removal(failure: stale_folder_no_reply_answer(), keep_files: [stale_second_reading_seed_file], unreadable_from_call: stale_tree_unreachable_call, name: "stale-tree-65")
+  let gone = stale_stopped_removal(failure: stale_folder_no_reply_answer(), keep_files: [], unreadable_from_call: stale_tree_unreachable_call, name: "stale-tree-66")
+  stale_reported_as_removed(standing: survived) == []
+    && stale_refusal_says(standing: survived, texts: ["never answered", stale_second_reading_second_file, stale_first_file_still_stands])
+    && any(stale_cause_texts(standing: survived), c => std.algebra.string_contains(s: c, pattern: stale_first_file_still_stands))
+    && stale_reported_as_removed(standing: gone) == [stale_second_reading_seed_file]
+    && !stale_refusal_says(standing: gone, texts: [stale_second_reading_seed_file])
+    && !serving_of(standing: gone).staging
+}
+
+test fn a_stopped_removal_whose_second_reading_fails_reports_nothing_as_removed() -> Bool {
+  let unread = "so the edge cannot tell whether these are gone: /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data"
+  all(
+    [
+      stale_stopped_removal(failure: stale_file_refusal_answer(), keep_files: [], unreadable_from_call: 1, name: "stale-tree-67"),
+      stale_stopped_removal(failure: stale_folder_no_reply_answer(), keep_files: [], unreadable_from_call: 1, name: "stale-tree-68"),
+    ],
+    standing => stale_reported_as_removed(standing: standing) == [] && stale_refusal_says(standing: standing, texts: [unread, stale_second_reading_second_file]),
+  )
 }
 
 test fn a_refused_directory_removal_refuses_the_apply() -> Bool {
@@ -3554,10 +3652,20 @@ fn remover_word(remover: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemover) 
 }
 
 test fn the_purpose_of_a_run_decides_what_it_may_remove() -> Bool {
-  remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, admitted: [stale_own_client])) == "unowned"
-    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.WithdrawBinding { client: stale_own_client }, admitted: [])) == "9c:6b:00:e7:ca:9c"
-    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, admitted: [stale_own_client])) == "9c:6b:00:e7:ca:9c"
-    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, admitted: [])) == "nothing"
+  remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, admitted: [stale_own_client], gate_causes: [])) == "unowned"
+    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.WithdrawBinding { client: stale_own_client }, admitted: [], gate_causes: [])) == "9c:6b:00:e7:ca:9c"
+    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, admitted: [stale_own_client], gate_causes: [])) == "9c:6b:00:e7:ca:9c"
+    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, admitted: [], gate_causes: [])) == "nothing"
+}
+
+data closed_gate_cause: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeGateCause = gunbc.fleet.site_pxe_edge_converge.DnsmasqBinaryAbsent {
+  reason: "witness: no dnsmasq binary on the edge",
+}
+
+test fn a_closed_gate_takes_the_removal_from_staging_alone() -> Bool {
+  remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, admitted: [stale_own_client], gate_causes: [closed_gate_cause])) == "nothing"
+    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.WithdrawBinding { client: stale_own_client }, admitted: [], gate_causes: [closed_gate_cause])) == "9c:6b:00:e7:ca:9c"
+    && remover_word(remover: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, admitted: [], gate_causes: [closed_gate_cause])) == "unowned"
 }
 
 fn leftover_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading {

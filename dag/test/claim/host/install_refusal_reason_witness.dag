@@ -2198,6 +2198,7 @@ test fn a_listing_that_answered_a_failure_is_unobservable_without_a_second_probe
       refused_dirs: [],
       appearing_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
       unreadable_from_call: 0,
+      failing_file: std.optional.Absent,
       file_answer: test.claim.fleet.site_pxe_edge_converge_witness.stale_removed_answer(),
       dir_answer: test.claim.fleet.site_pxe_edge_converge_witness.stale_removed_answer(),
       keep_files: [],
@@ -2748,6 +2749,7 @@ test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_rec
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
+              beside: [],
             } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
               outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
               removed: dirs_removed,
@@ -3116,6 +3118,7 @@ test fn the_serving_guard_permits_writes_only_for_a_standing_that_is_clean() -> 
           path: stale_owned_stale_file,
           subject: "stale install file" as std.types.NonEmptyStr,
           reason: "the removal command never answered",
+          beside: [],
         },
       ),
     )
@@ -3433,6 +3436,7 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
+              beside: [],
             } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
               outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
               removed: dirs_removed,
@@ -3802,6 +3806,7 @@ test fn the_serving_table_names_every_row_and_its_permissions() -> Bool {
       path: stale_owned_stale_file,
       subject: "stale install file" as std.types.NonEmptyStr,
       reason: "the removal command never answered",
+      beside: [],
     },
   ))
   let folder_refused = stale_permissions(standing: stale_found_dirs(
@@ -4815,6 +4820,32 @@ test fn an_admitted_request_that_was_permitted_no_write_starts_no_withdrawal() -
     )
 }
 
+test fn a_closed_gate_beside_a_refused_folder_names_both() -> Bool {
+  let evidence = staged_answer_over(
+    standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: [stale_second_own_cfg],
+      not_tried: [],
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+      dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+        outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
+          path: stale_owned_stale_dir,
+          subject: "emptied install folder" as std.types.NonEmptyStr,
+          reason: "witness: rmdir exit=1",
+          found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge,
+        },
+        removed: [],
+        not_tried: [],
+        stood_again: [],
+      },
+    },
+    gates: [gunbc.fleet.site_pxe_edge_converge.DnsmasqBinaryAbsent { reason: "witness: no dnsmasq binary on the edge" }],
+    installs: [gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: client }],
+    files: [staged_result(outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: "gate closed" })],
+  )
+  starts_no_withdrawal(evidence: evidence, answer: "other|0", cause: "witness: rmdir exit=1")
+    && starts_no_withdrawal(evidence: evidence, answer: "other|0", cause: "witness: no dnsmasq binary on the edge")
+}
+
 test fn a_binding_the_edge_began_to_write_is_withdrawn() -> Bool {
   withdrawal_progress_after(
     evidence: staged_answer_over(
@@ -4851,6 +4882,7 @@ test fn the_withdrawal_field_alone_leaves_the_withdrawal_unverified() -> Bool {
       path: stale_owned_stale_file,
       subject: "stale install file" as std.types.NonEmptyStr,
       reason: stale_removal_no_reply_cause,
+      beside: [],
     },
     dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [], stood_again: [] },
   }
