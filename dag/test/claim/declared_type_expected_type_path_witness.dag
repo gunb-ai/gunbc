@@ -15,7 +15,7 @@ test fn w_the_census_refuses_a_blatant_non_generic_mismatch() -> gunbc.instrumen
 data liveness_admitted_source: String = "module probe_liveness_ok\nimport std.types { Int }\nfn probe() -> Int { 3 }\n"
 
 test fn w_the_census_admits_a_valid_source() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.liveness_admitted_source)), emitted_file: "src/probe_liveness_ok.rs", includes: ["pub fn probe() -> i64 {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.liveness_admitted_source)), emitted_file: "src/probe_liveness_ok.rs", includes: ["pub fn probe() -> i64 {\n    3\n}"], excludes: ["compile_error!("])
 }
 
 data generic_argument_return_red_source: String = "module probe_generic_argument_return\ntype TagA = MkTagA {}\ntype TagB = MkTagB {}\ntype Box<T> = MkBox { n: Int }\nfn produces_a() -> Box<TagA> { MkBox { n: 3 } }\nfn probe() -> Box<TagB> { produces_a() }\n"
@@ -26,8 +26,10 @@ test fn w_a_wrong_type_argument_at_a_declared_return_is_refused() -> gunbc.instr
 
 data generic_argument_return_control_source: String = "module probe_generic_argument_return_ok\ntype TagA = MkTagA {}\ntype Box<T> = MkBox { n: Int }\nfn produces_a() -> Box<TagA> { MkBox { n: 3 } }\nfn probe() -> Box<TagA> { produces_a() }\n"
 
+data probe_generic_argument_return_ok_emitted: String = "pub fn probe() -> Rc<Box<TagA>> {\n    produces_a()\n}"
+
 test fn w_a_matching_type_argument_at_a_declared_return_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.generic_argument_return_control_source)), emitted_file: "src/probe_generic_argument_return_ok.rs", includes: ["pub fn probe() -> Rc<Box<TagA>> {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.generic_argument_return_control_source)), emitted_file: "src/probe_generic_argument_return_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_generic_argument_return_ok_emitted], excludes: ["compile_error!("])
 }
 
 data application_versus_primitive_source: String = "module probe_application_vs_primitive\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype Box<T> = MkBox { n: Int }\nfn probe() -> Box<TagA> { 5 }\n"
@@ -50,8 +52,10 @@ test fn w_a_wrong_type_argument_carried_in_a_field_is_refused() -> gunbc.instrum
 
 data used_parameter_return_control_source: String = "module probe_used_parameter_return_ok\nimport std.types { Int }\ntype Box<T> = MkBox { v: T }\nfn produces_int() -> Box<Int> { MkBox { v: 3 } }\nfn probe() -> Box<Int> { produces_int() }\n"
 
+data probe_used_parameter_return_ok_emitted: String = "pub fn probe() -> Rc<Box<i64>> {\n    produces_int()\n}"
+
 test fn w_a_matching_type_argument_carried_in_a_field_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.used_parameter_return_control_source)), emitted_file: "src/probe_used_parameter_return_ok.rs", includes: ["pub fn probe() -> Rc<Box<i64>> {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.used_parameter_return_control_source)), emitted_file: "src/probe_used_parameter_return_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_used_parameter_return_ok_emitted], excludes: ["compile_error!("])
 }
 
 data middle_argument_return_red_source: String = "module probe_middle_argument\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype TagB = MkTagB { b: Int }\ntype Held = MkHeld { h: Int }\ntype Tri<A, B, C> = MkTri { n: Int }\nfn produces_a() -> Tri<Held, TagA, Held> { MkTri { n: 1 } }\nfn probe() -> Tri<Held, TagB, Held> { produces_a() }\n"
@@ -62,8 +66,10 @@ test fn w_a_wrong_middle_type_argument_at_a_declared_return_is_refused() -> gunb
 
 data middle_argument_return_control_source: String = "module probe_middle_argument_ok\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype Held = MkHeld { h: Int }\ntype Tri<A, B, C> = MkTri { n: Int }\nfn produces_a() -> Tri<Held, TagA, Held> { MkTri { n: 1 } }\nfn probe() -> Tri<Held, TagA, Held> { produces_a() }\n"
 
+data probe_middle_argument_ok_emitted: String = "pub fn probe() -> Rc<Tri<Rc<Held>, Rc<TagA>, Rc<Held>>> {\n    produces_a()\n}"
+
 test fn w_a_matching_three_argument_application_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.middle_argument_return_control_source)), emitted_file: "src/probe_middle_argument_ok.rs", includes: ["pub fn probe() -> Rc<Tri<Rc<Held>, Rc<TagA>, Rc<Held>>> {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.middle_argument_return_control_source)), emitted_file: "src/probe_middle_argument_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_middle_argument_ok_emitted], excludes: ["compile_error!("])
 }
 
 data different_head_return_red_source: String = "module probe_different_head\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype Box<T> = MkBox { n: Int }\ntype Crate<T> = MkCrate { n: Int }\nfn produces_box() -> Box<TagA> { MkBox { n: 1 } }\nfn probe() -> Crate<TagA> { produces_box() }\n"
@@ -98,8 +104,10 @@ test fn w_a_coproduct_at_a_record_parameter_is_refused() -> gunbc.instruments.mu
 
 data coproduct_at_record_parameter_control_source: String = "module probe_coproduct_at_record_ok\nimport std.types { Int }\ntype ScalarMeasure { count: Int }\ntype ScalarResolution = ScalarResolved { value: ScalarMeasure } | ScalarUnresolved\nfn scalar_count(value: ScalarMeasure) -> Int { value.count }\nfn good(value: ScalarResolution) -> Int { match value { ScalarResolved { value: m } => scalar_count(value: m) ScalarUnresolved => 0 } }\n"
 
+data probe_coproduct_at_record_ok_emitted: String = "pub fn good(value: Rc<ScalarResolution>) -> i64 {\n    match (*value.clone()).clone() {\n    crate::probe_coproduct_at_record_ok::ScalarResolution::ScalarResolved { value: m, .. } => scalar_count(m.clone()),\n    crate::probe_coproduct_at_record_ok::ScalarResolution::ScalarUnresolved => 0,\n}\n}"
+
 test fn w_a_matched_record_at_a_record_parameter_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.coproduct_at_record_parameter_control_source)), emitted_file: "src/probe_coproduct_at_record_ok.rs", includes: ["pub fn good(value: Rc<ScalarResolution>) -> i64 {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.coproduct_at_record_parameter_control_source)), emitted_file: "src/probe_coproduct_at_record_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_coproduct_at_record_ok_emitted], excludes: ["compile_error!("])
 }
 
 test fn w_the_coproduct_refusal_is_classified_declared_type_not_inhabited() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -120,13 +128,13 @@ test fn w_every_enrolled_expected_type_source_is_actually_censused() -> gunbc.in
 
 test fn w_every_expected_type_control_source_is_actually_censused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.generic_argument_return_control_source)), emitted_file: "src/probe_generic_argument_return_ok.rs", includes: ["pub fn probe() -> Rc<Box<TagA>> {"], excludes: ["compile_error!("]),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.used_parameter_return_control_source)), emitted_file: "src/probe_used_parameter_return_ok.rs", includes: ["pub fn probe() -> Rc<Box<i64>> {"], excludes: ["compile_error!("]),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.middle_argument_return_control_source)), emitted_file: "src/probe_middle_argument_ok.rs", includes: ["pub fn probe() -> Rc<Tri<Rc<Held>, Rc<TagA>, Rc<Held>>> {"], excludes: ["compile_error!("]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.generic_argument_return_control_source)), emitted_file: "src/probe_generic_argument_return_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_generic_argument_return_ok_emitted], excludes: ["compile_error!("]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.used_parameter_return_control_source)), emitted_file: "src/probe_used_parameter_return_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_used_parameter_return_ok_emitted], excludes: ["compile_error!("]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.middle_argument_return_control_source)), emitted_file: "src/probe_middle_argument_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_middle_argument_ok_emitted], excludes: ["compile_error!("]),
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.application_versus_primitive_source)), rendered_path: "src/probe_application_vs_primitive.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]),
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.non_generic_call_result_source)), rendered_path: "src/probe_non_generic_call.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)")]),
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.coproduct_at_record_parameter_red_source)), rendered_path: "src/probe_coproduct_at_record.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'value' [RefusedProductCoproductHeadMismatch]")]),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.coproduct_at_record_parameter_control_source)), emitted_file: "src/probe_coproduct_at_record_ok.rs", includes: ["pub fn good(value: Rc<ScalarResolution>) -> i64 {"], excludes: ["compile_error!("])
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.coproduct_at_record_parameter_control_source)), emitted_file: "src/probe_coproduct_at_record_ok.rs", includes: [test.claim.declared_type_expected_type_path_witness.probe_coproduct_at_record_ok_emitted], excludes: ["compile_error!("])
   ])
 }
 
@@ -144,7 +152,7 @@ test fn w_a_wrong_argument_of_a_two_arm_coproduct_at_a_declared_return_is_refuse
 }
 
 test fn w_a_matching_or_type_variable_argument_of_a_two_arm_coproduct_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.two_arm_coproduct_argument_control_source)), emitted_file: "src/probe_two_arm_coproduct_argument_ok.rs", includes: ["pub fn probe() -> Rc<Result<Alpha>> {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.two_arm_coproduct_argument_control_source)), emitted_file: "src/probe_two_arm_coproduct_argument_ok.rs", includes: ["pub fn probe() -> Rc<Result<Alpha>> {\n    make_alpha()\n}"], excludes: ["compile_error!("])
 }
 
 data two_arm_coproduct_unsolved_argument_control_source: String = "module probe_two_arm_coproduct_unsolved\nimport std.types { Int, String }\ntype Fidelity = Lossless | Lossy\ntype Result<T> = Good { value: T } | Bad { reason: String }\nfn good<T>(v: T) -> Result<T> { Good { value: v } }\nfn probe() -> Result<Fidelity> { good(Lossless) }\n"
@@ -152,7 +160,7 @@ data two_arm_coproduct_unsolved_argument_control_source: String = "module probe_
 data two_arm_coproduct_unsolved_wrong_source: String = "module probe_two_arm_coproduct_unsolved_wrong\nimport std.types { Int, String }\ntype Alpha { a: Int }\ntype Fidelity = Lossless | Lossy\ntype Result<T> = Good { value: T } | Bad { reason: String }\nfn good<T>(v: T) -> Result<T> { Good { value: v } }\nfn probe() -> Result<Alpha> { good(Lossless) }\n"
 
 test fn w_an_unsolved_argument_of_a_two_arm_coproduct_call_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.two_arm_coproduct_unsolved_argument_control_source)), emitted_file: "src/probe_two_arm_coproduct_unsolved.rs", includes: ["pub fn probe() -> Rc<Result<Fidelity>> {"], excludes: ["compile_error!("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.declared_type_expected_type_path_witness.two_arm_coproduct_unsolved_argument_control_source)), emitted_file: "src/probe_two_arm_coproduct_unsolved.rs", includes: ["pub fn probe() -> Rc<Result<Fidelity>> {\n    good(Fidelity::Lossless)\n}"], excludes: ["compile_error!("])
 }
 
 test fn w_a_wrong_arm_of_an_unsolved_two_arm_coproduct_call_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
