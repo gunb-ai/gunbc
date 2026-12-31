@@ -1244,7 +1244,10 @@ fn issue_event_payload(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
       join(["result of attempt ", attempt as String, " for claim ", claim as String, ": ", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome)], "")
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } =>
       match receipt.red_control {
-        gunbc.roadmap.roadmap_status.OperatorAttested { note } => join(["accepted on the operator's word, not on a test, on ", receipt.accepted_on as String, ": ", note as String], "")
+        gunbc.roadmap.roadmap_status.OperatorAttested { note } => {
+          let session = gunbc.roadmap.session_attestation.session_of_label(label: receipt.accepted_by as String)
+          join([if session == "" { "accepted on the operator's word" } else { join(["accepted on the word of session ", session], "") }, ", not on a test, on ", receipt.accepted_on as String, ": ", note as String], "")
+        }
         _ => join(["accepted the closing check on ", receipt.accepted_on as String], "")
       }
     gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on, reason } =>
