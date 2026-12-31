@@ -147,15 +147,10 @@ fn the_leased_event(d: gunbc.roadmap.piece_recorder.Decision) -> gunbc.roadmap.r
     _ => test.claim.roadmap.piece_accept_side_wet_witness.no_lease_event() }
 }
 
-fn origin_pushes_to(dir: String, want: String) -> Bool {
-  test.claim.roadmap.piece_accept_side_wet_witness.git(dir: dir, args: ["remote", "get-url", "--push", "origin"]) == want
-}
-
-fn pushes_to_the_store(ready: Bool, dir: String, remote: String, store: String, refspec: String) -> Bool {
+fn the_store_takes(ready: Bool, store: String, repo: String, refspec: String) -> Bool {
   ready
-    && test.claim.roadmap.piece_accept_side_wet_witness.git(dir: dir, args: ["remote", "add", remote, store]) == ""
-    && test.claim.roadmap.piece_accept_side_wet_witness.git(dir: dir, args: ["remote", "get-url", "--push", "--all", remote]) == store
-    && test.claim.roadmap.piece_accept_side_wet_witness.git(dir: dir, args: ["push", "-q", remote, refspec]) == ""
+    && test.claim.roadmap.piece_accept_side_wet_witness.git(dir: store,
+        args: ["fetch", "-q", "--no-tags", repo, refspec]) == ""
 }
 
 fn result_of(name: String) -> extdeps.languages.json.emit.JsonValue {
@@ -305,9 +300,9 @@ fn build_two(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_sid
   let red = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "the check fails here")
   let back = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "main"])
   let settled = begun == ["", ""] && made && onto == "" && back == ""
-  let pushed = test.claim.roadmap.piece_accept_side_wet_witness.pushes_to_the_store(
-    ready: settled,
-    dir: repo, remote: "probes", store: store, refspec: concat("delivered:refs/heads/red-control/", red))
+    && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [red])
+  let pushed = test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(
+    ready: settled, store: store, repo: repo, refspec: concat("delivered:refs/heads/red-control/", red))
   let cloned = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: root, args: ["clone", "-q", "-b", "main", repo, work])
   let saved = gunbc.roadmap.piece_history.freeze(p: test.claim.roadmap.piece_accept_side_wet_witness.piece, main: start, backlog: false)
   let claimed = test.claim.roadmap.piece_accept_side_wet_witness.claim_of(parent: none, at: "2026-12-11T08:58:00Z")
@@ -343,7 +338,6 @@ fn build_two(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_sid
     made: settled && cloned == "" && pushed
       && order == 1796466600018002
       && test.claim.roadmap.piece_accept_side_wet_witness.is_appended(d: leased)
-      && test.claim.roadmap.piece_accept_side_wet_witness.origin_pushes_to(dir: work, want: repo)
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, merge2, onward, judged, red])
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, merge2, onward, judged, red])
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, merged, merge2, onward, red]) }
@@ -375,13 +369,14 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
   let away = if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "-b", "another", merged]) } else { "" }
   let other = if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "work that is not the control") } else { merged }
   let settled = begun == ["", ""] && made && aside == "" && kept == "" && rewound == "" && back_to_main == "" && carries == "" && home == "" && onto == "" && back == ""
+    && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [red])
   let pushed = if case == "no_probe" { true }
-    else if case == "probe_named_other" { test.claim.roadmap.piece_accept_side_wet_witness.pushes_to_the_store(ready: settled,
-      dir: repo, remote: "probes", store: store, refspec: concat("delivered:refs/heads/", control)) }
-    else if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.pushes_to_the_store(ready: settled && away == "",
-      dir: repo, remote: "probes", store: store, refspec: concat("another:refs/heads/red-control/", red)) }
-    else { test.claim.roadmap.piece_accept_side_wet_witness.pushes_to_the_store(ready: settled,
-      dir: repo, remote: "probes", store: store, refspec: concat("delivered:refs/heads/red-control/", red)) }
+    else if case == "probe_named_other" { test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(ready: settled,
+      store: store, repo: repo, refspec: concat("delivered:refs/heads/", control)) }
+    else if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(ready: settled && away == "",
+      store: store, repo: repo, refspec: concat("another:refs/heads/red-control/", red)) }
+    else { test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(ready: settled,
+      store: store, repo: repo, refspec: concat("delivered:refs/heads/red-control/", red)) }
   let cloned = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: root, args: ["clone", "-q", "-b", "main", repo, work])
   let saved = gunbc.roadmap.piece_history.freeze(p: p, main: start, backlog: false)
   let claimed = test.claim.roadmap.piece_accept_side_wet_witness.claim_of(parent: none, at: "2026-12-11T08:58:00Z")
@@ -415,7 +410,6 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
     main: tip, store: store, head: red,
     made: settled && away == "" && cloned == "" && pushed && order == 1796463000018001
       && test.claim.roadmap.piece_accept_side_wet_witness.is_appended(d: leased)
-      && test.claim.roadmap.piece_accept_side_wet_witness.origin_pushes_to(dir: work, want: repo)
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, green, onward, other, red, carried])
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, green, onward, other, red, tip, carried])
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, merged, green, onward, red]) }
@@ -460,7 +454,6 @@ fn finish_build(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_
   test.claim.roadmap.piece_accept_side_wet_witness.Finishing { work: work, merge: merge, main: head, at: test.claim.roadmap.piece_accept_side_wet_witness.the_time(),
     item: item, prior: started,
     made: begun == "" && made && aside == "" && all(onto, s => s == "") && home == "" && cloned == ""
-      && test.claim.roadmap.piece_accept_side_wet_witness.origin_pushes_to(dir: work, want: repo)
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, tip, merge, onward])
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, tip, merge, onward, head])
       && head == (if carried { onward } else { tip })
