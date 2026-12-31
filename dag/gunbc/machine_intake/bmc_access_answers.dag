@@ -18,8 +18,8 @@ type ControllerTransport
   | InBandOnTheHost
 
 type EndpointDisagreement {
-  first: String
-  second: String
+  first: extdeps.bmc.endpoint.BmcControllerEndpoint
+  second: extdeps.bmc.endpoint.BmcControllerEndpoint
 }
 
 type ControllerAnswer sole_constructor {
@@ -40,7 +40,7 @@ type ControllerAnswerRefusal
   | BoardFruAnswerUnreadable { cause: std.types.NonEmptyStr }
   | BoardIdentityUnread { cause: extdeps.board_authority.BoardFruUnreadCause }
   | ObserverClockUnreadable { detail: std.types.NonEmptyStr }
-  | ControllerEndpointsDiffer { first: String, second: String }
+  | ControllerEndpointsDiffer { first: extdeps.bmc.endpoint.BmcControllerEndpoint, second: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
 type ControllerAnswersStanding
   = ControllerAccessObserved { observation: extdeps.bmc.access_profile.BmcAccessObservation }
@@ -54,6 +54,7 @@ fn answer_taken(
 ) -> ControllerAnswer
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_taken"),
+    decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_taken_at"),
   ]
 {
   ControllerAnswer { endpoint: endpoint, transport: transport, read: read, state: AnswerTaken { body: body } }
@@ -67,6 +68,7 @@ fn answer_not_taken(
 ) -> ControllerAnswer
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_not_taken"),
+    decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_not_taken_at"),
   ]
 {
   ControllerAnswer { endpoint: endpoint, transport: transport, read: read, state: AnswerNotTaken { cause: cause } }
@@ -80,6 +82,7 @@ fn answer_unreadable(
 ) -> ControllerAnswer
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_unreadable"),
+    decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_unreadable_at"),
   ]
 {
   ControllerAnswer { endpoint: endpoint, transport: transport, read: read, state: AnswerUnreadable { cause: cause } }
@@ -132,6 +135,8 @@ fn answer_for(expected: ControllerRead, answer: ControllerAnswer) -> ControllerR
 fn answers_digest(rows: std.types.List<ControllerAnswer>) -> std.content_hash.ContentHash {
   let preimage = join(
     fold(rows, init: [] as std.types.List<String>, f: (acc, row) => concat(xs: acc, ys: [
+      std.judgment_contract.length_prefixed_encode(s: row.endpoint.host as String),
+      std.judgment_contract.length_prefixed_encode(s: transport_text(transport: row.transport) as String),
       std.judgment_contract.length_prefixed_encode(s: read_label(read: row.read) as String),
       std.judgment_contract.length_prefixed_encode(s: answer_state_tag(state: row.state) as String),
       std.judgment_contract.length_prefixed_encode(s: taken_body(state: row.state)),
@@ -173,14 +178,25 @@ fn chassis_part_number_of_fru(fru_body: String) -> std.types.NonEmptyStr? {
   }
 }
 
-fn endpoint_mismatch_in(rows: std.types.List<ControllerAnswer>, i: Int, first_endpoint: String) -> std.optional.Optional<EndpointDisagreement> {
+fn transport_text(transport: ControllerTransport) -> std.types.NonEmptyStr {
+  match transport {
+    OverRedfish => "redfish"
+    InBandOnTheHost => "in-band"
+    OverIpmiLanplus { cipher_suite: suite } => match suite {
+      std.optional.Absent => "ipmi-lanplus:no-suite"
+      std.optional.Present { value: c } => concat("ipmi-lanplus:suite-", std.integer.int_to_decimal_string(value: c.id)) as std.types.NonEmptyStr
+    }
+  }
+}
+
+fn endpoint_mismatch_in(rows: std.types.List<ControllerAnswer>, i: Int, first_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.optional.Optional<EndpointDisagreement> {
   match std.algebra.list_at_optional(xs: rows, index: i) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: answer } =>
-      if (answer.endpoint as String) == first_endpoint {
+      if answer.endpoint == first_endpoint {
         endpoint_mismatch_in(rows: rows, i: i + 1, first_endpoint: first_endpoint)
       } else {
-        std.optional.Present { value: EndpointDisagreement { first: first_endpoint, second: answer.endpoint as String } }
+        std.optional.Present { value: EndpointDisagreement { first: first_endpoint, second: answer.endpoint } }
       }
   }
 }
@@ -213,7 +229,7 @@ fn bmc_access_observation_from_answers(
   observer_clock: gunbc.clock_read.ObserverClockRead,
 ) -> ControllerAnswersStanding {
   let rows = [manager_answer, board_fru_answer, account_census_answer, boot_parameter_answer]
-  match endpoint_mismatch_in(rows: rows, i: 1, first_endpoint: manager_answer.endpoint as String) {
+  match endpoint_mismatch_in(rows: rows, i: 1, first_endpoint: manager_answer.endpoint) {
     std.optional.Present { value: pair } => ControllerAccessRefused { cause: ControllerEndpointsDiffer { first: pair.first, second: pair.second } }
     std.optional.Absent => match answer_for(expected: ReadManagerIdentity, answer: manager_answer) {
     std.optional.Present { value: r } => ControllerAccessRefused { cause: AnswerGivenForAnotherRead { expected: ReadManagerIdentity, received: r } }
@@ -263,7 +279,7 @@ fn bmc_access_observation_from_answers(
                                     )
                                     ControllerAccessObserved {
                                       observation: extdeps.bmc.access_profile.BmcAccessObservation {
-                                        endpoint: endpoint,
+                                        endpoint: manager_answer.endpoint,
                                         identity: extdeps.bmc.access_profile.BmcObservedIdentity {
                                           board: extdeps.board_authority.BoardFruRead { fru: board },
                                           chassis_part_number: chassis_part_number_of_fru(fru_body: fru_body),

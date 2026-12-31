@@ -4,6 +4,18 @@ module test.claim.machine_intake.bmc_access_answers_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 
+fn manager_body_with_other_version() -> String {
+  "{\"Id\": \"1\", \"FirmwareVersion\": \"6.13.30\", \"Model\": \"H11SSL\", \"Oem\": {\"Supermicro\": {}}}"
+}
+
+fn manager_body_without_model() -> String {
+  "{\"Id\": \"1\", \"FirmwareVersion\": \"6.13.25\", \"Oem\": {\"Supermicro\": {}}}"
+}
+
+fn manager_body_with_oem_that_is_not_an_object() -> String {
+  "{\"Id\": \"1\", \"FirmwareVersion\": \"6.13.25\", \"Model\": \"H11SSL\", \"Oem\": \"supermicro\"}"
+}
+
 fn manager_body() -> String {
   "{\"Id\": \"1\", \"FirmwareVersion\": \"6.13.25\", \"Model\": \"H11SSL\", \"Oem\": {\"Supermicro\": {}}}"
 }
@@ -44,8 +56,12 @@ fn bootparam_body() -> String {
   extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override
 }
 
-fn bootparam_body_that_is_not_hex() -> String {
+fn bootparam_body_without_data_line() -> String {
   "Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\n"
+}
+
+fn bootparam_body_with_a_data_line_that_is_not_hex() -> String {
+  extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override.replace("0000000000", "zzz")
 }
 
 fn bootparam_body_after_a_staged_override() -> String {
@@ -77,20 +93,8 @@ fn unreadable_clock() -> gunbc.clock_read.ObserverClockRead {
   gunbc.clock_read.ObserverClockUnreadable { detail: "no observer clock at the time of the reads" }
 }
 
-fn answer_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, body: String) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  gunbc.machine_intake.bmc_access_answers.answer_taken(read: read, body: body)
-}
-
-fn answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  gunbc.machine_intake.bmc_access_answers.answer_not_taken(read: read, cause: cause)
-}
-
-fn unread(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  gunbc.machine_intake.bmc_access_answers.answer_unreadable(read: read, cause: cause)
-}
-
 fn lanplus_transport() -> gunbc.machine_intake.bmc_access_answers.ControllerTransport {
-  gunbc.machine_intake.bmc_access_answers.OverIpmiLanplus { cipher_suite: std.optional.Present { value: cipher_suite_in_use() } }
+  gunbc.machine_intake.bmc_access_answers.OverIpmiLanplus { cipher_suite: cipher_suite_in_use() }
 }
 
 fn in_band_transport() -> gunbc.machine_intake.bmc_access_answers.ControllerTransport {
@@ -190,6 +194,7 @@ fn refusal_cause_name(standing: gunbc.machine_intake.bmc_access_answers.Controll
       gunbc.machine_intake.bmc_access_answers.BoardFruAnswerUnreadable { cause: _ } => "BoardFruAnswerUnreadable"
       gunbc.machine_intake.bmc_access_answers.BoardIdentityUnread { cause: _ } => "BoardIdentityUnread"
       gunbc.machine_intake.bmc_access_answers.ObserverClockUnreadable { detail: _ } => "ObserverClockUnreadable"
+      gunbc.machine_intake.bmc_access_answers.ControllerEndpointsDiffer { first: _, second: _ } => "ControllerEndpointsDiffer"
     }
   }
 }
@@ -255,20 +260,20 @@ test fn w_a_manager_answer_not_taken_refuses_by_name() -> Bool {
 
 test fn w_a_manager_answer_that_came_back_unreadable_refuses() -> Bool {
   refusal_cause_name(standing: standing(
-    manager: unread(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "no session to the controller"),
+    manager: answer_unreadable(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "no session to the controller"),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
   )) == "ManagerAnswerUnreadable"
 }
 
-test fn w_a_manager_answer_that_does_not_decode_refuses() -> Bool {
+test fn w_a_manager_answer_without_a_firmware_member_refuses_as_unread() -> Bool {
   refusal_cause_name(standing: standing(
     manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_without_firmware_member()),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
-  )) == "ManagerFieldsUnread"
+  )) == "FirmwareVersionUnread"
 }
 
 test fn w_a_manager_answer_that_is_not_one_json_document_refuses() -> Bool {
@@ -310,7 +315,7 @@ test fn w_a_board_fru_answer_not_taken_refuses_by_name() -> Bool {
 test fn w_a_board_fru_answer_that_came_back_unreadable_refuses() -> Bool {
   refusal_cause_name(standing: standing(
     manager: manager_answer(),
-    fru: unread(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "the ipmi channel carried no answer"),
+    fru: answer_unreadable(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "the ipmi channel carried no answer"),
     census: census_answer(),
     boot: bootparam_answer(),
   )) == "BoardFruAnswerUnreadable"
@@ -332,7 +337,6 @@ test fn w_an_unreadable_observer_clock_refuses_by_name() -> Bool {
     census: census_answer(),
     boot: bootparam_answer(),
     clock: unreadable_clock(),
-    suite: cipher_suite_in_use(),
   )) == "ObserverClockUnreadable"
 }
 
@@ -343,6 +347,122 @@ test fn w_a_census_answer_for_another_read_is_refused_by_name() -> Bool {
     census: fru_answer(),
     boot: bootparam_answer(),
   )) == "AnswerGivenForAnotherRead"
+}
+
+fn another_endpoint() -> extdeps.bmc.endpoint.BmcControllerEndpoint {
+  extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.0.2.19" }
+}
+
+test fn w_answers_from_two_controllers_refuse_both_by_name() -> Bool {
+  match standing(
+    manager: manager_answer(),
+    fru: answer_taken_at(endpoint: another_endpoint(), transport: lanplus_transport(), read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, body: fru_body()),
+    census: census_answer(),
+    boot: bootparam_answer(),
+  ) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: gunbc.machine_intake.bmc_access_answers.ControllerEndpointsDiffer { first: a, second: b } } =>
+      a == controller_endpoint() && b == another_endpoint()
+    _ => false
+  }
+}
+
+test fn a_boot_parameter_body_with_a_data_line_that_is_not_hex_observes_no_route() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_with_a_data_line_that_is_not_hex()),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => o.boot_control_routes.length() == 0 && o.discovered_surfaces.length() == 3
+  }
+}
+
+test fn a_manager_body_naming_no_model_still_observes_the_units_access() -> Bool {
+  match observation_of(standing: standing(
+    manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_without_model()),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: bootparam_answer(),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => o.discovered_surfaces.length() == 4 && o.identity.firmware.raw_version == "6.13.25"
+  }
+}
+
+test fn a_manager_body_whose_oem_is_not_an_object_refuses_as_malformed() -> Bool {
+  match standing(
+    manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_with_oem_that_is_not_an_object()),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: bootparam_answer(),
+  ) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: gunbc.machine_intake.bmc_access_answers.ManagerFieldsUnread { cause: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_a_boot_answer_taken_in_band_observes_no_route() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: answer_taken_at(endpoint: controller_endpoint(), transport: in_band_transport(), read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body()),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      o.boot_control_routes.length() == 0
+        && o.successful_read_surfaces.length() == 4
+        && o.discovered_surfaces.length() == 4
+  }
+}
+
+test fn w_only_the_transport_changed_moves_the_digest() -> Bool {
+  match observation_of(standing: complete_standing()) {
+    std.optional.Absent => false
+    std.optional.Present { value: base } => match observation_of(standing: standing(
+      manager: manager_answer(),
+      fru: fru_answer(),
+      census: census_answer(),
+      boot: answer_taken_at(endpoint: controller_endpoint(), transport: in_band_transport(), read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body()),
+    )) {
+      std.optional.Absent => false
+      std.optional.Present { value: other } => base.raw_response != other.raw_response && base.boot_control_routes.length() == 1
+    }
+  }
+}
+
+test fn w_each_answer_alone_moves_the_digest() -> Bool {
+  match observation_of(standing: complete_standing()) {
+    std.optional.Absent => false
+    std.optional.Present { value: base } =>
+      answer_moves(base: base, boot: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "the boot parameter read was not asked"))
+        && answer_moves(base: base, boot: answer_unreadable(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "the boot parameter read came back unreadable"))
+        && answer_moves(base: base, boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_without_data_line()))
+        && census_moves(base: base)
+        && manager_body_moves(base: base)
+  }
+}
+
+fn answer_moves(base: extdeps.bmc.access_profile.BmcAccessObservation, boot: gunbc.machine_intake.bmc_access_answers.ControllerAnswer) -> Bool {
+  match observation_of(standing: standing(manager: manager_answer(), fru: fru_answer(), census: census_answer(), boot: boot)) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => o.raw_response != base.raw_response
+  }
+}
+
+fn census_moves(base: extdeps.bmc.access_profile.BmcAccessObservation) -> Bool {
+  match observation_of(standing: standing(manager: manager_answer(), fru: fru_answer(), census: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body_with_no_named_row()), boot: bootparam_answer())) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => o.raw_response != base.raw_response
+  }
+}
+
+fn manager_body_moves(base: extdeps.bmc.access_profile.BmcAccessObservation) -> Bool {
+  match observation_of(standing: standing(manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_with_other_version()), fru: fru_answer(), census: census_answer(), boot: bootparam_answer())) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => o.raw_response != base.raw_response
+  }
 }
 
 test fn w_a_census_not_taken_observes_no_account_surface() -> Bool {
@@ -388,7 +508,7 @@ test fn w_a_boot_parameter_that_does_not_decode_observes_no_route() -> Bool {
     manager: manager_answer(),
     fru: fru_answer(),
     census: census_answer(),
-    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_that_is_not_hex()),
+    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_without_data_line()),
   )) {
     std.optional.Absent => false
     std.optional.Present { value: o } =>
@@ -409,9 +529,8 @@ test fn w_a_boot_parameter_answered_without_a_recorded_suite_keeps_the_route() -
     manager: manager_answer(),
     fru: fru_answer(),
     census: census_answer(),
-    boot: bootparam_answer(),
     clock: fixture_instant(),
-    suite: no_cipher_suite_recorded(),
+    boot: answer_taken_at(endpoint: controller_endpoint(), transport: gunbc.machine_intake.bmc_access_answers.OverIpmiLanplus { cipher_suite: none }, read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body()),
   )) {
     std.optional.Absent => false
     std.optional.Present { value: o } =>
