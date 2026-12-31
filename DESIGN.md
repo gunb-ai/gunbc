@@ -471,6 +471,8 @@ A domain is added by adding a row with its home; the leasing row's authorization
 
 The domains, each with what it owns, its boundaries and its existing authorities, are modeled in `gunbc.design_argument` `conformance_domains`; `gunbc.roadmap.roadmap_review_criteria` derives one reviewer from each, and the roster is rendered under *Reference* below.
 
+**One pattern binds every change, whatever domain it touches:** *Composition: model the causes, derive the consequences*. Its reviewer is never skipped, a stated reason does not excuse a consequence written by hand, and its approval must account for each answer the change specifies: what determines it, how the cases are told apart and what follows when a cause changes, or whose choice it is and over what scope. A change that specifies no answer says so (`gunbc.roadmap.roadmap_review_role` `review_account_of`).
+
 *Cite as* `gunbc.design_argument::conformance`.
 
 ### Consumption
