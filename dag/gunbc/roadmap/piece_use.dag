@@ -176,8 +176,9 @@ fn distinct(names: std.types.List<String>) -> std.types.List<String> {
 
 fn users(added: std.types.List<Declared>, mentions: std.types.List<Mention>) -> std.types.List<Declared> {
   let new_names = map(added, d => full_name(d: d))
+  let none_yet: std.types.List<Declared> = []
   let near = flat_map(new_names, n => mentions_of(target: n, mentions: mentions).take(n: shown_mentions))
-  let first = fold(near, init: [], f: (acc, m) => if one_of(names: new_names, name: m.within) || any(acc, d => full_name(d: d) == m.within) { acc } else { concat(acc, [user_of(m: m)]) })
+  let first = fold(near, init: none_yet, f: (acc, m) => if one_of(names: new_names, name: m.within) || any(acc, d => full_name(d: d) == m.within) { acc } else { concat(acc, [user_of(m: m)]) })
   filter(first, d => d.name != "")
 }
 
