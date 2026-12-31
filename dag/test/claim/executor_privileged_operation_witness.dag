@@ -5,7 +5,7 @@ module test.claim.executor_privileged_operation_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn srv3_runner_host_sudoers_artifact() -> gunbc.generated_artifact.GeneratedArtifact {
-  gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }
+  gunbc.generated_artifact.runner_host_sudoers_artifact(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 fn runner_host_sudoers_bytes(host: product.host_identity.HostIdentity) -> String {
@@ -23,7 +23,7 @@ test fn witness_srv3_sudoers_is_an_enrolled_generated_artifact() -> Bool {
   gunbc.generated_artifact_registry.registry_contains(a: srv3_runner_host_sudoers_artifact())
     && gunbc.generated_artifact.artifact_path(a: srv3_runner_host_sudoers_artifact())
       == join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], "")
-    && gunbc.generated_artifact.artifact_is_committed(a: srv3_runner_host_sudoers_artifact())
+    && !gunbc.generated_artifact_commitment.artifact_is_committed(a: srv3_runner_host_sudoers_artifact())
 }
 
 test fn witness_rendered_header_names_the_hosts_own_artifact_path() -> Bool {

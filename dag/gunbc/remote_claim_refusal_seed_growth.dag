@@ -3,6 +3,7 @@ module gunbc.remote_claim_refusal_seed_growth
 
 data remote_claim_refusal_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.tests.test_verb_handover_dry_run", decl_name: "refused", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef {
       module_path: "v1_compiler.tests.test_verb_handover_dry_run",
       decl_name: "a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here",
@@ -19,7 +20,7 @@ data remote_claim_refusal_seed_growth_justification: gunbc.seed_growth.SeedGrowt
       field: std.decl_ref.WholeDeclaration
     }
   ],
-  reason: "gunbc.cli_dispatch_surface cli_test_placement and gunbc.host_placement decide where requests run. test.claim.test_route_placement_witness exercises those decisions. These three process controls also observe the shipped binary after dispatch, including whether the host prelude ran, which exit status reached the caller, and whether a failed remote dispatch started local work.",
+  reason: "The shared refusal check reads the process exit and both host prelude markers from the shipped binary. gunbc.cli_dispatch_surface cli_test_placement and gunbc.host_placement decide where requests run. test.claim.test_route_placement_witness exercises those decisions. These three process controls also observe the shipped binary after dispatch, including whether the host prelude ran, which exit status reached the caller, and whether a failed remote dispatch started local work.",
   owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete all three listed tests when the gunbc test route (cli_run.rs dispatch_test and run_remotely) is decided by an emitted .dag authority whose refusals a claim can execute.",
   current_boundary: "src/v1/stage0/src/cli_run.rs dispatch_test and run_remotely, src/v1/stage0/tests/test_verb_handover_dry_run.rs, dag/gunbc/remote_claim_refusal_seed_growth.dag"

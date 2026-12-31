@@ -1,337 +1,110 @@
-//! Class B trim: explicit `import std.algebra { trim }` binds in narrow pools;
-//! bare trim refuses even when std.algebra is already in the compilation pool.
-//!
-//! SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST GATE — explicit deferral): this module exercises
-//! the v1 compiler-test harness because Class B trim discrimination needs
-//! primary-precedence pool overlays (`fixtures/class_b_trim/narrow_pool/`) and
-//! `compile_declared_import_closure_only_with_pool` receipts that cannot be enrolled
-//! as discovered test-marked `dag/test/claim` rows while the Class B gate observes only
-//! `item_registry` symbols (`run_class_b_import_closure_gate` / `rust_selection_policy_node`)
-//! and `trim` has no such registry row. Lane: import-strip witness-discovery cascade
-//! (#6985 Class B pool-membership coincidence).
-//! Sole dissolution: migrate `fixtures/class_b_trim/*.dag` into enrolled
-//! `dag/test/claim/class_b_trim_*` witness rows on the floor roster and delete this
-//! Rust module when trim is enrolled on the Class B observation surface.
+//! The narrow std.types overlay has no algebra dependency. The real std.types
+//! reaches std.algebra without putting its trim function in the consumer's scope.
 
-use v1_compiler::cli_run::{
-    compile_declared_import_closure_only_with_pool,
-    declared_import_closure_binding_observation_from_resolved,
-    DeclaredImportClosureBindingObservation, DeclaredImportClosureBindingObserved,
-    UnlistedImportBindingSource,
-};
-use v1_compiler::v1_std_core::{module_imports, CompilerDiagnostic};
+use std::rc::Rc;
+use v1_compiler::v1_compiler_compile::PipelineResult;
+use v1_compiler::v1_std_core::{diagnostic_to_message, diagnostic_to_span};
 
-use crate::helpers::workspace_root;
+use crate::helpers::{compile_rust_entry, diagnostic_messages, emit_fixture, emitted_file};
 
 const SPECIMEN_ENTRY: &str = "fixtures/class_b_trim/specimen.dag";
 const COINCIDENCE_ENTRY: &str = "fixtures/class_b_trim/coincidence_specimen.dag";
-const MONOID_ENTRY: &str = "fixtures/class_b_trim/monoid_specimen.dag";
-const BOUND_CONSUMER: &str = "test.claim.class_b_trim_specimen";
-const COINCIDENCE_CONSUMER: &str = "test.claim.class_b_trim_coincidence_specimen";
+const FIXTURES: &str = "fixtures/class_b_trim";
+const NARROW: &str = "fixtures/class_b_trim/narrow_pool";
+const BARE: &str = "function 'trim' not found in scope";
 
-fn trim_narrow_pool_roots() -> Vec<String> {
-    vec![
-        "fixtures/class_b_trim/narrow_pool".to_string(),
-        "fixtures/class_b_trim".to_string(),
-        "dag/std".to_string(),
-    ]
-}
-
-fn trim_narrow_pool_without_algebra_roots() -> Vec<String> {
-    vec![
-        "fixtures/class_b_trim/narrow_pool".to_string(),
-        "fixtures/class_b_trim".to_string(),
-    ]
-}
-
-fn trim_declared_import_pool_roots() -> Vec<String> {
-    vec!["dag/std".to_string(), "fixtures/class_b_trim".to_string()]
-}
-
-fn trim_pool_with_perturbation() -> Vec<String> {
-    let mut roots = trim_declared_import_pool_roots();
-    roots.insert(0, "fixtures/class_b_trim/perturbation_overlay".to_string());
-    roots
-}
-
-fn hard_diagnostic_count(
-    compiled: &v1_compiler::v1_compiler_compile::ResolvedPipelineResult,
-) -> usize {
-    compiled
-        .diagnostics
-        .iter()
-        .filter(|d| v1_compiler::cli_run::compile_clean_diagnostic_is_hard(d))
-        .count()
-}
-
-fn trim_not_found_diagnostic_count(
-    compiled: &v1_compiler::v1_compiler_compile::ResolvedPipelineResult,
-) -> usize {
-    compiled
+fn refused(entry: &str, roots: &[&str], cause: &str, count: usize) -> Rc<PipelineResult> {
+    let result = compile_rust_entry(entry, roots);
+    assert!(result.files.is_empty(), "{entry}: emitted despite refusal");
+    let hits = result
         .diagnostics
         .iter()
         .filter(|d| {
-            matches!(
-                d.diagnostic.as_ref(),
-                CompilerDiagnostic::InternalError { message, .. }
-                    if message.contains("function 'trim' not found in scope")
-                        || message.contains("method 'trim' not found")
-            )
+            v1_compiler::cli_run::compile_clean_diagnostic_is_hard(d)
+                && std::path::Path::new(&diagnostic_to_span(d.diagnostic.clone()).file)
+                    .ends_with(entry)
+                && diagnostic_to_message(d.diagnostic.clone()).contains(cause)
         })
-        .count()
+        .count();
+    assert_eq!(hits, count, "{entry}: {:?}", diagnostic_messages(&result));
+    result
 }
 
-fn trim_compile_refused(
-    compiled: &v1_compiler::v1_compiler_compile::ResolvedPipelineResult,
-) -> bool {
-    trim_not_found_diagnostic_count(compiled) > 0 || hard_diagnostic_count(compiled) > 0
-}
-
-fn algebra_module_in_graph(
-    compiled: &v1_compiler::v1_compiler_compile::ResolvedPipelineResult,
-) -> bool {
-    compiled.graph.as_ref().is_some_and(|g| {
-        g.modules
-            .iter()
-            .any(|m| m.type_env.module_path == "std.algebra")
-    })
-}
-
-fn consumer_lists_algebra_directly(
-    compiled: &v1_compiler::v1_compiler_compile::ResolvedPipelineResult,
-    consumer: &str,
-) -> bool {
-    let graph = compiled.graph.as_ref().expect("graph");
-    let tm = graph
-        .modules
-        .iter()
-        .find(|m| m.type_env.module_path == consumer)
-        .expect("consumer module");
-    module_imports(tm.module.clone())
-        .iter()
-        .any(|imp| imp.name == "std.algebra")
+fn reached_algebra(result: &PipelineResult) -> bool {
+    result
+        .source_indices
+        .keys()
+        .any(|p| p.ends_with("dag/std/algebra.dag"))
 }
 
 #[test]
 fn trim_free_call_refuses_in_narrow_pool_without_algebra_in_closure() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let compiled = compile_declared_import_closure_only_with_pool(
-        &trim_narrow_pool_without_algebra_roots(),
-        COINCIDENCE_ENTRY,
-        None,
-    )
-    .expect("compile");
-    assert!(
-        !algebra_module_in_graph(compiled.as_ref()),
-        "std.algebra must be absent from narrow pool without dag/std"
-    );
-    assert!(
-        trim_compile_refused(compiled.as_ref()),
-        "bare trim must refuse when std.algebra is not in pool: {:?}",
-        compiled
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect::<Vec<_>>()
-    );
+    let result = refused(COINCIDENCE_ENTRY, &[NARROW, FIXTURES], BARE, 2);
+    assert!(!reached_algebra(&result));
 }
 
 #[test]
 fn trim_free_call_refuses_when_algebra_in_pool_without_listed_import() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let compiled = compile_declared_import_closure_only_with_pool(
-        &trim_declared_import_pool_roots(),
-        COINCIDENCE_ENTRY,
-        None,
-    )
-    .expect("compile");
-    assert!(
-        algebra_module_in_graph(compiled.as_ref()),
-        "std.algebra must be in declared-import closure via std.types transitive import"
-    );
-    assert!(
-        !consumer_lists_algebra_directly(compiled.as_ref(), COINCIDENCE_CONSUMER),
-        "coincidence specimen must not directly import std.algebra"
-    );
-    assert!(
-        trim_compile_refused(compiled.as_ref()),
-        "bare trim must refuse even when std.algebra is in pool without listed import: {:?}",
-        compiled
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect::<Vec<_>>()
-    );
-    let trim_binding = declared_import_closure_binding_observation_from_resolved(
-        compiled.as_ref(),
-        COINCIDENCE_CONSUMER,
-        "trim",
-    );
-    match trim_binding {
-        DeclaredImportClosureBindingObservation::NotRunnable(_) => {}
-        DeclaredImportClosureBindingObservation::Observed(
-            DeclaredImportClosureBindingObserved {
-                symbol_resolves: false,
-                ..
-            },
-        ) => {}
-        other => panic!(
-            "trim must not resolve via pool coincidence when std.algebra is in closure without listed import: {other:?}"
-        ),
-    }
+    let result = refused(COINCIDENCE_ENTRY, &["dag/std", FIXTURES], BARE, 2);
+    assert!(reached_algebra(&result));
 }
 
 #[test]
 fn trim_free_call_refuses_in_narrow_pool_without_algebra_authority() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let compiled = compile_declared_import_closure_only_with_pool(
-        &trim_narrow_pool_without_algebra_roots(),
+    let result = refused(
         SPECIMEN_ENTRY,
-        None,
-    )
-    .expect("compile");
-    assert!(
-        !algebra_module_in_graph(compiled.as_ref()),
-        "std.algebra must be absent from narrow pool without dag/std"
+        &[NARROW, FIXTURES],
+        "unresolved qualified reference 'std.algebra.trim'",
+        2,
     );
-    assert!(
-        trim_compile_refused(compiled.as_ref()),
-        "explicit import std.algebra {{ trim }} must refuse when std.algebra is not in pool: {:?}",
-        compiled
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect::<Vec<_>>()
-    );
+    assert!(!reached_algebra(&result));
+}
+
+fn qualified_calls(roots: &[&str]) -> String {
+    let result = compile_rust_entry(SPECIMEN_ENTRY, roots);
+    assert!(reached_algebra(&result));
+    let source = emitted_file(&result, "test_claim_class_b_trim_specimen.rs");
+    assert_eq!(source.matches("v1_rt::trim(s)").count(), 2, "{source}");
+    source.to_owned()
 }
 
 #[test]
-fn trim_free_call_compiles_via_explicit_import_in_narrow_pool() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let compiled = compile_declared_import_closure_only_with_pool(
-        &trim_narrow_pool_roots(),
-        SPECIMEN_ENTRY,
-        None,
-    )
-    .expect("compile");
-    assert!(compiled.graph.is_some(), "graph required");
-    assert_eq!(hard_diagnostic_count(compiled.as_ref()), 0);
-    assert_eq!(trim_not_found_diagnostic_count(compiled.as_ref()), 0);
-    assert!(
-        consumer_lists_algebra_directly(compiled.as_ref(), BOUND_CONSUMER),
-        "bound specimen must list std.algebra via explicit trim import"
-    );
-    let trim_binding = declared_import_closure_binding_observation_from_resolved(
-        compiled.as_ref(),
-        BOUND_CONSUMER,
-        "trim",
-    );
-    match trim_binding {
-        DeclaredImportClosureBindingObservation::Observed(
-            DeclaredImportClosureBindingObserved {
-                symbol_resolves: true,
-                binding_source: Some(UnlistedImportBindingSource::ListedImport),
-                definer_module: Some(definer),
-                ..
-            },
-        ) => {
-            assert_eq!(definer, "std.algebra");
-        }
-        other => {
-            panic!("trim with explicit import must bind via ListedImport in narrow pool: {other:?}")
-        }
-    }
+fn qualified_trim_compiles_in_narrow_pool() {
+    qualified_calls(&[NARROW, FIXTURES, "dag/std"]);
 }
 
 #[test]
-fn trim_ambient_perturbation_preserves_explicit_import_compile() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let baseline = compile_declared_import_closure_only_with_pool(
-        &trim_declared_import_pool_roots(),
-        SPECIMEN_ENTRY,
-        None,
-    )
-    .expect("baseline compile");
-    let perturbed = compile_declared_import_closure_only_with_pool(
-        &trim_pool_with_perturbation(),
-        SPECIMEN_ENTRY,
-        None,
-    )
-    .expect("perturbed compile");
-    assert_eq!(hard_diagnostic_count(baseline.as_ref()), 0);
-    assert_eq!(hard_diagnostic_count(perturbed.as_ref()), 0);
-    assert_eq!(trim_not_found_diagnostic_count(baseline.as_ref()), 0);
-    assert_eq!(trim_not_found_diagnostic_count(perturbed.as_ref()), 0);
+fn trim_ambient_perturbation_preserves_qualified_calls() {
+    assert_eq!(
+        qualified_calls(&["dag/std", FIXTURES]),
+        qualified_calls(&[
+            "fixtures/class_b_trim/perturbation_overlay",
+            "dag/std",
+            FIXTURES
+        ]),
+    );
 }
 
 #[test]
 fn trim_method_form_fails_on_freemonoid_receiver() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let pool = trim_declared_import_pool_roots();
-    let compiled =
-        compile_declared_import_closure_only_with_pool(&pool, MONOID_ENTRY, None).expect("compile");
-    assert!(
-        trim_compile_refused(compiled.as_ref()),
-        "method trim on FreeMonoid<String> receiver must refuse: {:?}",
-        compiled
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect::<Vec<_>>()
+    refused(
+        "fixtures/class_b_trim/monoid_specimen.dag",
+        &["dag/std", FIXTURES],
+        "method 'trim' not found on receiver type 'Node(std.algebra.FreeMonoid",
+        1,
     );
 }
 
-const WIRE_ENTRY: &str = "fixtures/class_b_trim/wire_projection_specimen.dag";
-
-/// Pool for the wire-projection specimen. It needs `dag/extdeps` in addition to the roots the
-/// hand-authored specimens use, because its subject is a real service-op output declaration
-/// (`Filesystem.Read` `content: String from "content"`) rather than a hand-declared carrier.
-fn wire_projection_pool_roots() -> Vec<String> {
-    vec![
-        "dag/std".to_string(),
-        "dag/extdeps".to_string(),
-        "fixtures/class_b_trim".to_string(),
-    ]
-}
-
-/// REGRESSION CONTROL for the service-op wire-projection class.
-///
-/// THE CLASS:
-/// a service-op output field declared `T from "wire_key"` inferred as a FaithfulFreeMonoid/Coproduct
-/// carrier when the closure lacked v1-seed sources (`rust_corpus_repr`), so the METHOD form refused
-/// although the extdeps contract names String.
-///
-/// THAT TRIGGER IS DELETED. Re-measured 2026-09-07 on the post-RustCorpusRepr tree: compiling this
-/// specimen (Filesystem.Read `content: String from "content"`) yields `trim_not_found = 0` and
-/// compile not refused. The registered infer-layer fork does not reproduce. `shell.Exec.Run`
-/// `stdout` remains unmintable in a fixture (`TransportScript` is `sole_constructor`-sealed).
-///
-/// This control locks the compiling behaviour in. If the wire projection later starts minting a
-/// distinct carrier again, this goes red.
 #[test]
 fn wire_projection_method_form_compiles_on_service_op_string_field() {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let pool = wire_projection_pool_roots();
-    let compiled = compile_declared_import_closure_only_with_pool(&pool, WIRE_ENTRY, None)
-        .expect("wire-projection specimen must load its declared-import closure");
-
-    assert_eq!(
-        trim_not_found_diagnostic_count(compiled.as_ref()),
-        0,
-        "method form on a service-op String wire field must not report trim-not-found: {:?}",
-        compiled
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect::<Vec<_>>()
+    let result = emit_fixture("fixtures/class_b_trim/wire_projection_specimen.dag");
+    let source = emitted_file(
+        &result,
+        "test_claim_class_b_trim_wire_projection_specimen.rs",
     );
-    assert!(
-        !trim_compile_refused(compiled.as_ref()),
-        "wire-field method form must compile: {:?}",
-        compiled
-            .diagnostics
-            .iter()
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect::<Vec<_>>()
+    assert_eq!(
+        source.matches("v1_rt::trim(read.0.clone())").count(),
+        2,
+        "{source}"
     );
 }

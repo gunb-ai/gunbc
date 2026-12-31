@@ -12,13 +12,13 @@
 //! policy, and a genuinely-unbound name stays `UnresolvedType` — the refusal is typed,
 //! never a blanket.
 
+use crate::helpers::{error_diag_messages, source_file};
 use std::rc::Rc;
 
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
+use v1_compiler::v1_compiler_compile::SourceFile;
 use v1_compiler::v1_rt::{
     name_resolution_policy_is_namespace_only, name_resolution_policy_set_namespace_only,
 };
-use v1_compiler::v1_std_core::{diagnostic_to_message, is_error_diagnostic};
 
 /// Panic-safe policy bracket: save/restore the thread-local gate so ImportScoped cases
 /// bracket `false` explicitly and drop always restores the pre-test default.
@@ -38,23 +38,6 @@ impl Drop for ResolutionPolicyGuard {
     }
 }
 
-fn src(path: &str, content: &str) -> Rc<SourceFile> {
-    Rc::new(SourceFile {
-        path: path.to_string(),
-        content: content.to_string(),
-    })
-}
-
-fn error_diag_messages(sources: Vec<Rc<SourceFile>>) -> Vec<String> {
-    let resolved = compile_to_resolved(Rc::new(sources.into()));
-    resolved
-        .diagnostics
-        .iter()
-        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
-        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-        .collect()
-}
-
 /// Chain homonym on BOTH paths. `fixchain` and `fixchain.mid` are both ancestors of the
 /// referencing module `fixchain.mid.leaf`:
 /// - type/value path: bare `Homonym` — ImportScoped resolves nearest (`fixchain.mid`),
@@ -63,23 +46,23 @@ fn error_diag_messages(sources: Vec<Rc<SourceFile>>) -> Vec<String> {
 ///   first-hits over the flat parent closure, NamespaceOnlyY refuses on 2 matches.
 fn homonym_fixture() -> Vec<Rc<SourceFile>> {
     vec![
-        src(
+        source_file(
             "fixchain.dag",
             "module fixchain\ntype Homonym { tag: Int }\n",
         ),
-        src(
+        source_file(
             "fixchain_mid.dag",
             "module fixchain.mid\ntype Homonym { other: Int }\n",
         ),
-        src(
+        source_file(
             "fixfns_one.dag",
             "module fixfns.one\nfn pick() -> Int { 1 }\n",
         ),
-        src(
+        source_file(
             "fixfns_two.dag",
             "module fixfns.two\nfn pick() -> Int { 2 }\n",
         ),
-        src(
+        source_file(
             "leaf.dag",
             "module fixchain.mid.leaf\nimport fixfns.one\nimport fixfns.two\nfn use_homonym(x: Homonym) -> Homonym { x }\nfn call_pick() -> Int { pick() }\n",
         ),
@@ -91,12 +74,12 @@ fn homonym_fixture() -> Vec<Rc<SourceFile>> {
 /// under BOTH policies (the strict rule is unique-on-chain, not no-homonyms-anywhere).
 fn unique_on_chain_fixture() -> Vec<Rc<SourceFile>> {
     vec![
-        src(
+        source_file(
             "fixchain_mid.dag",
             "module fixchain.mid\ntype Duo { d: Int }\n",
         ),
-        src("fixother.dag", "module fixother\ntype Duo { e: Int }\n"),
-        src(
+        source_file("fixother.dag", "module fixother\ntype Duo { e: Int }\n"),
+        source_file(
             "leaf.dag",
             "module fixchain.mid.leaf\nfn use_duo(x: Duo) -> Duo { x }\n",
         ),
@@ -110,9 +93,9 @@ fn unique_on_chain_fixture() -> Vec<Rc<SourceFile>> {
 /// (lexical Unbound + whole-pool-ambiguous => Ambiguous, never a fabricated bind).
 fn zero_on_chain_fixture() -> Vec<Rc<SourceFile>> {
     vec![
-        src("fixother.dag", "module fixother\ntype Stray { a: Int }\n"),
-        src("fixother2.dag", "module fixother2\ntype Stray { b: Int }\n"),
-        src(
+        source_file("fixother.dag", "module fixother\ntype Stray { a: Int }\n"),
+        source_file("fixother2.dag", "module fixother2\ntype Stray { b: Int }\n"),
+        source_file(
             "leaf.dag",
             "module fixchain.mid.leaf\nfn use_stray(x: Stray) -> Stray { x }\n",
         ),
@@ -121,7 +104,7 @@ fn zero_on_chain_fixture() -> Vec<Rc<SourceFile>> {
 
 /// Control fixture: a genuinely-unbound name (declared nowhere).
 fn unbound_fixture() -> Vec<Rc<SourceFile>> {
-    vec![src(
+    vec![source_file(
         "leaf.dag",
         "module fixchain.mid.leaf\nfn use_missing(x: NoSuchTypeAnywhere) -> NoSuchTypeAnywhere { x }\n",
     )]

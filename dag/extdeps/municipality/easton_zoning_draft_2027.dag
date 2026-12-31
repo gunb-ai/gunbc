@@ -1,0 +1,49 @@
+module extdeps.municipality.easton_zoning_draft_2027
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.easton-pa.com/DocumentCenter/View/2923/Chapter-595-Amendments---For-Public-Hearing"
+  }
+}
+
+data easton_hearing_notice: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.easton-pa.com/DocumentCenter/View/2912/Zoning-and-SALDO-Amendments---Public-Hearing-Legal-Notice"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.municipality.easton_zoning_draft_2027",
+      decl_name: "easton_zoning_draft",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [easton_hearing_notice]
+}
+
+data easton_zoning_draft: gunbc.land_use.district_uses.PendingAmendment = gunbc.land_use.district_uses.PendingAmendment {
+  county: gunbc.land_use.types.County { name: "Northampton", region_code: "PA" }
+  town: "Easton city"
+  council_hearing: "2027-01-12"
+  uses: [
+    gunbc.land_use.district_uses.PendingUse {
+      name: "accessory data center (I17)"
+      covers: "data processing or storage incidental to a permitted main use on the same lot; no unrelated data, crypto mining, or selling or leasing capacity to others"
+      by_right: ["WW/INS-2T", "INS-1", "INS-2", "AR", "ET"]
+      by_special_exception: []
+    },
+    gunbc.land_use.district_uses.PendingUse {
+      name: "data center (G12)"
+      covers: "a place used primarily to store, manage, process and transmit digital information, and any accessory data center over those limits"
+      by_right: []
+      by_special_exception: ["AR", "ET"]
+    },
+  ]
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor }
+}

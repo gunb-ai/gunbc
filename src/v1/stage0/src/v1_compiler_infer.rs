@@ -281,7 +281,7 @@ pub fn infer_emissions_concat_all(chunks: Rc<Vec<Rc<InferEmissions>>>) -> Rc<Inf
     Rc::new(InferEmissions {
         diagnostics: Rc::new({
             let mut __result = Vec::new();
-            for c in chunks.iter().cloned() {
+            for c in chunks.iter() {
                 for __item in (*c.diagnostics.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -290,7 +290,7 @@ pub fn infer_emissions_concat_all(chunks: Rc<Vec<Rc<InferEmissions>>>) -> Rc<Inf
         }),
         provider_demands: Rc::new({
             let mut __result = Vec::new();
-            for c in chunks.iter().cloned() {
+            for c in chunks.iter() {
                 for __item in (*c.provider_demands.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -5454,7 +5454,7 @@ pub fn equality_container_walk(
         );
         let steps = Rc::new({
             let mut __result = Vec::new();
-            for f in a.fields.clone().iter().cloned() {
+            for f in a.fields.clone().iter() {
                 __result.push(f.step.clone());
             }
             __result
@@ -13386,7 +13386,7 @@ pub fn builtin_call_application_plan(
                 let source_indices = scope.type_env.source_indices.clone();
                 let templates = Rc::new({
                     let mut __result = Vec::new();
-                    for p in sig.params.clone().iter().cloned() {
+                    for p in sig.params.clone().iter() {
                         __result.push(p.ty.clone());
                     }
                     __result
@@ -17040,7 +17040,7 @@ pub fn infer_record_update_patch(
                 };
                 let typed_fields = Rc::new({
                     let mut __result = Vec::new();
-                    for fir in fi_infer_results.iter().cloned() {
+                    for fir in fi_infer_results.iter() {
                         __result.push(fir.typed_field.clone());
                     }
                     __result
@@ -17060,7 +17060,7 @@ pub fn infer_record_update_patch(
                     emissions: infer_emissions_concat(
                         infer_emissions_concat_all(Rc::new({
                             let mut __result = Vec::new();
-                            for fir in fi_infer_results.iter().cloned() {
+                            for fir in fi_infer_results.iter() {
                                 __result.push(fir.emissions.clone());
                             }
                             __result
@@ -19094,7 +19094,7 @@ infer_call_arguments_generic(call_args.clone(), call_arg_formal_correspondence, 
                             let call_subst = arg_call.subst.clone();
                             let typed_args = Rc::new({
                                 let mut __result = Vec::new();
-                                for air in arg_infer_results.iter().cloned() {
+                                for air in arg_infer_results.iter() {
                                     __result.push(air.typed_arg.clone());
                                 }
                                 __result
@@ -19158,7 +19158,7 @@ infer_call_arguments_generic(call_args.clone(), call_arg_formal_correspondence, 
                             let arg_emissions = infer_emissions_concat(
                                 infer_emissions_concat_all(Rc::new({
                                     let mut __result = Vec::new();
-                                    for air in arg_infer_results.iter().cloned() {
+                                    for air in arg_infer_results.iter() {
                                         __result.push(air.emissions.clone());
                                     }
                                     __result
@@ -19979,14 +19979,14 @@ Rc::new(InferResult {
                     );
                     let typed_mc_args = Rc::new({
                         let mut __result = Vec::new();
-                        for air in mc_arg_infer_results.iter().cloned() {
+                        for air in mc_arg_infer_results.iter() {
                             __result.push(air.typed_arg.clone());
                         }
                         __result
                     });
                     let mc_arg_emissions = infer_emissions_concat_all(Rc::new({
                         let mut __result = Vec::new();
-                        for air in mc_arg_infer_results.iter().cloned() {
+                        for air in mc_arg_infer_results.iter() {
                             __result.push(air.emissions.clone());
                         }
                         __result
@@ -20222,7 +20222,7 @@ Rc::new(ArmInferResult {
             let arm_body_types = match non_diverging_arm_results.clone().first().cloned() {
                 Some(_) => Rc::new({
                     let mut __result = Vec::new();
-                    for ar in non_diverging_arm_results.iter().cloned() {
+                    for ar in non_diverging_arm_results.iter() {
                         __result.push(ar.body_type.clone());
                     }
                     __result
@@ -20380,14 +20380,14 @@ Rc::new(ArmInferResult {
             };
             let typed_arms = Rc::new({
                 let mut __result = Vec::new();
-                for ar in arm_infer_results.iter().cloned() {
+                for ar in arm_infer_results.iter() {
                     __result.push(ar.typed_arm.clone());
                 }
                 __result
             });
             let arm_emissions = infer_emissions_concat_all(Rc::new({
                 let mut __result = Vec::new();
-                for ar in arm_infer_results.iter().cloned() {
+                for ar in arm_infer_results.iter() {
                     __result.push(ar.emissions.clone());
                 }
                 __result
@@ -20804,7 +20804,7 @@ Rc::new(ArmInferResult {
             });
             let typed_elements = Rc::new({
                 let mut __result = Vec::new();
-                for r in elem_results.iter().cloned() {
+                for r in elem_results.iter() {
                     __result.push(r.typed.clone());
                 }
                 __result
@@ -20838,7 +20838,7 @@ Rc::new(ArmInferResult {
             let elem_emissions = infer_emissions_concat(
                 infer_emissions_concat_all(Rc::new({
                     let mut __result = Vec::new();
-                    for r in elem_results.iter().cloned() {
+                    for r in elem_results.iter() {
                         __result.push(r.emissions.clone());
                     }
                     __result
@@ -20968,7 +20968,7 @@ Rc::new(ArmInferResult {
     Some(req) => match crate::v1_compiler_infer_types::arithmetic_carrier_selection(req.clone(), crate::v1_compiler_infer_types::resolved_type(left_typed.clone()), Some(crate::v1_compiler_infer_types::resolved_type(right_typed.clone())), scope.type_env.source_indices.clone(), scope.type_env.clone()).as_deref().cloned() {
     Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous { candidates: cs, .. }) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ArithmeticAmbiguousCarrier {
     operation: req.field.clone(),
-    candidates: Rc::new({ let mut __result = Vec::new(); for c in cs.iter().cloned() { __result.push(c.decl_name.clone()); } __result }),
+    candidates: Rc::new({ let mut __result = Vec::new(); for c in cs.iter() { __result.push(c.decl_name.clone()); } __result }),
     span: span.clone(),
 }), scope.module_name.clone())]),
     Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ArithmeticUndecidedCarrier {
@@ -21094,7 +21094,7 @@ Rc::new(ArmInferResult {
 }), scope.module_name.clone())]),
     Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierAmbiguous { candidates: cs, .. }) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ArithmeticAmbiguousCarrier {
     operation: requirement.field.clone(),
-    candidates: Rc::new({ let mut __result = Vec::new(); for c in cs.iter().cloned() { __result.push(c.decl_name.clone()); } __result }),
+    candidates: Rc::new({ let mut __result = Vec::new(); for c in cs.iter() { __result.push(c.decl_name.clone()); } __result }),
     span: span.clone(),
 }), scope.module_name.clone())]),
     Some(crate::std_coercion::ArithmeticCarrierSelection::ArithmeticCarrierUndecided) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ArithmeticUndecidedCarrier {
@@ -22495,7 +22495,7 @@ pub fn infer_map_literal(
                 }),
                 Rc::new({
                     let mut __result = Vec::new();
-                    for fir in fi_results.iter().cloned() {
+                    for fir in fi_results.iter() {
                         __result.push(fir.typed_field.clone());
                     }
                     __result
@@ -22507,7 +22507,7 @@ pub fn infer_map_literal(
             ),
             emissions: infer_emissions_concat_all(Rc::new({
                 let mut __result = Vec::new();
-                for fir in fi_results.iter().cloned() {
+                for fir in fi_results.iter() {
                     __result.push(fir.emissions.clone());
                 }
                 __result
@@ -24256,14 +24256,14 @@ pub fn infer_record_lit_structural(
         };
         let typed_fields = Rc::new({
             let mut __result = Vec::new();
-            for fir in fi_infer_results.iter().cloned() {
+            for fir in fi_infer_results.iter() {
                 __result.push(fir.typed_field.clone());
             }
             __result
         });
         let fi_own_emissions = infer_emissions_concat_all(Rc::new({
             let mut __result = Vec::new();
-            for fir in fi_infer_results.iter().cloned() {
+            for fir in fi_infer_results.iter() {
                 __result.push(fir.emissions.clone());
             }
             __result
@@ -29320,14 +29320,14 @@ pub fn infer_property_values(
         Rc::new(InferPropertiesResult {
             props: Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
+                for r in results.iter() {
                     __result.push(r.prop.clone());
                 }
                 __result
             }),
             emissions: infer_emissions_concat_all(Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
+                for r in results.iter() {
                     __result.push(r.emissions.clone());
                 }
                 __result
@@ -29503,14 +29503,14 @@ Rc::new(PropertyInferenceResult {
         Rc::new(InferPropertiesResult {
             props: Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
+                for r in results.iter() {
                     __result.push(r.prop.clone());
                 }
                 __result
             }),
             emissions: infer_emissions_concat_all(Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
+                for r in results.iter() {
                     __result.push(r.emissions.clone());
                 }
                 __result
@@ -29548,7 +29548,7 @@ pub fn infer_transport_node(
             let typed_children = if crate::v1_std_core::is_shell_transport(t.clone()) {
                 Rc::new({
                     let mut __result = Vec::new();
-                    for r in argv_results.iter().cloned() {
+                    for r in argv_results.iter() {
                         __result.push(r.typed.clone());
                     }
                     __result
@@ -29585,7 +29585,7 @@ pub fn infer_transport_node(
                     prop_result.emissions.clone(),
                     infer_emissions_concat_all(Rc::new({
                         let mut __result = Vec::new();
-                        for r in argv_results.iter().cloned() {
+                        for r in argv_results.iter() {
                             __result.push(r.emissions.clone());
                         }
                         __result
@@ -29611,14 +29611,14 @@ pub fn parameter_defaults_inferred(
         Rc::new(TypedParameterDefaults {
             params: Rc::new({
                 let mut __result = Vec::new();
-                for t in typed.iter().cloned() {
+                for t in typed.iter() {
                     __result.push(t.item.clone());
                 }
                 __result
             }),
             emissions: infer_emissions_concat_all(Rc::new({
                 let mut __result = Vec::new();
-                for t in typed.iter().cloned() {
+                for t in typed.iter() {
                     __result.push(t.emissions.clone());
                 }
                 __result
@@ -31188,19 +31188,14 @@ pub fn realization_row_names(
         v1_rt::concat(
             Rc::new({
                 let mut __result = Vec::new();
-                for e in realization_row_edges(item.clone(), source_indices.clone())
-                    .iter()
-                    .cloned()
-                {
+                for e in realization_row_edges(item.clone(), source_indices.clone()).iter() {
                     __result.push(e.name.clone());
                 }
                 __result
             }),
             Rc::new({
                 let mut __result = Vec::new();
-                for e in realization_provider_row_edges(item.clone(), source_indices.clone())
-                    .iter()
-                    .cloned()
+                for e in realization_provider_row_edges(item.clone(), source_indices.clone()).iter()
                 {
                     __result.push(e.name.clone());
                 }
@@ -33708,7 +33703,7 @@ pub fn disj_variant_name_counts(
 pub fn census_module_nodes(modules: Rc<Vec<Rc<ResolvedModule>>>) -> Rc<Vec<Rc<Node>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for rm in modules.iter().cloned() {
+        for rm in modules.iter() {
             __result.push(rm.module.clone());
         }
         __result
@@ -35581,7 +35576,7 @@ pub fn service_name_diagnostics(
             Rc::new(vec![])
         } else {
             {
-                let owners = Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(p.module_path.clone()); } __result }).join(&", ".to_string());
+                let owners = Rc::new({ let mut __result = Vec::new(); for p in xs.iter() { __result.push(p.module_path.clone()); } __result }).join(&", ".to_string());
 Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(inference_error(["service '", (name).as_str(), "' is declared more than once in this program, by: ", (owners).as_str(), "; two services of one name cannot be loaded together yet"].concat(), p.span.clone(), p.module_path.clone())); } __result })
 }
         },
@@ -39702,7 +39697,7 @@ pub fn ground_nested_pattern(
                                             parent_enum: pe.clone(),
                                             field_bindings: Rc::new({
                                                 let mut __result = Vec::new();
-                                                for g in grounded.iter().cloned() {
+                                                for g in grounded.iter() {
                                                     __result.push(g.node.clone());
                                                 }
                                                 __result
@@ -39712,7 +39707,7 @@ pub fn ground_nested_pattern(
                                         changed: true,
                                         diagnostics: Rc::new({
                                             let mut __result = Vec::new();
-                                            for g in grounded.iter().cloned() {
+                                            for g in grounded.iter() {
                                                 for __item in
                                                     (*g.diagnostics.clone()).iter().cloned()
                                                 {
@@ -39728,7 +39723,7 @@ pub fn ground_nested_pattern(
                                         changed: false,
                                         diagnostics: Rc::new({
                                             let mut __result = Vec::new();
-                                            for g in grounded.iter().cloned() {
+                                            for g in grounded.iter() {
                                                 for __item in
                                                     (*g.diagnostics.clone()).iter().cloned()
                                                 {
@@ -40191,7 +40186,7 @@ pub fn ground_match(m: Rc<Node>, ctx: Rc<GroundCtx>) -> Rc<GroundOut> {
                         });
                         let diagnostics = Rc::new({
                             let mut __result = Vec::new();
-                            for g in grounded.iter().cloned() {
+                            for g in grounded.iter() {
                                 for __item in (*g.diagnostics.clone()).iter().cloned() {
                                     __result.push(__item);
                                 }
@@ -40216,7 +40211,7 @@ pub fn ground_match(m: Rc<Node>, ctx: Rc<GroundCtx>) -> Rc<GroundOut> {
                                         Rc::new(vec![scrut.clone()]),
                                         Rc::new({
                                             let mut __result = Vec::new();
-                                            for g in grounded.iter().cloned() {
+                                            for g in grounded.iter() {
                                                 __result.push(g.node.clone());
                                             }
                                             __result
@@ -40300,7 +40295,7 @@ pub fn ground_node(n: Rc<Node>, ctx: Rc<GroundCtx>) -> Rc<GroundOut> {
                 n.occurrence_identity.clone(),
                 Rc::new({
                     let mut __result = Vec::new();
-                    for k in kids.iter().cloned() {
+                    for k in kids.iter() {
                         __result.push(k.node.clone());
                     }
                     __result
@@ -40335,7 +40330,7 @@ pub fn ground_node(n: Rc<Node>, ctx: Rc<GroundCtx>) -> Rc<GroundOut> {
                 v1_rt::concat(
                     Rc::new({
                         let mut __result = Vec::new();
-                        for k in kids.iter().cloned() {
+                        for k in kids.iter() {
                             for __item in (*k.diagnostics.clone()).iter().cloned() {
                                 __result.push(__item);
                             }
@@ -40696,7 +40691,7 @@ pub fn ground_kernel_views(
                 Rc::new(GroundedItems {
                     items: Rc::new({
                         let mut __result = Vec::new();
-                        for o in outs.iter().cloned() {
+                        for o in outs.iter() {
                             __result.push(o.node.clone());
                         }
                         __result
@@ -40705,7 +40700,7 @@ pub fn ground_kernel_views(
                         shape_diagnostics.clone(),
                         Rc::new({
                             let mut __result = Vec::new();
-                            for o in outs.iter().cloned() {
+                            for o in outs.iter() {
                                 for __item in (*o.diagnostics.clone()).iter().cloned() {
                                     __result.push(__item);
                                 }
@@ -41416,7 +41411,7 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
                                 scope.clone(),
                                 Rc::new({
                                     let mut __result = Vec::new();
-                                    for p in n.params.clone().iter().cloned() {
+                                    for p in n.params.clone().iter() {
                                         __result.push(p.name.clone());
                                     }
                                     __result
@@ -43224,7 +43219,7 @@ pub fn typecheck_module_reusing(
         );
         let typed_items = Rc::new({
             let mut __result = Vec::new();
-            for tir in typed_item_results.iter().cloned() {
+            for tir in typed_item_results.iter() {
                 __result.push(tir.item.clone());
             }
             __result
@@ -43253,7 +43248,7 @@ pub fn typecheck_module_reusing(
         );
         let infer_emissions = infer_emissions_concat_all(Rc::new({
             let mut __result = Vec::new();
-            for tir in typed_item_results.iter().cloned() {
+            for tir in typed_item_results.iter() {
                 __result.push(tir.emissions.clone());
             }
             __result
@@ -44255,7 +44250,7 @@ pub fn typecheck_reusing(
         });
         let module_nodes = Rc::new({
             let mut __result = Vec::new();
-            for rm in graph.modules.clone().iter().cloned() {
+            for rm in graph.modules.clone().iter() {
                 __result.push(rm.module.clone());
             }
             __result

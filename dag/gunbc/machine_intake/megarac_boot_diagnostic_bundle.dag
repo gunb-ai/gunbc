@@ -2030,8 +2030,12 @@ fn megarac_diagnostics_allowance(row: MegaRacBootRow) -> std.measure.Second {
   std.measure.second(count: sel + redfish + (std.measure.second_count(s: row.publish_allowance) as Int))
 }
 
+fn megarac_ipmi_endpoint_of_controller(controller: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.types.NonEmptyStr {
+  concat("ipmi lanplus ", controller.host as String) as std.types.NonEmptyStr
+}
+
 fn megarac_ipmi_endpoint(row: MegaRacBootRow) -> std.types.NonEmptyStr {
-  concat("ipmi lanplus ", row.controller.host as String) as std.types.NonEmptyStr
+  megarac_ipmi_endpoint_of_controller(controller: row.controller)
 }
 
 fn megarac_redfish_url(row: MegaRacBootRow, path: String) -> std.types.NonEmptyStr {

@@ -125,7 +125,7 @@ pub fn merge_occurrence_transports(
         index: Rc::new(crate::std_occurrence_identity::OccurrenceIndex {
             entries: Rc::new({
                 let mut __result = Vec::new();
-                for transport in transports.iter().cloned() {
+                for transport in transports.iter() {
                     for __item in (*transport.index.entries.clone()).iter().cloned() {
                         __result.push(__item);
                     }
@@ -135,7 +135,7 @@ pub fn merge_occurrence_transports(
         }),
         declarations: Rc::new({
             let mut __result = Vec::new();
-            for transport in transports.iter().cloned() {
+            for transport in transports.iter() {
                 for __item in (*transport.declarations.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -144,7 +144,7 @@ pub fn merge_occurrence_transports(
         }),
         references: Rc::new({
             let mut __result = Vec::new();
-            for transport in transports.iter().cloned() {
+            for transport in transports.iter() {
                 for __item in (*transport.references.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -2700,7 +2700,7 @@ pub fn validate_boundaries(plan: Rc<ArtifactPlan>) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let names = Rc::new({
             let mut __result = Vec::new();
-            for a in plan.artifacts.clone().iter().cloned() {
+            for a in plan.artifacts.clone().iter() {
                 __result.push(a.name.clone());
             }
             __result
@@ -2818,7 +2818,7 @@ pub fn emit_from_artifact_plan_with_partition_rows(
         });
         let all_files = Rc::new({
             let mut __result = Vec::new();
-            for r in results.iter().cloned() {
+            for r in results.iter() {
                 for __item in (*r.files.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -2827,7 +2827,7 @@ pub fn emit_from_artifact_plan_with_partition_rows(
         });
         let all_diags = Rc::new({
             let mut __result = Vec::new();
-            for r in results.iter().cloned() {
+            for r in results.iter() {
                 for __item in (*r.diagnostics.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -2839,7 +2839,7 @@ pub fn emit_from_artifact_plan_with_partition_rows(
             diagnostics: all_diags.clone(),
             emitted_edges: Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
+                for r in results.iter() {
                     for __item in (*r.emitted_edges.clone()).iter().cloned() {
                         __result.push(__item);
                     }
@@ -2848,7 +2848,7 @@ pub fn emit_from_artifact_plan_with_partition_rows(
             }),
             rust_crates: Rc::new({
                 let mut __result = Vec::new();
-                for r in results.iter().cloned() {
+                for r in results.iter() {
                     for __item in (*r.rust_crates.clone()).iter().cloned() {
                         __result.push(__item);
                     }

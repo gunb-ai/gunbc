@@ -11,13 +11,10 @@
 //! Clippy `--all-targets` compiles this crate. `gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`
 //! means no required lane runs the assertions today; `cargo test -p v1-compiler-tests` does.
 
-use std::rc::Rc;
-
-use v1_compiler::cli_run;
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, ResolvedPipelineResult};
-use v1_compiler::v1_interpreter::{self, ExecutionMode, InterpError, Value};
-
-use crate::helpers::{resolve_imports_transitively_with_source_roots, workspace_root};
+use crate::helpers::interpreter_fixture;
+use v1_compiler::v1_interpreter::{
+    evaluate_entry, evaluator_steps, fields_get, map_insert_calls, symbol_text, InterpError, Value,
+};
 
 const PROBE: &str = r#"
 module test.map_insert_record_shaped_refusal
@@ -50,102 +47,35 @@ fn lookup_zero(m: Map<Int, Int>) -> Optional<Int> {
 }
 "#;
 
-fn assert_resolved(resolved: &ResolvedPipelineResult) {
-    let msgs: Vec<String> = resolved
-        .diagnostics
-        .iter()
-        .filter(|d| cli_run::compile_clean_diagnostic_is_hard(d))
-        .map(|d| v1_compiler::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
-        .collect();
-    assert!(
-        msgs.is_empty() && resolved.graph.is_some(),
-        "probe must resolve, got {msgs:?} (graph: {})",
-        resolved.graph.is_some()
-    );
-}
-
-fn with_probe_ctx<R>(body: impl FnOnce(&v1_interpreter::InterpContext) -> R) -> R {
-    let ws = workspace_root();
-    let roots = [ws.join("src/v2"), ws.join("dag")];
-    let sources = resolve_imports_transitively_with_source_roots("test.dag", PROBE, &roots);
-    let resolved = compile_to_resolved(Rc::new(sources.into()));
-    assert_resolved(&resolved);
-    let graph = resolved.graph.as_ref().expect("graph");
-    let ctx =
-        cli_run::make_eval_context(graph, resolved.source_indices.clone(), ExecutionMode::Wet);
-    body(&ctx)
-}
-
 #[test]
 fn record_shaped_map_insert_is_located_type_error() {
-    with_probe_ctx(
-        |ctx| {
-            match v1_interpreter::evaluate_entry(ctx, "record_shaped_insert", &[]) {
-            Err(InterpError::TypeError { msg }) => {
-                assert!(
-                    msg.contains("map_insert") && msg.contains("HostRealizedSeam"),
-                    "TypeError must locate the insert seam, got: {msg}"
-                );
-            }
-            other => panic!(
-                "record-shaped map_insert must TypeError, not succeed or drop the write; got {other:?}"
-            ),
-        }
-        },
+    let ctx = interpreter_fixture(PROBE);
+    let result = evaluate_entry(&ctx, "record_shaped_insert", &[]);
+    assert!(
+        matches!(&result, Err(InterpError::TypeError { msg })
+        if msg.contains("map_insert") && msg.contains("HostRealizedSeam")),
+        "expected a located map_insert refusal, got {result:?}"
     );
-}
-
-fn lookup_is_present_zero(ctx: &v1_interpreter::InterpContext, looked: &Value) {
-    match looked {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "Present") => match ctx.field(fields.as_slice(), "value") {
-            Some(Value::Int(0)) => {}
-            other => panic!("Present value must be 0, got {other:?}"),
-        },
-        other => panic!("first-inserted key must be Present {{ value: 0 }}, got {other:?}"),
-    }
 }
 
 #[test]
 fn native_inserts_take_the_hamt_arm_and_first_key_lookup_is_sublinear() {
-    let (calls8, lookup_steps_8) = with_probe_ctx(|ctx| {
-        let map8 = v1_interpreter::evaluate_entry(ctx, "map_size_8", &[]).expect("map_size_8");
-        let calls = ctx.mutation_counters_snapshot().map_insert_calls;
-        let before = v1_interpreter::evaluator_steps();
-        let looked =
-            v1_interpreter::evaluate_entry(ctx, "lookup_zero", &[(Some("m".to_string()), map8)])
-                .expect("lookup_zero n=8");
-        lookup_is_present_zero(ctx, &looked);
-        (
-            calls,
-            v1_interpreter::evaluator_steps().saturating_sub(before),
-        )
-    });
-    assert_eq!(
-        calls8, 8,
-        "closure-chain wrap never increments map_insert_calls; HAMT insert must fire once per key"
-    );
-
-    let (calls64, lookup_steps_64) = with_probe_ctx(|ctx| {
-        let map64 = v1_interpreter::evaluate_entry(ctx, "map_size_64", &[]).expect("map_size_64");
-        let calls = ctx.mutation_counters_snapshot().map_insert_calls;
-        let before = v1_interpreter::evaluator_steps();
-        let looked =
-            v1_interpreter::evaluate_entry(ctx, "lookup_zero", &[(Some("m".to_string()), map64)])
-                .expect("lookup_zero n=64");
-        lookup_is_present_zero(ctx, &looked);
-        (
-            calls,
-            v1_interpreter::evaluator_steps().saturating_sub(before),
-        )
-    });
-    assert_eq!(
-        calls64, 64,
-        "HAMT insert count must track n; wrap-body fallthrough would stay near 0"
-    );
+    let lookup_steps = |n| {
+        let ctx = interpreter_fixture(PROBE);
+        let map = evaluate_entry(&ctx, &format!("map_size_{n}"), &[]).unwrap();
+        assert_eq!(map_insert_calls(&ctx), n, "one native insert per key");
+        assert!(matches!(&map, Value::Map(m) if m.len() as u64 == n));
+        let before = evaluator_steps();
+        let looked = evaluate_entry(&ctx, "lookup_zero", &[(Some("m".to_string()), map)]).unwrap();
+        assert!(
+            matches!(&looked, Value::Variant { variant_name, fields, .. }
+            if symbol_text(variant_name) == "Present" && matches!(fields_get(fields, "value"), Some(Value::Int(0)))),
+            "expected the first key with value 0, got {looked:?}"
+        );
+        evaluator_steps().saturating_sub(before)
+    };
+    let lookup_steps_8 = lookup_steps(8);
+    let lookup_steps_64 = lookup_steps(64);
 
     // 8× keys. A wrap-chain lookup of the earliest key is Θ(n). HAMT lookup is log32 n
     // (`map_insert_contract` persistent_work). Refuse linear growth.
