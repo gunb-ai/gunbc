@@ -1408,7 +1408,7 @@ fn power_after_phase_result(p: gunbc.host.boot_attempt.HostPowerReading) -> gunb
   }
 }
 
-fn sol_release_phase_result(t: SolReleaseOutcome) -> gunbc.host.managed_host_boot_phase_timing.BootPhaseRunResult {
+fn sol_release_phase_result(t: gunbc.machine_intake.sol_capture.SolReleaseOutcome) -> gunbc.host.managed_host_boot_phase_timing.BootPhaseRunResult {
   if sol_release_is_clean(outcome: t) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: sol_release_outcome_text(outcome: t) } }
 }
 
@@ -1572,13 +1572,13 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
   }
 }
 
-fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, password_file: String, pid_path: String, capture_path: String) -> SolReleaseOutcome
+fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, password_file: String, pid_path: String, capture_path: String) -> gunbc.machine_intake.sol_capture.SolReleaseOutcome
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
   ]
 {
   match mtcollins1_bmc_username {
-    std.optional.Absent => SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
+    std.optional.Absent => gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
     std.optional.Present { value: user } => {
       let _recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
       let _attempted = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
@@ -1716,7 +1716,7 @@ type MtCollins1BootEffects {
   await_capture_terminal: fn(Int, String, String, gunbc.host.managed_host_boot.AdmittedBootSubject, String, gunbc.host.smpro_platform_capability.SmproReading, String, gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, List<String>) -> TerminalWatch
   kvm_finish: fn(gunbc.machine_intake.megarac_kvm_still.KvmObserverStart, String, Int) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord
   power_after_poll: fn(String, Bool, Int) -> gunbc.host.boot_attempt.HostPowerReading
-  release_sol: fn(String, String, String) -> SolReleaseOutcome
+  release_sol: fn(String, String, String) -> gunbc.machine_intake.sol_capture.SolReleaseOutcome
   observe_presentation: fn(std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacShareBinding, String, String, std.types.NonEmptyStr, gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   release_session: fn(std.types.NonEmptyStr, std.algebra.FreeSemigroup<std.types.NonEmptyStr>, extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, String, String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult
   uptime: fn() -> extdeps.linux.proc_uptime.ProcUptimeRead
