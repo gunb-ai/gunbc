@@ -42,7 +42,6 @@ use self::TypeLeafVariantOwnership::*;
 use self::TypeNodeUnitVariantOwnership::*;
 use self::ValueRefRouting::*;
 use self::WitnessCtorPathVerdict::*;
-use crate::extdeps_languages_rust_emit::RustCallbackRead::*;
 use crate::extdeps_languages_rust_emit::RustElementDemand::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::*;
@@ -50,9 +49,8 @@ use crate::extdeps_languages_rust_emit::RustListExtension::*;
 use crate::extdeps_languages_rust_emit::RustSequenceRetention::*;
 use crate::extdeps_languages_rust_emit::RustSequenceUse::*;
 pub use crate::extdeps_languages_rust_emit::{
-    HigherOrderMethodSpec, RustCallbackRead, RustElementDemand, RustHostSeamBridge,
-    RustHostSeamBridgeDecision, RustHostSeamCallShape, RustListExtension, RustSequenceRetention,
-    RustSequenceUse,
+    HigherOrderMethodSpec, RustElementDemand, RustHostSeamBridge, RustHostSeamBridgeDecision,
+    RustHostSeamCallShape, RustListExtension, RustSequenceRetention, RustSequenceUse,
 };
 pub use crate::extdeps_rust_cargo::CargoFeature;
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::*;
@@ -69,6 +67,8 @@ use crate::std_coercion::TypeDeclarationProvenance::*;
 use crate::std_coercion::TypeRealizationDecision::*;
 pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision};
 pub use crate::std_compiler_entry::NativeEffectDenominator;
+use crate::std_computation::InputUse::*;
+pub use crate::std_computation::{ExpressionProperties, InputUse};
 use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 use crate::std_generated_provider::GeneratedProviderCause::*;
@@ -82,12 +82,13 @@ use crate::std_literal_elaboration::LiteralSourceKind::*;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 use crate::std_operator_realization::HostRealizationReason::*;
+use crate::std_operator_realization::OperandDemand::*;
 use crate::std_operator_realization::OperandRealization::*;
 use crate::std_operator_realization::OperatorRealization::*;
 use crate::std_operator_realization::OrderingTest::*;
 pub use crate::std_operator_realization::{
-    HostRealizationReason, OperandDeclaration, OperandRealization, OperatorRealization,
-    OrderingTest, StructuralOrderingBinding,
+    HostRealizationReason, OperandDeclaration, OperandDemand, OperandRealization,
+    OperatorRealization, OrderingTest, StructuralOrderingBinding,
 };
 use crate::std_syntax::AlgebraFieldKind::*;
 use crate::std_syntax::BinOp::*;
@@ -28965,7 +28966,11 @@ pub fn rust_list_producer(receiver: Rc<Node>, scope: Rc<InferScope>) -> Option<S
     }
 }
 
-pub fn rust_callback_read(expr: Rc<Node>, param: String, env: Rc<TypeEnv>) -> RustCallbackRead {
+pub fn callback_properties(
+    expr: Rc<Node>,
+    param: String,
+    env: Rc<TypeEnv>,
+) -> Rc<ExpressionProperties> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*expr.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprVar {
@@ -28978,12 +28983,16 @@ pub fn rust_callback_read(expr: Rc<Node>, param: String, env: Rc<TypeEnv>) -> Ru
                         env.source_indices.clone(),
                     ) == param.clone())
                     {
-                        RustCallbackRead::RustItemRead
+                        crate::std_computation::input_expression(InputUse::InputWhole)
                     } else {
-                        RustCallbackRead::RustOrderedCallback
+                        Rc::new(ExpressionProperties {
+                            closed_over_input: false,
+                            ..(*crate::std_computation::input_expression(InputUse::InputUnused))
+                                .clone()
+                        })
                     }
                 }
-                _ => RustCallbackRead::RustOrderedCallback,
+                _ => crate::std_computation::unknown_expression(),
             },
             crate::v1_std_core::ExprData::ExprFieldAccess { summary: info, .. } => match info
                 .clone()
@@ -28993,26 +29002,27 @@ pub fn rust_callback_read(expr: Rc<Node>, param: String, env: Rc<TypeEnv>) -> Ru
                     let direct = (((field.access_style.clone() == FieldAccessStyle::StoredField)
                         || (field.access_style.clone() == FieldAccessStyle::TupleFirst))
                         || (field.access_style.clone() == FieldAccessStyle::TupleSecond));
-                    if ((direct.clone() && !is_optional_typed_expr(base.clone()))
-                        && (rust_callback_read(base.clone(), param.clone(), env.clone())
-                            != RustCallbackRead::RustOrderedCallback))
-                    {
-                        RustCallbackRead::RustFieldRead
+                    if (direct.clone() && !is_optional_typed_expr(base.clone())) {
+                        crate::std_computation::direct_projection(callback_properties(
+                            base.clone(),
+                            param.clone(),
+                            env.clone(),
+                        ))
                     } else {
-                        RustCallbackRead::RustOrderedCallback
+                        crate::std_computation::unknown_expression()
                     }
                 }
-                std::option::Option::None => RustCallbackRead::RustOrderedCallback,
+                std::option::Option::None => crate::std_computation::unknown_expression(),
             },
             crate::v1_std_core::ExprData::ExprLiteral { value: literal, .. } => {
                 match (*literal.clone()).clone() {
                     crate::std_syntax::LiteralValue::LitInt { value: _, .. } => {
-                        RustCallbackRead::RustItemRead
+                        crate::std_computation::input_expression(InputUse::InputUnused)
                     }
                     crate::std_syntax::LiteralValue::LitBool { value: _, .. } => {
-                        RustCallbackRead::RustItemRead
+                        crate::std_computation::input_expression(InputUse::InputUnused)
                     }
-                    _ => RustCallbackRead::RustOrderedCallback,
+                    _ => crate::std_computation::unknown_expression(),
                 }
             }
             crate::v1_std_core::ExprData::ExprBinOp {
@@ -29020,27 +29030,36 @@ pub fn rust_callback_read(expr: Rc<Node>, param: String, env: Rc<TypeEnv>) -> Ru
                 algebra_field: algebra,
                 ..
             } => {
-                let comparison = ((((is_equality_comparison(op.clone())
-                    || (op.clone() == BinOp::Lt))
-                    || (op.clone() == BinOp::Le))
-                    || (op.clone() == BinOp::Gt))
-                    || (op.clone() == BinOp::Ge));
+                let comparison = (is_equality_comparison(op.clone())
+                    || (crate::std_operator_realization::ordering_test_for(op.clone())
+                        != std::option::Option::None));
                 let left = crate::v1_std_core::binop_left(expr.clone());
                 let right = crate::v1_std_core::binop_right(expr.clone());
-                if (((((comparison.clone() && (algebra.clone() == std::option::Option::None))
+                if ((((algebra.clone() == std::option::Option::None)
+                    && (crate::std_operator_realization::operand_demand(op.clone())
+                        == Rc::new(OperandDemand::DemandsBothOperands)))
                     && expr_realizes_as_refusing_int(left.clone(), env.clone()))
                     && expr_realizes_as_refusing_int(right.clone(), env.clone()))
-                    && (rust_callback_read(left.clone(), param.clone(), env.clone())
-                        != RustCallbackRead::RustOrderedCallback))
-                    && (rust_callback_read(right.clone(), param.clone(), env.clone())
-                        != RustCallbackRead::RustOrderedCallback))
                 {
-                    RustCallbackRead::RustItemRead
+                    {
+                        let operands = crate::std_computation::combine_expressions(
+                            callback_properties(left.clone(), param.clone(), env.clone()),
+                            callback_properties(right.clone(), param.clone(), env.clone()),
+                        );
+                        if comparison.clone() {
+                            operands.clone()
+                        } else {
+                            Rc::new(ExpressionProperties {
+                                total: false,
+                                ..(*operands.clone()).clone()
+                            })
+                        }
+                    }
                 } else {
-                    RustCallbackRead::RustOrderedCallback
+                    crate::std_computation::unknown_expression()
                 }
             }
-            _ => RustCallbackRead::RustOrderedCallback,
+            _ => crate::std_computation::unknown_expression(),
         }
     })
 }
@@ -30505,7 +30524,7 @@ pub fn emit_rust_higher_order_method(
                             emit_info.clone(),
                             1024,
                         );
-                        let reads = if (((((ps.clone().len() as i64) == 1)
+                        let properties = if (((((ps.clone().len() as i64) == 1)
                             && is_list_typed_expr(
                                 receiver.clone(),
                                 scope.type_env.source_indices.clone(),
@@ -30518,14 +30537,18 @@ pub fn emit_rust_higher_order_method(
                                 emit_info.tco_cursor_params.clone(),
                                 dag_name.clone(),
                             )) {
-                            rust_callback_read(bd.clone(), dag_name.clone(), scope.type_env.clone())
+                            callback_properties(
+                                bd.clone(),
+                                dag_name.clone(),
+                                scope.type_env.clone(),
+                            )
                         } else {
-                            RustCallbackRead::RustOrderedCallback
+                            crate::std_computation::unknown_expression()
                         };
                         let plan = crate::extdeps_languages_rust_emit::rust_traversal_plan(
                             ho_spec.clone(),
                             demand.clone(),
-                            reads,
+                            properties,
                         );
                         let later_args = match plan.adapter.clone() {
                             Some(_) => v1_rt::concat(args.clone(), downstream.clone()),

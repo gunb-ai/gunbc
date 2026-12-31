@@ -160,3 +160,60 @@ fn type_iteration_dimension(type_name: String) -> IterationDimension? {
     }
   }
 }
+
+type InputUse
+  = InputUnused
+  | InputProjected
+  | InputWhole
+
+fn needs_whole_input(input: InputUse) -> Bool {
+  match input {
+    InputWhole => true
+    InputProjected => false
+    InputUnused => false
+  }
+}
+
+fn combine_input_use(left: InputUse, right: InputUse) -> InputUse {
+  if needs_whole_input(input: left) || needs_whole_input(input: right) {
+    InputWhole
+  } else if left == InputProjected || right == InputProjected {
+    InputProjected
+  } else { InputUnused }
+}
+
+type ExpressionProperties {
+  input: InputUse
+  closed_over_input: Bool
+  effect_free: Bool
+  total: Bool
+}
+
+fn unknown_expression() -> ExpressionProperties {
+  ExpressionProperties { input: InputWhole, closed_over_input: false, effect_free: false, total: false }
+}
+
+fn input_expression(input: InputUse) -> ExpressionProperties {
+  ExpressionProperties { input, closed_over_input: true, effect_free: true, total: true }
+}
+
+fn direct_projection(base: ExpressionProperties) -> ExpressionProperties {
+  with(base, { input: if base.input == InputUnused { InputUnused } else { InputProjected } })
+}
+
+fn combine_expressions(left: ExpressionProperties, right: ExpressionProperties) -> ExpressionProperties {
+  ExpressionProperties {
+    input: combine_input_use(left: left.input, right: right.input),
+    closed_over_input: left.closed_over_input && right.closed_over_input,
+    effect_free: left.effect_free && right.effect_free,
+    total: left.total && right.total
+  }
+}
+
+fn can_inspect_input(properties: ExpressionProperties) -> Bool {
+  properties.closed_over_input && properties.effect_free && !needs_whole_input(input: properties.input)
+}
+
+fn can_skip_or_reorder(properties: ExpressionProperties) -> Bool {
+  properties.closed_over_input && properties.effect_free && properties.total
+}
