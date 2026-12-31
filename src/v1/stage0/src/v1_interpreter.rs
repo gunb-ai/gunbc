@@ -547,10 +547,37 @@ fn canonical_symbol_spelling(s: &str) -> &'static str {
 }
 
 #[cfg(test)]
+fn resolve_fixture<P: Into<String>, C: Into<String>>(
+    files: impl IntoIterator<Item = (P, C)>,
+) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
+    use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+    let sources = files
+        .into_iter()
+        .map(|(path, content)| {
+            Rc::new(SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        })
+        .collect();
+    compile_to_resolved(Rc::new(sources))
+}
+
+#[cfg(test)]
+fn fixture_context(
+    result: &crate::v1_compiler_compile::ResolvedPipelineResult,
+    mode: ExecutionMode,
+) -> InterpContext {
+    InterpContext::new(
+        result.graph.as_ref().expect("fixture graph"),
+        result.source_indices.clone(),
+        mode,
+    )
+}
+
+#[cfg(test)]
 mod selected_identity_path_tests {
-    use super::{CanonicalSymbolTable, ExecutionMode, InterpContext};
-    use crate::v1_compiler_compile::SourceFile;
-    use std::rc::Rc;
+    use super::{CanonicalSymbolTable, ExecutionMode};
 
     #[test]
     fn entry_designation_requires_the_exact_source_when_suffixes_collide() {
@@ -561,18 +588,13 @@ mod selected_identity_path_tests {
         ]
         .into_iter()
         .map(|(path, module)| {
-            Rc::new(SourceFile {
-                path: path.to_owned(),
-                content: format!("module {module}\nfn check() -> Bool {{ true }}\n"),
-            })
-        })
-        .collect();
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(files));
-        let ctx = InterpContext::new(
-            result.graph.as_ref().expect("fixture graph"),
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+            (
+                path,
+                format!("module {module}\nfn check() -> Bool {{ true }}\n"),
+            )
+        });
+        let result = super::resolve_fixture(files);
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let select = |file: &str| command_function_designations(&ctx, file, &["check".to_owned()]);
         assert!(matches!(
             select("workspace/src/common.dag"),
@@ -3620,6 +3642,17 @@ mod cross_claim_memo_tests {
         try_cross_claim_pure_memo, ExecutionMode, InterpContext, InterpError, Value,
     };
 
+    // A new allocation on every call. The memo keys by declaration identity.
+    fn fresh_memo_declaration() -> Rc<crate::v1_std_core::Node> {
+        make_expr_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            Rc::new(ExprData::NoExprData),
+            Rc::new(im_vec![]),
+            None,
+            no_span(),
+        )
+    }
+
     fn ctx_admitting(declaration: &Rc<crate::v1_std_core::Node>) -> InterpContext {
         let mut indexes = super::empty_scope_indexes();
         {
@@ -3633,6 +3666,15 @@ mod cross_claim_memo_tests {
         InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
+    // Share the resolved graph, but evaluate each spelling in a separate frame.
+    fn fresh_evaluator<const N: usize>(files: [(&str, &str); N]) -> impl Fn(&str) -> Value {
+        let result = super::resolve_fixture(files);
+        move |name| {
+            let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
+            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
+        }
+    }
+
     // Discriminating RED for the required-floor failure in
     // `english_emit_add_ingest_round_trip_holds`: three source spellings resolve to one declared
     // arm and are evaluated in three fresh frames, while a fourth frame evaluates a distinct
@@ -3640,33 +3682,14 @@ mod cross_claim_memo_tests {
     // encounter order and not the nickname used at the source site.
     #[test]
     fn structural_variant_equality_is_independent_of_evaluation_frame() {
-        use crate::v1_compiler_compile::SourceFile;
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
-            Rc::new(SourceFile {
-                path: "fixture/diagnostic.dag".to_string(),
-                content: "module fixture.diagnostic\ntype Diagnostics = None | Some {}\nfn bare() -> Diagnostics { None }\nfn qualified() -> Diagnostics { Diagnostics.None {} }\n"
-                    .to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "fixture/imported.dag".to_string(),
-                content: "module fixture.imported\nimport fixture.diagnostic { Diagnostics, None }\nfn imported() -> Diagnostics { None }\n"
-                    .to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "fixture/other.dag".to_string(),
-                content: "module fixture.other\ntype Other = None | Present {}\nfn other_none() -> Other { None }\n"
-                    .to_string(),
-            }),
-        ]));
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let eval = |name| {
-            let ctx = InterpContext::new(
-                graph,
-                result.source_indices.clone(),
-                ExecutionMode::Hermetic,
-            );
-            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
-        };
+        let eval = fresh_evaluator([
+            ("fixture/diagnostic.dag",
+            "module fixture.diagnostic\ntype Diagnostics = None | Some {}\nfn bare() -> Diagnostics { None }\nfn qualified() -> Diagnostics { Diagnostics.None {} }\n"),
+            ("fixture/imported.dag",
+            "module fixture.imported\nimport fixture.diagnostic { Diagnostics, None }\nfn imported() -> Diagnostics { None }\n"),
+            ("fixture/other.dag",
+            "module fixture.other\ntype Other = None | Present {}\nfn other_none() -> Other { None }\n"),
+        ]);
         let bare = eval("bare");
         let qualified = eval("qualified");
         let imported = eval("imported");
@@ -3678,23 +3701,10 @@ mod cross_claim_memo_tests {
 
     #[test]
     fn typed_bool_literals_do_not_need_lexeme_shorthands_but_zero_still_does() {
-        use crate::v1_compiler_compile::SourceFile;
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![Rc::new(
-            SourceFile {
-                path: "fixture/shorthand.dag".to_string(),
-                content: "module fixture.shorthand\ntype UserToken = Zero | Other\nfn literal_true() -> Bool { true }\nfn literal_false() -> Bool { false }\nfn user_zero() -> UserToken { Zero }\n"
-                    .to_string(),
-            },
-        )]));
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let eval = |name| {
-            let ctx = InterpContext::new(
-                graph,
-                result.source_indices.clone(),
-                ExecutionMode::Hermetic,
-            );
-            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
-        };
+        let eval = fresh_evaluator([
+            ("fixture/shorthand.dag",
+            "module fixture.shorthand\ntype UserToken = Zero | Other\nfn literal_true() -> Bool { true }\nfn literal_false() -> Bool { false }\nfn user_zero() -> UserToken { Zero }\n"),
+        ]);
         assert_eq!(eval("literal_true"), Value::Bool(true));
         assert_eq!(eval("literal_false"), Value::Bool(false));
         // Executable bounded residual: `Zero` is still the intentional native Nat encoding, but
@@ -3708,26 +3718,12 @@ mod cross_claim_memo_tests {
     // executable specimen stays equal until NS-0B threads owner-module declaration identity.
     #[test]
     fn same_spelled_variants_from_distinct_owners_reproduce_identity_residual() {
-        use crate::v1_compiler_compile::SourceFile;
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
-            Rc::new(SourceFile {
-                path: "fixture/left.dag".to_string(),
-                content: "module fixture.left\ntype Diagnostics = None\nfn left_none() -> Diagnostics { None }\n".to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "fixture/right.dag".to_string(),
-                content: "module fixture.right\ntype Diagnostics = None\nfn right_none() -> Diagnostics { None }\n".to_string(),
-            }),
-        ]));
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let eval = |name| {
-            let ctx = InterpContext::new(
-                graph,
-                result.source_indices.clone(),
-                ExecutionMode::Hermetic,
-            );
-            super::run_in_context_with_args(&ctx, name, &[]).expect(name)
-        };
+        let eval = fresh_evaluator([
+            ("fixture/left.dag",
+            "module fixture.left\ntype Diagnostics = None\nfn left_none() -> Diagnostics { None }\n"),
+            ("fixture/right.dag",
+            "module fixture.right\ntype Diagnostics = None\nfn right_none() -> Diagnostics { None }\n"),
+        ]);
         assert_eq!(eval("left_none"), eval("right_none"));
     }
 
@@ -3746,20 +3742,11 @@ mod cross_claim_memo_tests {
     // journal). Host-free by construction: the refusal short-circuits before any transport.
     #[test]
     fn hermetic_claim_route_refuses_an_unbound_mocked_effect_without_dispatching() {
-        use crate::v1_compiler_compile::SourceFile;
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
-            Rc::new(SourceFile {
-                path: "fixture/claim_run_route.dag".to_string(),
-                content: "module fixture.claim_run_route\n\nservice fixture.ClaimRoute {\n  operation UnboundEffect {\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.ClaimRoute.UnboundEffect()\n  r.success\n}\n"
-                    .to_string(),
-            }),
-        ]));
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(
-            graph,
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let result = super::resolve_fixture([
+            ("fixture/claim_run_route.dag",
+            "module fixture.claim_run_route\n\nservice fixture.ClaimRoute {\n  operation UnboundEffect {\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.ClaimRoute.UnboundEffect()\n  r.success\n}\n"),
+        ]);
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e) => {
                 let msg = format!("{e}");
@@ -3783,16 +3770,11 @@ mod cross_claim_memo_tests {
     // a refusal that came too late would show up as a transport error rather than this typed one.
     #[test]
     fn record_refuses_a_credential_bearing_operation_before_any_request() {
-        use crate::v1_compiler_compile::SourceFile;
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
-            Rc::new(SourceFile {
-                path: "fixture/record_credential.dag".to_string(),
-                content: "module fixture.record_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRead {\n  config {\n    endpoint: \"https://192.0.2.1\"\n    auth: Bearer\n    auth_input: access_token\n  }\n  operation ReadKey {\n    requires Network\n    input { access_token: Secret }\n    output { data: String from \"data\" }\n    readonly\n    transport rest { method: GET, path: \"/v1/key\" }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.CredentialRead.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret)\n  true\n}\n"
-                    .to_string(),
-            }),
-        ]));
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        let result = super::resolve_fixture([
+            ("fixture/record_credential.dag",
+            "module fixture.record_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRead {\n  config {\n    endpoint: \"https://192.0.2.1\"\n    auth: Bearer\n    auth_input: access_token\n  }\n  operation ReadKey {\n    requires Network\n    input { access_token: Secret }\n    output { data: String from \"data\" }\n    readonly\n    transport rest { method: GET, path: \"/v1/key\" }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.CredentialRead.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret)\n  true\n}\n"),
+        ]);
+        let ctx = super::fixture_context(&result, ExecutionMode::Record);
         match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(
@@ -3822,16 +3804,11 @@ mod cross_claim_memo_tests {
     // nor a Secret input is NOT credential-bearing (and stays recordable).
     #[test]
     fn an_operation_with_no_auth_and_no_secret_input_is_not_credential_bearing() {
-        use crate::v1_compiler_compile::SourceFile;
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
-            Rc::new(SourceFile {
-                path: "fixture/record_plain.dag".to_string(),
-                content: "module fixture.record_plain\n\nservice fixture.PlainRead {\n  config {\n    endpoint: \"https://192.0.2.1\"\n  }\n  operation ReadPublic {\n    requires Network\n    input { name: String }\n    output { data: String from \"data\" }\n    readonly\n    transport rest { method: GET, path: \"/v1/public\" }\n  }\n}\n"
-                    .to_string(),
-            }),
-        ]));
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        let result = super::resolve_fixture([
+            ("fixture/record_plain.dag",
+            "module fixture.record_plain\n\nservice fixture.PlainRead {\n  config {\n    endpoint: \"https://192.0.2.1\"\n  }\n  operation ReadPublic {\n    requires Network\n    input { name: String }\n    output { data: String from \"data\" }\n    readonly\n    transport rest { method: GET, path: \"/v1/public\" }\n  }\n}\n"),
+        ]);
+        let ctx = super::fixture_context(&result, ExecutionMode::Record);
         let (_, (service_node, op_node)) = ctx
             .indexes
             .service_ops
@@ -3901,11 +3878,7 @@ mod cross_claim_memo_tests {
         path: &str,
         content: String,
     ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
-        use crate::v1_compiler_compile::SourceFile;
-        crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![Rc::new(SourceFile {
-            path: path.to_string(),
-            content,
-        })]))
+        super::resolve_fixture([(path, content)])
     }
 
     #[test]
@@ -4289,7 +4262,7 @@ fn mint() -> Hidden
     #[test]
     fn a_foreign_alias_and_a_service_cannot_replace_a_checked_type() {
         use super::*;
-        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+
         let mut failures = Vec::new();
         let service = r#"module pc
 service x.Ticket {
@@ -4326,16 +4299,7 @@ fn ticket() -> pc.x.Ticket { "abc" as pc.x.Ticket }
             if !first {
                 inputs.swap(0, 1);
             }
-            let files = inputs
-                .into_iter()
-                .map(|(path, content)| {
-                    Rc::new(SourceFile {
-                        path: path.into(),
-                        content: content.into(),
-                    })
-                })
-                .collect();
-            let result = compile_to_resolved(Rc::new(files));
+            let result = resolve_fixture(inputs);
             assert!(
                 !result.diagnostics.iter().any(|d| {
                     crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
@@ -4394,7 +4358,7 @@ fn ticket() -> pc.x.Ticket { "abc" as pc.x.Ticket }
     #[test]
     fn a_qualified_numeric_alias_converts_by_the_checked_kernel() {
         use super::*;
-        use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
+
         let files = [
             (
                 "pc/b.dag",
@@ -4416,16 +4380,8 @@ fn twice() -> pc.b.B { 7.25 as pc.b.B }
                 "pc/all.dag",
                 "module pc.all\nimport pc.b\nfn number() -> N { 7.25 as N }\n",
             ),
-        ]
-        .into_iter()
-        .map(|(path, content)| {
-            Rc::new(SourceFile {
-                path: path.into(),
-                content: content.into(),
-            })
-        })
-        .collect();
-        let result = compile_to_resolved(Rc::new(files));
+        ];
+        let result = resolve_fixture(files);
         assert!(!result
             .diagnostics
             .iter()
@@ -4723,22 +4679,17 @@ service pc.Probe {
     fn an_origin_bound_fn_refuses_at_store_with_its_path() {
         use super::{portable_value_from_ctx_at, Env};
         let ctx = fresh_ctx();
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
-        let with_fn = Value::Record {
-            type_name: ctx.sym("TargetModelish"),
-            fields: Rc::new(vec![(
-                ctx.sym("transform"),
+        let fn_node = fresh_memo_declaration();
+        let with_fn = super::record_value(
+            &ctx,
+            "TargetModelish",
+            vec![(
+                "transform",
                 Value::Fn {
                     node: fn_node.clone(),
                 },
-            )]),
-        };
+            )],
+        );
         let refusal = portable_value_from_ctx_at(&with_fn, &mut String::new())
             .expect_err("a fn-carrying record must refuse reification");
         assert_eq!(refusal.path_into_value, ".transform");
@@ -4773,21 +4724,9 @@ service pc.Probe {
     // key, so a stale subject's value can never serve a new subject's call.
     #[test]
     fn the_same_args_under_a_different_fn_identity_miss() {
-        use super::{store_cross_claim_pure_memo, try_cross_claim_pure_memo};
         super::clear_cross_claim_pure_memos();
-        let mk = || {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                no_span(),
-            )
-        };
-        let fn_a = mk();
-        let fn_b = mk();
+        let fn_a = fresh_memo_declaration();
+        let fn_b = fresh_memo_declaration();
         let args = [(None, list_value(vec![Value::Int(7)]))];
         let ctx = ctx_admitting(&fn_a);
         store_cross_claim_pure_memo(&ctx, &fn_a, &args, &Value::Int(1), None);
@@ -4852,18 +4791,7 @@ service pc.Probe {
             CROSS_CLAIM_SERVED_HASH_MEMO,
         };
         super::clear_cross_claim_pure_memos();
-        let node = || {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                no_span(),
-            )
-        };
-        let (a, consumer) = (node(), node());
+        let (a, consumer) = (fresh_memo_declaration(), fresh_memo_declaration());
         let built = || {
             list_value(vec![
                 list_value(vec![Value::Int(1), Value::Int(2)]),
@@ -4968,19 +4896,8 @@ service pc.Probe {
     #[test]
     fn a_homonym_outside_the_resolved_grammar_declaration_does_not_store() {
         super::clear_cross_claim_pure_memos();
-        let mk = || {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                no_span(),
-            )
-        };
-        let declaration = mk();
-        let homonym = mk(); // same bare name, different declaration — a different module's fn
+        let declaration = fresh_memo_declaration();
+        let homonym = fresh_memo_declaration(); // same bare name, different declaration — a different module's fn
         let ctx = ctx_admitting(&declaration);
         let args = [(None, list_value(vec![Value::Int(3)]))];
         assert_eq!(
@@ -4999,13 +4916,7 @@ service pc.Probe {
             store_cross_claim_pure_memo, try_cross_claim_pure_memo, CrossClaimStoreOutcome,
         };
         super::clear_cross_claim_pure_memos();
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let args: [(Option<String>, Value); 0] = [];
         // A nested value, so a walk would have to rebuild an inner container too.
         let value = list_value(vec![
@@ -5043,13 +4954,7 @@ service pc.Probe {
     fn an_already_present_entry_is_servable_while_a_declined_one_is_not() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let args = [(None, list_value(vec![Value::Int(7)]))];
         let value = Value::Str(RcStr::from("shared"));
 
@@ -5093,24 +4998,19 @@ service pc.Probe {
     fn a_budget_refusal_after_an_unportable_one_carries_no_borrowed_detail() {
         use super::{store_cross_claim_pure_memo, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let ctx = ctx_admitting(&fn_node);
 
-        let unportable = Value::Record {
-            type_name: ctx.sym("TargetModelish"),
-            fields: Rc::new(vec![(
-                ctx.sym("transform"),
+        let unportable = super::record_value(
+            &ctx,
+            "TargetModelish",
+            vec![(
+                "transform",
                 Value::Fn {
                     node: fn_node.clone(),
                 },
-            )]),
-        };
+            )],
+        );
         let first_args = [(None, list_value(vec![Value::Int(1)]))];
         let first = store_cross_claim_pure_memo(&ctx, &fn_node, &first_args, &unportable, None);
         let CrossClaimStoreOutcome::RefusedValueNotPortable(carried) = first else {
@@ -5135,13 +5035,7 @@ service pc.Probe {
     fn an_already_present_publication_bills_no_second_fill() {
         use super::{store_cross_claim_pure_memo, CrossClaimFillGuard, CrossClaimStoreOutcome};
         super::clear_cross_claim_pure_memos();
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let args = [(None, list_value(vec![Value::Int(9)]))];
         let value = Value::Str(RcStr::from("once"));
 
@@ -5191,18 +5085,7 @@ service pc.Probe {
         };
         super::clear_cross_claim_pure_memos();
         super::CROSS_CLAIM_BYTE_BUDGET_TEST_OVERRIDE.with(|c| c.set(Some(512)));
-        let mk = || {
-            make_expr_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                Rc::new(ExprData::NoExprData),
-                Rc::new(im_vec![]),
-                None,
-                no_span(),
-            )
-        };
-        let fn_node = mk();
+        let fn_node = fresh_memo_declaration();
         let big_args = [(None, list_value(vec![Value::Int(1)]))];
         let big = Value::Str(RcStr::from("x".repeat(4096)));
         let ctx = ctx_admitting(&fn_node);
@@ -5228,13 +5111,7 @@ service pc.Probe {
     // Exercise the same function with a different vocabulary in the second context.
     #[test]
     fn cross_claim_memo_survives_a_fresh_consuming_context() {
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let ctx_a = ctx_admitting(&fn_node);
         // Decoy vocabulary interned into ctx_a BEFORE the memoized value's symbols, so
         // "PreparedModeledGrammar"/"GrammarFirstAnalysis"/"stage" do not land at index 0.
@@ -5289,13 +5166,7 @@ service pc.Probe {
     // arm names in identical positions in their respective vocabularies.
     #[test]
     fn cross_claim_memo_key_is_content_addressed_not_ordinal_addressed() {
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let ctx_c = ctx_admitting(&fn_node);
         let ctx_a = ctx_admitting(&fn_node);
         let type_a = ctx_a.sym("TypeFoo");
@@ -5335,13 +5206,7 @@ service pc.Probe {
     // collision must not alias two records of one type with different field identity.
     #[test]
     fn cross_claim_memo_key_distinguishes_field_names_across_ordinal_collisions() {
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
+        let fn_node = fresh_memo_declaration();
         let ctx_c = ctx_admitting(&fn_node);
         let ctx_a = ctx_admitting(&fn_node);
         let type_a = ctx_a.sym("Wrapper");
@@ -5374,84 +5239,44 @@ service pc.Probe {
         );
     }
 
-    // A map key can flatten a free monoid while its context's symbols are borrowed (#8565).
-    #[test]
-    fn cross_claim_memo_key_hashes_a_map_arg_with_string_keys_without_panicking() {
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
-        let ctx = ctx_admitting(&fn_node);
-        let result = Value::Str(RcStr::from("ok"));
-
-        let mut entries: HashMap<super::CanonKey, Value> = HashMap::new();
-        let key =
-            super::CanonKey::new(Value::Str(RcStr::from("a"))).expect("Str is a valid map key");
-        entries.insert(key, Value::Int(1));
-        let args = [(None, super::map_value(entries))];
-        let _interner_guard = ctx.symbols.borrow();
-
-        store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
-        let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
-            .expect("cross-claim memo hit for the same fn identity + content hash");
-        match loaded {
-            Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
-            other => panic!("expected Str, got {other:?}"),
-        }
+    fn cons_chain(ctx: &InterpContext, values: &[i64]) -> Value {
+        let empty = super::variant_value(ctx, "List", "Empty", vec![]);
+        values.iter().rev().fold(empty, |tail, &n| {
+            super::variant_value(
+                ctx,
+                "List",
+                "Cons",
+                vec![("head", Value::Int(n)), ("tail", tail)],
+            )
+        })
     }
 
-    // Exercise the same lookup with a Cons chain rather than a string.
+    // A map key can flatten a free monoid while its context's symbols are borrowed (#8565).
+    fn check_borrowed_map_key(make_key: impl FnOnce(&InterpContext) -> Value) {
+        let node = fresh_memo_declaration();
+        let ctx = ctx_admitting(&node);
+        let key = super::CanonKey::new(make_key(&ctx)).expect("valid map key");
+        let args = [(None, super::map_value(HashMap::unit(key, Value::Int(1))))];
+        let _guard = ctx.symbols.borrow();
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &node, &args, &super::str_value("ok"), None),
+            super::CrossClaimStoreOutcome::Stored
+        );
+        let loaded = try_cross_claim_pure_memo(&ctx, &node, &args);
+        assert!(
+            matches!(&loaded, Some(Value::Str(s)) if s.as_ref() == "ok"),
+            "{loaded:?}"
+        );
+    }
+
+    #[test]
+    fn cross_claim_memo_key_hashes_a_map_arg_with_string_keys_without_panicking() {
+        check_borrowed_map_key(|_| super::str_value("a"));
+    }
+
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_a_free_monoid_list_key_under_held_borrow() {
-        let fn_node = make_expr_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(im_vec![]),
-            None,
-            no_span(),
-        );
-        let ctx = ctx_admitting(&fn_node);
-        let result = Value::Str(RcStr::from("ok"));
-
-        let list_type = ctx.sym("List");
-        let empty = Value::Variant {
-            type_name: list_type,
-            variant_name: ctx.sym("Empty"),
-            fields: Rc::new(vec![]),
-        };
-        let cons_inner = Value::Variant {
-            type_name: list_type,
-            variant_name: ctx.sym("Cons"),
-            fields: Rc::new(vec![
-                (ctx.sym("head"), Value::Int(2)),
-                (ctx.sym("tail"), empty),
-            ]),
-        };
-        let cons_outer = Value::Variant {
-            type_name: list_type,
-            variant_name: ctx.sym("Cons"),
-            fields: Rc::new(vec![
-                (ctx.sym("head"), Value::Int(1)),
-                (ctx.sym("tail"), cons_inner),
-            ]),
-        };
-
-        let mut entries: HashMap<super::CanonKey, Value> = HashMap::new();
-        let key = super::CanonKey::new(cons_outer).expect("Variant is a valid map key");
-        entries.insert(key, Value::Int(1));
-        let args = [(None, super::map_value(entries))];
-        let _interner_guard = ctx.symbols.borrow();
-
-        store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
-        let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
-            .expect("cross-claim memo hit for the same fn identity + content hash");
-        match loaded {
-            Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
-            other => panic!("expected Str, got {other:?}"),
-        }
+        check_borrowed_map_key(|ctx| cons_chain(ctx, &[1, 2]));
     }
 
     // Require the exact contents as well as a completed lookup.
@@ -5464,25 +5289,8 @@ service pc.Probe {
         let _ = ctx.sym("decoy_one");
         let _ = ctx.sym("decoy_two");
 
-        let list_type = ctx.sym("List");
-        let empty = Value::Variant {
-            type_name: list_type,
-            variant_name: ctx.sym("Empty"),
-            fields: Rc::new(vec![]),
-        };
-        let cons = Value::Variant {
-            type_name: list_type,
-            variant_name: ctx.sym("Cons"),
-            fields: Rc::new(vec![
-                (ctx.sym("head"), Value::Int(7)),
-                (ctx.sym("tail"), empty),
-            ]),
-        };
-
-        let lookup = Value::Record {
-            type_name: ctx.sym("Map"),
-            fields: Rc::new(vec![(ctx.sym("lookup"), Value::Null)]),
-        };
+        let cons = cons_chain(&ctx, &[7]);
+        let lookup = super::record_value(&ctx, "Map", vec![("lookup", Value::Null)]);
         let _interner_guard = ctx.symbols.borrow();
         assert!(super::is_map_lookup_receiver(&lookup));
         let items = super::free_monoid_to_vec(&cons)
@@ -5496,37 +5304,20 @@ service pc.Probe {
         assert!(!super::is_map_lookup_receiver(&cons));
     }
 
-    fn share_fixture_sources() -> Rc<im::Vector<Rc<crate::v1_compiler_compile::SourceFile>>> {
-        use crate::v1_compiler_compile::SourceFile;
-        Rc::new(im_vec![
-            Rc::new(SourceFile {
-                path: "fixture/parse_share.dag".to_string(),
-                content: "module v2.compiler.parse\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn bare_share(depth: Int) -> Int { prepare_grammar(depth: depth) }\n"
-                    .to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "fixture/share_caller.dag".to_string(),
-                content: "module fixture.caller\nfn call_share(depth: Int) -> Int { v2.compiler.parse.prepare_grammar(depth: depth) }\n"
-                    .to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "fixture/share_homonym.dag".to_string(),
-                content: "module other.mod\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn call_homonym(depth: Int) -> Int { other.mod.prepare_grammar(depth: depth) }\n"
-                    .to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "fixture/share_claims.dag".to_string(),
-                content: "module fixture.claims\nfn claim_first() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\nfn claim_second() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\n"
-                    .to_string(),
-            }),
-        ])
-    }
-
     fn share_fixture_ctx() -> (
         Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
         InterpContext,
     ) {
-        let result = crate::v1_compiler_compile::compile_to_resolved(share_fixture_sources());
+        let result = super::resolve_fixture([
+            ("fixture/parse_share.dag",
+            "module v2.compiler.parse\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn bare_share(depth: Int) -> Int { prepare_grammar(depth: depth) }\n"),
+            ("fixture/share_caller.dag",
+            "module fixture.caller\nfn call_share(depth: Int) -> Int { v2.compiler.parse.prepare_grammar(depth: depth) }\n"),
+            ("fixture/share_homonym.dag",
+            "module other.mod\nfn share_add(left: Int, right: Int) -> Int { left + right }\nfn prepare_grammar(depth: Int) -> Int { share_add(depth, 1) }\nfn call_homonym(depth: Int) -> Int { other.mod.prepare_grammar(depth: depth) }\n"),
+            ("fixture/share_claims.dag",
+            "module fixture.claims\nfn claim_first() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\nfn claim_second() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\n"),
+        ]);
         let graph = result.graph.as_ref().expect("share fixture graph").clone();
         let ctx = InterpContext::new(
             &graph,
@@ -14528,16 +14319,8 @@ mod cast_scope_index_tests {
                 "cast_second.dag",
                 "module fixture.cast_second\ntype Shared = Int\n".to_string(),
             ),
-        ]
-        .into_iter()
-        .map(|(path, content)| {
-            Rc::new(crate::v1_compiler_compile::SourceFile {
-                path: path.to_string(),
-                content,
-            })
-        })
-        .collect();
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(files));
+        ];
+        let result = super::resolve_fixture(files);
         let graph = result.graph.as_ref().expect("fixture resolves");
         ((**graph).clone(), result.source_indices.clone())
     }
@@ -27314,7 +27097,6 @@ mod sorted_map_keys_order_tests {
 #[cfg(test)]
 mod evaluator_step_work_measure_tests {
     use super::*;
-    use crate::v1_compiler_compile::SourceFile;
 
     /// One fixture, parameterised by the size of the list it builds, so a work CONTROL is
     /// authorable: the same shape at a different size must produce a different count. Without
@@ -27329,10 +27111,10 @@ mod evaluator_step_work_measure_tests {
             .map(|i| i.to_string())
             .collect::<Vec<_>>()
             .join(",");
-        crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
-            path: format!("workspace/src/{module}.dag"),
-            content: format!("module fixture.{module}\nfn total() -> List<Int> {{ [{list}] }}\n"),
-        }),]))
+        resolve_fixture([(
+            format!("workspace/src/{module}.dag"),
+            format!("module fixture.{module}\nfn total() -> List<Int> {{ [{list}] }}\n"),
+        )])
     }
 
     /// Evaluate `fixture.<module>.total` once in a fresh context and return the evaluator steps
@@ -28735,14 +28517,7 @@ mod demand_share_tests {
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
-                let resolved = crate::v1_compiler_compile::compile_to_resolved(Rc::new(
-                    files
-                        .into_iter()
-                        .map(|(path, content)| {
-                            Rc::new(crate::v1_compiler_compile::SourceFile { path, content })
-                        })
-                        .collect(),
-                ));
+                let resolved = super::resolve_fixture(files);
                 // A fixture that does not typecheck has no call semantics to key, so every
                 // control first requires a clean compile.
                 assert!(
@@ -30718,18 +30493,11 @@ mod env_frame_scoping_tests {
     //! plausible wrong answer, so each case below compares the value against the one the source
     //! means.
     use super::*;
-    use crate::v1_compiler_compile::SourceFile;
 
     const SOURCE: &str = "module fixture.env_frame_scoping\nfn wide_list(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int, q: Int, r: Int, s: Int, t: Int) -> List<Int> { [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t] }\nfn call_wide() -> List<Int> { fixture.env_frame_scoping.wide_list(t: 20, s: 19, r: 18, q: 17, p: 16, o: 15, n: 14, m: 13, l: 12, k: 11, j: 10, i: 9, h: 8, g: 7, f: 6, e: 5, d: 4, c: 3, b: 2, a: 1) }\nfn inner(x: Int) -> Int { x * 10 }\nfn nested(x: Int) -> Int { fixture.env_frame_scoping.inner(x: x + 1) + x }\nfn shadowed(x: Int) -> Int { match x + 1 { y => match y { x => x * 100 } } }\nfn captured(k: Int) -> Int { fold([1, 2, 3], init: 0, f: (acc, x) => acc + x * k) }\n";
 
     fn eval_fixture(function: &str, args: &[(Option<String>, Value)]) -> Value {
-        let result =
-            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
-                SourceFile {
-                    path: "workspace/src/env_frame_scoping.dag".to_string(),
-                    content: SOURCE.to_string(),
-                }
-            ),]));
+        let result = resolve_fixture([("workspace/src/env_frame_scoping.dag", SOURCE)]);
         let graph = result.graph.as_ref().expect("the scoping fixture resolves");
         let ctx = InterpContext::new(
             graph,
@@ -30853,7 +30621,7 @@ mod coproduct_scope_refusal_tests {
     use crate::std_target_representation::{
         VariantParentIdentity::VariantParentIdentified, VariantParentKey::VariantParentDeclaration,
     };
-    use crate::v1_compiler_compile::{ResolvedGraph, SourceFile};
+    use crate::v1_compiler_compile::ResolvedGraph;
     use crate::v1_std_core::{authored_name_at, MatchPattern};
     use std::rc::Rc;
 
@@ -30866,17 +30634,14 @@ mod coproduct_scope_refusal_tests {
     }
 
     fn scoped_trees(without_tree: bool, extra: bool) -> InterpContext {
-        let mut files = im::vector![Rc::new(SourceFile {
-            path: "fixture/coproduct_scope.dag".to_string(),
-            content: FIXTURE.to_string(),
-        })];
+        let mut files = vec![("fixture/coproduct_scope.dag", FIXTURE)];
         if extra {
-            files.push_back(Rc::new(SourceFile {
-                path: "fixture/other.dag".into(),
-                content: "module fixture.other\ntype Tree = Bare {} | Wrong {}\n".into(),
-            }));
+            files.push((
+                "fixture/other.dag",
+                "module fixture.other\ntype Tree = Bare {} | Wrong {}\n",
+            ));
         }
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(files));
+        let result = super::resolve_fixture(files);
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let graph = result.graph.as_ref().expect("fixture resolves");
         let si = result.source_indices.clone();
