@@ -2,6 +2,7 @@ module gunbc.fleet.site_pxe_edge_live_staging
 
 
 data site_pxe_edge_live_staging_image_name: std.types.NonEmptyStr = "live.iso"
+data site_pxe_edge_live_staging_stage_prefix: std.types.NonEmptyStr = "live.iso.gunbc-stage."
 data site_pxe_edge_live_staging_record_suffix: std.types.NonEmptyStr = ".built"
 data site_pxe_edge_live_staging_receipt_name: std.types.NonEmptyStr = "live-image.receipt"
 data site_pxe_edge_live_staging_record_staging_dir: std.types.NonEmptyStr = "/var/tmp"
@@ -43,7 +44,7 @@ fn site_pxe_edge_live_staging_size_text(s: std.measure.ByteSize) -> String {
 fn site_pxe_edge_live_staging_space_holds(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, needed: std.measure.ByteSize) -> SitePxeEdgeLiveStagingOutcome? {
   match site_pxe_edge_live_staging_free_space_on(host: host, dir: dir) {
     FreeSpaceUnreadable { reason: r } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "free space", reason: join(["the served root's file system could not be asked how much it holds: ", r, "; nothing was written"], "") } }
+      std.optional.Present { value: LiveStagingUnobservable { step: "free space", reason: join(["the served root's file system could not be asked how much it holds: ", r, "; nothing was written"], ""), leftovers: [] } }
     FreeSpaceRead { available: a } =>
       if site_pxe_edge_live_staging_room(available: a, needed: needed, reserve: site_pxe_edge_live_staging_reserve) {
         std.optional.Absent
@@ -52,12 +53,12 @@ fn site_pxe_edge_live_staging_space_holds(host: gunbc.host_command_binding.Comma
           value: LiveStagingRefused {
             step: "free space",
             reason: join(["the served root's file system has ", site_pxe_edge_live_staging_size_text(s: a), " bytes free; the copy of ", site_pxe_edge_live_staging_size_text(s: needed), " bytes and the policy reserve of ", site_pxe_edge_live_staging_size_text(s: site_pxe_edge_live_staging_reserve), " do not leave room for the copy on that one file system, so nothing was written"], ""),
+            leftovers: [],
           },
         }
       }
   }
 }
-
 type SitePxeEdgeLiveStagingReceiptStanding
   = ReceiptNamesImage
   | ReceiptDiffers { reason: String }
@@ -81,13 +82,39 @@ fn site_pxe_edge_live_staging_receipt_lines_of(text: String, digest_hex: std.typ
 }
 
 fn site_pxe_edge_live_staging_receipt_standing_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize) -> SitePxeEdgeLiveStagingReceiptStanding {
-  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: path as String)) {
-    gunbc.host_command_binding.HostCommandDone { stdout: o } => site_pxe_edge_live_staging_receipt_lines_of(text: o, digest_hex: digest_hex, size: size)
-    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: _ } => if c == 1 { ReceiptAbsent } else { ReceiptUnreadable { reason: join(["cat exit=", to_string(c)], "") } }
-    other => ReceiptUnreadable { reason: gunbc.host_command_binding.host_command_outcome_text(e: other) }
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_path_standing_on(host: host, path: path as String, kind: "f") {
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAbsent => ReceiptAbsent
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
+      ReceiptUnreadable { reason: join([path as String, " is not a regular file the edge could read as a receipt"], "") }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathObservationFailed { reason: r } => ReceiptUnreadable { reason: r }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresenceUnverified { reason: r } => ReceiptUnreadable { reason: r }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired =>
+      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: path as String)) {
+        gunbc.host_command_binding.HostCommandDone { stdout: o } => site_pxe_edge_live_staging_receipt_lines_of(text: o, digest_hex: digest_hex, size: size)
+        other => ReceiptUnreadable { reason: join([path as String, " could not be read: ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
+      }
   }
 }
 
+fn site_pxe_edge_live_staging_record_standing_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr, expected: String) -> SitePxeEdgeLiveStagingReceiptStanding {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_path_standing_on(host: host, path: path as String, kind: "f") {
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAbsent => ReceiptAbsent
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
+      ReceiptUnreadable { reason: join([path as String, " is not a regular file the edge could read as a record"], "") }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathObservationFailed { reason: r } => ReceiptUnreadable { reason: r }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresenceUnverified { reason: r } => ReceiptUnreadable { reason: r }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired =>
+      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: path as String)) {
+        gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+          if std.algebra.trim(s: o) == std.algebra.trim(s: expected) {
+            ReceiptNamesImage
+          } else {
+            ReceiptDiffers { reason: "the standing record does not read as the measured digest and size" }
+          }
+        other => ReceiptUnreadable { reason: join([path as String, " could not be read: ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
+      }
+  }
+}
 type SitePxeEdgeLiveStagingMode
   = LiveStagingObserve
   | LiveStagingRealize
@@ -100,50 +127,105 @@ type SitePxeEdgeLiveStagingOutcome
   = LiveStagingPlaced { image_path: std.types.NonEmptyStr, record_path: std.types.NonEmptyStr, receipt_path: std.types.NonEmptyStr, size: std.measure.ByteSize }
   | LiveStagingNothingToWrite { image_path: std.types.NonEmptyStr, reason: String }
   | LiveStagingWouldWrite { image_path: std.types.NonEmptyStr, observed: String }
-  | LiveStagingRefused { step: String, reason: String }
-  | LiveStagingUnobservable { step: String, reason: String }
+  | LiveStagingRefused { step: String, reason: String, leftovers: std.types.List<String> }
+  | LiveStagingUnobservable { step: String, reason: String, leftovers: std.types.List<String> }
 
-fn site_pxe_edge_live_staging_cas_paths(root: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
-  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_hash_of_hex(hex: digest_hex) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: h } =>
-      match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_cas_path(digest: h, name: site_pxe_edge_live_staging_image_name as String) {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: rel } => std.optional.Present { value: rel }
-      }
+fn site_pxe_edge_live_staging_leftover_text(leftovers: std.types.List<String>) -> String {
+  if length(leftovers) == 0 {
+    ""
+  } else {
+    join(["; named and left in place: ", join(leftovers, ", ")], "")
   }
 }
 
-fn site_pxe_edge_live_staging_image_path(root: std.types.NonEmptyStr, relative: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_absolute_path(tftp_root: root, tftp_path: relative)
+fn site_pxe_edge_live_staging_outcome_text(o: SitePxeEdgeLiveStagingOutcome) -> String {
+  match o {
+    LiveStagingPlaced { image_path: i, record_path: _, receipt_path: _, size: _ } => join(["the image stands at ", i as String, " with its record and receipt"], "")
+    LiveStagingNothingToWrite { image_path: i, reason: r } => join([r, " at ", i as String], "")
+    LiveStagingWouldWrite { image_path: i, observed: obs } => join(["nothing was written; it would write at ", i as String, ": ", obs], "")
+    LiveStagingRefused { step: s, reason: r, leftovers: l } => join([s, ": ", r, site_pxe_edge_live_staging_leftover_text(leftovers: l)], "")
+    LiveStagingUnobservable { step: s, reason: r, leftovers: l } => join([s, ": ", r, site_pxe_edge_live_staging_leftover_text(leftovers: l)], "")
+  }
+}
+type SitePxeEdgeLiveStagingPaths sole_constructor {
+  dir: std.types.NonEmptyStr
+  image: std.types.NonEmptyStr
+  record: std.types.NonEmptyStr
+  receipt: std.types.NonEmptyStr
 }
 
-fn site_pxe_edge_live_staging_record_path(root: std.types.NonEmptyStr, relative: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_absolute_path(tftp_root: root, tftp_path: concat(relative as String, site_pxe_edge_live_staging_record_suffix as String) as std.types.NonEmptyStr)
-}
-
-fn site_pxe_edge_live_staging_receipt_relative(digest_hex: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+fn site_pxe_edge_live_staging_paths(digest_hex: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingPaths? {
   match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_hash_of_hex(hex: digest_hex) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: h } =>
       match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_cas_dir(digest: h) {
         std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: cas } => std.optional.Present { value: join([cas as String, "/", site_pxe_edge_live_staging_receipt_name as String], "") as std.types.NonEmptyStr }
+        std.optional.Present { value: dir } =>
+          std.optional.Present {
+            value: SitePxeEdgeLiveStagingPaths {
+              dir: dir,
+              image: join([dir as String, "/", site_pxe_edge_live_staging_image_name as String], "") as std.types.NonEmptyStr,
+              record: join([dir as String, "/", site_pxe_edge_live_staging_image_name as String, site_pxe_edge_live_staging_record_suffix as String], "") as std.types.NonEmptyStr,
+              receipt: join([dir as String, "/", site_pxe_edge_live_staging_receipt_name as String], "") as std.types.NonEmptyStr,
+            },
+          }
       }
   }
 }
 
-fn site_pxe_edge_live_staging_receipt_path(root: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
-  match site_pxe_edge_live_staging_receipt_relative(digest_hex: digest_hex) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: rel } => std.optional.Present { value: gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_absolute_path(tftp_root: root, tftp_path: rel) }
+fn site_pxe_edge_live_staging_under(root: std.types.NonEmptyStr, relative: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_absolute_path(tftp_root: root, tftp_path: relative)
+}
+fn site_pxe_edge_live_staging_stage_template(dir: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([dir as String, "/", site_pxe_edge_live_staging_stage_prefix as String, "XXXXXXXX"], "") as std.types.NonEmptyStr
+}
+
+type SitePxeEdgeLiveStagingStage
+  = StageNamed { path: std.types.NonEmptyStr }
+  | StageRefused { reason: String }
+  | StageUnobservable { reason: String }
+
+type SitePxeEdgeLiveStagingLeftovers
+  = LeftoversRead { names: std.types.List<String> }
+  | LeftoversUnreadable { reason: String }
+
+fn site_pxe_edge_live_staging_stage_name_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingStage {
+  let ask = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.tools.gnu_coreutils.mktemp_file_command(template: site_pxe_edge_live_staging_stage_template(dir: dir)))
+  match gunbc.host_command_binding.host_command(host: host, command: ask) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+      let path: String = std.algebra.trim(s: o)
+      if path == "" {
+        StageRefused { reason: join([dir as String, " gave no private name for the copy, so nothing was copied"], "") }
+      } else if starts_with(s: path, prefix: join([dir as String, "/", site_pxe_edge_live_staging_stage_prefix as String], "")) == false {
+        StageRefused { reason: join(["the name ", path, " for the copy is not a private name under ", dir as String, "; nothing was copied"], "") }
+      } else {
+        StageNamed { path: path as std.types.NonEmptyStr }
+      }
+    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
+      if c == 1 {
+        StageRefused { reason: join([dir as String, " refused a private name for the copy: exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was copied"], "") }
+      } else {
+        StageUnobservable { reason: join(["the question for a private copy name ended with exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was copied"], "") }
+      }
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: r } =>
+      StageRefused { reason: join(["the question for a private copy name was never sent: ", r, "; nothing was copied"], "") }
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: e } =>
+      StageUnobservable { reason: join(["the reply to the question for a private copy name was lost (exit=", to_string(c), "): ", std.algebra.trim(s: e), "; whether a copy was named is not known"], "") }
+    gunbc.host_command_binding.HostCommandUnanswered { cause: c } =>
+      StageUnobservable { reason: join(["the question for a private copy name gave no answer: ", c, "; whether a copy was named is not known"], "") }
   }
 }
 
-fn site_pxe_edge_live_staging_stage_path(image_path: std.types.NonEmptyStr) -> String {
-  join([image_path as String, ".stage"], "")
+fn site_pxe_edge_live_staging_leftovers_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingLeftovers {
+  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.ls_child_names_command(path: dir as String)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+      LeftoversRead {
+        names: filter(split(s: o, delimiter: "\n"), n => starts_with(s: std.algebra.trim(s: n), prefix: site_pxe_edge_live_staging_stage_prefix as String)),
+      }
+    other =>
+      LeftoversUnreadable { reason: join(["the content directory could not be listed for leftovers: ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
+  }
 }
-
 type SitePxeEdgeLiveStagingUpload
   = UploadPlaced { path: std.types.NonEmptyStr }
   | UploadRefused { step: String, reason: String }
@@ -184,290 +266,287 @@ fn site_pxe_edge_live_staging_record_text(digest_hex: std.types.NonEmptyStr, siz
   ], "\n")
 }
 
-fn site_pxe_edge_live_staging_parent_dir(relative: std.types.NonEmptyStr) -> String {
-  let segments: std.types.List<String> = filter(split(s: relative as String, delimiter: "/"), t => t != "")
-  let total: Int = length(segments)
-  match std.algebra.fold_list(
-    xs: segments,
-    empty: SitePxeEdgeLiveStagingSegmentScan { kept: [], seen: 0 },
-    cons: fn(acc, w) {
-      if acc.seen + 1 < total {
-        SitePxeEdgeLiveStagingSegmentScan { kept: acc.kept + [w], seen: acc.seen + 1 }
-      } else {
-        SitePxeEdgeLiveStagingSegmentScan { kept: acc.kept, seen: acc.seen + 1 }
-      }
-    },
-  ) {
-    scan => join(scan.kept, "/")
-  }
-}
-
-type SitePxeEdgeLiveStagingSegmentScan sole_constructor { kept: std.types.List<String>, seen: Int }
-
-fn site_pxe_edge_live_staging_ensured(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, parent: String, what: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingOutcome? {
+fn site_pxe_edge_live_staging_ensured(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, parent: String) -> SitePxeEdgeLiveStagingOutcome? {
   match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_ensure_real_dir_on(host: host, tftp_root: root, rel: parent) {
-    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementRefused { step: s, reason: r } => std.optional.Present { value: LiveStagingRefused { step: s, reason: r } }
+    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementRefused { step: s, reason: r } => std.optional.Present { value: LiveStagingRefused { step: s, reason: r, leftovers: [] } }
     gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementNotAttempted =>
-      std.optional.Present { value: LiveStagingRefused { step: join([what, " directory standing"], ""), reason: join(["the directory for the ", what, " was not attempted, so nothing was written"], "") } }
+      std.optional.Present { value: LiveStagingRefused { step: "content directory standing", reason: join(["the directory ", parent, " was not attempted, so nothing was written"], ""), leftovers: [] } }
     gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementDone => std.optional.Absent
   }
 }
-
-fn site_pxe_edge_live_staging_dirs(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, image_parent: String, receipt_parent: String) -> SitePxeEdgeLiveStagingOutcome? {
+fn site_pxe_edge_live_staging_dirs(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, parent: String) -> SitePxeEdgeLiveStagingOutcome? {
   match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_trusted_chain_on(host: host, tftp_root: root) {
-    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementRefused { step: s, reason: r } => std.optional.Present { value: LiveStagingRefused { step: s, reason: r } }
+    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementRefused { step: s, reason: r } => std.optional.Present { value: LiveStagingRefused { step: s, reason: r, leftovers: [] } }
     gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementNotAttempted =>
-      std.optional.Present { value: LiveStagingRefused { step: "served root standing", reason: "the standing of the served root's ancestors was not attempted, so nothing was written through it" } }
-    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementDone =>
-      match site_pxe_edge_live_staging_ensured(host: host, root: root, parent: image_parent, what: "image") {
-        std.optional.Present { value: d } => std.optional.Present { value: d }
-        std.optional.Absent =>
-          if receipt_parent == image_parent {
-            std.optional.Absent
-          } else {
-            site_pxe_edge_live_staging_ensured(host: host, root: root, parent: receipt_parent, what: "receipt")
-          }
-      }
+      std.optional.Present { value: LiveStagingRefused { step: "served root standing", reason: "the standing of the served root's ancestors was not attempted, so nothing was written through it", leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementDone => site_pxe_edge_live_staging_ensured(host: host, root: root, parent: parent)
   }
 }
-
-fn site_pxe_edge_live_staging_already_standing(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, relative: std.types.NonEmptyStr, image_path: std.types.NonEmptyStr, receipt_path: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize) -> SitePxeEdgeLiveStagingOutcome? {
+fn site_pxe_edge_live_staging_already_standing(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, relative: std.types.NonEmptyStr, image_path: std.types.NonEmptyStr, record_path: std.types.NonEmptyStr, record_text: String, receipt_path: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize) -> SitePxeEdgeLiveStagingOutcome? {
   match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_path_standing_on(host: host, path: image_path as String, kind: "f") {
     gunbc.fleet.site_pxe_edge_live_evidence.PathAbsent => std.optional.Absent
     gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired =>
       match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_hash_of_hex(hex: digest_hex) {
-        std.optional.Absent => std.optional.Present { value: LiveStagingRefused { step: "standing image", reason: "the standing image's digest is not a sha256, so it cannot be the measured one" } }
+        std.optional.Absent => std.optional.Present { value: LiveStagingRefused { step: "standing image", reason: "the standing image's digest is not a sha256, so nothing can be confirmed about it", leftovers: [] } }
         std.optional.Present { value: h } =>
           match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_published_matches_on(host: host, tftp_root: root, tftp_path: relative, digest: h) {
             gunbc.fleet.site_pxe_edge_live_evidence.PublishedDigestMismatch =>
-              std.optional.Present { value: LiveStagingRefused { step: "standing image", reason: join(["an image stands at ", image_path as String, " whose bytes are not the measured digest ", digest_hex as String, "; it is named, not removed"], "") } }
+              std.optional.Present { value: LiveStagingRefused { step: "standing image", reason: join(["an image stands at ", image_path as String, " that reads another digest than the measured one; nothing was written over it"], ""), leftovers: [] } }
             gunbc.fleet.site_pxe_edge_live_evidence.PublishedDigestUnverified =>
-              std.optional.Present { value: LiveStagingUnobservable { step: "standing image", reason: join(["the standing image at ", image_path as String, " could not be compared with the measured digest"], "") } }
+              std.optional.Present { value: LiveStagingUnobservable { step: "standing image", reason: join(["the standing image at ", image_path as String, " could not be read back to confirm its digest"], ""), leftovers: [] } }
             gunbc.fleet.site_pxe_edge_live_evidence.PublishedDigestMatch =>
-              match site_pxe_edge_live_staging_receipt_standing_on(host: host, path: receipt_path, digest_hex: digest_hex, size: size) {
-                ReceiptNamesImage =>
-                  std.optional.Present { value: LiveStagingNothingToWrite { image_path: image_path, reason: join(["the image, its record and its receipt already stand at ", image_path as String, " with digest ", digest_hex as String, " and ", site_pxe_edge_live_staging_size_text(s: size), " bytes; nothing was written"], "") } }
+              match site_pxe_edge_live_staging_record_standing_on(host: host, path: record_path, expected: record_text) {
                 ReceiptAbsent =>
-                  std.optional.Present { value: LiveStagingRefused { step: "standing receipt", reason: join(["an image stands at ", image_path as String, " with the measured digest, but no receipt stands beside it; the run that placed it ended before the receipt, and the image is named, not removed"], "") } }
+                  std.optional.Present { value: LiveStagingRefused { step: "standing record", reason: join(["an image stands at ", image_path as String, " that reads the measured digest, but no record stands beside it at ", record_path as String, "; a record was never written for that image"], ""), leftovers: [] } }
                 ReceiptDiffers { reason: r } =>
-                  std.optional.Present { value: LiveStagingRefused { step: "standing receipt", reason: join(["an image stands at ", image_path as String, " with the measured digest, but ", r], "") } }
+                  std.optional.Present { value: LiveStagingRefused { step: "standing record", reason: join(["an image stands at ", image_path as String, " that reads the measured digest, but its record at ", record_path as String, " disagrees: ", r], ""), leftovers: [] } }
                 ReceiptUnreadable { reason: r } =>
-                  std.optional.Present { value: LiveStagingUnobservable { step: "standing receipt", reason: join(["an image stands at ", image_path as String, " with the measured digest, and its receipt could not be read: ", r], "") } }
-              }
-          }
-      }
-    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
-      std.optional.Present { value: LiveStagingRefused { step: "standing image", reason: join(["something that is not a regular file stands at ", image_path as String, "; it is named, not removed"], "") } }
-    gunbc.fleet.site_pxe_edge_live_evidence.PathObservationFailed { reason: r } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "standing image", reason: r } }
-    gunbc.fleet.site_pxe_edge_live_evidence.PathPresenceUnverified { reason: r } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "standing image", reason: r } }
-  }
-}
-
-fn site_pxe_edge_live_staging_copied(host: gunbc.host_command_binding.CommandHost, source: std.types.NonEmptyStr, stage: String) -> SitePxeEdgeLiveStagingOutcome? {
-  let copy = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source as String, destination: stage, mode: site_pxe_edge_live_staging_file_mode)))
-  match gunbc.host_command_binding.host_command(host: host, command: copy) {
-    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
-    other =>
-      std.optional.Present { value: LiveStagingRefused { step: "copy onto the edge", reason: join(["the copy of ", source as String, " to ", stage, " failed: ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; nothing was published"], "") } }
-  }
-}
-
-fn site_pxe_edge_live_staging_size_matches(host: gunbc.host_command_binding.CommandHost, stage: String, measured: std.measure.ByteSize) -> SitePxeEdgeLiveStagingOutcome? {
-  match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of(host: host, path: stage as std.types.NonEmptyStr) {
-    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "staged size", reason: join(["the copy at ", stage, " could not be measured: ", r, "; no digest was asked and nothing was published; it is named, not removed"], "") } }
-    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: s } =>
-      if std.measure.byte_size_count(b: s) != std.measure.byte_size_count(b: measured) {
-        std.optional.Present { value: LiveStagingRefused { step: "staged size", reason: join(["the copy at ", stage, " holds ", site_pxe_edge_live_staging_size_text(s: s), " bytes where the publication measured ", site_pxe_edge_live_staging_size_text(s: measured), ": a short copy; no digest was asked and nothing was published; it is named, not removed"], "") } }
-      } else {
-        std.optional.Absent
-      }
-  }
-}
-
-fn site_pxe_edge_live_staging_digest_matches(host: gunbc.host_command_binding.CommandHost, stage: String, digest_hex: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingOutcome? {
-  match gunbc.machine_intake.boot_image_fetch.boot_image_measured_digest_on(host: host, path: stage as std.types.NonEmptyStr) {
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: d } =>
-      if (d.hex as String) != (digest_hex as String) {
-        std.optional.Present { value: LiveStagingRefused { step: "staged digest", reason: join(["the copy at ", stage, " reads ", d.hex as String, " where the publication measured ", digest_hex as String, "; nothing was published and the receipt was not written; it is named, not removed"], "") } }
-      } else {
-        std.optional.Absent
-      }
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "staged digest", reason: join(["the copy at ", stage, " gave no measurement: ", r, "; nothing was published; it is named, not removed"], "") } }
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure { exit_code: c, stderr: e } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "staged digest", reason: join(["the copy at ", stage, " was not readable to be measured: exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was published; it is named, not removed"], "") } }
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "staged digest", reason: join(["the measurement of ", p as String, " is not a sha256 line; nothing was published; it is named, not removed"], "") } }
-  }
-}
-
-fn site_pxe_edge_live_staging_written_as_root(host: gunbc.host_command_binding.CommandHost, step: String, content: String, name: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingOutcome? {
-  match site_pxe_edge_live_staging_private_upload(host: host, step: step, name: name) {
-    UploadRefused { step: st, reason: r } => std.optional.Present { value: LiveStagingRefused { step: st, reason: r } }
-    UploadUnobservable { step: st, reason: r } => std.optional.Present { value: LiveStagingUnobservable { step: st, reason: r } }
-    UploadPlaced { path: upload } =>
-      match gunbc.host_command_binding.host_write_file(host: host, path: upload, content: content, scope_root: site_pxe_edge_live_staging_record_staging_dir) {
-        gunbc.host_command_binding.HostFileWritten =>
-          match gunbc.host_command_binding.host_command(host: host, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: upload as String, destination: target as String, mode: site_pxe_edge_live_staging_file_mode)))) {
-            gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-              match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.rm_force_command(path: upload as String)) {
-                gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
-                other =>
-                  std.optional.Present { value: LiveStagingUnobservable { step: join([step, " upload cleanup"], ""), reason: join(["the upload at ", upload as String, " could not be dropped by its own path: ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; it is named, not removed"], "") } }
-              }
-            other =>
-              std.optional.Present { value: LiveStagingRefused { step: step, reason: join([target as String, " could not be written as ", site_pxe_edge_live_staging_file_mode, " by root from the upload at ", upload as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; nothing was linked"], "") } }
-          }
-        gunbc.host_command_binding.HostFileWriteRefused { reason: r } =>
-          std.optional.Present { value: LiveStagingRefused { step: join([step, " upload"], ""), reason: join([upload as String, " could not be written by the session principal: ", r, "; ", target as String, " was not written and nothing was linked"], "") } }
-        gunbc.host_command_binding.HostFileWriteNotConverged { reason: r } =>
-          std.optional.Present { value: LiveStagingUnobservable { step: join([step, " upload"], ""), reason: join([upload as String, " was not confirmed: ", r, "; ", target as String, " was not written and nothing was linked"], "") } }
-      }
-  }
-}
-
-fn site_pxe_edge_live_staging_read_back(host: gunbc.host_command_binding.CommandHost, step: String, path: std.types.NonEmptyStr, expected: String) -> SitePxeEdgeLiveStagingOutcome? {
-  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: path as String)) {
-    gunbc.host_command_binding.HostCommandDone { stdout: o } =>
-      if std.algebra.trim(s: o) == std.algebra.trim(s: expected) {
-        std.optional.Absent
-      } else {
-        std.optional.Present { value: LiveStagingRefused { step: step, reason: join([path as String, " does not read back as it was written; nothing was linked"], "") } }
-      }
-    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: _ } =>
-      if c == 1 {
-        std.optional.Present { value: LiveStagingRefused { step: step, reason: join([path as String, " was written and is not there; nothing was linked"], "") } }
-      } else {
-        std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join([path as String, " could not be read back: cat exit=", to_string(c), "; nothing was linked"], "") } }
-      }
-    other =>
-      std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join([path as String, " could not be read back: ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; nothing was linked"], "") } }
-  }
-}
-
-fn site_pxe_edge_live_staging_linked(host: gunbc.host_command_binding.CommandHost, stage: String, image_path: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingOutcome? {
-  let link = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: image_path as String)))
-  match gunbc.host_command_binding.host_command(host: host, command: link) {
-    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
-    other =>
-      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " could not be linked from ", stage, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; the records stand without an image and the copy is named, not removed"], "") } }
-  }
-}
-
-fn site_pxe_edge_live_staging_dropped(host: gunbc.host_command_binding.CommandHost, stage: String) -> SitePxeEdgeLiveStagingOutcome? {
-  let drop = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage)))
-  match gunbc.host_command_binding.host_command(host: host, command: drop) {
-    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
-    other =>
-      std.optional.Present { value: LiveStagingUnobservable { step: "staged copy cleanup", reason: join(["the copy at ", stage, " could not be dropped: ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; it is named, not removed"], "") } }
-  }
-}
-
-fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, measured: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
-  match measured {
-    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
-      LiveStagingUnobservable { step: "publication size", reason: join(["the publication names no measured size: ", r], "") }
-    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: size } =>
-      match site_pxe_edge_live_staging_cas_paths(root: root, digest_hex: digest_hex) {
-        std.optional.Absent => LiveStagingRefused { step: "content-addressed path", reason: "the measured digest is not a sha256, so it names no content-addressed path" }
-        std.optional.Present { value: relative } =>
-          match site_pxe_edge_live_staging_receipt_path(root: root, digest_hex: digest_hex) {
-            std.optional.Absent => LiveStagingRefused { step: "content-addressed path", reason: "the measured digest is not a sha256, so it names no receipt path" }
-            std.optional.Present { value: receipt_path } =>
-              match receipt {
-                std.optional.Absent => LiveStagingRefused { step: "receipt", reason: "the build gave no receipt, so nothing is staged" }
-                std.optional.Present { value: rec } =>
-                  if (rec.digest.hex as String) != (digest_hex as String) || std.measure.byte_size_count(b: rec.size) != std.measure.byte_size_count(b: size) {
-                    LiveStagingRefused { step: "receipt", reason: join(["the receipt names ", rec.digest.hex as String, " of ", site_pxe_edge_live_staging_size_text(s: rec.size), " bytes where the publication measured ", digest_hex as String, " of ", site_pxe_edge_live_staging_size_text(s: size), "; nothing was written"], "") }
-                  } else {
-                    match site_pxe_edge_live_staging_already_standing(host: host, root: root, relative: relative, image_path: site_pxe_edge_live_staging_image_path(root: root, relative: relative), receipt_path: receipt_path, digest_hex: digest_hex, size: size) {
-                      std.optional.Present { value: standing } => standing
-                      std.optional.Absent =>
-                        match site_pxe_edge_live_staging_space_holds(host: host, dir: root, needed: size) {
-                          std.optional.Present { value: space } => space
-                          std.optional.Absent =>
-                            if site_pxe_edge_live_staging_is_observe(mode: mode) {
-                              LiveStagingWouldWrite { image_path: site_pxe_edge_live_staging_image_path(root: root, relative: relative), observed: join(["the copy of ", digest_hex as String, " of ", site_pxe_edge_live_staging_size_text(s: size), " bytes would be staged, measured, recorded and linked into place"], "") }
-                            } else {
-                              match site_pxe_edge_live_staging_run(host: host, root: root, source: source, digest_hex: digest_hex, size: size, rec: rec, relative: relative) {
-                                std.optional.Present { value: o } => o
-                                std.optional.Absent =>
-                                  LiveStagingPlaced {
-                                    image_path: site_pxe_edge_live_staging_image_path(root: root, relative: relative),
-                                    record_path: site_pxe_edge_live_staging_record_path(root: root, relative: relative),
-                                    receipt_path: receipt_path,
-                                    size: size,
-                                  }
-                              }
-                            }
-                        }
-                    }
+                  std.optional.Present { value: LiveStagingUnobservable { step: "standing record", reason: join(["an image stands at ", image_path as String, " that reads the measured digest, but its record at ", record_path as String, " could not be read: ", r], ""), leftovers: [] } }
+                ReceiptNamesImage =>
+                  match site_pxe_edge_live_staging_receipt_standing_on(host: host, path: receipt_path, digest_hex: digest_hex, size: size) {
+                    ReceiptNamesImage =>
+                      std.optional.Present { value: LiveStagingNothingToWrite { image_path: image_path, reason: "the image, its record and its receipt already stand and name the measured digest and size" } }
+                    ReceiptAbsent =>
+                      std.optional.Present { value: LiveStagingRefused { step: "standing receipt", reason: join(["an image and its record stand at ", image_path as String, " but no receipt stands beside them at ", receipt_path as String, "; the run that placed them ended before the receipt"], ""), leftovers: [] } }
+                    ReceiptDiffers { reason: r } =>
+                      std.optional.Present { value: LiveStagingRefused { step: "standing receipt", reason: join(["an image and its record stand at ", image_path as String, " but its receipt disagrees: ", r], ""), leftovers: [] } }
+                    ReceiptUnreadable { reason: r } =>
+                      std.optional.Present { value: LiveStagingUnobservable { step: "standing receipt", reason: join(["an image and its record stand at ", image_path as String, " but the receipt at ", receipt_path as String, " could not be read: ", r], ""), leftovers: [] } }
                   }
               }
           }
       }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
+      std.optional.Present { value: LiveStagingRefused { step: "standing image", reason: join(["something that is not a regular file stands at ", image_path as String, "; nothing was written over it"], ""), leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathObservationFailed { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "standing image", reason: r, leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresenceUnverified { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "standing image", reason: r, leftovers: [] } }
+  }
+}
+fn site_pxe_edge_live_staging_source_visible_on(host: gunbc.host_command_binding.CommandHost, source: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingOutcome? {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_path_standing_on(host: host, path: source as String, kind: "f") {
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAbsent =>
+      std.optional.Present { value: LiveStagingRefused { step: "source on the edge", reason: join([source as String, " is not a file the edge can read; the publication names a path on the machine that built it, so the build host and the edge are not the same machine; nothing was copied"], ""), leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
+      std.optional.Present { value: LiveStagingRefused { step: "source on the edge", reason: join([source as String, " is not a regular file the edge can copy; nothing was copied"], ""), leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathObservationFailed { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "source on the edge", reason: r, leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresenceUnverified { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "source on the edge", reason: r, leftovers: [] } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired => std.optional.Absent
   }
 }
 
-fn site_pxe_edge_live_staging_named_outcome(o: SitePxeEdgeLiveStagingOutcome, stage: String) -> SitePxeEdgeLiveStagingOutcome {
-  match o {
-    LiveStagingRefused { step: s, reason: r } =>
-      if string_contains(s: r, pattern: "named, not removed") { o } else { LiveStagingRefused { step: s, reason: join([r, "; the copy at ", stage, " is named, not removed"], "") } }
-    LiveStagingUnobservable { step: s, reason: r } =>
-      if string_contains(s: r, pattern: "named, not removed") { o } else { LiveStagingUnobservable { step: s, reason: join([r, "; the copy at ", stage, " is named, not removed"], "") } }
-    _ => o
+fn site_pxe_edge_live_staging_copied(host: gunbc.host_command_binding.CommandHost, source: std.types.NonEmptyStr, stage: String, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  let copy = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source as String, destination: stage, octal_mode: site_pxe_edge_live_staging_file_mode)))
+  match gunbc.host_command_binding.host_command(host: host, command: copy) {
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
+    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
+      std.optional.Present { value: LiveStagingRefused { step: "copy onto the edge", reason: join(["the copy of ", source as String, " to ", stage, " was refused: exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was published"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: r } =>
+      std.optional.Present { value: LiveStagingRefused { step: "copy onto the edge", reason: join(["the copy of ", source as String, " to ", stage, " was never sent: ", r, "; nothing was copied and nothing was published"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: e } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "copy onto the edge", reason: join(["the reply to the copy of ", source as String, " to ", stage, " was lost (exit=", to_string(c), "): ", std.algebra.trim(s: e), "; whether that copy stands there is not known and nothing was published"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandUnanswered { cause: c } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "copy onto the edge", reason: join(["the copy of ", source as String, " to ", stage, " gave no answer: ", c, "; whether that copy stands there is not known and nothing was published"], ""), leftovers: leftovers } }
   }
 }
-
-fn site_pxe_edge_live_staging_named(o: SitePxeEdgeLiveStagingOutcome?, stage: String) -> SitePxeEdgeLiveStagingOutcome? {
-  match o {
-    std.optional.Present { value: v } => std.optional.Present { value: site_pxe_edge_live_staging_named_outcome(o: v, stage: stage) }
-    std.optional.Absent => std.optional.Absent
+fn site_pxe_edge_live_staging_size_matches(host: gunbc.host_command_binding.CommandHost, stage: String, measured: std.measure.ByteSize, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of(host: host, path: stage as std.types.NonEmptyStr) {
+    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "staged size", reason: join(["the copy at ", stage, " could not be measured: ", r, "; no digest was asked and nothing was published"], ""), leftovers: leftovers } }
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: s } =>
+      if std.measure.byte_size_count(b: s) != std.measure.byte_size_count(b: measured) {
+        std.optional.Present { value: LiveStagingRefused { step: "staged size", reason: join(["the copy at ", stage, " holds ", site_pxe_edge_live_staging_size_text(s: s), " bytes where the publication measured ", site_pxe_edge_live_staging_size_text(s: measured), ": a short copy; no digest was asked and nothing was published"], ""), leftovers: leftovers } }
+      } else {
+        std.optional.Absent
+      }
   }
 }
-
-fn site_pxe_edge_live_staging_run(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize, rec: gunbc.host.host_image_manifest.HostImageBuildReceipt, relative: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingOutcome? {
-  match site_pxe_edge_live_staging_receipt_relative(digest_hex: digest_hex) {
-    std.optional.Absent => std.optional.Present { value: LiveStagingRefused { step: "content-addressed path", reason: "the measured digest is not a sha256, so it names no receipt directory" } }
-    std.optional.Present { value: receipt_relative } => {
-      let image_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_image_path(root: root, relative: relative)
-      let record_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_record_path(root: root, relative: relative)
-      let receipt_path: std.types.NonEmptyStr = gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_absolute_path(tftp_root: root, tftp_path: receipt_relative)
-      let record_text: String = site_pxe_edge_live_staging_record_text(digest_hex: digest_hex, size: size)
-      let receipt_text: String = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: rec)
-      let stage: String = site_pxe_edge_live_staging_stage_path(image_path: image_path)
-      let image_parent: String = site_pxe_edge_live_staging_parent_dir(relative: relative)
-      let receipt_parent: String = site_pxe_edge_live_staging_parent_dir(relative: receipt_relative)
-      match site_pxe_edge_live_staging_dirs(host: host, root: root, image_parent: image_parent, receipt_parent: receipt_parent) {
-        std.optional.Present { value: d } => std.optional.Present { value: d }
+fn site_pxe_edge_live_staging_digest_matches(host: gunbc.host_command_binding.CommandHost, stage: String, digest_hex: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measured_digest_on(host: host, path: stage as std.types.NonEmptyStr) {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: d } =>
+      if (d.hex as String) != (digest_hex as String) {
+        std.optional.Present { value: LiveStagingRefused { step: "staged digest", reason: join(["the copy at ", stage, " reads ", d.hex as String, " where the publication measured ", digest_hex as String, "; nothing was published and the receipt was not written"], ""), leftovers: leftovers } }
+      } else {
+        std.optional.Absent
+      }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "staged digest", reason: join(["the copy at ", stage, " gave no measurement: ", r, "; nothing was published"], ""), leftovers: leftovers } }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure { exit_code: c, stderr: e } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "staged digest", reason: join(["the copy at ", stage, " was not readable to be measured: exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was published"], ""), leftovers: leftovers } }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "staged digest", reason: join(["the measurement of ", p as String, " is not a sha256 line; nothing was published"], ""), leftovers: leftovers } }
+  }
+}
+fn site_pxe_edge_live_staging_written_as_root(host: gunbc.host_command_binding.CommandHost, step: String, content: String, name: std.types.NonEmptyStr, target: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  match site_pxe_edge_live_staging_private_upload(host: host, step: step, name: name) {
+    UploadRefused { step: st, reason: r } => std.optional.Present { value: LiveStagingRefused { step: st, reason: r, leftovers: leftovers } }
+    UploadUnobservable { step: st, reason: r } => std.optional.Present { value: LiveStagingUnobservable { step: st, reason: r, leftovers: leftovers } }
+    UploadPlaced { path: upload } =>
+      match gunbc.host_command_binding.host_write_file(host: host, path: upload, content: content, scope_root: site_pxe_edge_live_staging_record_staging_dir) {
+        gunbc.host_command_binding.HostFileWritten =>
+          match gunbc.host_command_binding.host_command(host: host, command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: upload as String, destination: target as String, octal_mode: site_pxe_edge_live_staging_file_mode)))) {
+            gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
+              match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.rm_force_command(path: upload as String)) {
+                gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
+                other =>
+                  std.optional.Present { value: LiveStagingUnobservable { step: join([step, " upload cleanup"], ""), reason: join(["the upload at ", upload as String, " could not be dropped by its own path: ", gunbc.host_command_binding.host_command_outcome_text(e: other)], ""), leftovers: leftovers } }
+              }
+            gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
+              std.optional.Present { value: LiveStagingRefused { step: step, reason: join([target as String, " could not be written as ", site_pxe_edge_live_staging_file_mode as String, " by root: exit=", to_string(c), ": ", std.algebra.trim(s: e), "; nothing was linked"], ""), leftovers: leftovers } }
+            gunbc.host_command_binding.HostCommandNotDispatched { reason: r } =>
+              std.optional.Present { value: LiveStagingRefused { step: step, reason: join([target as String, " was never asked to be written as ", site_pxe_edge_live_staging_file_mode as String, " by root: ", r, "; nothing was linked"], ""), leftovers: leftovers } }
+            gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: e } =>
+              std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join(["the reply to writing ", target as String, " as ", site_pxe_edge_live_staging_file_mode as String, " by root was lost (exit=", to_string(c), "): ", std.algebra.trim(s: e), "; whether it stands there is not known and nothing was linked"], ""), leftovers: leftovers } }
+            gunbc.host_command_binding.HostCommandUnanswered { cause: c } =>
+              std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join(["writing ", target as String, " as ", site_pxe_edge_live_staging_file_mode as String, " by root gave no answer: ", c, "; whether it stands there is not known and nothing was linked"], ""), leftovers: leftovers } }
+          }
+        gunbc.host_command_binding.HostFileWriteRefused { reason: r } =>
+          std.optional.Present { value: LiveStagingRefused { step: join([step, " upload"], ""), reason: join([upload as String, " could not be written by the run's own principal: ", r, "; nothing was linked"], ""), leftovers: leftovers } }
+        gunbc.host_command_binding.HostFileWriteNotConverged { reason: r } =>
+          std.optional.Present { value: LiveStagingUnobservable { step: join([step, " upload"], ""), reason: join([upload as String, " was not confirmed written: ", r, "; nothing was linked"], ""), leftovers: leftovers } }
+      }
+  }
+}
+fn site_pxe_edge_live_staging_read_back(host: gunbc.host_command_binding.CommandHost, step: String, path: std.types.NonEmptyStr, expected: String, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_path_standing_on(host: host, path: path as String, kind: "f") {
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAbsent =>
+      std.optional.Present { value: LiveStagingRefused { step: step, reason: join([path as String, " was written and is not there; nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
+      std.optional.Present { value: LiveStagingRefused { step: step, reason: join([path as String, " is not a regular file; nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathObservationFailed { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join([path as String, " could not be asked whether it stands: ", r, "; nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathPresenceUnverified { reason: r } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join([path as String, " could not be confirmed to stand: ", r, "; nothing was linked"], ""), leftovers: leftovers } }
+    gunbc.fleet.site_pxe_edge_live_evidence.PathAsRequired =>
+      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: path as String)) {
+        gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+          if std.algebra.trim(s: o) == std.algebra.trim(s: expected) {
+            std.optional.Absent
+          } else {
+            std.optional.Present { value: LiveStagingRefused { step: step, reason: join([path as String, " does not read back as it was written; nothing was linked"], ""), leftovers: leftovers } }
+          }
+        other =>
+          std.optional.Present { value: LiveStagingUnobservable { step: step, reason: join([path as String, " could not be read back: ", gunbc.host_command_binding.host_command_outcome_text(e: other), "; nothing was linked"], ""), leftovers: leftovers } }
+      }
+  }
+}
+fn site_pxe_edge_live_staging_linked(host: gunbc.host_command_binding.CommandHost, stage: String, image_path: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  let link = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: image_path as String)))
+  match gunbc.host_command_binding.host_command(host: host, command: link) {
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
+    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: e } =>
+      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " could not be linked from ", stage, ": exit=", to_string(c), ": ", std.algebra.trim(s: e), "; the image is not published"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandNotDispatched { reason: r } =>
+      std.optional.Present { value: LiveStagingRefused { step: "image link", reason: join([image_path as String, " was never asked to be linked from ", stage, ": ", r, "; the image is not published"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: c, stdout: _, stderr: e } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "image link", reason: join(["the reply to linking ", image_path as String, " from ", stage, " was lost (exit=", to_string(c), "): ", std.algebra.trim(s: e), "; the image MAY be published and whether it reads completely is not known"], ""), leftovers: leftovers } }
+    gunbc.host_command_binding.HostCommandUnanswered { cause: c } =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "image link", reason: join(["linking ", image_path as String, " from ", stage, " gave no answer: ", c, "; the image MAY be published and whether it reads completely is not known"], ""), leftovers: leftovers } }
+  }
+}
+fn site_pxe_edge_live_staging_dropped(host: gunbc.host_command_binding.CommandHost, stage: String, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  let drop = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage)))
+  match gunbc.host_command_binding.host_command(host: host, command: drop) {
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => std.optional.Absent
+    other =>
+      std.optional.Present { value: LiveStagingUnobservable { step: "staged copy cleanup", reason: join(["the copy at ", stage, " could not be dropped: ", gunbc.host_command_binding.host_command_outcome_text(e: other)], ""), leftovers: leftovers } }
+  }
+}
+fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, measured: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
+  match measured {
+    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
+      LiveStagingUnobservable { step: "publication size", reason: join(["the publication names no measured size: ", r], ""), leftovers: [] }
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: size } =>
+      match site_pxe_edge_live_staging_paths(digest_hex: digest_hex) {
         std.optional.Absent =>
-          match site_pxe_edge_live_staging_copied(host: host, source: source, stage: stage) {
-            std.optional.Present { value: c } => std.optional.Present { value: c }
-            std.optional.Absent =>
-              match site_pxe_edge_live_staging_size_matches(host: host, stage: stage, measured: size) {
-                std.optional.Present { value: s } => std.optional.Present { value: s }
-                std.optional.Absent =>
-                  match site_pxe_edge_live_staging_digest_matches(host: host, stage: stage, digest_hex: digest_hex) {
-                    std.optional.Present { value: m } => std.optional.Present { value: m }
-                    std.optional.Absent =>
-                      match site_pxe_edge_live_staging_named(o: site_pxe_edge_live_staging_written_as_root(host: host, step: "record", content: record_text, name: site_pxe_edge_live_staging_record_staging_name, target: record_path), stage: stage) {
-                        std.optional.Present { value: r } => std.optional.Present { value: r }
-                        std.optional.Absent =>
-                          match site_pxe_edge_live_staging_named(o: site_pxe_edge_live_staging_written_as_root(host: host, step: "receipt", content: receipt_text, name: site_pxe_edge_live_staging_receipt_staging_name, target: receipt_path), stage: stage) {
-                            std.optional.Present { value: p } => std.optional.Present { value: p }
+          LiveStagingRefused { step: "content-addressed path", reason: "the measured digest is not a sha256, so it names no content-addressed directory", leftovers: [] }
+        std.optional.Present { value: paths } =>
+          match receipt {
+            std.optional.Absent => LiveStagingRefused { step: "receipt", reason: "the build gave no receipt, so nothing is staged", leftovers: [] }
+            std.optional.Present { value: rec } =>
+              if (rec.digest.hex as String) != (digest_hex as String) || std.measure.byte_size_count(b: rec.size) != std.measure.byte_size_count(b: size) {
+                LiveStagingRefused { step: "receipt", reason: join(["the receipt names ", rec.digest.hex as String, " of ", site_pxe_edge_live_staging_size_text(s: rec.size), " bytes where the publication measured ", digest_hex as String, " of ", site_pxe_edge_live_staging_size_text(s: size)], ""), leftovers: [] }
+              } else {
+                let image_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.image)
+                let record_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.record)
+                let receipt_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.receipt)
+                match site_pxe_edge_live_staging_already_standing(host: host, root: root, relative: paths.image, image_path: image_path, record_path: record_path, record_text: site_pxe_edge_live_staging_record_text(digest_hex: digest_hex, size: size), receipt_path: receipt_path, digest_hex: digest_hex, size: size) {
+                  std.optional.Present { value: standing } => standing
+                  std.optional.Absent =>
+                    match site_pxe_edge_live_staging_space_holds(host: host, dir: root, needed: size) {
+                      std.optional.Present { value: space } => space
+                      std.optional.Absent =>
+                        if site_pxe_edge_live_staging_is_observe(mode: mode) {
+                          LiveStagingWouldWrite { image_path: image_path, observed: join(["the image at ", image_path as String, ", its record at ", record_path as String, " and its receipt at ", receipt_path as String, " beside a copy under a private name in ", site_pxe_edge_live_staging_under(root: root, relative: paths.dir) as String], "") }
+                        } else {
+                          match site_pxe_edge_live_staging_run(host: host, root: root, source: source, digest_hex: digest_hex, size: size, rec: rec, paths: paths) {
+                            std.optional.Present { value: o } => o
                             std.optional.Absent =>
-                              match site_pxe_edge_live_staging_named(o: site_pxe_edge_live_staging_read_back(host: host, step: "record read-back", path: record_path, expected: record_text), stage: stage) {
-                                std.optional.Present { value: rb } => std.optional.Present { value: rb }
+                              LiveStagingPlaced {
+                                image_path: image_path,
+                                record_path: record_path,
+                                receipt_path: receipt_path,
+                                size: size,
+                              }
+                          }
+                        }
+                    }
+                }
+              }
+          }
+      }
+  }
+}
+fn site_pxe_edge_live_staging_run(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, size: std.measure.ByteSize, rec: gunbc.host.host_image_manifest.HostImageBuildReceipt, paths: SitePxeEdgeLiveStagingPaths) -> SitePxeEdgeLiveStagingOutcome? {
+  let image_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.image)
+  let record_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.record)
+  let receipt_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.receipt)
+  let dir_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.dir)
+  let record_text: String = site_pxe_edge_live_staging_record_text(digest_hex: digest_hex, size: size)
+  let receipt_text: String = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: rec)
+  match site_pxe_edge_live_staging_dirs(host: host, root: root, parent: paths.dir as String) {
+    std.optional.Present { value: d } => std.optional.Present { value: d }
+    std.optional.Absent =>
+      let found: std.types.List<String> = match site_pxe_edge_live_staging_leftovers_on(host: host, dir: dir_path) {
+        LeftoversRead { names: ns } => map(ns, n => join([dir_path as String, "/", std.algebra.trim(s: n)], ""))
+        LeftoversUnreadable { reason: r } => [join([dir_path as String, ": ", r], "")]
+      }
+      match site_pxe_edge_live_staging_source_visible_on(host: host, source: source) {
+        std.optional.Present { value: v } => std.optional.Present { value: v }
+        std.optional.Absent =>
+          match site_pxe_edge_live_staging_stage_name_on(host: host, dir: dir_path) {
+            StageRefused { reason: r } => std.optional.Present { value: LiveStagingRefused { step: "private copy name", reason: r, leftovers: found } }
+            StageUnobservable { reason: r } => std.optional.Present { value: LiveStagingUnobservable { step: "private copy name", reason: r, leftovers: found } }
+            StageNamed { path: stage_named } =>
+              let stage: String = stage_named as String
+              match site_pxe_edge_live_staging_copied(host: host, source: source, stage: stage, leftovers: found) {
+                std.optional.Present { value: c } => std.optional.Present { value: c }
+                std.optional.Absent =>
+                  match site_pxe_edge_live_staging_size_matches(host: host, stage: stage, measured: size, leftovers: found + [stage]) {
+                    std.optional.Present { value: s } => std.optional.Present { value: s }
+                    std.optional.Absent =>
+                      match site_pxe_edge_live_staging_digest_matches(host: host, stage: stage, digest_hex: digest_hex, leftovers: found + [stage]) {
+                        std.optional.Present { value: m } => std.optional.Present { value: m }
+                        std.optional.Absent =>
+                          match site_pxe_edge_live_staging_written_as_root(host: host, step: "record", content: record_text, name: site_pxe_edge_live_staging_record_staging_name, target: record_path, leftovers: found + [stage]) {
+                            std.optional.Present { value: r } => std.optional.Present { value: r }
+                            std.optional.Absent =>
+                              match site_pxe_edge_live_staging_written_as_root(host: host, step: "receipt", content: receipt_text, name: site_pxe_edge_live_staging_receipt_staging_name, target: receipt_path, leftovers: found + [stage]) {
+                                std.optional.Present { value: p } => std.optional.Present { value: p }
                                 std.optional.Absent =>
-                                  match site_pxe_edge_live_staging_named(o: site_pxe_edge_live_staging_read_back(host: host, step: "receipt read-back", path: receipt_path, expected: receipt_text), stage: stage) {
-                                    std.optional.Present { value: rr } => std.optional.Present { value: rr }
+                                  match site_pxe_edge_live_staging_read_back(host: host, step: "record read-back", path: record_path, expected: record_text, leftovers: found + [stage]) {
+                                    std.optional.Present { value: rb } => std.optional.Present { value: rb }
                                     std.optional.Absent =>
-                                      match site_pxe_edge_live_staging_named(o: site_pxe_edge_live_staging_linked(host: host, stage: stage, image_path: image_path), stage: stage) {
-                                        std.optional.Present { value: l } => std.optional.Present { value: l }
-                                        std.optional.Absent => site_pxe_edge_live_staging_dropped(host: host, stage: stage)
+                                      match site_pxe_edge_live_staging_read_back(host: host, step: "receipt read-back", path: receipt_path, expected: receipt_text, leftovers: found + [stage]) {
+                                        std.optional.Present { value: rr } => std.optional.Present { value: rr }
+                                        std.optional.Absent =>
+                                          match site_pxe_edge_live_staging_linked(host: host, stage: stage, image_path: image_path, leftovers: found + [stage]) {
+                                            std.optional.Present { value: l } => std.optional.Present { value: l }
+                                            std.optional.Absent => site_pxe_edge_live_staging_dropped(host: host, stage: stage, leftovers: found)
+                                          }
                                       }
                                   }
                               }
@@ -477,15 +556,13 @@ fn site_pxe_edge_live_staging_run(host: gunbc.host_command_binding.CommandHost, 
               }
           }
       }
-    }
   }
 }
-
 fn site_pxe_edge_live_staging_on(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
   match publication {
-    gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } => LiveStagingRefused { step: "publication", reason: r }
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } => LiveStagingRefused { step: "publication", reason: r, leftovers: [] }
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } =>
-      LiveStagingRefused { step: "publication", reason: "the derivation record was never written; nothing is staged from it" }
+      LiveStagingRefused { step: "publication", reason: "the derivation record was never written; nothing is staged from it", leftovers: [] }
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: published, work: _, staging_residue: _, size: sz } =>
       site_pxe_edge_live_staging_publish(host: host, mode: mode, root: root, source: published, digest_hex: built.output_digest.hex, measured: sz, receipt: receipt)
     gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: published, size: sz } =>
