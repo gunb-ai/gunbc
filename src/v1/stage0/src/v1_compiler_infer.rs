@@ -90,10 +90,12 @@ pub use crate::v1_compiler_infer_emit_info::{
     EmitDeclarations, EmitGraphInfo, EmitInfoBuildState, TypeSummaryIndex,
 };
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
+use crate::v1_compiler_infer_env::QualifiedProjections::*;
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::*;
 pub use crate::v1_compiler_infer_env::{
     CensusImportRow, GlobalBareCandidate, GlobalBareLookupState, GuardedTypeEnvCacheMerge,
-    SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache, TypeReferenceDeclarationReading,
+    QualifiedProjections, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
+    TypeReferenceDeclarationReading,
 };
 use crate::v1_compiler_infer_items::ItemKind::*;
 use crate::v1_compiler_infer_items::ModuleTypecheckProgress::*;
@@ -138,6 +140,7 @@ use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::MatchPattern::*;
 use crate::v1_std_core::MethodSemantics::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::ProjectionUnderivedCause::*;
 use crate::v1_std_core::ServiceConfigField::*;
 use crate::v1_std_core::UnaryOpKind::*;
 use crate::v1_std_core::VarBindingKind::*;
@@ -146,8 +149,8 @@ pub use crate::v1_std_core::{
     CompilerDiagnostic, Connective, DeclRefCoords, DeclarationMarker, DeclaredCallableIdentity,
     DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, FieldAccessStyle,
     FieldSummary, FieldValueShape, InferredNode, InternTable, MatchPattern, MethodSemantics,
-    NewlineIndex, Node, ParsedModuleItemKind, ResolvedCallFormal, ResolvedFormal,
-    ServiceConfigField, UnaryOpKind, VarBindingKind,
+    NewlineIndex, Node, ParsedModuleItemKind, ProjectionUnderivedCause, ResolvedCallFormal,
+    ResolvedFormal, ServiceConfigField, UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -18040,57 +18043,36 @@ pub fn qualified_or_service_projection(
                 let owner_module =
                     crate::v1_compiler_infer_env::qualified_all_but_last(spine.dotted.clone());
                 match indexed_variant_owner(decl.clone(), spine.dotted.clone(), scope.clone()) {
-                    Some(owner) => {
-                        let parent = crate::v1_compiler_infer_env::qualified_projection_decl_node(
-                            owner.clone(),
-                            owner_module.clone(),
-                            scope.type_env.symbol_index.clone(),
-                            scope.type_env.source_indices.clone(),
-                        );
-                        let binding = Rc::new(VarBindingKind::VariantValueBinding {
-                            parent_enum: crate::v1_std_core::authored_name_at(
-                                scope.type_env.source_indices.clone(),
-                                parent.clone(),
-                            ),
-                            parent_identity: variant_parent_identity_of(
-                                Some(parent.clone()),
-                                scope.clone(),
-                            ),
-                        });
-                        Some(projected_variable(
-                            texpr.clone(),
-                            spine.dotted.clone(),
-                            binding,
-                            parent.clone(),
-                        ))
-                    }
-                    std::option::Option::None => {
-                        let raw = match decl.inferred.clone().as_deref().cloned() {
-                            Some(crate::v1_std_core::InferredNode::Resolved {
-                                node: rt, ..
-                            }) => rt.clone(),
-                            _ => match decl.type_annotation.clone() {
-                                Some(ann) => ann.clone(),
-                                std::option::Option::None => decl.clone(),
-                            },
-                        };
-                        let declared = crate::v1_compiler_infer_env::qualify_borrowed_type_names(
-                            raw,
-                            owner_module.clone(),
-                            scope.type_env.clone(),
-                            v1_rt::rc_empty_map::<String, bool>(),
-                            false,
-                        );
-                        let value_type =
-                            qualified_function_value_type(decl.clone(), declared, expected);
-                        Some(projected_variable(
-                            texpr.clone(),
-                            spine.dotted.clone(),
-                            Rc::new(VarBindingKind::FunctionValueBinding),
-                            value_type,
-                        ))
-                    }
-                }
+    Some(owner) => match (*crate::v1_compiler_infer_env::census_qualified_projection(scope.type_env.symbol_index.clone(), spine.dotted.clone(), owner.clone())).clone() {
+    crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRead { node: parent, .. } => {
+            let binding = Rc::new(VarBindingKind::VariantValueBinding {
+    parent_enum: crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), parent.clone()),
+    parent_identity: variant_parent_identity_of(Some(parent.clone()), scope.clone()),
+});
+Some(projected_variable(texpr.clone(), spine.dotted.clone(), binding, parent.clone()))
+},
+    crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRefused { cause: c, .. } => Some(Rc::new(InferResult {
+    typed: crate::v1_std_core::make_expr_error_node(Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic), ExprErrorKind::SemanticExprError, v1_rt::concat(v1_rt::concat("qualified projection of '".to_string(), spine.dotted.clone()), "' refused".to_string()), texpr.span.clone()),
+    emissions: infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::QualifiedProjectionRefused {
+    qualified_name: spine.dotted.clone(),
+    cause: c.clone(),
+    span: texpr.span.clone(),
+}), scope.module_name.clone())])),
+})),
+},
+    std::option::Option::None => {
+            let raw = match decl.inferred.clone().as_deref().cloned() {
+    Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+    _ => match decl.type_annotation.clone() {
+    Some(ann) => ann.clone(),
+    std::option::Option::None => decl.clone(),
+},
+};
+let declared = crate::v1_compiler_infer_env::qualify_borrowed_type_names(raw, owner_module, scope.type_env.clone(), v1_rt::rc_empty_map::<String, bool>(), false);
+let value_type = qualified_function_value_type(decl.clone(), declared, expected);
+Some(projected_variable(texpr.clone(), spine.dotted.clone(), Rc::new(VarBindingKind::FunctionValueBinding), value_type))
+},
+}
             }
             std::option::Option::None => {
                 match service_spine_projection(spine.clone(), scope.clone()) {
@@ -25679,18 +25661,37 @@ pub fn infer_record_lit_structural(
                         raw_resolved.clone()
                     }
                 };
-                let type_diags = match effective_lookup.clone() {
-                    Some(_) => Rc::new(vec![]),
+                let head_refusal = match type_lookup.clone() {
+                    Some(_) => std::option::Option::None,
                     std::option::Option::None => {
-                        Rc::new(vec![crate::v1_std_core::make_error_node(
-                            crate::v1_compiler_infer_env::bare_name_miss_diagnostic(
-                                scope.type_env.clone(),
-                                type_name.clone().unwrap(),
-                                span.clone(),
-                            ),
-                            scope.module_name.clone(),
-                        )])
+                        crate::v1_compiler_infer_env::qualified_projection_refusal(
+                            scope.type_env.clone(),
+                            type_name.clone().unwrap(),
+                        )
                     }
+                };
+                let type_diags = match head_refusal.clone() {
+                    Some(cause) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                        Rc::new(CompilerDiagnostic::QualifiedProjectionRefused {
+                            qualified_name: type_name.clone().unwrap(),
+                            cause: cause.clone(),
+                            span: span.clone(),
+                        }),
+                        scope.module_name.clone(),
+                    )]),
+                    std::option::Option::None => match effective_lookup.clone() {
+                        Some(_) => Rc::new(vec![]),
+                        std::option::Option::None => {
+                            Rc::new(vec![crate::v1_std_core::make_error_node(
+                                crate::v1_compiler_infer_env::bare_name_miss_diagnostic(
+                                    scope.type_env.clone(),
+                                    type_name.clone().unwrap(),
+                                    span.clone(),
+                                ),
+                                scope.module_name.clone(),
+                            )])
+                        }
+                    },
                 };
                 let sole_ctor_diags = sole_constructor_construction_diags(
                     type_name.clone().unwrap(),
@@ -36039,6 +36040,9 @@ pub fn build_symbol_index_census_raw_nodes(
                 String,
                 Rc<Vec<Rc<crate::v1_compiler_infer_env::CensusImportRow>>>,
             >(),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: Rc::new(ProjectionUnderivedCause::ProjectionCensusNotFilled),
+            }),
         })
     }
 }
@@ -36062,6 +36066,9 @@ pub fn build_symbol_index_census_raw(
             file_modules: raw.file_modules.clone(),
             module_named_imports: raw.module_named_imports.clone(),
             module_imports: census_module_import_rows(modules.clone(), source_indices.clone()),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: Rc::new(ProjectionUnderivedCause::ProjectionCensusNotFilled),
+            }),
         })
     }
 }
@@ -36686,6 +36693,9 @@ v1_rt::rc_map_insert(acc.clone(), k.clone(), Rc::new(GlobalBareLookupState::Glob
             file_modules: index.file_modules.clone(),
             module_named_imports: index.module_named_imports.clone(),
             module_imports: index.module_imports.clone(),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: Rc::new(ProjectionUnderivedCause::ProjectionCensusNotFilled),
+            }),
         })
     }
 }
@@ -36738,6 +36748,9 @@ pub fn census_with_resolved_fn_sigs(
             file_modules: fill.file_modules.clone(),
             module_named_imports: fill.module_named_imports.clone(),
             module_imports: fill.module_imports.clone(),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: Rc::new(ProjectionUnderivedCause::ProjectionCensusNotFilled),
+            }),
         })
     }
 }
@@ -36748,7 +36761,14 @@ pub fn build_symbol_index_census(
 ) -> Rc<SymbolIndex> {
     {
         let raw = build_symbol_index_census_raw(modules, source_indices.clone());
-        census_with_resolved_fn_sigs(raw, source_indices.clone())
+        let raw_carried = crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            raw,
+            source_indices.clone(),
+        );
+        crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            census_with_resolved_fn_sigs(raw_carried, source_indices.clone()),
+            source_indices.clone(),
+        )
     }
 }
 
@@ -36758,7 +36778,14 @@ pub fn build_symbol_index_census_nodes(
 ) -> Rc<SymbolIndex> {
     {
         let raw = build_symbol_index_census_raw_nodes(module_nodes, source_indices.clone());
-        census_with_resolved_fn_sigs(raw, source_indices.clone())
+        let raw_carried = crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            raw,
+            source_indices.clone(),
+        );
+        crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            census_with_resolved_fn_sigs(raw_carried, source_indices.clone()),
+            source_indices.clone(),
+        )
     }
 }
 
@@ -37017,6 +37044,9 @@ pub fn symbol_index_with_bare_fill(
                 tree.module_imports.clone(),
                 closure.module_imports.clone(),
             ),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: Rc::new(ProjectionUnderivedCause::ProjectionCensusNotFilled),
+            }),
         })
     }
 }

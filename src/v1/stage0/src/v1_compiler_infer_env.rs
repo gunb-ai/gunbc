@@ -2,8 +2,10 @@
 // Source module: v1.compiler.infer_env
 
 use self::BareOccurrenceBinding::*;
+use self::CensusProjection::*;
 use self::GlobalBareLookupState::*;
 use self::OwnerImportRead::*;
+use self::QualifiedProjections::*;
 use self::TypeNodeDeclarationReading::*;
 use self::TypeNodeUnidentifiedCause::*;
 use self::TypeRefMeasureBinding::*;
@@ -30,9 +32,11 @@ use crate::v1_std_core::DeclarationMarker::*;
 use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::ProjectionUnderivedCause::*;
+use crate::v1_std_core::QualifiedProjectionRefusalCause::*;
 pub use crate::v1_std_core::{
     CompilerDiagnostic, Connective, DeclarationMarker, ExprData, InferredNode, NewlineIndex, Node,
-    ParsedModuleItemKind,
+    ParsedModuleItemKind, ProjectionUnderivedCause, QualifiedProjectionRefusalCause,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -340,6 +344,30 @@ pub struct SymbolIndex {
     pub file_modules: Rc<HashMap<String, String>>,
     pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
     pub module_imports: Rc<HashMap<String, Rc<Vec<Rc<CensusImportRow>>>>>,
+    pub qualified_projections: Rc<QualifiedProjections>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum QualifiedProjections {
+    QualifiedProjectionsCarried {
+        by_name: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
+        reads: Rc<ProjectionReads>,
+    },
+    QualifiedProjectionsUnderived {
+        cause: Rc<crate::v1_std_core::ProjectionUnderivedCause>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CensusProjection {
+    CensusProjectionRead {
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    CensusProjectionRefused {
+        cause: Rc<crate::v1_std_core::QualifiedProjectionRefusalCause>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -364,6 +392,10 @@ pub fn empty_symbol_index() -> Rc<SymbolIndex> {
         file_modules: v1_rt::rc_empty_map::<String, String>(),
         module_named_imports: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
         module_imports: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
+        qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsCarried {
+            by_name: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+            reads: no_projection_reads(),
+        }),
     })
 }
 
@@ -698,6 +730,56 @@ pub fn symbol_index_track_global_bare(
     }
 }
 
+pub fn projections_after_insert(
+    state: Rc<QualifiedProjections>,
+    entry_key: String,
+    bare_name: String,
+    resolved: Rc<Node>,
+) -> Rc<QualifiedProjections> {
+    match (*state.clone()).clone() {
+        crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+            reads: read,
+            ..
+        } => {
+            if entry_has_qualified_projection(resolved) {
+                Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                    cause: Rc::new(ProjectionUnderivedCause::ProjectionInsertProjects {
+                        entry_key: entry_key.clone(),
+                    }),
+                })
+            } else {
+                if v1_rt::map_has(&read.entry_keys.clone(), entry_key.clone()) {
+                    Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                        cause: Rc::new(
+                            ProjectionUnderivedCause::ProjectionInsertReplacesReadEntry {
+                                entry_key: entry_key.clone(),
+                            },
+                        ),
+                    })
+                } else {
+                    if ((bare_name.clone() != "".to_string())
+                        && v1_rt::map_has(&read.bare_names.clone(), bare_name.clone()))
+                    {
+                        Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                            cause: Rc::new(
+                                ProjectionUnderivedCause::ProjectionInsertBindsReadName {
+                                    bare_name: bare_name.clone(),
+                                },
+                            ),
+                        })
+                    } else {
+                        state.clone()
+                    }
+                }
+            }
+        }
+        crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+            cause: _,
+            ..
+        } => state.clone(),
+    }
+}
+
 pub fn symbol_index_insert(
     index: Rc<SymbolIndex>,
     qualified_name: String,
@@ -717,6 +799,12 @@ pub fn symbol_index_insert(
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
         let __rb_8_0 = index.module_imports.clone();
+        let __rb_9_0 = projections_after_insert(
+            index.qualified_projections.clone(),
+            qualified_name.clone(),
+            "".to_string(),
+            resolved.clone(),
+        );
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -729,6 +817,7 @@ pub fn symbol_index_insert(
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
                 __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -741,6 +830,7 @@ pub fn symbol_index_insert(
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
                     module_imports: __rb_8_0,
+                    qualified_projections: __rb_9_0,
                 });
             }
         }
@@ -774,6 +864,15 @@ pub fn symbol_index_insert_decl(
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
         let __rb_8_0 = index.module_imports.clone();
+        let __rb_9_0 = projections_after_insert(
+            index.qualified_projections.clone(),
+            v1_rt::concat(
+                v1_rt::concat(module_path.clone(), ".".to_string()),
+                binding.name.clone(),
+            ),
+            binding.name.clone(),
+            binding.resolved.clone(),
+        );
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -786,6 +885,7 @@ pub fn symbol_index_insert_decl(
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
                 __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -798,6 +898,7 @@ pub fn symbol_index_insert_decl(
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
                     module_imports: __rb_8_0,
+                    qualified_projections: __rb_9_0,
                 });
             }
         }
@@ -828,6 +929,7 @@ pub fn symbol_index_insert_service(
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
         let __rb_8_0 = index.module_imports.clone();
+        let __rb_9_0 = index.qualified_projections.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -840,6 +942,7 @@ pub fn symbol_index_insert_service(
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
                 __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -852,6 +955,7 @@ pub fn symbol_index_insert_service(
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
                     module_imports: __rb_8_0,
+                    qualified_projections: __rb_9_0,
                 });
             }
         }
@@ -1376,6 +1480,17 @@ pub fn qualified_projection_decl_node(
     census: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
+    qualified_projection_reading(n, module_path, census, source_indices)
+        .node
+        .clone()
+}
+
+pub fn qualified_projection_reading(
+    n: Rc<Node>,
+    module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<ReadNode> {
     qualified_projection_decl_node_within(
         n,
         module_path,
@@ -1389,13 +1504,117 @@ pub fn projected_reference_settle_fuel() -> i64 {
     8
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectionReads {
+    pub bare_names: Rc<HashMap<String, bool>>,
+    pub entry_keys: Rc<HashMap<String, bool>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReadNode {
+    pub node: Rc<crate::v1_std_core::Node>,
+    pub reads: Rc<ProjectionReads>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReadInferred {
+    pub inferred: Option<Rc<crate::v1_std_core::InferredNode>>,
+    pub reads: Rc<ProjectionReads>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReadChildren {
+    pub nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub reads: Rc<ProjectionReads>,
+}
+
+pub fn no_projection_reads() -> Rc<ProjectionReads> {
+    Rc::new(ProjectionReads {
+        bare_names: v1_rt::rc_empty_map::<String, bool>(),
+        entry_keys: v1_rt::rc_empty_map::<String, bool>(),
+    })
+}
+
+pub fn reads_with_bare_name(reads: Rc<ProjectionReads>, name: String) -> Rc<ProjectionReads> {
+    {
+        let __rb_0_0 = v1_rt::rc_map_insert(reads.bare_names.clone(), name.clone(), true);
+        let __rb_1_0 = reads.entry_keys.clone();
+        let mut __rb_h = reads;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.bare_names = __rb_0_0;
+                __rb_r.entry_keys = __rb_1_0;
+            }
+            None => {
+                __rb_h = Rc::new(ProjectionReads {
+                    bare_names: __rb_0_0,
+                    entry_keys: __rb_1_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn reads_with_entry_key(reads: Rc<ProjectionReads>, key: String) -> Rc<ProjectionReads> {
+    {
+        let __rb_0_0 = reads.bare_names.clone();
+        let __rb_1_0 = v1_rt::rc_map_insert(reads.entry_keys.clone(), key.clone(), true);
+        let mut __rb_h = reads;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.bare_names = __rb_0_0;
+                __rb_r.entry_keys = __rb_1_0;
+            }
+            None => {
+                __rb_h = Rc::new(ProjectionReads {
+                    bare_names: __rb_0_0,
+                    entry_keys: __rb_1_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn reads_merged(left: Rc<ProjectionReads>, right: Rc<ProjectionReads>) -> Rc<ProjectionReads> {
+    {
+        let __rb_0_0 = v1_rt::rc_map_merge(left.bare_names.clone(), right.bare_names.clone());
+        let __rb_1_0 = v1_rt::rc_map_merge(left.entry_keys.clone(), right.entry_keys.clone());
+        let mut __rb_h = right;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.bare_names = __rb_0_0;
+                __rb_r.entry_keys = __rb_1_0;
+            }
+            None => {
+                __rb_h = Rc::new(ProjectionReads {
+                    bare_names: __rb_0_0,
+                    entry_keys: __rb_1_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn declaration_ref_bare_name(
+    decl: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
+        source_indices,
+        decl,
+    ))
+}
+
 pub fn qualified_projection_decl_node_within(
     n: Rc<Node>,
     module_path: String,
     census: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fuel: i64,
-) -> Rc<Node> {
+) -> Rc<ReadNode> {
     {
         let param_names = Rc::new({
             let mut __result = Vec::new();
@@ -1419,30 +1638,44 @@ pub fn qualified_projection_decl_node_within(
             param_names.clone(),
             source_indices.clone(),
         );
-        let qualified = qualify_decl_reference_positions(
+        let qualified = qualify_decl_reference_positions_reading(
             n.clone(),
             module_path.clone(),
             env.clone(),
             excluded.clone(),
             true,
+            no_projection_reads(),
         );
         let walked = settle_projected_reference_positions(
-            qualified,
+            qualified.node.clone(),
             module_path.clone(),
             env.clone(),
             excluded.clone(),
             fuel,
+            qualified.reads.clone(),
         );
-        match walked.declaration.clone() {
+        match walked.node.declaration.clone() {
             Some(_) => walked.clone(),
-            std::option::Option::None => match declaration_ref_of_declaration_node(
-                walked.clone(),
-                source_indices.clone(),
-                env.clone(),
-            ) {
-                Some(d) => projection_node_with_declaration(walked.clone(), d.clone()),
-                std::option::Option::None => walked.clone(),
-            },
+            std::option::Option::None => {
+                let reads = reads_with_bare_name(
+                    walked.reads.clone(),
+                    declaration_ref_bare_name(walked.node.clone(), source_indices.clone()),
+                );
+                match declaration_ref_of_declaration_node(
+                    walked.node.clone(),
+                    source_indices.clone(),
+                    env.clone(),
+                ) {
+                    Some(d) => Rc::new(ReadNode {
+                        node: projection_node_with_declaration(walked.node.clone(), d.clone()),
+                        reads: reads.clone(),
+                    }),
+                    std::option::Option::None => Rc::new(ReadNode {
+                        node: walked.node.clone(),
+                        reads: reads.clone(),
+                    }),
+                }
+            }
         }
     }
 }
@@ -1453,57 +1686,84 @@ pub fn settle_projected_reference_positions(
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
     fuel: i64,
-) -> Rc<Node> {
+    reads: Rc<ProjectionReads>,
+) -> Rc<ReadNode> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let settled_inferred = match n.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
-                Some(Rc::new(InferredNode::Resolved {
-                    node: settle_projected_reference(
-                        t.clone(),
-                        env.clone(),
-                        excluded.clone(),
-                        fuel.clone(),
-                    ),
-                }))
+                let w = settle_projected_reference(
+                    t.clone(),
+                    env.clone(),
+                    excluded.clone(),
+                    fuel.clone(),
+                    reads.clone(),
+                );
+                Rc::new(ReadInferred {
+                    inferred: Some(Rc::new(InferredNode::Resolved {
+                        node: w.node.clone(),
+                    })),
+                    reads: w.reads.clone(),
+                })
             }
-            _ => n.inferred.clone(),
+            _ => Rc::new(ReadInferred {
+                inferred: n.inferred.clone(),
+                reads: reads.clone(),
+            }),
         };
         let refinement_base = is_where_refinement_node(n.clone());
-        let settled_children = Rc::new({
-            let mut __result = Vec::new();
-            for c in n.children.clone().iter().cloned() {
-                __result.push(if refinement_base.clone() {
+        let settled_children = n.children.clone().iter().cloned().fold(
+            Rc::new(ReadChildren {
+                nodes: Rc::new(vec![]),
+                reads: settled_inferred.reads.clone(),
+            }),
+            |acc: Rc<ReadChildren>, c: Rc<crate::v1_std_core::Node>| {
+                if refinement_base.clone() {
                     {
-                        let base = qualify_borrowed_type_names(
+                        let base = qualify_borrowed_type_names_reading(
                             c.clone(),
                             owner_module_path.clone(),
                             env.clone(),
                             excluded.clone(),
                             true,
+                            acc.reads.clone(),
                         );
-                        settle_projected_reference(
-                            base.clone(),
+                        let w = settle_projected_reference(
+                            base.node.clone(),
                             env.clone(),
                             excluded.clone(),
                             fuel.clone(),
-                        )
+                            base.reads.clone(),
+                        );
+                        Rc::new(ReadChildren {
+                            nodes: v1_rt::concat(acc.nodes.clone(), Rc::new(vec![w.node.clone()])),
+                            reads: w.reads.clone(),
+                        })
                     }
                 } else {
-                    settle_projected_reference_positions(
-                        c.clone(),
-                        owner_module_path.clone(),
-                        env.clone(),
-                        excluded.clone(),
-                        fuel.clone(),
-                    )
-                });
-            }
-            __result
-        });
-        node_with_children_carried(
-            node_with_inferred_carried(n.clone(), settled_inferred),
-            settled_children,
-        )
+                    {
+                        let w = settle_projected_reference_positions(
+                            c.clone(),
+                            owner_module_path.clone(),
+                            env.clone(),
+                            excluded.clone(),
+                            fuel.clone(),
+                            acc.reads.clone(),
+                        );
+                        Rc::new(ReadChildren {
+                            nodes: v1_rt::concat(acc.nodes.clone(), Rc::new(vec![w.node.clone()])),
+                            reads: w.reads.clone(),
+                        })
+                    }
+                }
+            },
+        );
+        Rc::new(ReadNode {
+            node: node_with_children_carried(
+                node_with_inferred_carried(n.clone(), settled_inferred.inferred.clone()),
+                settled_children.nodes.clone(),
+            ),
+            reads: settled_children.reads.clone(),
+        })
     })
 }
 
@@ -1546,22 +1806,33 @@ pub fn settle_projected_reference(
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
     fuel: i64,
-) -> Rc<Node> {
+    reads: Rc<ProjectionReads>,
+) -> Rc<ReadNode> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), t.clone());
         if ((fuel.clone() <= 0)
             || !projected_reference_is_unsettled(t.clone(), name.clone(), excluded))
         {
-            t.clone()
+            Rc::new(ReadNode {
+                node: t.clone(),
+                reads: reads.clone(),
+            })
         } else {
             {
                 let owner = qualified_all_but_last(name.clone());
+                let looked = reads_with_entry_key(reads.clone(), name.clone());
                 match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
-                    std::option::Option::None => t.clone(),
+                    std::option::Option::None => Rc::new(ReadNode {
+                        node: t.clone(),
+                        reads: looked.clone(),
+                    }),
                     Some(decl) => match transparent_alias_rhs(decl.clone()) {
                         Some(rhs) => {
                             if declaration_is_nominal_opaque(decl.clone()) {
-                                t.clone()
+                                Rc::new(ReadNode {
+                                    node: t.clone(),
+                                    reads: looked.clone(),
+                                })
                             } else {
                                 {
                                     let owner_env = census_declaration_type_env(
@@ -1570,29 +1841,37 @@ pub fn settle_projected_reference(
                                         Rc::new(vec![]),
                                         env.source_indices.clone(),
                                     );
-                                    let rhs_qualified = qualify_borrowed_type_names(
+                                    let rhs_qualified = qualify_borrowed_type_names_reading(
                                         rhs.clone(),
                                         owner.clone(),
                                         owner_env.clone(),
                                         v1_rt::rc_empty_map::<String, bool>(),
                                         true,
+                                        looked.clone(),
                                     );
                                     let through = settle_projected_reference(
-                                        rhs_qualified,
+                                        rhs_qualified.node.clone(),
                                         owner_env.clone(),
                                         v1_rt::rc_empty_map::<String, bool>(),
                                         v1_rt::int_sub(fuel.clone(), 1),
+                                        rhs_qualified.reads.clone(),
                                     );
                                     if projected_reference_is_kernel_leaf(
-                                        through.clone(),
+                                        through.node.clone(),
                                         env.source_indices.clone(),
                                     ) {
-                                        projected_reference_with_cardinality(
-                                            through.clone(),
-                                            t.clone(),
-                                        )
+                                        Rc::new(ReadNode {
+                                            node: projected_reference_with_cardinality(
+                                                through.node.clone(),
+                                                t.clone(),
+                                            ),
+                                            reads: through.reads.clone(),
+                                        })
                                     } else {
-                                        t.clone()
+                                        Rc::new(ReadNode {
+                                            node: t.clone(),
+                                            reads: through.reads.clone(),
+                                        })
                                     }
                                 }
                             }
@@ -1605,14 +1884,23 @@ pub fn settle_projected_reference(
                                     Rc::new(vec![]),
                                     env.source_indices.clone(),
                                 );
+                                let structural = settle_projected_reference_positions(
+                                    rhs.clone(),
+                                    owner.clone(),
+                                    owner_env.clone(),
+                                    v1_rt::rc_empty_map::<String, bool>(),
+                                    v1_rt::int_sub(fuel.clone(), 1),
+                                    looked.clone(),
+                                );
                                 let settled = projection_with_declaring_identity(
                                     decl.clone(),
-                                    settle_projected_reference_positions(
-                                        rhs.clone(),
-                                        owner.clone(),
-                                        owner_env.clone(),
-                                        v1_rt::rc_empty_map::<String, bool>(),
-                                        v1_rt::int_sub(fuel.clone(), 1),
+                                    structural.node.clone(),
+                                );
+                                let identified_reads = reads_with_bare_name(
+                                    structural.reads.clone(),
+                                    declaration_ref_bare_name(
+                                        decl.clone(),
+                                        env.source_indices.clone(),
                                     ),
                                 );
                                 let identified = match declaration_ref_of_declaration_node(
@@ -1625,9 +1913,18 @@ pub fn settle_projected_reference(
                                     }
                                     std::option::Option::None => settled.clone(),
                                 };
-                                projected_reference_with_cardinality(identified, t.clone())
+                                Rc::new(ReadNode {
+                                    node: projected_reference_with_cardinality(
+                                        identified,
+                                        t.clone(),
+                                    ),
+                                    reads: identified_reads.clone(),
+                                })
                             }
-                            std::option::Option::None => t.clone(),
+                            std::option::Option::None => Rc::new(ReadNode {
+                                node: t.clone(),
+                                reads: looked.clone(),
+                            }),
                         },
                     },
                 }
@@ -1778,31 +2075,228 @@ pub fn lookup_qualified_module_projection(
     name: String,
 ) -> Option<Rc<TypeBinding>> {
     match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
-        Some(resolved) => {
-            if ((resolved.connective.clone() == Connective::Disj)
-                || (resolved.connective.clone() == Connective::Conj))
-            {
-                Some(Rc::new(TypeBinding {
-                    name: name.clone(),
-                    resolved: qualified_projection_decl_node(
-                        resolved.clone(),
-                        qualified_all_but_last(name.clone()),
-                        env.symbol_index.clone(),
-                        env.source_indices.clone(),
-                    ),
-                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
-                    alias_rhs: std::option::Option::None,
-                }))
-            } else {
-                Some(Rc::new(TypeBinding {
-                    name: name.clone(),
-                    resolved: resolved.clone(),
-                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
-                    alias_rhs: std::option::Option::None,
-                }))
+        Some(resolved) => match (*census_qualified_projection(
+            env.symbol_index.clone(),
+            name.clone(),
+            resolved.clone(),
+        ))
+        .clone()
+        {
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRead {
+                node: projected,
+                ..
+            } => Some(Rc::new(TypeBinding {
+                name: name.clone(),
+                resolved: projected.clone(),
+                provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                alias_rhs: std::option::Option::None,
+            })),
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRefused {
+                cause: _,
+                ..
+            } => std::option::Option::None,
+        },
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn qualified_projection_refusal(
+    env: Rc<TypeEnv>,
+    name: String,
+) -> Option<Rc<QualifiedProjectionRefusalCause>> {
+    match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
+        Some(resolved) => match (*census_qualified_projection(
+            env.symbol_index.clone(),
+            name.clone(),
+            resolved.clone(),
+        ))
+        .clone()
+        {
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRead {
+                node: _,
+                ..
+            } => std::option::Option::None,
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRefused {
+                cause: c,
+                ..
+            } => Some(c.clone()),
+        },
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn entry_has_qualified_projection(n: Rc<Node>) -> bool {
+    ((n.connective.clone() == Connective::Disj) || (n.connective.clone() == Connective::Conj))
+}
+
+pub fn derived_qualified_projection(
+    index: Rc<SymbolIndex>,
+    qualified_name: String,
+    resolved: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    qualified_projection_decl_node(
+        resolved,
+        qualified_all_but_last(qualified_name),
+        index,
+        source_indices,
+    )
+}
+
+pub fn census_qualified_projection(
+    index: Rc<SymbolIndex>,
+    qualified_name: String,
+    resolved: Rc<Node>,
+) -> Rc<CensusProjection> {
+    if !entry_has_qualified_projection(resolved.clone()) {
+        Rc::new(CensusProjection::CensusProjectionRead {
+            node: resolved.clone(),
+        })
+    } else {
+        match (*index.qualified_projections.clone()).clone() {
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+                by_name: carried,
+                ..
+            } => match v1_rt::map_get(&carried, qualified_name.clone()) {
+                Some(projected) => Rc::new(CensusProjection::CensusProjectionRead {
+                    node: projected.clone(),
+                }),
+                std::option::Option::None => census_projection_refusal(
+                    qualified_name.clone(),
+                    Rc::new(QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry),
+                ),
+            },
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: u,
+                ..
+            } => census_projection_refusal(
+                qualified_name.clone(),
+                Rc::new(QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
+                    underived: u.clone(),
+                }),
+            ),
+        }
+    }
+}
+
+pub fn census_projection_refusal(
+    qualified_name: String,
+    cause: Rc<QualifiedProjectionRefusalCause>,
+) -> Rc<CensusProjection> {
+    {
+        let _ = v1_rt::trace_mark(v1_rt::concat(
+            "census.qualified_projection.refused ".to_string(),
+            qualified_name.clone(),
+        ));
+        Rc::new(CensusProjection::CensusProjectionRefused {
+            cause: cause.clone(),
+        })
+    }
+}
+
+pub fn symbol_index_with_projection_state(
+    index: Rc<SymbolIndex>,
+    state: Rc<QualifiedProjections>,
+) -> Rc<SymbolIndex> {
+    {
+        let __rb_0_0 = index.entries.clone();
+        let __rb_1_0 = index.global_bare.clone();
+        let __rb_2_0 = index.services.clone();
+        let __rb_3_0 = index.transparent_alias_rep.clone();
+        let __rb_4_0 = index.alias_cycles.clone();
+        let __rb_5_0 = index.type_head_exposures.clone();
+        let __rb_6_0 = index.file_modules.clone();
+        let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_imports.clone();
+        let __rb_9_0 = state.clone();
+        let mut __rb_h = index;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.entries = __rb_0_0;
+                __rb_r.global_bare = __rb_1_0;
+                __rb_r.services = __rb_2_0;
+                __rb_r.transparent_alias_rep = __rb_3_0;
+                __rb_r.alias_cycles = __rb_4_0;
+                __rb_r.type_head_exposures = __rb_5_0;
+                __rb_r.file_modules = __rb_6_0;
+                __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_9_0;
+            }
+            None => {
+                __rb_h = Rc::new(SymbolIndex {
+                    entries: __rb_0_0,
+                    global_bare: __rb_1_0,
+                    services: __rb_2_0,
+                    transparent_alias_rep: __rb_3_0,
+                    alias_cycles: __rb_4_0,
+                    type_head_exposures: __rb_5_0,
+                    file_modules: __rb_6_0,
+                    module_named_imports: __rb_7_0,
+                    module_imports: __rb_8_0,
+                    qualified_projections: __rb_9_0,
+                });
             }
         }
-        std::option::Option::None => std::option::Option::None,
+        __rb_h
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectionFill {
+    pub by_name: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
+    pub reads: Rc<ProjectionReads>,
+}
+
+pub fn symbol_index_with_qualified_projections(
+    index: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<SymbolIndex> {
+    {
+        let filled = Rc::new(v1_rt::map_keys(&index.entries.clone()))
+            .iter()
+            .cloned()
+            .fold(
+                Rc::new(ProjectionFill {
+                    by_name: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                    reads: no_projection_reads(),
+                }),
+                |acc: Rc<ProjectionFill>, k: String| match v1_rt::map_get(
+                    &index.entries.clone(),
+                    k.clone(),
+                ) {
+                    Some(resolved) => {
+                        if entry_has_qualified_projection(resolved.clone()) {
+                            {
+                                let projected = qualified_projection_reading(
+                                    resolved.clone(),
+                                    qualified_all_but_last(k.clone()),
+                                    index.clone(),
+                                    source_indices.clone(),
+                                );
+                                Rc::new(ProjectionFill {
+                                    by_name: v1_rt::rc_map_insert(
+                                        acc.by_name.clone(),
+                                        k.clone(),
+                                        projected.node.clone(),
+                                    ),
+                                    reads: reads_merged(acc.reads.clone(), projected.reads.clone()),
+                                })
+                            }
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                    std::option::Option::None => acc.clone(),
+                },
+            );
+        symbol_index_with_projection_state(
+            index.clone(),
+            Rc::new(QualifiedProjections::QualifiedProjectionsCarried {
+                by_name: filled.by_name.clone(),
+                reads: filled.reads.clone(),
+            }),
+        )
     }
 }
 
@@ -2007,7 +2501,7 @@ pub fn bare_name_miss_diagnostic(
     span: Rc<SourceSpan>,
 ) -> Rc<CompilerDiagnostic> {
     {
-        let cands = global_bare_strict_ambiguity_candidates(env, name.clone());
+        let cands = global_bare_strict_ambiguity_candidates(env.clone(), name.clone());
         if ((cands.clone().len() as i64) > 0) {
             Rc::new(CompilerDiagnostic::AmbiguousReference {
                 name: name.clone(),
@@ -2015,10 +2509,17 @@ pub fn bare_name_miss_diagnostic(
                 span: span.clone(),
             })
         } else {
-            Rc::new(CompilerDiagnostic::UnresolvedType {
-                name: name.clone(),
-                span: span.clone(),
-            })
+            match qualified_projection_refusal(env.clone(), name.clone()) {
+                Some(cause) => Rc::new(CompilerDiagnostic::QualifiedProjectionRefused {
+                    qualified_name: name.clone(),
+                    cause: cause.clone(),
+                    span: span.clone(),
+                }),
+                std::option::Option::None => Rc::new(CompilerDiagnostic::UnresolvedType {
+                    name: name.clone(),
+                    span: span.clone(),
+                }),
+            }
         }
     }
 }
@@ -2096,38 +2597,16 @@ pub fn qualify_decl_reference_positions(
     excluded: Rc<HashMap<String, bool>>,
     keep_existing_occurrence: bool,
 ) -> Rc<Node> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let inf2 = qualify_borrowed_inferred(
-            n.inferred.clone(),
-            owner_module_path.clone(),
-            env.clone(),
-            excluded.clone(),
-            keep_existing_occurrence.clone(),
-        );
-        let ch2 = Rc::new({
-            let mut __result = Vec::new();
-            for c in n.children.clone().iter().cloned() {
-                __result.push(qualify_decl_reference_positions(
-                    c.clone(),
-                    owner_module_path.clone(),
-                    env.clone(),
-                    excluded.clone(),
-                    keep_existing_occurrence.clone(),
-                ));
-            }
-            __result
-        });
-        let step1 = if keep_existing_occurrence.clone() {
-            node_with_inferred_carried(n.clone(), inf2.clone())
-        } else {
-            node_with_inferred(n.clone(), inf2.clone())
-        };
-        if keep_existing_occurrence.clone() {
-            node_with_children_carried(step1.clone(), ch2.clone())
-        } else {
-            node_with_children(step1.clone(), ch2.clone())
-        }
-    })
+    qualify_decl_reference_positions_reading(
+        n,
+        owner_module_path,
+        env,
+        excluded,
+        keep_existing_occurrence,
+        no_projection_reads(),
+    )
+    .node
+    .clone()
 }
 
 pub fn qualify_borrowed_type_names(
@@ -2137,40 +2616,119 @@ pub fn qualify_borrowed_type_names(
     excluded: Rc<HashMap<String, bool>>,
     keep_existing_occurrence: bool,
 ) -> Rc<Node> {
+    qualify_borrowed_type_names_reading(
+        n,
+        owner_module_path,
+        env,
+        excluded,
+        keep_existing_occurrence,
+        no_projection_reads(),
+    )
+    .node
+    .clone()
+}
+
+pub fn qualify_decl_reference_positions_reading(
+    n: Rc<Node>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
+    reads: Rc<ProjectionReads>,
+) -> Rc<ReadNode> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let qualified_children = if (n.connective.clone() == Connective::NoConnective) {
-            Rc::new({
-                let mut __result = Vec::new();
-                for c in n.children.clone().iter().cloned() {
-                    __result.push(qualify_borrowed_type_names(
+        let inf2 = qualify_borrowed_inferred_reading(
+            n.inferred.clone(),
+            owner_module_path.clone(),
+            env.clone(),
+            excluded.clone(),
+            keep_existing_occurrence.clone(),
+            reads,
+        );
+        let ch2 = n.children.clone().iter().cloned().fold(
+            Rc::new(ReadChildren {
+                nodes: Rc::new(vec![]),
+                reads: inf2.reads.clone(),
+            }),
+            |acc: Rc<ReadChildren>, c: Rc<crate::v1_std_core::Node>| {
+                let acc = v1_rt::take_owned(acc);
+                {
+                    let w = qualify_decl_reference_positions_reading(
                         c.clone(),
                         owner_module_path.clone(),
                         env.clone(),
                         excluded.clone(),
                         keep_existing_occurrence.clone(),
-                    ));
+                        acc.reads,
+                    );
+                    Rc::new(ReadChildren {
+                        nodes: v1_rt::concat(acc.nodes, Rc::new(vec![w.node.clone()])),
+                        reads: w.reads.clone(),
+                    })
                 }
-                __result
-            })
+            },
+        );
+        let step1 = if keep_existing_occurrence.clone() {
+            node_with_inferred_carried(n.clone(), inf2.inferred.clone())
         } else {
-            Rc::new({
-                let mut __result = Vec::new();
-                for c in n.children.clone().iter().cloned() {
-                    __result.push(qualify_decl_reference_positions(
-                        c.clone(),
-                        owner_module_path.clone(),
-                        env.clone(),
-                        excluded.clone(),
-                        keep_existing_occurrence.clone(),
-                    ));
-                }
-                __result
-            })
+            node_with_inferred(n.clone(), inf2.inferred.clone())
         };
-        let rebuild = if keep_existing_occurrence.clone() {
-            node_with_children_carried(n.clone(), qualified_children.clone())
+        let rebuilt = if keep_existing_occurrence.clone() {
+            node_with_children_carried(step1.clone(), ch2.nodes.clone())
         } else {
-            node_with_children(n.clone(), qualified_children.clone())
+            node_with_children(step1.clone(), ch2.nodes.clone())
+        };
+        Rc::new(ReadNode {
+            node: rebuilt.clone(),
+            reads: ch2.reads.clone(),
+        })
+    })
+}
+
+pub fn qualify_borrowed_type_names_reading(
+    n: Rc<Node>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
+    reads: Rc<ProjectionReads>,
+) -> Rc<ReadNode> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let qualified_children = n.children.clone().iter().cloned().fold(
+            Rc::new(ReadChildren {
+                nodes: Rc::new(vec![]),
+                reads: reads.clone(),
+            }),
+            |acc: Rc<ReadChildren>, c: Rc<crate::v1_std_core::Node>| {
+                let w = if (n.connective.clone() == Connective::NoConnective) {
+                    qualify_borrowed_type_names_reading(
+                        c.clone(),
+                        owner_module_path.clone(),
+                        env.clone(),
+                        excluded.clone(),
+                        keep_existing_occurrence.clone(),
+                        acc.reads.clone(),
+                    )
+                } else {
+                    qualify_decl_reference_positions_reading(
+                        c.clone(),
+                        owner_module_path.clone(),
+                        env.clone(),
+                        excluded.clone(),
+                        keep_existing_occurrence.clone(),
+                        acc.reads.clone(),
+                    )
+                };
+                Rc::new(ReadChildren {
+                    nodes: v1_rt::concat(acc.nodes.clone(), Rc::new(vec![w.node.clone()])),
+                    reads: w.reads.clone(),
+                })
+            },
+        );
+        let rebuild = if keep_existing_occurrence.clone() {
+            node_with_children_carried(n.clone(), qualified_children.nodes.clone())
+        } else {
+            node_with_children(n.clone(), qualified_children.nodes.clone())
         };
         let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
         let is_type_var = match n.inferred.clone().as_deref().cloned() {
@@ -2183,6 +2741,11 @@ pub fn qualify_borrowed_type_names(
             && !crate::std_types::is_container_type(name.clone()))
             && !v1_rt::map_has(&excluded, name.clone()))
             && !is_type_var.clone());
+        let after_reads = if rewrite.clone() {
+            reads_with_bare_name(qualified_children.reads.clone(), name.clone())
+        } else {
+            qualified_children.reads.clone()
+        };
         let owner_hit = if rewrite.clone() {
             global_bare_owner_module(env.clone(), owner_module_path.clone(), name.clone())
         } else {
@@ -2191,41 +2754,50 @@ pub fn qualify_borrowed_type_names(
         match owner_hit.clone() {
             Some(mp) => {
                 if (mp.clone() == "".to_string()) {
-                    rebuild
+                    Rc::new(ReadNode {
+                        node: rebuild.clone(),
+                        reads: after_reads.clone(),
+                    })
                 } else {
                     {
                         let qname =
                             v1_rt::concat(v1_rt::concat(mp.clone(), ".".to_string()), name.clone());
-                        Rc::new(crate::v1_std_core::Node {
-                            ident: std::option::Option::None,
-                            occurrence_identity: Rc::new(
-                                NodeOccurrenceIdentity::OccurrenceSynthetic,
-                            ),
-                            name: qname.clone(),
-                            span: n.span.clone(),
-                            ident_span: Some(crate::v1_std_core::kernel_span(qname.clone())),
-                            children: qualified_children.clone(),
-                            connective: n.connective.clone(),
-                            params: n.params.clone(),
-                            inferred: n.inferred.clone(),
-                            return_cardinality: n.return_cardinality.clone(),
-                            uses: n.uses.clone(),
-                            body: n.body.clone(),
-                            transport: n.transport.clone(),
-                            properties: n.properties.clone(),
-                            type_annotation: n.type_annotation.clone(),
-                            is_self_recursive: n.is_self_recursive.clone(),
-                            has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                            match_pattern: n.match_pattern.clone(),
-                            module_item_kind: n.module_item_kind.clone(),
-                            declaration_marker: n.declaration_marker.clone(),
-                            declaration: n.declaration.clone(),
-                            expr_data: n.expr_data.clone(),
+                        Rc::new(ReadNode {
+                            node: Rc::new(crate::v1_std_core::Node {
+                                ident: std::option::Option::None,
+                                occurrence_identity: Rc::new(
+                                    NodeOccurrenceIdentity::OccurrenceSynthetic,
+                                ),
+                                name: qname.clone(),
+                                span: n.span.clone(),
+                                ident_span: Some(crate::v1_std_core::kernel_span(qname.clone())),
+                                children: qualified_children.nodes.clone(),
+                                connective: n.connective.clone(),
+                                params: n.params.clone(),
+                                inferred: n.inferred.clone(),
+                                return_cardinality: n.return_cardinality.clone(),
+                                uses: n.uses.clone(),
+                                body: n.body.clone(),
+                                transport: n.transport.clone(),
+                                properties: n.properties.clone(),
+                                type_annotation: n.type_annotation.clone(),
+                                is_self_recursive: n.is_self_recursive.clone(),
+                                has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                                match_pattern: n.match_pattern.clone(),
+                                module_item_kind: n.module_item_kind.clone(),
+                                declaration_marker: n.declaration_marker.clone(),
+                                declaration: n.declaration.clone(),
+                                expr_data: n.expr_data.clone(),
+                            }),
+                            reads: after_reads.clone(),
                         })
                     }
                 }
             }
-            std::option::Option::None => rebuild,
+            std::option::Option::None => Rc::new(ReadNode {
+                node: rebuild.clone(),
+                reads: after_reads.clone(),
+            }),
         }
     })
 }
@@ -2291,19 +2863,47 @@ pub fn qualify_borrowed_inferred(
     excluded: Rc<HashMap<String, bool>>,
     keep_existing_occurrence: bool,
 ) -> Option<Rc<InferredNode>> {
+    qualify_borrowed_inferred_reading(
+        inferred,
+        owner_module_path,
+        env,
+        excluded,
+        keep_existing_occurrence,
+        no_projection_reads(),
+    )
+    .inferred
+    .clone()
+}
+
+pub fn qualify_borrowed_inferred_reading(
+    inferred: Option<Rc<InferredNode>>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
+    reads: Rc<ProjectionReads>,
+) -> Rc<ReadInferred> {
     match inferred.clone().as_deref().cloned() {
         Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
-            Some(Rc::new(InferredNode::Resolved {
-                node: qualify_borrowed_type_names(
-                    t.clone(),
-                    owner_module_path,
-                    env,
-                    excluded,
-                    keep_existing_occurrence,
-                ),
-            }))
+            let w = qualify_borrowed_type_names_reading(
+                t.clone(),
+                owner_module_path,
+                env,
+                excluded,
+                keep_existing_occurrence,
+                reads.clone(),
+            );
+            Rc::new(ReadInferred {
+                inferred: Some(Rc::new(InferredNode::Resolved {
+                    node: w.node.clone(),
+                })),
+                reads: w.reads.clone(),
+            })
         }
-        _ => inferred.clone(),
+        _ => Rc::new(ReadInferred {
+            inferred: inferred.clone(),
+            reads: reads.clone(),
+        }),
     }
 }
 
