@@ -1806,12 +1806,26 @@ fn mtcollins1_ui_status_asset_observation_wet() -> std.process.ProcessExit {
 data ui_unit_hold_release_refusal_line: String = "FanUiAssetUnitHoldReleaseRefused reason="
 
 fn ui_observation_step_outcome(outcome: MegaRacUiRunOutcome) -> std.process.ProcessExit {
-  if ui_excerpt_window_count(attempts: outcome.attempts, at: 0) == 0 {
-    std.process.exit_failure(reason: "mtcollins1 UI asset observation: no status-0 branch was found in the served JavaScript, so nothing may be cited")
-  } else if !outcome.session_closed {
-    std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
+  let branch_found = any(outcome.attempts, a => match a.excerpt {
+    ExcerptFound { asset_path: _ } => true
+    ExcerptRefused { cause: _ } => false
+  })
+  let asset_read = any(outcome.attempts, a => match a.path_refusal {
+    std.optional.Absent => a.http_status == 200
+    std.optional.Present { value: _ } => false
+  })
+  if branch_found {
+    if outcome.session_closed {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
+    }
+  } else if asset_read {
+    std.process.exit_failure(reason: "mtcollins1 UI asset observation: an asset was read but it held no status-0 branch, so nothing may be cited")
+  } else if count(outcome.attempts) > 0 {
+    std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the page offered assets but none was read; ", join(outcome.lines, "; ") as String))
   } else {
-    std.process.ExitSuccess
+    std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: the controller session did not open, so no page or asset was read; ", join(outcome.lines, "; ") as String))
   }
 }
 
