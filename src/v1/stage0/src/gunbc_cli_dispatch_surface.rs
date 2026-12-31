@@ -243,20 +243,14 @@ pub fn modeled_subcommand_bound_fields(sub: Rc<CliSubcommandRow>) -> Rc<Vec<Stri
     {
         let operands = Rc::new({
             let mut __result = Vec::new();
-            for operand in cli_subcommand_generated_dispatch_operands(sub.clone())
-                .iter()
-                .cloned()
-            {
+            for operand in cli_subcommand_generated_dispatch_operands(sub.clone()).iter() {
                 __result.push(operand.field.clone());
             }
             __result
         });
         let options = Rc::new({
             let mut __result = Vec::new();
-            for option in cli_subcommand_generated_dispatch_options(sub.clone())
-                .iter()
-                .cloned()
-            {
+            for option in cli_subcommand_generated_dispatch_options(sub.clone()).iter() {
                 __result.push(option.field.clone());
             }
             __result
@@ -271,11 +265,12 @@ pub fn dispatch_local_binding_names(rows: Rc<Vec<Rc<CliSubcommandRow>>>) -> Rc<V
         Rc::new({
             let mut __result = Vec::new();
             for sub in rows.iter().cloned() {
-                __result.extend(
-                    (*modeled_subcommand_bound_fields(sub.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*modeled_subcommand_bound_fields(sub.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         }),
@@ -325,7 +320,7 @@ pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
 pub fn gunbc_cli_build_identity_seed_dissolve_trigger() -> Rc<DissolutionCondition> {
     thread_local! {
         static CACHED: Rc<DissolutionCondition> = {
-            crate::std_dissolution::unbound_dissolution("🟡 dissolve-on: the GUNBC_BUILD_IDENTITY observation block in src/v1/stage0/build.rs — exactly one removable seed unit. DISSOLVES WHEN the v1-zero-hand-maintained-rust ROADMAP lane (gunbc.roadmap.roadmap_authority roadmap_nodes) emits the build-time Git observation from gunbc.cli_dispatch_surface, at which point git_output and the identity block delete together rather than leaving a second producer. Checkable until deletion: GUNBC_BUILD_IDENTITY has exactly one cargo:rustc-env producer in src/v1/stage0/build.rs, gunbc_cli_version_text is its sole formatting authority, and the rerun watch set that keeps the identity fresh is read from the one projection src/v1/stage0/linked_partition_crates.generated.txt (Stage0LinkedPartitionCratesArtifact, rendered by gunbc.stage0.stage0_executable_assembly_emit from the partition authority) -- build.rs names no crate itself and refuses the build when that projection is unreadable, names a crate without a manifest, or is empty.".to_string())
+            crate::std_dissolution::unbound_dissolution("🟡 dissolve-on: the GUNBC_BUILD_IDENTITY observation block in src/v1/stage0/build.rs — exactly one removable seed unit. DISSOLVES WHEN the v1-zero-hand-maintained-rust ROADMAP lane (gunbc.roadmap.roadmap_authority roadmap_nodes) emits the build-time Git observation from gunbc.cli_dispatch_surface, at which point git_output and the identity block delete together rather than leaving a second producer. Checkable until deletion: GUNBC_BUILD_IDENTITY has exactly one cargo:rustc-env producer in src/v1/stage0/build.rs, gunbc_cli_version_text is its sole formatting authority, and the rerun watch set that keeps the identity fresh is read from the one projection src/v1/stage0/linked_partition_crates.generated.txt (stage0_linked_partition_crates_artifact, rendered by gunbc.stage0.stage0_executable_assembly_emit from the partition authority) -- build.rs names no crate itself and refuses the build when that projection is unreadable, names a crate without a manifest, or is empty.".to_string())
         };
     }
     CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())

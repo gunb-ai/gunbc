@@ -868,15 +868,10 @@ mod tests {
     /// A cgroup-v1 hybrid host as Docker-on-v1 presents it: the unified mount carries no memory
     /// files, and the memory controller is its own `cgroup` mount rooted at the container's
     /// cgroup. Written under a fixture root so the real locate-read-parse route runs.
-    fn cgroup_v1_fixture(stat: &str) -> (std::path::PathBuf, &'static str, &'static str) {
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-cgv1-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+    fn cgroup_v1_fixture(
+        stat: &str,
+    ) -> (crate::cli_run::PrivateProbeRoot, &'static str, &'static str) {
+        let root = crate::cli_run::test_directory();
         let mem = root.join("sys/fs/cgroup/memory");
         std::fs::create_dir_all(&mem).unwrap();
         std::fs::create_dir_all(root.join("sys/fs/cgroup/unified/docker/abc")).unwrap();
@@ -910,7 +905,6 @@ mod tests {
 
         let v1 = cgroup_v1_hierarchical_limit_under(&root, self_cg, mountinfo, 4096);
         let after = resolve_host_budget(None, None, None, v1, None);
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(after.bytes(), Some(2_147_483_648));
         match &after {
             HostBudgetResolution::Local(HostBudgetJoin::Resolved { source, .. }) => {
@@ -937,7 +931,6 @@ mod tests {
         let (root, self_cg, mountinfo) =
             cgroup_v1_fixture("hierarchical_memory_limit 9223372036854771712\n");
         let v1 = cgroup_v1_hierarchical_limit_under(&root, self_cg, mountinfo, 4096);
-        let _ = std::fs::remove_dir_all(&root);
         assert!(
             matches!(&v1, Some((_, CgroupV1MemoryLimitValue::Unlimited))),
             "the kernel sentinel must be classified as unlimited"
@@ -999,7 +992,7 @@ mod tests {
     /// finds no v1 memory hierarchy there — so the new arm neither shadows nor invents a bound.
     #[test]
     fn cgroup_v2_host_resolves_through_memory_max_and_has_no_v1_reading() {
-        let root = std::env::temp_dir().join(format!("gunbc-cgv2-{}", std::process::id()));
+        let root = crate::cli_run::test_directory();
         let leaf = root.join("runner.slice/job");
         std::fs::create_dir_all(&leaf).unwrap();
         std::fs::write(root.join("runner.slice/memory.max"), "8589934592\n").unwrap();
@@ -1024,7 +1017,6 @@ mod tests {
             crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo),
             None
         );
-        let _ = std::fs::remove_dir_all(&root);
         let r = resolve_host_budget(None, None, max, None, None);
         assert_eq!(r.bytes(), Some(8_589_934_592));
         assert!(r.label().contains("memory.max"), "{}", r.label());

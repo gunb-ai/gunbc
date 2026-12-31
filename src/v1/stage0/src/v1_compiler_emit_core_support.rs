@@ -3,16 +3,20 @@
 
 pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
-pub use crate::v1_compiler_infer_items::ResolvedGraph;
+pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
+pub use crate::v1_compiler_infer_queries::InferScope;
 pub use crate::v1_compiler_infer_service::UniqueAccum;
-pub use crate::v1_compiler_languages::LanguageSpec;
+use crate::v1_compiler_languages::CharSanitization::*;
+pub use crate::v1_compiler_languages::{CharSanitization, LanguageSpec};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CompilerDiagnostic::*;
 use crate::v1_std_core::Connective::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::StringPart::*;
 pub use crate::v1_std_core::{
-    CompilerDiagnostic, Connective, ErrorNode, NewlineIndex, Node, ParsedModuleItemKind,
+    CompilerDiagnostic, Connective, DeclaredCallableIdentity, ErrorNode, NewlineIndex, Node,
+    ParsedModuleItemKind, StringPart,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -315,17 +319,11 @@ pub fn to_snake(name: String) -> String {
         let chars_list = Rc::new(name.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let result = Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new(
-                chars_list
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in chars_list
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 __result.push({
                     let idx = pair.0.clone();
@@ -604,96 +602,96 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for item in {
-                        let mut __result = std::vec::Vec::new();
-                        for item in tm.items.clone().iter().cloned() {
-                            if (item.module_item_kind.clone()
-                                == ParsedModuleItemKind::ModuleItemService)
-                            {
-                                __result.push(item);
-                            }
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for item in {
+                    let mut __result = std::vec::Vec::new();
+                    for item in tm.items.clone().iter().cloned() {
+                        if (item.module_item_kind.clone()
+                            == ParsedModuleItemKind::ModuleItemService)
+                        {
+                            __result.push(item);
                         }
-                        __result
                     }
-                    .into_iter()
-                    {
-                        __result.extend(
-                            (*Rc::new({
-                                let mut __result = Vec::new();
-                                for c in {
-                                    let mut __result = std::vec::Vec::new();
-                                    for c in item.children.clone().iter().cloned() {
-                                        if {
-                                            let mut __found = false;
-                                            for p in c.properties.clone().iter().cloned() {
-                                                if has_mock_prefix(
-                                                    crate::v1_std_core::field_init_node_name_at(
-                                                        p.clone(),
-                                                        tm.type_env.source_indices.clone(),
-                                                    ),
-                                                ) {
-                                                    __found = true;
-                                                    break;
-                                                }
-                                            }
-                                            __found
-                                        } {
-                                            __result.push(c);
+                    __result
+                }
+                .into_iter()
+                {
+                    for __item in (*Rc::new({
+                        let mut __result = Vec::new();
+                        for c in {
+                            let mut __result = std::vec::Vec::new();
+                            for c in item.children.clone().iter().cloned() {
+                                if {
+                                    let mut __found = false;
+                                    for p in c.properties.clone().iter().cloned() {
+                                        if has_mock_prefix(
+                                            crate::v1_std_core::field_init_node_name_at(
+                                                p.clone(),
+                                                tm.type_env.source_indices.clone(),
+                                            ),
+                                        ) {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                } {
+                                    __result.push(c);
+                                }
+                            }
+                            __result
+                        }
+                        .into_iter()
+                        {
+                            __result.push(Rc::new(TestProjection {
+                                module_name: crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    tm.module.clone(),
+                                ),
+                                service_name: crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    item.clone(),
+                                ),
+                                operation_name: crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    c.clone(),
+                                ),
+                                inferred: crate::v1_compiler_infer_types::resolved_type(c.clone()),
+                                params: c.params.clone(),
+                                mock_field_inits: Rc::new({
+                                    let mut __result = Vec::new();
+                                    for p in c.properties.clone().iter().cloned() {
+                                        if has_mock_prefix(
+                                            crate::v1_std_core::field_init_node_name_at(
+                                                p.clone(),
+                                                tm.type_env.source_indices.clone(),
+                                            ),
+                                        ) {
+                                            __result.push(p);
                                         }
                                     }
                                     __result
-                                }
-                                .into_iter()
-                                {
-                                    __result.push(Rc::new(TestProjection {
-                                        module_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            tm.module.clone(),
-                                        ),
-                                        service_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            item.clone(),
-                                        ),
-                                        operation_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            c.clone(),
-                                        ),
-                                        inferred: crate::v1_compiler_infer_types::resolved_type(
-                                            c.clone(),
-                                        ),
-                                        params: c.params.clone(),
-                                        mock_field_inits: Rc::new({
-                                            let mut __result = Vec::new();
-                                            for p in c.properties.clone().iter().cloned() {
-                                                if has_mock_prefix(
-                                                    crate::v1_std_core::field_init_node_name_at(
-                                                        p.clone(),
-                                                        tm.type_env.source_indices.clone(),
-                                                    ),
-                                                ) {
-                                                    __result.push(p);
-                                                }
-                                            }
-                                            __result
-                                        }),
-                                        source_indices: tm.type_env.source_indices.clone(),
-                                        type_env: tm.type_env.clone(),
-                                    }));
-                                }
-                                __result
-                            }))
-                            .iter()
-                            .cloned(),
-                        );
+                                }),
+                                source_indices: tm.type_env.source_indices.clone(),
+                                type_env: tm.type_env.clone(),
+                            }));
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
                     }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -797,7 +795,7 @@ pub fn emitted_symbol_collision_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
-            __result.extend((*{
+            for __item in (*{
         let source_indices = tm.type_env.source_indices.clone();
 let module_name = crate::v1_std_core::authored_name_at(source_indices.clone(), tm.module.clone());
 let result = tm.items.clone().iter().cloned().fold(Rc::new(EmittedSymbolOwners {
@@ -844,7 +842,400 @@ let with_carriers = module_carriers.iter().cloned().fold(result.clone(), |acc: R
 }),
 });
 with_carriers.diagnostics.clone()
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
+        }
+        __result
+    })
+}
+
+pub fn module_emit_scope(typed_module: Rc<TypedModule>) -> Rc<InferScope> {
+    Rc::new(crate::v1_compiler_infer_queries::InferScope {
+        type_env: typed_module.type_env.clone(),
+        func_env: typed_module.func_env.clone(),
+        locals: v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>(),
+        body_locals: v1_rt::rc_empty_map::<String, bool>(),
+        match_bound_names: v1_rt::rc_empty_map::<String, bool>(),
+        module_name: crate::v1_std_core::authored_name_at(
+            typed_module.type_env.source_indices.clone(),
+            typed_module.module.clone(),
+        ),
+        service_registry: v1_rt::rc_empty_map::<
+            String,
+            Rc<Vec<Rc<crate::v1_compiler_infer_service::OpEntry>>>,
+        >(),
+        item_registry: typed_module.item_registry.clone(),
+        lambda_param_provenance: v1_rt::rc_empty_map::<
+            String,
+            Rc<crate::std_induction::SubValueRelation>,
+        >(),
+        caller_decl_name: "".to_string(),
+        in_flight_lambda_param_names: Rc::new(vec![]),
+        enclosing_declared_type_param_names: Rc::new(vec![]),
+    })
+}
+
+pub fn lookup_item_by_identity(
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    id: Rc<DeclaredCallableIdentity>,
+) -> Option<Rc<ItemInfo>> {
+    v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(id))
+}
+
+pub fn to_camel(name: String) -> String {
+    {
+        let parts = Rc::new(
+            name.clone()
+                .split(&"_".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        if ((parts.clone().len() as i64) == 0) {
+            name.clone()
+        } else {
+            {
+                let first_part = match parts.clone().first().cloned() {
+                    Some(p) => crate::std_unicode_scalar::ascii_lowercase(p.clone()),
+                    std::option::Option::None => "".to_string(),
+                };
+                let rest_parts = Rc::new({
+                    let mut __result = Vec::new();
+                    for pair in parts
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .filter_map(|pair| {
+                            if (pair.0.clone() > 0) {
+                                std::option::Option::Some(pair)
+                            } else {
+                                std::option::Option::None
+                            }
+                        })
+                    {
+                        __result.push(capitalize_first(pair.1.clone()));
+                    }
+                    __result
+                });
+                [
+                    (first_part).as_str(),
+                    (rest_parts.clone().join(&"".to_string())).as_str(),
+                ]
+                .concat()
+            }
+        }
+    }
+}
+
+pub fn emit_string_literal(s: String, suffix: String) -> String {
+    [
+        "\"",
+        (escape_string_literal_body(s)).as_str(),
+        "\"",
+        (suffix).as_str(),
+    ]
+    .concat()
+}
+
+pub fn suffix_escape_collides_with_reserved_chain(
+    mut __tco_loop_name: String,
+    mut __tco_loop_suffix: String,
+    mut __tco_loop_keywords: Rc<Vec<String>>,
+) -> bool {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut name = __tco_loop_name;
+            #[allow(unused_mut)]
+            let mut suffix = __tco_loop_suffix;
+            #[allow(unused_mut)]
+            let mut keywords = __tco_loop_keywords;
+            let suffix_len = v1_rt::string_length(&suffix);
+            let name_len = v1_rt::string_length(&name);
+            if ((suffix_len.clone() == 0) || (name_len.clone() < suffix_len.clone())) {
+                break false;
+            } else {
+                if (v1_rt::substring(
+                    &name,
+                    v1_rt::int_sub(name_len.clone(), suffix_len.clone()),
+                    name_len.clone(),
+                ) != suffix.clone())
+                {
+                    break false;
+                } else {
+                    let base = v1_rt::substring(
+                        &name,
+                        0,
+                        v1_rt::int_sub(name_len.clone(), suffix_len.clone()),
+                    );
+                    if {
+                        let mut __found = false;
+                        for r in keywords.iter().cloned() {
+                            if (r.clone() == base.clone()) {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        break true;
+                    } else {
+                        {
+                            let __tco_0 = base.clone();
+                            let __tco_1 = suffix;
+                            let __tco_2 = keywords;
+                            __tco_loop_name = __tco_0;
+                            __tco_loop_suffix = __tco_1;
+                            __tco_loop_keywords = __tco_2;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn emit_suffix_escape_ident(
+    converted: String,
+    suffix: String,
+    keywords: Rc<Vec<String>>,
+) -> String {
+    {
+        let is_reserved = {
+            let mut __found = false;
+            for r in keywords.iter().cloned() {
+                if (r.clone() == converted.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        if (is_reserved.clone()
+            || suffix_escape_collides_with_reserved_chain(
+                converted.clone(),
+                suffix.clone(),
+                keywords.clone(),
+            ))
+        {
+            [(converted).as_str(), (suffix).as_str()].concat()
+        } else {
+            converted.clone()
+        }
+    }
+}
+
+pub fn hex_digit_char(d: i64) -> String {
+    v1_rt::substring(
+        &"0123456789ABCDEF".to_string(),
+        d.clone(),
+        v1_rt::int_add(d.clone(), 1),
+    )
+}
+
+pub fn int_to_upper_hex_inner(mut __tco_loop_n: i64, mut __tco_loop_acc: String) -> String {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut n = __tco_loop_n;
+            #[allow(unused_mut)]
+            let mut acc = __tco_loop_acc;
+            if (n.clone() == 0) {
+                break acc.clone();
+            } else {
+                {
+                    let __tco_0 = v1_rt::int_div(n.clone(), 16);
+                    let __tco_1 = [
+                        (hex_digit_char(v1_rt::int_rem(n.clone(), 16))).as_str(),
+                        (acc).as_str(),
+                    ]
+                    .concat();
+                    __tco_loop_n = __tco_0;
+                    __tco_loop_acc = __tco_1;
+                    continue;
+                }
+            }
+        }
+    }
+}
+
+pub fn int_to_upper_hex(n: i64) -> String {
+    if (n.clone() == 0) {
+        "0".to_string()
+    } else {
+        int_to_upper_hex_inner(n.clone(), "".to_string())
+    }
+}
+
+pub fn escape_emoji_codepoints_inner(
+    mut __tco_loop_s: String,
+    mut __tco_loop_pos: i64,
+    mut __tco_loop_n: i64,
+    mut __tco_loop_acc: String,
+    mut __tco_loop_prefix: String,
+    mut __tco_loop_suffix: String,
+) -> String {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut s = __tco_loop_s;
+            #[allow(unused_mut)]
+            let mut pos = __tco_loop_pos;
+            #[allow(unused_mut)]
+            let mut n = __tco_loop_n;
+            #[allow(unused_mut)]
+            let mut acc = __tco_loop_acc;
+            #[allow(unused_mut)]
+            let mut prefix = __tco_loop_prefix;
+            #[allow(unused_mut)]
+            let mut suffix = __tco_loop_suffix;
+            if (pos.clone() >= n.clone()) {
+                break acc.clone();
+            } else {
+                let ch_str = v1_rt::char_at(&s, pos.clone());
+                let cp = v1_rt::code_point(ch_str.clone());
+                let next_acc = if v1_rt::is_emoji_ident(cp.clone()) {
+                    [
+                        (acc).as_str(),
+                        (prefix).as_str(),
+                        (int_to_upper_hex(cp.clone())).as_str(),
+                        (suffix).as_str(),
+                    ]
+                    .concat()
+                } else {
+                    [(acc).as_str(), (ch_str).as_str()].concat()
+                };
+                {
+                    let __tco_0 = s;
+                    let __tco_1 = v1_rt::int_add(pos, 1);
+                    let __tco_2 = n;
+                    let __tco_3 = next_acc;
+                    let __tco_4 = prefix;
+                    let __tco_5 = suffix;
+                    __tco_loop_s = __tco_0;
+                    __tco_loop_pos = __tco_1;
+                    __tco_loop_n = __tco_2;
+                    __tco_loop_acc = __tco_3;
+                    __tco_loop_prefix = __tco_4;
+                    __tco_loop_suffix = __tco_5;
+                    continue;
+                }
+            }
+        }
+    }
+}
+
+pub fn escape_emoji_codepoints(name: String, prefix: String, suffix: String) -> String {
+    escape_emoji_codepoints_inner(
+        name.clone(),
+        0,
+        v1_rt::string_length(&name),
+        "".to_string(),
+        prefix,
+        suffix,
+    )
+}
+
+pub fn apply_char_sanitization(name: String, rule: CharSanitization) -> String {
+    {
+        let esc = crate::v1_compiler_languages::canonical_emoji_char_escape();
+        match rule.clone() {
+            crate::v1_compiler_languages::CharSanitization::NoCharSanitization => name.clone(),
+            crate::v1_compiler_languages::CharSanitization::EmojiEscape => {
+                escape_emoji_codepoints(name.clone(), esc.prefix.clone(), esc.suffix.clone())
+            }
+        }
+    }
+}
+
+pub fn emit_ident(name: String, target: RenderTarget) -> String {
+    {
+        let spec = language_spec(target);
+        let converted = match spec.naming_case.clone() {
+            crate::v1_compiler_languages::NamingCase::SnakeCase => to_snake(name.clone()),
+            crate::v1_compiler_languages::NamingCase::CamelCase => to_camel(name.clone()),
+            crate::v1_compiler_languages::NamingCase::PascalCase => {
+                capitalize_first(to_camel(name.clone()))
+            }
+            crate::v1_compiler_languages::NamingCase::AsAuthored => name.clone(),
+        };
+        let sanitized = apply_char_sanitization(converted, spec.char_sanitization.clone());
+        let is_reserved = {
+            let mut __found = false;
+            for r in spec.reserved_words.keywords.clone().iter().cloned() {
+                if (r.clone() == sanitized.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        if is_reserved.clone() {
+            match (*spec.reserved_words.strategy.clone()).clone() {
+                crate::v1_compiler_languages::ReservedWordStrategy::PrefixEscape {
+                    prefix: p,
+                    ..
+                } => [(p).as_str(), (sanitized).as_str()].concat(),
+                crate::v1_compiler_languages::ReservedWordStrategy::SuffixEscape {
+                    suffix: s,
+                    ..
+                } => emit_suffix_escape_ident(
+                    sanitized.clone(),
+                    s.clone(),
+                    spec.reserved_words.keywords.clone(),
+                ),
+                crate::v1_compiler_languages::ReservedWordStrategy::NoEscape => sanitized.clone(),
+            }
+        } else {
+            match (*spec.reserved_words.strategy.clone()).clone() {
+                crate::v1_compiler_languages::ReservedWordStrategy::SuffixEscape {
+                    suffix: s,
+                    ..
+                } => emit_suffix_escape_ident(
+                    sanitized.clone(),
+                    s.clone(),
+                    spec.reserved_words.keywords.clone(),
+                ),
+                _ => sanitized.clone(),
+            }
+        }
+    }
+}
+
+pub fn emit_error_expr(message: String, target: RenderTarget) -> String {
+    {
+        let msg = emit_string_literal(message, "".to_string());
+        let spec = language_spec(target);
+        apply_type_template1(spec.error_expr_template.clone(), msg)
+    }
+}
+
+pub fn extract_string_interp_parts(expr: Rc<Node>) -> Rc<Vec<Rc<crate::v1_std_core::StringPart>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for child in expr.children.clone().iter().cloned() {
+            __result.push(match (*child.expr_data.clone()).clone() {
+                crate::v1_std_core::ExprData::ExprLiteral {
+                    value: ref __rc_value,
+                    ..
+                } if matches!(
+                    __rc_value.as_ref(),
+                    crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+                ) =>
+                {
+                    let crate::std_syntax::LiteralValue::LitStr { value: text, .. } =
+                        __rc_value.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    Rc::new(StringPart::Text {
+                        value: text.clone(),
+                    })
+                }
+                _ => Rc::new(StringPart::Interpolation {
+                    expr: crate::v1_std_core::arg_value(child.clone()),
+                }),
+            });
         }
         __result
     })

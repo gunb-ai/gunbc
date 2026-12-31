@@ -33,51 +33,16 @@
 //!   - `use_pair` (`fx.shadow.BoolRec`, a non-kernel-spelling alias) is the control that already
 //!     emits the named type; it guards against a fix that only handles the spelling path.
 
-use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
-
-use crate::helpers::workspace_root;
+use crate::helpers::{emit_fixture, emitted_file};
 
 const PROBE_ENTRY: &str = "fixtures/kernel_spelling_alias/fx_client.dag";
 
 fn emit_client() -> String {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "fixtures/kernel_spelling_alias".to_string(),
-    ];
-    let run = compile_entry_emission(
-        &roots,
-        PROBE_ENTRY,
-        true,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    );
-    let emission = run.emissions.first().unwrap_or_else(|| {
-        panic!(
-            "the probe entry must reach emission; disposition: {:?}",
-            run.disposition
-        )
-    });
-    emission
-        .result
-        .files
-        .iter()
-        .find(|f| f.path.contains("fx_client"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the probe client module must emit a file; emitted paths: {:?}",
-                emission
-                    .result
-                    .files
-                    .iter()
-                    .map(|f| f.path.clone())
-                    .collect::<Vec<_>>()
-            )
-        })
-        .content
-        .clone()
+    emitted_file(
+        &emit_fixture(PROBE_ENTRY),
+        "fixtures_kernel_spelling_alias_fx_client.rs",
+    )
+    .to_owned()
 }
 
 /// The emitted signature line of a `pub fn <name>(...) ... {` (everything before the body brace).
@@ -150,62 +115,11 @@ fn red_user_bool_by_full_path_must_not_collapse_to_kernel_primitive() {
 // host carrier.
 
 fn emit_text_pair() -> (String, String) {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "fixtures/kernel_spelling_alias".to_string(),
-    ];
-    let run = compile_entry_emission(
-        &roots,
-        "fixtures/kernel_spelling_alias/fx_text_client.dag",
-        true,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    );
-    let emission = run.emissions.first().unwrap_or_else(|| {
-        panic!(
-            "the text control entry must reach emission; disposition: {:?}",
-            run.disposition
-        )
-    });
-    let client = emission
-        .result
-        .files
-        .iter()
-        .find(|f| f.path.contains("fx_text_client"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the text probe client must emit a file; emitted paths: {:?}",
-                emission
-                    .result
-                    .files
-                    .iter()
-                    .map(|f| f.path.clone())
-                    .collect::<Vec<_>>()
-            )
-        })
-        .content
-        .clone();
-    let text_file = emission
-        .result
-        .files
-        .iter()
-        .find(|f| f.path.ends_with("v2_std_text.rs"))
-        .unwrap_or_else(|| {
-            panic!(
-                "v2.std.text must emit a file; emitted paths: {:?}",
-                emission
-                    .result
-                    .files
-                    .iter()
-                    .map(|f| f.path.clone())
-                    .collect::<Vec<_>>()
-            )
-        })
-        .content
-        .clone();
-    (client, text_file)
+    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_text_client.dag");
+    (
+        emitted_file(&result, "fixtures_kernel_spelling_alias_fx_text_client.rs").to_owned(),
+        emitted_file(&result, "v2_std_text.rs").to_owned(),
+    )
 }
 
 #[test]
@@ -263,43 +177,8 @@ fn accepted_twin_bare_string_still_emits_host_carrier() {
 // KEY position. It keeps its RHS traversal and the Eq/Hash the keyed map imposes.
 
 fn emit_alias() -> String {
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "fixtures/kernel_spelling_alias".to_string(),
-    ];
-    let run = compile_entry_emission(
-        &roots,
-        "fixtures/kernel_spelling_alias/fx_alias.dag",
-        true,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    );
-    let emission = run.emissions.first().unwrap_or_else(|| {
-        panic!(
-            "the alias control entry must reach emission; disposition: {:?}",
-            run.disposition
-        )
-    });
-    emission
-        .result
-        .files
-        .iter()
-        .find(|f| f.path.contains("fx_alias"))
-        .unwrap_or_else(|| {
-            panic!(
-                "the alias control module must emit a file; emitted paths: {:?}",
-                emission
-                    .result
-                    .files
-                    .iter()
-                    .map(|f| f.path.clone())
-                    .collect::<Vec<_>>()
-            )
-        })
-        .content
-        .clone()
+    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_alias.dag");
+    emitted_file(&result, "fixtures_kernel_spelling_alias_fx_alias.rs").to_owned()
 }
 
 #[test]

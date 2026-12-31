@@ -14,9 +14,7 @@ use v1_compiler::cli_run::{
     make_eval_context, resolve_entry_graph_demand_acquired, value_to_wire_json, workspace_root,
 };
 use v1_compiler::std_syntax::ParseEnvironment;
-use v1_compiler::v1_interpreter::{
-    eval_declaration_expr, with_active_context, Env, ExecutionMode, InterpContext,
-};
+use v1_compiler::v1_interpreter::{eval_declaration_expr, Env, ExecutionMode, InterpContext};
 use v1_compiler::v1_std_core::Connective;
 
 pub const SYNTAX: &str = "dag/extdeps/languages/dag/syntax.dag";
@@ -107,8 +105,7 @@ pub fn evaluate(root: &Path, entry: &str, item: &str) -> Result<(Value, InterpCo
     else {
         return Err(format!("{item} is not data"));
     };
-    let value = with_active_context(&ctx, || eval_declaration_expr(body, &Env::empty(), &ctx))
-        .map_err(|e| e.to_string())?;
+    let value = eval_declaration_expr(body, &Env::empty(), &ctx).map_err(|e| e.to_string())?;
     Ok((
         value_to_wire_json(&value, &ctx).map_err(|e| e.to_string())?,
         ctx,

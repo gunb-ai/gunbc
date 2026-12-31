@@ -29,9 +29,15 @@ type ResumedRead
   = ResumedReadMeasured { requests: std.nat.Nat, reused_median: std.measure.TokenCount, new_median: std.measure.TokenCount, first_token_median: std.measure.Microsecond, first_token_p95: std.measure.Microsecond }
   | ResumedReadMissedCache { requests: std.nat.Nat, missed: std.nat.Nat }
 
+type DraftReading
+  = DraftsNotCounted
+  | DraftsCounted { written: std.measure.TokenCount, offered: std.measure.TokenCount, accepted: std.measure.TokenCount }
+
 type DecodeFigure {
+  drafts: DraftReading
   generated: std.measure.TokenCount
   per_request_median: std.measure.MilliTokensPerSecond
+  slowest: std.measure.MilliTokensPerSecond
   aggregate: std.measure.MilliTokensPerSecond
   every_round: std.measure.MilliTokensPerSecond
   together_percent: std.nat.Nat
@@ -188,12 +194,16 @@ fn decode_rate(requests: std.types.List<PhaseRequest>) -> std.measure.MilliToken
   milli_rate(tokens: total(xs: map(requests, q => after_first(q: q))), over: rounds_span(requests: requests, from: q => q.first_token, to: q => q.completed))
 }
 
-fn decode_figure(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat) -> DecodeFigure {
+fn own_rate(q: PhaseRequest) -> std.nat.Nat { std.measure.milli_tokens_per_second_count(r: milli_rate(tokens: after_first(q: q), over: q.completed - q.first_token)) }
+
+fn decode_figure(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat, drafts: DraftReading) -> DecodeFigure {
   let counted = rounds_together(requests: requests, floor: floor)
   let shared = together_percent(requests: counted)
   DecodeFigure {
+    drafts: drafts,
     generated: std.measure.token_count(count: total(xs: map(counted, q => q.generated))),
-    per_request_median: std.measure.milli_tokens_per_second(count: at_percent(values: map(counted, q => std.measure.milli_tokens_per_second_count(r: milli_rate(tokens: after_first(q: q), over: q.completed - q.first_token))), percent: 50)),
+    per_request_median: std.measure.milli_tokens_per_second(count: at_percent(values: map(counted, q => own_rate(q: q)), percent: 50)),
+    slowest: std.measure.milli_tokens_per_second(count: at_percent(values: map(requests, q => own_rate(q: q)), percent: 0)),
     aggregate: decode_rate(requests: counted),
     every_round: decode_rate(requests: requests),
     together_percent: shared,
@@ -236,7 +246,7 @@ fn admit_compute_run(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCe
       cold: cold_read(requests: measured(reads: reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime))),
       levels: map(distinct(xs: map(turns, q => q.active)), n => {
         let own = filter(turns, q => q.active == n)
-        ComputeLevel { active: n, resumed: resumed_read(requests: own), decode: decode_figure(requests: own, floor: 0) }
+        ComputeLevel { active: n, resumed: resumed_read(requests: own), decode: decode_figure(requests: own, floor: 0, drafts: DraftsNotCounted) }
       }),
     }
   }

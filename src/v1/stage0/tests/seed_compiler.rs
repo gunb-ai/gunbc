@@ -584,6 +584,7 @@ fn rest_effects() {
 
 #[test]
 fn auth_guard() {
+    use v1_compiler::cli_run::CliInterpreterContext;
     use v1_compiler::v1_compiler_compile::compile_to_resolved;
     use v1_compiler::v1_interpreter::{
         evaluate_entry, ExecutionMode, InterpContext, InterpError::*,
@@ -734,20 +735,13 @@ fn probe_Mock() -> String {
 #[test]
 fn recorded_fixture() {
     use std::fs;
+    use v1_compiler::cli_run::CliInterpreterContext;
     use v1_compiler::recorded_fixture::{
         FixtureError, RecordedFixture, RecordedFixtureStore, FIXTURE_FRESHNESS_SECS,
     };
     use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode::*, InterpContext, Value};
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-replay-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&dir).unwrap();
+    let dir = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let input = dir.join("subject");
     let store = Rc::new(RecordedFixtureStore::open(dir.join("fixtures")));
     let source = SourceFile {
@@ -780,14 +774,7 @@ fn predicate() -> Bool {
     let value = evaluate_entry(&ctx, "predicate", &[]).unwrap();
     let empty = serde_json::json!([]);
     store
-        .record(
-            "fixture.Predicate",
-            "0123456789abcdef",
-            &empty,
-            &value,
-            &ctx,
-            100,
-        )
+        .record("fixture.Predicate", "0123456789abcdef", &empty, &value, 100)
         .unwrap();
     let saved = store
         .lookup("fixture.Predicate", "0123456789abcdef", &empty, 100)
@@ -861,7 +848,6 @@ fn predicate() -> Bool {
     broken.response = serde_json::json!({"tag":"corrupt"});
     fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
     assert!(replay().is_err());
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

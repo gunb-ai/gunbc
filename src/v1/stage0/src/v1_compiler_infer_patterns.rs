@@ -31,35 +31,30 @@ pub fn generic_use_slot_bindings(
     decl: Rc<Node>,
     env: Rc<TypeEnv>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
-    Rc::new(
-        decl.params
-            .clone()
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, v)| (i as i64, v))
-            .collect::<Vec<_>>(),
-    )
-    .iter()
-    .cloned()
-    .fold(
-        v1_rt::rc_empty_map::<String, Rc<Node>>(),
-        |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
-            let slot = crate::v1_std_core::generic_param_name_at(
-                pair.1.clone(),
-                env.source_indices.clone(),
-            );
-            match scrut_node
-                .children
-                .clone()
-                .get((pair.0.clone()) as usize)
-                .cloned()
-            {
-                Some(arg) => v1_rt::rc_map_insert(acc.clone(), slot.clone(), arg.clone()),
-                std::option::Option::None => acc.clone(),
-            }
-        },
-    )
+    decl.params
+        .clone()
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, v)| (i as i64, v))
+        .fold(
+            v1_rt::rc_empty_map::<String, Rc<Node>>(),
+            |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
+                let slot = crate::v1_std_core::generic_param_name_at(
+                    pair.1.clone(),
+                    env.source_indices.clone(),
+                );
+                match scrut_node
+                    .children
+                    .clone()
+                    .get((pair.0.clone()) as usize)
+                    .cloned()
+                {
+                    Some(arg) => v1_rt::rc_map_insert(acc.clone(), slot.clone(), arg.clone()),
+                    std::option::Option::None => acc.clone(),
+                }
+            },
+        )
 }
 
 pub fn instantiate_scrutinee_expansion(
@@ -1539,20 +1534,17 @@ pub fn field_binding_pattern_for(
     field_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<MatchPattern> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for b in bindings.iter().cloned() {
             if (crate::v1_std_core::field_binding_name_at(b.clone(), source_indices.clone())
                 == field_name.clone())
             {
-                __result.push(b);
+                __result = __result.or(std::option::Option::Some(b));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(b) => crate::v1_std_core::field_binding_pattern(b.clone()),
         std::option::Option::None => Rc::new(MatchPattern::Wildcard),
     }
@@ -1622,42 +1614,36 @@ pub fn render_constructor_witness(
     cells: Rc<Vec<String>>,
 ) -> String {
     {
-        let parts = Rc::new(
-            fields
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            Rc::new(vec![]),
-            |acc: _, pair: (i64, Rc<ConstructorField>)| match cells
-                .clone()
-                .get((pair.0.clone()) as usize)
-                .cloned()
-            {
-                Some(cell) => {
-                    if (cell.clone() == "_".to_string()) {
-                        acc.clone()
-                    } else {
-                        v1_rt::rc_list_push(
-                            acc.clone(),
-                            [
-                                (pair.1.clone().name.clone()).as_str(),
-                                ": ",
-                                (cell).as_str(),
-                            ]
-                            .concat(),
-                        )
+        let parts = fields
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                Rc::new(vec![]),
+                |acc: _, pair: (i64, Rc<ConstructorField>)| match cells
+                    .clone()
+                    .get((pair.0.clone()) as usize)
+                    .cloned()
+                {
+                    Some(cell) => {
+                        if (cell.clone() == "_".to_string()) {
+                            acc.clone()
+                        } else {
+                            v1_rt::rc_list_push(
+                                acc.clone(),
+                                [
+                                    (pair.1.clone().name.clone()).as_str(),
+                                    ": ",
+                                    (cell).as_str(),
+                                ]
+                                .concat(),
+                            )
+                        }
                     }
-                }
-                std::option::Option::None => acc.clone(),
-            },
-        );
+                    std::option::Option::None => acc.clone(),
+                },
+            );
         if ((parts.clone().len() as i64) == 0) {
             ctor.clone()
         } else {
@@ -1785,26 +1771,25 @@ pub fn exhaustiveness_witnesses(
                                 Rc::new({
                                     let mut __result = Vec::new();
                                     for c in absent_ctors.iter().cloned() {
-                                        __result.extend(
-                                            (*Rc::new({
-                                                let mut __result = Vec::new();
-                                                for w in sub.iter().cloned() {
-                                                    __result.push(Rc::new(PatternWitnessRow {
-                                                        cells: v1_rt::concat(
-                                                            Rc::new(vec![
-                                                                variant_pattern_coverage_key(
-                                                                    c.clone(),
-                                                                ),
-                                                            ]),
-                                                            w.cells.clone(),
-                                                        ),
-                                                    }));
-                                                }
-                                                __result
-                                            }))
-                                            .iter()
-                                            .cloned(),
-                                        );
+                                        for __item in (*Rc::new({
+                                            let mut __result = Vec::new();
+                                            for w in sub.iter().cloned() {
+                                                __result.push(Rc::new(PatternWitnessRow {
+                                                    cells: v1_rt::concat(
+                                                        Rc::new(vec![
+                                                            variant_pattern_coverage_key(c.clone()),
+                                                        ]),
+                                                        w.cells.clone(),
+                                                    ),
+                                                }));
+                                            }
+                                            __result
+                                        }))
+                                        .iter()
+                                        .cloned()
+                                        {
+                                            __result.push(__item);
+                                        }
                                     }
                                     __result
                                 })
@@ -1824,23 +1809,24 @@ pub fn exhaustiveness_witnesses(
                                         Rc::new({
                                             let mut __result = Vec::new();
                                             for r in rows.iter().cloned() {
-                                                __result.extend(
-                                                    (*specialize_pattern_row(
-                                                        r.clone(),
-                                                        c.clone(),
-                                                        fields.clone(),
-                                                        env.source_indices.clone(),
-                                                    ))
-                                                    .iter()
-                                                    .cloned(),
-                                                );
+                                                for __item in (*specialize_pattern_row(
+                                                    r.clone(),
+                                                    c.clone(),
+                                                    fields.clone(),
+                                                    env.source_indices.clone(),
+                                                ))
+                                                .iter()
+                                                .cloned()
+                                                {
+                                                    __result.push(__item);
+                                                }
                                             }
                                             __result
                                         }),
                                         v1_rt::concat(
                                             Rc::new({
                                                 let mut __result = Vec::new();
-                                                for f in fields.iter().cloned() {
+                                                for f in fields.iter() {
                                                     __result.push(f.type_node.clone());
                                                 }
                                                 __result

@@ -43,8 +43,8 @@ fn probe_launch(dir: String, script: String, pid_path: String) -> ProbeLaunch {
   let capture_path = concat(dir, "/capture")
   let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: probe, content: script, mode: extdeps.access.posix.file_mode_bits(mode: probe_owner_only_executable))
   let bound = extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture_path), content: "").success
   if !written.success || !bound {
     ProbeLaunch { launched: false, capture_path: capture_path, pid_path: pid_path }
   } else {
@@ -55,7 +55,7 @@ fn probe_launch(dir: String, script: String, pid_path: String) -> ProbeLaunch {
       capture_path: capture_path as std.types.NonEmptyStr,
       pid_path: pid_path as std.types.NonEmptyStr,
       ipmitool: probe as std.types.NonEmptyStr,
-      client_diagnostic_path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path) as std.types.NonEmptyStr,
+      client_diagnostic_path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path) as std.types.NonEmptyStr,
     )
     ProbeLaunch { launched: spawned.success, capture_path: capture_path, pid_path: pid_path }
   }
@@ -127,7 +127,7 @@ test fn the_collector_stdin_supplies_zero_bytes_and_no_eof_when_executed() -> Bo
 test fn a_launch_that_cannot_publish_its_pid_stops_the_child_it_created() -> Bool {
   let dir = scratch_dir()
   let run = probe_launch(dir: dir, script: stdin_probe_script, pid_path: dir)
-  let client = read_until_contains(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: run.capture_path), pattern: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix, remaining: poll_attempts)
+  let client = read_until_contains(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: run.capture_path), pattern: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix, remaining: poll_attempts)
   let capture = read_or_empty(path: run.capture_path)
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   !string_contains(s: capture, pattern: "stdin-probe")
@@ -143,7 +143,7 @@ test fn an_end_written_before_exit_is_judged_on_the_final_bytes() -> Bool {
   Absent => false
   Present { value: subject } => {
   let w = watch(run: run, subject: subject)
-  let incident = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: run.capture_path))
+  let incident = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: run.capture_path))
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched
     && string_contains(s: outcome_reason(w: w), pattern: "host qualification REFUSED")
@@ -161,7 +161,7 @@ test fn a_collector_gone_with_the_envelope_open_is_channel_lost_and_frozen() -> 
   Absent => false
   Present { value: subject } => {
   let w = watch(run: run, subject: subject)
-  let incident = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: run.capture_path))
+  let incident = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: run.capture_path))
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched
     && string_contains(s: outcome_reason(w: w), pattern: "ObservationChannelLost while the boot was being watched")
@@ -179,7 +179,7 @@ test fn a_channel_loss_asks_the_screen_and_the_ask_does_not_change_the_verdict()
   Absent => false
   Present { value: subject } => {
   let w = watch(run: run, subject: subject)
-  let incident = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: run.capture_path))
+  let incident = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: run.capture_path))
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched
     && string_contains(s: outcome_reason(w: w), pattern: "ObservationChannelLost while the boot was being watched")
@@ -197,7 +197,7 @@ test fn an_authentic_client_exit_is_classified_by_its_own_words() -> Bool {
   Absent => false
   Present { value: subject } => {
   let w = watch(run: run, subject: subject)
-  let incident = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: run.capture_path))
+  let incident = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: run.capture_path))
   let capture = read_or_empty(path: run.capture_path)
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched
@@ -213,15 +213,15 @@ test fn an_authentic_client_exit_is_classified_by_its_own_words() -> Bool {
 test fn our_own_deactivate_is_recorded_before_it_is_issued_and_the_evidence_is_kept() -> Bool {
   let dir = scratch_dir()
   let capture_path = concat(dir, "/capture")
-  let client_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path)
+  let client_path = gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path)
   let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: concat(begin_line, "\nhost line\n")).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: client_path, content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: capture_path), content: "").success
-  let recorded = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_teardown_record(capture_path: capture_path, act: "SOL deactivate issued by this run's teardown")
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path), content: "").success
+  let recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: "SOL deactivate issued by this run's teardown")
   let after = extdeps.filesystem.filesystem_io.Filesystem.Write(path: client_path, content: "SOL session closed by BMC\n").success
-  let snapshot = read_or_empty(path: concat(capture_path, gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_pre_teardown_suffix))
-  let client_snapshot = read_or_empty(path: concat(client_path, gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_pre_teardown_suffix))
-  let events = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: capture_path))
+  let snapshot = read_or_empty(path: concat(capture_path, gunbc.machine_intake.sol_capture.sol_pre_teardown_suffix))
+  let client_snapshot = read_or_empty(path: concat(client_path, gunbc.machine_intake.sol_capture.sol_pre_teardown_suffix))
+  let events = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path))
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   seeded && recorded && after
     && string_contains(s: snapshot, pattern: "host line")
@@ -244,7 +244,7 @@ fn refused_probe() -> String {
 fn establishment(script: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolEstablishment {
   let dir = scratch_dir()
   let run = probe_launch(dir: dir, script: script, pid_path: concat(dir, "/collector.pid"))
-  let e = if run.launched { gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_await_establishment(pid_path: run.pid_path, capture_path: run.capture_path, allowance: std.measure.second(count: 10)) } else { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnrecorded, allowance: std.measure.second(count: 0) } } }
+  let e = if run.launched { gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_await_establishment(pid_path: run.pid_path, capture_path: run.capture_path, allowance: std.measure.second(count: 10)) } else { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: gunbc.machine_intake.sol_capture.SolCollectorUnrecorded, allowance: std.measure.second(count: 0) } } }
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: run.pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   e
@@ -255,11 +255,11 @@ test fn a_session_is_established_by_its_banner() -> Bool {
 }
 
 test fn a_live_silent_collector_is_not_established() -> Bool {
-  match establishment(script: silent_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld, allowance: _ } } => true  _ => false }
+  match establishment(script: silent_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: gunbc.machine_intake.sol_capture.SolCollectorHeld, allowance: _ } } => true  _ => false }
 }
 
 test fn a_refused_activation_carries_its_cause() -> Bool {
-  match establishment(script: refused_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivateRefused { refusal: _ } } => true  _ => false }
+  match establishment(script: refused_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivateRefused { refusal: _ } } => true  _ => false }
 }
 
 fn notice_paths(dir: String, live_log: String, summary: String) -> gunbc.machine_intake.mtcollins1_sol_notice.SolNoticePaths {
@@ -269,9 +269,9 @@ fn notice_paths(dir: String, live_log: String, summary: String) -> gunbc.machine
 fn notice_sources(dir: String, exit_record: String, incident: String) -> Bool {
   let capture = concat(dir, "/capture")
   extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture, content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture), content: exit_record).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: capture), content: incident).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: capture), content: "").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture), content: exit_record).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture), content: incident).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture), content: "").success
 }
 
 data exit_record_line: String = "gunbc-sol-hold: collector exited status=1 at=2026-09-28T00:00:00Z\n"
@@ -336,7 +336,7 @@ test fn a_partial_exit_record_is_not_published() -> Bool {
   let partial = notice_sources(dir: dir, exit_record: "gunbc-sol-hold: collector exited status=1 at=2026-09-28T00:0", incident: "")
   let paths = notice_paths(dir: dir, live_log: concat(dir, "/log"), summary: concat(dir, "/summary"))
   let before = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_pass(paths: paths).deliveries
-  let whole = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: paths.capture), content: exit_record_line).success
+  let whole = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: paths.capture), content: exit_record_line).success
   let after = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_pass(paths: paths).deliveries
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   partial && whole && before.length() == 0 && delivered_on(ds: after, channel_key: "annotation") == 1
@@ -371,7 +371,7 @@ test fn a_later_collector_exit_is_not_suppressed_by_an_earlier_one() -> Bool {
   let ok = notice_sources(dir: dir, exit_record: exit_record_line, incident: "")
   let paths = notice_paths(dir: dir, live_log: concat(dir, "/log"), summary: concat(dir, "/summary"))
   let first = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_pass(paths: paths).deliveries
-  let again = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: paths.capture), content: concat(exit_record_line, "gunbc-sol-hold: collector exited status=143 at=2026-09-28T00:05:00Z\n")).success
+  let again = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: paths.capture), content: concat(exit_record_line, "gunbc-sol-hold: collector exited status=143 at=2026-09-28T00:05:00Z\n")).success
   let second = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_pass(paths: paths).deliveries
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   ok && again && delivered_on(ds: first, channel_key: "annotation") == 1 && delivered_on(ds: second, channel_key: "annotation") == 1
@@ -392,8 +392,8 @@ test fn an_adopted_collector_needs_a_receipt_naming_its_instance() -> Bool {
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && identity != ""
-    && (match unreceipted { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
-    && (match foreign { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
+    && (match unreceipted { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
+    && (match foreign { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
     && (match own { gunbc.machine_intake.mtcollins1_boot_run.SolEstablished { at: _ } => true  _ => false })
 }
 
@@ -407,7 +407,7 @@ fn early_exit_probe() -> String {
 
 test fn establishment_waits_for_publication_and_refuses_an_exit_before_the_banner() -> Bool {
   (match establishment(script: slow_banner_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolEstablished { at: _ } => true  _ => false })
-    && (match establishment(script: early_exit_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: _, allowance: _ } } => false  gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: _ } => true  _ => false })
+    && (match establishment(script: early_exit_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: _, allowance: _ } } => false  gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: _ } => true  _ => false })
 }
 
 fn unreadable_source_control(suffix: String, role: String) -> Bool {
@@ -455,7 +455,7 @@ test fn an_owed_exit_never_observed_is_not_success() -> Bool {
   let recorded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: pid_path, content: "4242 5555\n").success
   let paths = gunbc.machine_intake.mtcollins1_sol_notice.SolNoticePaths { capture: concat(dir, "/capture"), pid_path: pid_path, summary: concat(dir, "/summary"), live_log: concat(dir, "/log") }
   let owed = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_finish(paths: paths, remaining: 0)
-  let arrived = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: paths.capture), content: exit_record_line).success
+  let arrived = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: paths.capture), content: exit_record_line).success
   let seen = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_finish(paths: paths, remaining: 0)
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   ok && recorded && arrived && !owed && seen
@@ -467,7 +467,7 @@ test fn earlier_exits_stay_demanded_when_later_ones_appear() -> Bool {
   let ok = notice_sources(dir: dir, exit_record: exit_record_line, incident: "")
   let log = concat(dir, "/log")
   let failed = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_pass(paths: notice_paths(dir: dir, live_log: log, summary: concat(dir, "/missing/summary"))).deliveries
-  let later = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: concat(dir, "/capture")), content: two).success
+  let later = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: concat(dir, "/capture")), content: two).success
   let retry = gunbc.machine_intake.mtcollins1_sol_notice.sol_notice_pass(paths: notice_paths(dir: dir, live_log: log, summary: concat(dir, "/summary")))
   let fresh_dir = scratch_dir()
   let fresh_ok = notice_sources(dir: fresh_dir, exit_record: two, incident: "")
@@ -493,14 +493,14 @@ fn owned_release(script: String, receipt_of_own: Bool) -> Bool {
   let identity = std.algebra.trim(s: read_or_empty(path: pid_path))
   let receipt = concat(pid_path, ".activated")
   let _r = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: if receipt_of_own { concat(identity, " at=2026-09-28T00:00:00Z\n") } else { "1 1 at=2026-09-28T00:00:00Z\n" }).success
-  let outcome = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_owned(pid_path: pid_path)
+  let outcome = gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
   let pid_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success
   let receipt_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).success
-  let alive_after = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld => true  _ => false }
+  let alive_after = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
   let ok = if receipt_of_own {
-    (match outcome { gunbc.machine_intake.mtcollins1_boot_run.SolReleased { evidence: _ } => true  _ => false }) && !pid_left && !receipt_left
+    (match outcome { gunbc.machine_intake.sol_capture.SolReleased { evidence: _ } => true  _ => false }) && !pid_left && !receipt_left
   } else {
-    (match outcome { gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord => true  _ => false }) && pid_left && alive_after
+    (match outcome { gunbc.machine_intake.sol_capture.SolReleaseForeignRecord => true  _ => false }) && pid_left && alive_after
   }
   let _stop = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
@@ -514,7 +514,7 @@ test fn our_collector_is_released_observed_gone_and_its_record_retired() -> Bool
 
 test fn a_record_this_attempt_did_not_establish_is_not_released() -> Bool {
   let dir = scratch_dir()
-  let none_ok = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_owned(pid_path: concat(dir, "/absent.pid")) { gunbc.machine_intake.mtcollins1_boot_run.SolReleaseNoRecord => true  _ => false }
+  let none_ok = match gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: concat(dir, "/absent.pid")) { gunbc.machine_intake.sol_capture.SolReleaseNoRecord => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   none_ok && owned_release(script: silent_probe(), receipt_of_own: false)
 }
@@ -561,10 +561,10 @@ test fn the_release_signals_only_the_recorded_instance() -> Bool {
   let _f = extdeps.filesystem.filesystem_io.Filesystem.Write(path: forged, content: concat(pid, " 1\n")).success
   let forged_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", forged]).exit_code == 0
   let forged_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", forged]).exit_code
-  let alive_after_forged = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld => true  _ => false }
+  let alive_after_forged = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
   let own_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", pid_path]).exit_code == 0
   let own_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", pid_path]).exit_code
-  let gone_after_own = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: _ } => true  _ => false }
+  let gone_after_own = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: _ } => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && pid != ""
     && !forged_owned && forged_release == 0 && alive_after_forged
@@ -579,7 +579,7 @@ test fn a_publication_failure_stops_even_a_term_ignoring_child() -> Bool {
   let dir = scratch_dir()
   let run = probe_launch(dir: dir, script: term_ignoring_probe(), pid_path: dir)
   let _waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 7))
-  let client = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: run.capture_path))
+  let client = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: run.capture_path))
   let survivors = extdeps.shell.exec.shell.Exec.RunArgv(program: "pgrep", arguments: ["-f", concat(dir, "/ipmitool-probe")]).exit_code
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   string_contains(s: client, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_line)

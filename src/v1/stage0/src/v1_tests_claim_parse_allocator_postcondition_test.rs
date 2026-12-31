@@ -49,14 +49,7 @@ pub fn parsed_ok(parsed: Rc<ParseWithTableResult>) -> bool {
 pub fn published_ids(parsed: Rc<ParseWithTableResult>) -> Rc<Vec<i64>> {
     Rc::new({
         let mut __result = Vec::new();
-        for e in parsed
-            .occurrence_transport
-            .index
-            .entries
-            .clone()
-            .iter()
-            .cloned()
-        {
+        for e in parsed.occurrence_transport.index.entries.clone().iter() {
             __result.push(e.projection.occurrence.value.clone());
         }
         __result

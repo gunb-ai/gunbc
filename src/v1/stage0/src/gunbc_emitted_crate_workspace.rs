@@ -494,8 +494,10 @@ pub fn emitted_workspace_top_row(
             kind: GeneratedPartitionCrateKind::GeneratedFacadeCrate,
             modules: Rc::new({
                 let mut __result = Vec::new();
-                for r in layout_rows.iter().cloned() {
-                    __result.extend((*r.modules.clone()).iter().cloned());
+                for r in layout_rows.iter() {
+                    for __item in (*r.modules.clone()).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
