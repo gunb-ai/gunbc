@@ -12,7 +12,19 @@ type ControllerAnswerBody
   | AnswerNotTaken { cause: std.types.NonEmptyStr }
   | AnswerUnreadable { cause: std.types.NonEmptyStr }
 
+type ControllerTransport
+  = OverRedfish
+  | OverIpmiLanplus { cipher_suite: std.optional.Optional<extdeps.bmc.ipmi.IpmiCipherSuite> }
+  | InBandOnTheHost
+
+type EndpointDisagreement {
+  first: String
+  second: String
+}
+
 type ControllerAnswer sole_constructor {
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  transport: ControllerTransport
   read: ControllerRead
   state: ControllerAnswerBody
 }
@@ -28,22 +40,52 @@ type ControllerAnswerRefusal
   | BoardFruAnswerUnreadable { cause: std.types.NonEmptyStr }
   | BoardIdentityUnread { cause: extdeps.board_authority.BoardFruUnreadCause }
   | ObserverClockUnreadable { detail: std.types.NonEmptyStr }
+  | ControllerEndpointsDiffer { first: String, second: String }
 
 type ControllerAnswersStanding
   = ControllerAccessObserved { observation: extdeps.bmc.access_profile.BmcAccessObservation }
   | ControllerAccessRefused { cause: ControllerAnswerRefusal }
 
-fn answer_taken(read: ControllerRead, body: String) -> ControllerAnswer {
-  ControllerAnswer { read: read, state: AnswerTaken { body: body } }
+fn answer_taken(
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  transport: ControllerTransport,
+  read: ControllerRead,
+  body: String,
+) -> ControllerAnswer
+  admit_callers: [
+    decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_taken"),
+  ]
+{
+  ControllerAnswer { endpoint: endpoint, transport: transport, read: read, state: AnswerTaken { body: body } }
 }
 
-fn answer_not_taken(read: ControllerRead, cause: std.types.NonEmptyStr) -> ControllerAnswer {
-  ControllerAnswer { read: read, state: AnswerNotTaken { cause: cause } }
+fn answer_not_taken(
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  transport: ControllerTransport,
+  read: ControllerRead,
+  cause: std.types.NonEmptyStr,
+) -> ControllerAnswer
+  admit_callers: [
+    decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_not_taken"),
+  ]
+{
+  ControllerAnswer { endpoint: endpoint, transport: transport, read: read, state: AnswerNotTaken { cause: cause } }
 }
 
-fn answer_unreadable(read: ControllerRead, cause: std.types.NonEmptyStr) -> ControllerAnswer {
-  ControllerAnswer { read: read, state: AnswerUnreadable { cause: cause } }
+fn answer_unreadable(
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  transport: ControllerTransport,
+  read: ControllerRead,
+  cause: std.types.NonEmptyStr,
+) -> ControllerAnswer
+  admit_callers: [
+    decl_ref(module_path: "test.claim.machine_intake.bmc_access_answers_witness", decl_name: "answer_unreadable"),
+  ]
+{
+  ControllerAnswer { endpoint: endpoint, transport: transport, read: read, state: AnswerUnreadable { cause: cause } }
 }
+
+
 
 fn read_label(read: ControllerRead) -> std.types.NonEmptyStr {
   match read {
@@ -99,23 +141,6 @@ fn answers_digest(rows: std.types.List<ControllerAnswer>) -> std.content_hash.Co
   std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: std.content_hash.sha256_hex_of_text(text: preimage) as std.content_hash.Sha256DigestHex })
 }
 
-fn manager_identity_from_answer(body: String) -> gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecode {
-  match extdeps.languages.json.parse.parse_json_document(s: body) {
-    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
-      gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused {
-        gap: gunbc.machine_intake.mtjade1_access_observation.CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) },
-      }
-    extdeps.languages.json.parse.JsonDocumentParsed { value: root } =>
-      gunbc.machine_intake.mtjade1_access_observation.decode_manager_fields(
-        root: root,
-        oem: match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field(obj: root, key: "Oem")) {
-          std.optional.Present { value: v } => v
-          std.optional.Absent => extdeps.languages.json.emit.JsonNull
-        },
-      )
-  }
-}
-
 fn census_answer_decoded(answer: ControllerAnswer, channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber) -> Bool {
   match answer.state {
     AnswerTaken { body: b } =>
@@ -148,36 +173,49 @@ fn chassis_part_number_of_fru(fru_body: String) -> std.types.NonEmptyStr? {
   }
 }
 
-fn boot_control_route(
-  answer: ControllerAnswer,
-  ipmi_cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
-  at: std.types.EpochMs,
-) -> std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation> {
-  if bootparam_answer_decoded(answer: answer) == false {
-    []
-  } else {
-    [
-      extdeps.bmc.access_profile.BmcBootControlRouteObservation {
-        route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: ipmi_cipher_suite },
-        raw_response: answers_digest(rows: [answer]),
-        observed_at: at,
-      },
-    ]
+fn endpoint_mismatch_in(rows: std.types.List<ControllerAnswer>, i: Int, first_endpoint: String) -> std.optional.Optional<EndpointDisagreement> {
+  match std.algebra.list_at_optional(xs: rows, index: i) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: answer } =>
+      if (answer.endpoint as String) == first_endpoint {
+        endpoint_mismatch_in(rows: rows, i: i + 1, first_endpoint: first_endpoint)
+      } else {
+        std.optional.Present { value: EndpointDisagreement { first: first_endpoint, second: answer.endpoint as String } }
+      }
+  }
+}
+
+fn boot_control_routes_of(answer: ControllerAnswer, decoded: Bool, at: std.types.EpochMs) -> std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation> {
+  match answer.transport {
+    OverRedfish => []
+    InBandOnTheHost => []
+    OverIpmiLanplus { cipher_suite: suite } =>
+      if decoded {
+        [
+          extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+            route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: suite },
+            raw_response: answers_digest(rows: [answer]),
+            observed_at: at,
+          },
+        ]
+      } else {
+        []
+      }
   }
 }
 
 fn bmc_access_observation_from_answers(
-  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
   manager_answer: ControllerAnswer,
   board_fru_answer: ControllerAnswer,
   account_census_answer: ControllerAnswer,
   boot_parameter_answer: ControllerAnswer,
   census_channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber,
-  ipmi_cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
   observer_clock: gunbc.clock_read.ObserverClockRead,
 ) -> ControllerAnswersStanding {
   let rows = [manager_answer, board_fru_answer, account_census_answer, boot_parameter_answer]
-  match answer_for(expected: ReadManagerIdentity, answer: manager_answer) {
+  match endpoint_mismatch_in(rows: rows, i: 1, first_endpoint: manager_answer.endpoint as String) {
+    std.optional.Present { value: pair } => ControllerAccessRefused { cause: ControllerEndpointsDiffer { first: pair.first, second: pair.second } }
+    std.optional.Absent => match answer_for(expected: ReadManagerIdentity, answer: manager_answer) {
     std.optional.Present { value: r } => ControllerAccessRefused { cause: AnswerGivenForAnotherRead { expected: ReadManagerIdentity, received: r } }
     std.optional.Absent => match answer_for(expected: ReadBoardFru, answer: board_fru_answer) {
       std.optional.Present { value: r } => ControllerAccessRefused { cause: AnswerGivenForAnotherRead { expected: ReadBoardFru, received: r } }
@@ -189,10 +227,10 @@ fn bmc_access_observation_from_answers(
             AnswerNotTaken { cause: c } => ControllerAccessRefused { cause: ManagerAnswerNotTaken { cause: c } }
             AnswerUnreadable { cause: c } => ControllerAccessRefused { cause: ManagerAnswerUnreadable { cause: c } }
             AnswerTaken { body: body } =>
-              match manager_identity_from_answer(body: body) {
-                gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: g } =>
-                  ControllerAccessRefused { cause: ManagerFieldsUnread { cause: gunbc.machine_intake.mtjade1_access_observation.capture_gap_text(gap: g) } }
-                gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: decoded } =>
+              match gunbc.machine_intake.bmc_firmware_family_discriminator.manager_identity_observation_of(body: body) {
+                std.goal_assessment.ObservationRefused { cause: c } =>
+                  ControllerAccessRefused { cause: ManagerFieldsUnread { cause: c } }
+                std.goal_assessment.ObservationEstablished { observed: decoded } =>
                   match gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: decoded)) {
                     gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: d } =>
                       ControllerAccessRefused { cause: FirmwareFamilyUndiscriminated { discriminator: d } }
@@ -232,7 +270,7 @@ fn bmc_access_observation_from_answers(
                                           firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: family, wire: decoded.firmware_version as std.types.NonEmptyStr),
                                         },
                                         discovered_surfaces: surfaces,
-                                        boot_control_routes: boot_control_route(answer: boot_parameter_answer, ipmi_cipher_suite: ipmi_cipher_suite, at: instant.millis),
+                                        boot_control_routes: boot_control_routes_of(answer: boot_parameter_answer, decoded: boot_decoded, at: instant.millis),
                                         redfish_virtual_media_probe: none,
                                         successful_read_surfaces: surfaces,
                                         successful_write_surfaces: [],
@@ -251,5 +289,6 @@ fn bmc_access_observation_from_answers(
         }
       }
     }
+  }
   }
 }

@@ -77,11 +77,11 @@ fn unreadable_clock() -> gunbc.clock_read.ObserverClockRead {
   gunbc.clock_read.ObserverClockUnreadable { detail: "no observer clock at the time of the reads" }
 }
 
-fn taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, body: String) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+fn answer_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, body: String) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
   gunbc.machine_intake.bmc_access_answers.answer_taken(read: read, body: body)
 }
 
-fn not_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+fn answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
   gunbc.machine_intake.bmc_access_answers.answer_not_taken(read: read, cause: cause)
 }
 
@@ -89,20 +89,52 @@ fn unread(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: s
   gunbc.machine_intake.bmc_access_answers.answer_unreadable(read: read, cause: cause)
 }
 
+fn lanplus_transport() -> gunbc.machine_intake.bmc_access_answers.ControllerTransport {
+  gunbc.machine_intake.bmc_access_answers.OverIpmiLanplus { cipher_suite: std.optional.Present { value: cipher_suite_in_use() } }
+}
+
+fn in_band_transport() -> gunbc.machine_intake.bmc_access_answers.ControllerTransport {
+  gunbc.machine_intake.bmc_access_answers.InBandOnTheHost
+}
+
+fn answer_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, body: String) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  answer_taken_at(endpoint: controller_endpoint(), transport: lanplus_transport(), read: read, body: body)
+}
+
+fn answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  answer_not_taken_at(endpoint: controller_endpoint(), transport: lanplus_transport(), read: read, cause: cause)
+}
+
+fn answer_unreadable(read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  answer_unreadable_at(endpoint: controller_endpoint(), transport: lanplus_transport(), read: read, cause: cause)
+}
+
+fn answer_taken_at(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, transport: gunbc.machine_intake.bmc_access_answers.ControllerTransport, read: gunbc.machine_intake.bmc_access_answers.ControllerRead, body: String) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  gunbc.machine_intake.bmc_access_answers.answer_taken(endpoint: endpoint, transport: transport, read: read, body: body)
+}
+
+fn answer_not_taken_at(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, transport: gunbc.machine_intake.bmc_access_answers.ControllerTransport, read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  gunbc.machine_intake.bmc_access_answers.answer_not_taken(endpoint: endpoint, transport: transport, read: read, cause: cause)
+}
+
+fn answer_unreadable_at(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, transport: gunbc.machine_intake.bmc_access_answers.ControllerTransport, read: gunbc.machine_intake.bmc_access_answers.ControllerRead, cause: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  gunbc.machine_intake.bmc_access_answers.answer_unreadable(endpoint: endpoint, transport: transport, read: read, cause: cause)
+}
+
 fn manager_answer() -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body())
+  answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body())
 }
 
 fn fru_answer() -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, body: fru_body())
+  answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, body: fru_body())
 }
 
 fn census_answer() -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body())
+  answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body())
 }
 
 fn bootparam_answer() -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
-  taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body())
+  answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body())
 }
 
 fn standing_of(
@@ -111,22 +143,19 @@ fn standing_of(
   census: gunbc.machine_intake.bmc_access_answers.ControllerAnswer,
   boot: gunbc.machine_intake.bmc_access_answers.ControllerAnswer,
   clock: gunbc.clock_read.ObserverClockRead,
-  suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswersStanding {
   gunbc.machine_intake.bmc_access_answers.bmc_access_observation_from_answers(
-    endpoint: controller_endpoint(),
     manager_answer: manager,
     board_fru_answer: fru,
     account_census_answer: census,
     boot_parameter_answer: boot,
     census_channel: 1,
-    ipmi_cipher_suite: suite,
     observer_clock: clock,
   )
 }
 
 fn standing(manager: gunbc.machine_intake.bmc_access_answers.ControllerAnswer, fru: gunbc.machine_intake.bmc_access_answers.ControllerAnswer, census: gunbc.machine_intake.bmc_access_answers.ControllerAnswer, boot: gunbc.machine_intake.bmc_access_answers.ControllerAnswer) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswersStanding {
-  standing_of(manager: manager, fru: fru, census: census, boot: boot, clock: fixture_instant(), suite: cipher_suite_in_use())
+  standing_of(manager: manager, fru: fru, census: census, boot: boot, clock: fixture_instant())
 }
 
 fn complete_standing() -> gunbc.machine_intake.bmc_access_answers.ControllerAnswersStanding {
@@ -217,7 +246,7 @@ test fn w_complete_answers_observe_the_units_access() -> Bool {
 
 test fn w_a_manager_answer_not_taken_refuses_by_name() -> Bool {
   refusal_cause_name(standing: standing(
-    manager: not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "the manager read was not asked"),
+    manager: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "the manager read was not asked"),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
@@ -235,7 +264,7 @@ test fn w_a_manager_answer_that_came_back_unreadable_refuses() -> Bool {
 
 test fn w_a_manager_answer_that_does_not_decode_refuses() -> Bool {
   refusal_cause_name(standing: standing(
-    manager: taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_without_firmware_member()),
+    manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_without_firmware_member()),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
@@ -244,7 +273,7 @@ test fn w_a_manager_answer_that_does_not_decode_refuses() -> Bool {
 
 test fn w_a_manager_answer_that_is_not_one_json_document_refuses() -> Bool {
   refusal_cause_name(standing: standing(
-    manager: taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_that_is_not_one_json_document()),
+    manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_that_is_not_one_json_document()),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
@@ -253,7 +282,7 @@ test fn w_a_manager_answer_that_is_not_one_json_document_refuses() -> Bool {
 
 test fn w_an_answer_naming_no_firmware_family_refuses() -> Bool {
   refusal_cause_name(standing: standing(
-    manager: taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_without_a_known_oem_key()),
+    manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_without_a_known_oem_key()),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
@@ -262,7 +291,7 @@ test fn w_an_answer_naming_no_firmware_family_refuses() -> Bool {
 
 test fn w_an_answer_with_an_empty_firmware_version_refuses() -> Bool {
   refusal_cause_name(standing: standing(
-    manager: taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_with_empty_firmware()),
+    manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_with_empty_firmware()),
     fru: fru_answer(),
     census: census_answer(),
     boot: bootparam_answer(),
@@ -272,7 +301,7 @@ test fn w_an_answer_with_an_empty_firmware_version_refuses() -> Bool {
 test fn w_a_board_fru_answer_not_taken_refuses_by_name() -> Bool {
   refusal_cause_name(standing: standing(
     manager: manager_answer(),
-    fru: not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "the fru print was not asked"),
+    fru: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "the fru print was not asked"),
     census: census_answer(),
     boot: bootparam_answer(),
   )) == "BoardFruAnswerNotTaken"
@@ -290,7 +319,7 @@ test fn w_a_board_fru_answer_that_came_back_unreadable_refuses() -> Bool {
 test fn w_a_board_fru_answer_naming_no_board_refuses() -> Bool {
   refusal_cause_name(standing: standing(
     manager: manager_answer(),
-    fru: taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, body: fru_body_without_board_area()),
+    fru: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, body: fru_body_without_board_area()),
     census: census_answer(),
     boot: bootparam_answer(),
   )) == "BoardIdentityUnread"
@@ -320,7 +349,7 @@ test fn w_a_census_not_taken_observes_no_account_surface() -> Bool {
   match observation_of(standing: standing(
     manager: manager_answer(),
     fru: fru_answer(),
-    census: not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "the named census was not asked"),
+    census: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "the named census was not asked"),
     boot: bootparam_answer(),
   )) {
     std.optional.Absent => false
@@ -339,7 +368,7 @@ test fn w_a_census_that_does_not_decode_observes_no_account_surface() -> Bool {
   match observation_of(standing: standing(
     manager: manager_answer(),
     fru: fru_answer(),
-    census: taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body_with_no_named_row()),
+    census: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body_with_no_named_row()),
     boot: bootparam_answer(),
   )) {
     std.optional.Absent => false
@@ -359,7 +388,7 @@ test fn w_a_boot_parameter_that_does_not_decode_observes_no_route() -> Bool {
     manager: manager_answer(),
     fru: fru_answer(),
     census: census_answer(),
-    boot: taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_that_is_not_hex()),
+    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_that_is_not_hex()),
   )) {
     std.optional.Absent => false
     std.optional.Present { value: o } =>
@@ -405,7 +434,7 @@ test fn w_the_digest_covers_every_answer_and_moves_with_one() -> Bool {
         manager: manager_answer(),
         fru: fru_answer(),
         census: census_answer(),
-        boot: taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_after_a_staged_override()),
+        boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_after_a_staged_override()),
       )) {
         std.optional.Absent => false
         std.optional.Present { value: moved } =>
@@ -418,10 +447,10 @@ test fn w_the_digest_covers_every_answer_and_moves_with_one() -> Bool {
 test fn w_the_digest_of_taken_rows_differs_from_the_digest_of_the_same_rows_not_taken() -> Bool {
   gunbc.machine_intake.bmc_access_answers.answers_digest(rows: [manager_answer(), fru_answer(), census_answer(), bootparam_answer()])
     != gunbc.machine_intake.bmc_access_answers.answers_digest(rows: [
-      not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "not asked"),
-      not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "not asked"),
-      not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "not asked"),
-      not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "not asked"),
+      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "not asked"),
+      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "not asked"),
+      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "not asked"),
+      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "not asked"),
     ])
 }
 
