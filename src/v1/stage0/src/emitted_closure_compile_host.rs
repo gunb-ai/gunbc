@@ -969,33 +969,35 @@ fn resolve_probe_compiler() -> Result<PathBuf, String> {
     Err("ProbeCompilerUnresolved: no RUSTC in the environment and no rustc on PATH".to_string())
 }
 
-/// rustc's self-reported identity in its keyed `--version --verbose` form
-/// (`extdeps.rust.rustc` `rustc_version_verbose`): the release line plus every `key: value`
-/// line, joined by `; `. Asked of THE BOUND EXECUTABLE, from THE CRATE'S OWN DIRECTORY — a
-/// rustup proxy selects its toolchain per working directory, and cargo runs the compiler from
-/// the package dir, so a probe from elsewhere could name a different toolchain than the build
-/// used. Unreadable is a refusal, not an empty identity.
-fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, String> {
-    let output = std::process::Command::new(compiler)
-        .arg("--version")
-        .arg("--verbose")
-        .current_dir(crate_dir)
+enum ProbeTool<'a> {
+    Rustc(&'a Path),
+    Cargo(&'a str),
+}
+
+/// Both components of the native product key use the verbose version in
+/// build order, including every nonempty line. Run the bound executable in
+/// the build directory so rustup sees the same local toolchain override.
+fn probe_tool_identity(tool: ProbeTool<'_>, build_location: &Path) -> Result<String, String> {
+    let (program, cause) = match tool {
+        ProbeTool::Rustc(path) => (path, "RustcIdentityUnreadable"),
+        ProbeTool::Cargo(path) => (Path::new(path), "CargoIdentityUnreadable"),
+    };
+    let name = program.display();
+    let output = std::process::Command::new(program)
+        .args(["--version", "--verbose"])
+        .current_dir(build_location)
         .output()
-        .map_err(|e| {
-            format!(
-                "RustcIdentityUnreadable: spawning {}: {e}",
-                compiler.display()
-            )
+        .map_err(|e| match tool {
+            ProbeTool::Rustc(_) => format!("{cause}: spawning {name}: {e}"),
+            ProbeTool::Cargo(_) => format!("{cause}: {name} --version --verbose: {e}"),
         })?;
     if !output.status.success() {
         return Err(format!(
-            "RustcIdentityUnreadable: {} --version --verbose exited {}",
-            compiler.display(),
+            "{cause}: {name} --version --verbose exited {}",
             output.status
         ));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let identity = text
+    let identity = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -1003,11 +1005,16 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
         .join("; ");
     if identity.is_empty() {
         return Err(format!(
-            "RustcIdentityUnreadable: {} --version --verbose printed nothing",
-            compiler.display()
+            "{cause}: {name} --version --verbose printed nothing"
         ));
     }
     Ok(identity)
+}
+
+fn probe_compiler_identity(crate_dir: &Path) -> Result<(PathBuf, String), String> {
+    let compiler = resolve_probe_compiler()?;
+    let identity = probe_tool_identity(ProbeTool::Rustc(&compiler), crate_dir)?;
+    Ok((compiler, identity))
 }
 
 /// The variables the `cc` crate builds a dependency's C code with. It reads each of them bare, as
@@ -1152,8 +1159,7 @@ fn probe_cargo_command(
     crate_dir: &Path,
     target_dir: &Path,
 ) -> Result<(std::process::Command, ProbeCargoInvocation), String> {
-    let compiler = resolve_probe_compiler()?;
-    let identity = probe_compiler_identity(&compiler, crate_dir)?;
+    let (compiler, identity) = probe_compiler_identity(crate_dir)?;
     Ok(probe_cargo_command_bound(
         crate_dir, target_dir, &compiler, &identity,
     ))
@@ -1165,8 +1171,7 @@ fn probe_cargo_command(
 /// that judges emitted text must be this host's compiler, resolved the same way a build resolves
 /// it, with its identity taken from `crate_dir` so a toolchain override there still binds.
 pub(crate) fn resolve_local_compiler(crate_dir: &Path) -> Result<(String, String), String> {
-    let compiler = resolve_probe_compiler()?;
-    let identity = probe_compiler_identity(&compiler, crate_dir)?;
+    let (compiler, identity) = probe_compiler_identity(crate_dir)?;
     Ok((compiler.display().to_string(), identity))
 }
 
@@ -2599,17 +2604,12 @@ fn cargo_config_top_level_includes(
     Ok(includes)
 }
 
-pub(crate) fn probe_toolchain_identity_at(build_location: &Path) -> Result<String, String> {
-    let compiler = resolve_probe_compiler()?;
-    probe_compiler_identity(&compiler, build_location)
-}
-
 /// The toolchain identity observed where the native lane's build runs: the caller names the
 /// directory the build will run from, so a toolchain routed per working directory (a rustup shim's
 /// directory pin) is described exactly as the build sees it. The directory must exist; the lane
 /// creates it before minting the key.
 pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<String, String> {
-    probe_toolchain_identity_at(build_location)
+    probe_compiler_identity(build_location).map(|(_, identity)| identity)
 }
 
 /// THE TOOLCHAIN AXIS of a native product's key: the compiler that judges the emitted text AND the
@@ -2640,7 +2640,7 @@ pub(crate) fn toolchain_axis_from_cargo(
     build_location: &Path,
     rustc_identity: &str,
 ) -> Result<String, String> {
-    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
+    let cargo_identity = probe_tool_identity(ProbeTool::Cargo(cargo), build_location)?;
     Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
 }
 
@@ -2651,40 +2651,8 @@ pub(crate) fn toolchain_axis_for_key_with_cargo(
     cargo: &str,
     build_location: &Path,
 ) -> Result<String, String> {
-    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    let rustc_identity = probe_toolchain_identity_for_key(build_location)?;
     toolchain_axis_from_cargo(cargo, build_location, &rustc_identity)
-}
-
-/// THE RESOLVED CARGO'S OWN IDENTITY: its `--version --verbose`, read from the same binary
-/// `probe_cargo_command_bound` spawns. A different cargo can resolve, lay out and codegen the
-/// same crate differently, so an identity naming only rustc is incomplete. Its failure is a
-/// typed refusal -- the key may not be minted over a cargo this run could not name.
-fn probe_cargo_identity(cargo: &str, build_location: &Path) -> Result<String, String> {
-    let output = std::process::Command::new(cargo)
-        .arg("--version")
-        .arg("--verbose")
-        .current_dir(build_location)
-        .output()
-        .map_err(|e| format!("CargoIdentityUnreadable: {cargo} --version --verbose: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "CargoIdentityUnreadable: {cargo} --version --verbose exited {}",
-            output.status
-        ));
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let identity = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("; ");
-    if identity.is_empty() {
-        return Err(format!(
-            "CargoIdentityUnreadable: {cargo} --version --verbose printed nothing"
-        ));
-    }
-    Ok(identity)
 }
 
 /// THE CARGO THE BUILD RUNS, ONCE: the binary `probe_cargo_command_bound` spawns -- `$CARGO` when
