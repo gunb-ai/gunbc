@@ -3274,17 +3274,22 @@ pub struct CompileRun {
 /// Re-execute just this test with fresh process state. File staging counters,
 /// umask, resource limits, environment edits and the bound workspace stay local.
 #[cfg(test)]
-pub(crate) fn in_fresh_process(check: fn()) {
+pub(crate) fn in_fresh_process(check: impl FnOnce()) {
     const CHILD: &str = "GUNBC_ISOLATED_TEST_CHILD";
     let thread = std::thread::current();
     let name = thread.name().expect("named test");
-    if let Ok(requested) = std::env::var(CHILD) {
-        assert_eq!(requested, name);
+    if std::env::var(CHILD).as_deref() == Ok(name) {
         check();
         return;
     }
     let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            name,
+            "--include-ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(CHILD, name)
         .output()
         .expect("run the isolated test");
@@ -11250,9 +11255,6 @@ mod reference_edge_producer_tests {
 #[cfg(test)]
 mod witness_layer_roots_compile_clean_tests {
     use super::*;
-    use std::sync::Mutex;
-
-    static ENV_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     // Evaluate the actual workflow after each environment change. Keep the typed
     // answer here so an unexpected variant cannot satisfy a refusal assertion.
@@ -11309,8 +11311,8 @@ mod witness_layer_roots_compile_clean_tests {
     #[ignore = "live-corpus: resolves the workflow and reads the process environment"]
     fn override_selects_the_policy_comparison_even_during_a_push() {
         with_floor_push_event(|_| {
-            let _base = EnvGuard::set("GUNBC_CI_DIFF_BASE", "chosen-base");
-            let _head = EnvGuard::set("GUNBC_CI_DIFF_HEAD", "chosen-head");
+            std::env::set_var("GUNBC_CI_DIFF_BASE", "chosen-base");
+            std::env::set_var("GUNBC_CI_DIFF_HEAD", "chosen-head");
             assert_floor_readout(
                 "floor_observe_diff_comparison_readout_for_ci",
                 "MergeBaseComparison",
@@ -11334,7 +11336,7 @@ mod witness_layer_roots_compile_clean_tests {
                 Some("PushBeforeBaseline"),
             );
 
-            let _same_commit = EnvGuard::set("GITHUB_SHA", before);
+            std::env::set_var("GITHUB_SHA", before);
             assert_floor_readout(
                 READOUT,
                 "ComparisonReadoutRefused",
@@ -11345,71 +11347,24 @@ mod witness_layer_roots_compile_clean_tests {
     }
 
     fn with_floor_push_event(f: impl FnOnce(&str)) {
-        with_env_test_lock(|| {
-            with_workspace_cwd(|| {
-                let path =
-                    workspace_root().join("dag/test/fixture/github_push_event/main_push.json");
-                let payload: serde_json::Value =
-                    serde_json::from_slice(&std::fs::read(&path).expect("read push fixture"))
-                        .expect("parse push fixture");
-                let before = payload["before"].as_str().expect("push fixture before SHA");
-                let after = payload["after"].as_str().expect("push fixture after SHA");
-                assert_ne!(before, after);
-                let _base = EnvGuard::remove("GUNBC_CI_DIFF_BASE");
-                let _window = EnvGuard::remove("GUNBC_DIFF_WINDOW_PATH");
-                let _head_override = EnvGuard::remove("GUNBC_CI_DIFF_HEAD");
-                let _event = EnvGuard::set("GITHUB_EVENT_NAME", "push");
-                let _path = EnvGuard::set("GITHUB_EVENT_PATH", &path.to_string_lossy());
-                let _sha = EnvGuard::set("GITHUB_SHA", after);
-                f(before);
-            });
+        in_fresh_process(|| {
+            let root = workspace_root();
+            std::env::set_current_dir(&root).expect("enter workspace");
+            let path = root.join("dag/test/fixture/github_push_event/main_push.json");
+            let payload: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("read push fixture"))
+                    .expect("parse push fixture");
+            let before = payload["before"].as_str().expect("push fixture before SHA");
+            let after = payload["after"].as_str().expect("push fixture after SHA");
+            assert_ne!(before, after);
+            std::env::remove_var("GUNBC_CI_DIFF_BASE");
+            std::env::remove_var("GUNBC_DIFF_WINDOW_PATH");
+            std::env::remove_var("GUNBC_CI_DIFF_HEAD");
+            std::env::set_var("GITHUB_EVENT_NAME", "push");
+            std::env::set_var("GITHUB_EVENT_PATH", path);
+            std::env::set_var("GITHUB_SHA", after);
+            f(before);
         });
-    }
-
-    fn with_env_test_lock<F: FnOnce()>(f: F) {
-        let _guard = ENV_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        f();
-    }
-
-    struct EnvGuard {
-        key: &'static str,
-        prior: Option<String>,
-    }
-    impl EnvGuard {
-        fn set(key: &'static str, value: &str) -> Self {
-            let prior = std::env::var(key).ok();
-            // SAFETY: `with_env_test_lock` serializes env mutation across parallel tests.
-            unsafe { std::env::set_var(key, value) };
-            Self { key, prior }
-        }
-        fn remove(key: &'static str) -> Self {
-            let prior = std::env::var(key).ok();
-            // SAFETY: `with_env_test_lock` serializes env mutation across parallel tests.
-            unsafe { std::env::remove_var(key) };
-            Self { key, prior }
-        }
-    }
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            unsafe {
-                match &self.prior {
-                    Some(v) => std::env::set_var(self.key, v),
-                    None => std::env::remove_var(self.key),
-                }
-            }
-        }
-    }
-
-    fn with_workspace_cwd<F: FnOnce()>(f: F) {
-        let ws = workspace_root();
-        let prior = std::env::current_dir().ok();
-        std::env::set_current_dir(&ws).expect("chdir workspace");
-        f();
-        if let Some(p) = prior {
-            let _ = std::env::set_current_dir(p);
-        }
     }
 
     #[test]
@@ -11424,8 +11379,8 @@ mod witness_layer_roots_compile_clean_tests {
                 None,
             );
 
-            let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
-            let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
+            std::env::set_var("GITHUB_EVENT_NAME", "pull_request");
+            std::env::remove_var("GITHUB_BASE_REF");
             assert_floor_readout(
                 READOUT,
                 "BaselineReadoutRefused",
