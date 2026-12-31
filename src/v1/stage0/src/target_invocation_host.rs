@@ -227,23 +227,17 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
         .collect();
     if !missing.is_empty() {
         let named: Vec<String> = missing.into_iter().cloned().collect();
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!(
-                "heads-reading-differential: subject unreached (source root absent): {}",
-                named.join(", ")
-            ),
-        };
+        return subject_unreached(format!(
+            "heads-reading-differential: subject unreached (source root absent): {}",
+            named.join(", ")
+        ));
     }
     let d = cli_run::heads_reading_differential(source_roots);
     if d.modules_compared == 0 {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!(
-                "heads-reading-differential: subject unreached (source population index refused): {}",
-                source_roots.join(", ")
-            ),
-        };
+        return subject_unreached(format!(
+            "heads-reading-differential: subject unreached (source population index refused): {}",
+            source_roots.join(", ")
+        ));
     }
     let mut message = format!(
         "heads-reading-differential: compared={} divergent={} occurrence_identity_only={} narrowed={} regressed={} both_refused={}",
@@ -348,10 +342,7 @@ fn instrument_subject_absence_refusal(
 /// refuses, located, before any producer is selected (see `instrument_subject_absence_refusal`).
 fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
     if let Some(refusal) = instrument_subject_absence_refusal(&producer, label) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: invocation_refusal_rendered(&refusal),
-        };
+        return invocation_refused(invocation_refusal_rendered(&refusal));
     }
     match producer {
         TargetProducer::HeadsReadingDifferential => {
@@ -386,15 +377,12 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
         ),
-        TargetProducer::DeclaredOperation { row } => InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: invocation_refusal_rendered(
-                &InvocationRefusal::DeclaredOperationHasNoLocalEntry {
-                    label: label.to_string(),
-                    row: row.to_string(),
-                },
-            ),
-        },
+        TargetProducer::DeclaredOperation { row } => invocation_refused(
+            invocation_refusal_rendered(&InvocationRefusal::DeclaredOperationHasNoLocalEntry {
+                label: label.to_string(),
+                row: row.to_string(),
+            }),
+        ),
     }
 }
 
@@ -436,6 +424,13 @@ fn emitted_build_outcome(
             termination: InvocationTermination::InvocationObservationHeld,
             message: counters,
         },
+    }
+}
+
+fn invocation_refused(message: String) -> InvocationOutcome {
+    InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message,
     }
 }
 
@@ -509,13 +504,10 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
                 "lost" | "unminted" => InvocationTermination::InvocationObservationDidNotHold,
                 "not-a-measurement" => InvocationTermination::InvocationSubjectUnreached,
                 other => {
-                    return InvocationOutcome {
-                        termination: InvocationTermination::InvocationSubjectUnreached,
-                        message: format!(
+                    return subject_unreached(format!(
                             "v2-native-frontier: the emitted binary reported an unknown frontier word {other:?}; \
                              v2.workflow.native_frontier_ratchet native_frontier_verdict_word and this match must agree"
-                        ),
-                    }
+                        ))
                 }
             };
             InvocationOutcome {
@@ -613,9 +605,10 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
 }
 
 fn enter_instrument_workspace(label: &str) -> Result<(), InvocationOutcome> {
-    std::env::set_current_dir(cli_run::workspace_root()).map_err(|cause| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("{label}: refused: could not anchor at the workspace root: {cause}"),
+    std::env::set_current_dir(cli_run::workspace_root()).map_err(|cause| {
+        invocation_refused(format!(
+            "{label}: refused: could not anchor at the workspace root: {cause}"
+        ))
     })
 }
 
@@ -680,10 +673,7 @@ impl<'a> InstrumentReader<'a> {
                 format!("malformed CliWireResponse: {detail}")
             }
         };
-        Err(InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: {cause}"),
-        })
+        Err(invocation_refused(format!("{label}: {cause}")))
     }
 
     /// Instrument reports keep their bytes even on a negative observation.
@@ -863,12 +853,11 @@ fn native_claim_child_deadline_from_binding(
             other => Err(format!("{DEADLINE} expected a positive Int, got {other:?}")),
         }
     })
-    .map_err(|detail| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
+    .map_err(|detail| {
+        invocation_refused(format!(
             "{label_name}: NATIVE-CLAIM REFUSAL cause=NativeClaimDeadlineUngrounded \
              module={authority} entry={entry} — {detail}"
-        ),
+        ))
     })
 }
 
@@ -1080,12 +1069,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
                 ),
             };
         }
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: cause.message,
-            }
-        }
+        Err(cause) => return subject_unreached(cause.message),
     };
     let status = i64::from(run.status.unwrap_or(-1));
     let standing =
@@ -1281,10 +1265,7 @@ fn run_interpreted_serve_program(entry: &str, fixture: Option<&str>) -> Invocati
     } else {
         "interpreted-serve-parity"
     };
-    let refuse = |cause: String| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("{label}: refused: {cause}"),
-    };
+    let refuse = |cause: String| invocation_refused(format!("{label}: refused: {cause}"));
     let unreached = |cause: String| subject_unreached(format!("{label}: {cause}"));
     let run = || -> Result<InvocationOutcome, InvocationOutcome> {
         enter_instrument_workspace(label)?;
@@ -1626,10 +1607,7 @@ fn interpreted_serve_door_start(
             continue;
         };
         let port = digits.parse::<u16>().ok().filter(|port| *port != 0)
-            .ok_or_else(|| InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("interpreted-serve-parity: the door announced a port this run cannot read: {line}"),
-            })?;
+            .ok_or_else(|| invocation_refused(format!("interpreted-serve-parity: the door announced a port this run cannot read: {line}")))?;
         if let Some(status) = service
             .child
             .try_wait()
@@ -1702,10 +1680,9 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let binding = match read_native_serve_binding(entry) {
         Ok(binding) => binding,
         Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{label_name}: the binding row is unreadable: {cause}"),
-            }
+            return invocation_refused(format!(
+                "{label_name}: the binding row is unreadable: {cause}"
+            ))
         }
     };
     const PHASES: &str = "native_serve_probe_phases_refused";
@@ -1743,13 +1720,10 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         .and_then(|v| instrument_strings(&v, PHASES));
     match refusals {
         Ok(causes) if causes.is_empty() => {}
-        Ok(causes) => return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!(
+        Ok(causes) => return invocation_refused(format!(
                 "{label_name}: NATIVE-SERVE REFUSAL cause=PhaseUnsatisfied entry={entry} reader={} — {}",
                 binding.reader, causes.join("; ")
-            ),
-        },
+            )),
         Err(cause) => return subject_unreached(format!("{label_name}: {cause}")),
     }
     let words = |name, args| instrument_strings(&reader.call(name, args)?, name);
@@ -1829,10 +1803,9 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let launches = match plan {
         Ok(plan) => plan,
         Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: the probe plan is unreadable: {cause}"),
-            }
+            return subject_unreached(format!(
+                "{label_name}: the probe plan is unreadable: {cause}"
+            ))
         }
     };
     let run = cli_run::run_native_serve_program(
@@ -1845,12 +1818,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     );
     let run = match run {
         Ok(run) => run,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: cause,
-            }
-        }
+        Err(cause) => return subject_unreached(cause),
     };
     let statuses = |items: &[Option<i32>]| {
         list_value(
@@ -1998,10 +1966,9 @@ fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
             "the lane's qualification REFUSED",
             &summary,
         ),
-        cli_run::NativeRouteOutcome::Unreached { cause } => InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!("native test route: {rendered} — {cause}"),
-        },
+        cli_run::NativeRouteOutcome::Unreached { cause } => {
+            subject_unreached(format!("native test route: {rendered} — {cause}"))
+        }
     }
 }
 
@@ -2028,10 +1995,7 @@ fn native_member_outcome(
     ) {
         (Ok(member), Ok(termination)) => (member, termination),
         (Err(cause), _) | (_, Err(cause)) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("native test route: {rendered} — {cause}"),
-            }
+            return subject_unreached(format!("native test route: {rendered} — {cause}"))
         }
     };
     let members_note = match member {
@@ -2700,12 +2664,7 @@ fn run_claim_selection(
         Ok((members, standings))
     }) {
         Ok(judged) => judged,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("claim route: {rendered} — {cause}"),
-            }
-        }
+        Err(cause) => return subject_unreached(format!("claim route: {rendered} — {cause}")),
     };
     // Both the printed lines and the exit status come from the ONE fold over this collection.
     let fold = claim_route_fold(patterns, &members, &standings);
@@ -2939,22 +2898,18 @@ impl TestInvocationOptions {
 /// WHY ONE INVOCATION RUNS ONE ROUTE. The counts are in the message because the remedy is to pass
 /// separate invocations, and a reader needs to know what was mixed with what.
 fn mixed_batch_refusal(native: i64, claim: i64, exact: i64) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
+    invocation_refused(format!(
             "gunbc test: one invocation runs one route's batch; this mixed {native} native, {claim} claim and {exact} registry operand(s). Pass them as separate invocations -- an invocation's result is derived by one rule, and a mixed batch would have two",
-        ),
-    }
+        ))
 }
 
 /// THE ONE REFUSAL SHAPE FOR AN OPTION THE BATCH'S ROUTE CANNOT RECEIVE. Names the option, the route
 /// it was spelled on, and the reason -- the reason differs per option, so it is passed in rather than
 /// written twice.
 fn option_on_other_route_refusal(option: &str, route: &str, why: &str) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("gunbc test: {option} is a claim-route option; {route}. {why}"),
-    }
+    invocation_refused(format!(
+        "gunbc test: {option} is a claim-route option; {route}. {why}"
+    ))
 }
 
 /// `gunbc.test_admission` `test_source_root_not_walkable`, mirrored: `Some(reason)` when the walk could
@@ -2980,12 +2935,9 @@ fn test_source_root_not_walkable(root: &str) -> Option<String> {
 /// second claim added to a batch -- it is a second run whose result the route's fold has no rule for.
 /// The plan's batch is the CLAIM batch; widening these two is a change to those routes, not to this one.
 fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
+    invocation_refused(format!(
             "gunbc test: the {route} route runs one operand per invocation and this named {count}; the batch form is the claim route's (claim-entrypoints-cutover, gunb-ai/gunbc#16872)",
-        ),
-    }
+        ))
 }
 
 pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
@@ -3043,10 +2995,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if let Some(diagnostic) = crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: diagnostic,
-        };
+        return invocation_refused(diagnostic);
     }
     // THE THIRD ACT: what bounds this run, decided and READ before the producer. The required job
     // passes `GUNBC_MEMORY_ENVELOPE_REQUIRED=slot` on every subject step
@@ -3059,10 +3008,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Ok(envelope) => envelope,
         Err(refusal) => {
             eprintln!("{refusal}");
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: refusal,
-            };
+            return invocation_refused(refusal);
         }
     };
     let outcome = test_verb_after(
@@ -3083,10 +3029,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         }
         Some(Err(violation)) => {
             eprintln!("{violation}");
-            InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{}\n{violation}", outcome.message),
-            }
+            invocation_refused(format!("{}\n{violation}", outcome.message))
         }
     }
 }
@@ -3516,10 +3459,7 @@ fn stale_binary_refusal(freshness: Rc<BinaryFreshness>) -> Option<InvocationOutc
             None
         }
         BinaryFreshness::BinaryStale { .. } | BinaryFreshness::BinaryFreshnessUndecided { .. } => {
-            Some(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: line,
-            })
+            Some(invocation_refused(line))
         }
     }
 }
@@ -3613,13 +3553,12 @@ fn operand_classes(
             claim: claim.clone(),
             seen: seen.clone(),
         }),
-        TestOperandsRefused { operand, cause } => Err(InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: crate::v1_compiler_seed_host_policy::seed_test_operand_refusal(
+        TestOperandsRefused { operand, cause } => Err(invocation_refused(
+            crate::v1_compiler_seed_host_policy::seed_test_operand_refusal(
                 operand.clone(),
                 cause.clone(),
             ),
-        }),
+        )),
     }
 }
 
@@ -3661,27 +3600,22 @@ fn classify_decidable(
     let native_universe = match native_route_default_pattern() {
         Ok(universe) => universe,
         Err(cause) => {
-            return Err(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
+            return Err(invocation_refused(format!(
                     "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
                      src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
                      gunbc.native_route_universe native_route_default_pattern by \
                      gunbc.native_route_seed_boundary_emit, so regenerate it rather than route without a boundary\n  cause: {}",
                     crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN,
                     patterns::target_pattern_refusal_text(cause)
-                ),
-            });
+                )));
         }
     };
     let claim_universe = claim_route_universe();
     let classes = classify_test_operands(&options.operands, &native_universe, &claim_universe)?;
     if classes.selected_is_empty() {
-        return Err(InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: "gunbc test: an invocation names at least one target; nothing was supplied"
-                .to_string(),
-        });
+        return Err(invocation_refused(
+            "gunbc test: an invocation names at least one target; nothing was supplied".to_string(),
+        ));
     }
     Ok(classes)
 }
@@ -3700,10 +3634,7 @@ fn reading_outcome(
     }
     if !reading.claim.is_empty() {
         if let Err(reason) = reading.admitted_execution_mode(options) {
-            return Some(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("gunbc test: {reason}"),
-            });
+            return Some(invocation_refused(format!("gunbc test: {reason}")));
         }
         // THE PURE HALF of the root admission, shared with the body's `admitted_source_roots`
         // (round 4, review P1): a blank spelled root is decided from the argv, so it refuses here
@@ -3780,10 +3711,7 @@ fn unanimous_promotion_refusal(
 
 /// THE RENDERED ROOT REFUSAL, the one sentence shared by the claim branch and the unanimity arm.
 fn root_refusal_outcome(reason: String) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("gunbc test: {reason}"),
-    }
+    invocation_refused(format!("gunbc test: {reason}"))
 }
 
 fn claim_route_option_refusal(
@@ -3805,13 +3733,10 @@ fn claim_route_option_refusal(
     let option = match cause.as_ref() {
         TestExecutionModeRefusal::OptionOnOtherRoute { option } => option.as_str(),
         _ => {
-            return Some(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
-                    "gunbc test: {}",
-                    admission::test_execution_mode_refusal_rendered(cause.clone())
-                ),
-            })
+            return Some(invocation_refused(format!(
+                "gunbc test: {}",
+                admission::test_execution_mode_refusal_rendered(cause.clone())
+            )))
         }
     };
     let route = if !classes.native.is_empty() {
@@ -3884,16 +3809,13 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                     .cloned()
                     .map(labels::render_label)
                     .collect();
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationSubjectUnreached,
-                    message: format!(
-                        "gunbc test: {} is bound to no instrument, and whether it names a claim \
+                return subject_unreached(format!(
+                    "gunbc test: {} is bound to no instrument, and whether it names a claim \
                          could not be decided because module lookup in ({}) failed — no \
                          observation\n  cause: {cause}",
-                        unbound.join(", "),
-                        roots.join(", ")
-                    ),
-                };
+                    unbound.join(", "),
+                    roots.join(", ")
+                ));
             }
         };
         prepared = Some(acquisition);
@@ -3930,21 +3852,11 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             Ok(explicit) => {
                 cli_run::execution_mode_for(explicit, /*is_claim*/ true, options.dry_run)
             }
-            Err(reason) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("gunbc test: {reason}"),
-                }
-            }
+            Err(reason) => return invocation_refused(format!("gunbc test: {reason}")),
         };
         let roots = match options.admitted_source_roots(cli_run::witness_layer_roots) {
             Ok(roots) => roots,
-            Err(reason) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("gunbc test: {reason}"),
-                }
-            }
+            Err(reason) => return invocation_refused(format!("gunbc test: {reason}")),
         };
         return run_claim_selection(
             &claim.iter().cloned().collect::<Vec<_>>(),
@@ -3970,10 +3882,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     {
         None => {
             let refusal = InvocationRefusal::TargetIsUnknown { target: key };
-            InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: invocation_refusal_rendered(&refusal),
-            }
+            invocation_refused(invocation_refusal_rendered(&refusal))
         }
         Some((_, producer)) => run_producer(producer, &key),
     }
@@ -3999,10 +3908,7 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let excludes = match cli_run::floor_prepared_subject_exclusions() {
         Ok(excludes) => excludes,
         Err(refusal) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
-            }
+            return invocation_refused(format!("typed-graph-exclusive-bytes: refused: {refusal}"))
         }
     };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
@@ -4178,20 +4084,14 @@ fn typed_graph_exclusive_bytes_over(
         let class_name = set.iter().map(|c| c.name()).collect::<Vec<_>>().join("+");
         let graph = match subject() {
             Ok(g) => g,
-            Err(e) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationSubjectUnreached,
-                    message: format!("{label}: subject unreached: {e}"),
-                }
-            }
+            Err(e) => return subject_unreached(format!("{label}: subject unreached: {e}")),
         };
         match cli_run::typed_module_class_exclusive_bytes(graph, set) {
             Ok(r) => raw.push((class_name, r)),
             Err(cause) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("{label}: class {class_name} unattributable: {cause}"),
-                }
+                return invocation_refused(format!(
+                    "{label}: class {class_name} unattributable: {cause}"
+                ))
             }
         }
     }
@@ -4218,12 +4118,9 @@ fn typed_graph_exclusive_bytes_over(
             ("own_entries", r.own_entries),
         ] {
             let Ok(value) = i64::try_from(count) else {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!(
-                        "{label}: class {class} carries a {name} count past the i64 the fold reads"
-                    ),
-                };
+                return invocation_refused(format!(
+                    "{label}: class {class} carries a {name} count past the i64 the fold reads"
+                ));
             };
             fields.push((name, Value::Int(value)));
         }
