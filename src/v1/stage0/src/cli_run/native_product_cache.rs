@@ -957,7 +957,7 @@ mod tests {
 
     #[test]
     fn native_product_keys_the_generated_provider_that_emission_uses() {
-        use crate::cli_run::{emission, process_workspace_root, CompileRequest, IndexResidency};
+        use crate::cli_run::{emission, process_workspace_root, CompileRequest};
         use crate::v1_compiler_artifact::RenderTarget;
         use std::fs;
 
@@ -985,7 +985,7 @@ mod tests {
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
         );
         let prepare = || {
-            emission::prepare(&request, IndexResidency::SharedProcessPool)
+            emission::prepare(&request)
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
         };
         let (first, reads) = super::super::demand_acquire::with_read_facts(prepare);
@@ -1940,9 +1940,7 @@ mod tests {
 
     #[test]
     fn native_entry_reuse_checks_the_complete_read_set_before_resolution() {
-        use crate::cli_run::{
-            demand_acquire, emission, process_workspace_root, CompileRequest, IndexResidency,
-        };
+        use crate::cli_run::{demand_acquire, emission, process_workspace_root, CompileRequest};
         use crate::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
         let workspace = process_workspace_root();
         let fixture = workspace
@@ -1970,7 +1968,7 @@ mod tests {
             RustEmitOutputForm::WorkspaceFinalFiles,
         );
         let (prepared, reads) = demand_acquire::with_read_facts(|| {
-            emission::prepare(&request, IndexResidency::SharedProcessPool)
+            emission::prepare(&request)
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
         });
         let k = derive_key(

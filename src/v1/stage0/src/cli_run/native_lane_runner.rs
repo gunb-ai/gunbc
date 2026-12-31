@@ -542,8 +542,7 @@ fn prepare_native_program(
     let early =
         early.filter(|probe| contract != EntryContract::NativeCli || probe.emission.native_cli);
     let prepare = || {
-        let resolve =
-            || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
+        let resolve = || super::emission::prepare(&request);
         let (prepared, reads) = if store.is_some()
             && super::native_product_cache::event_may_publish(
                 std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
@@ -6515,10 +6514,7 @@ mod native_served_fixture {
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
         );
         let (resolved, reads) = super::super::demand_acquire::with_read_facts(|| {
-            super::super::emission::prepare(
-                &request,
-                super::super::IndexResidency::SharedProcessPool,
-            )
+            super::super::emission::prepare(&request)
         });
         let prepared = match resolved {
             Ok(prepared) => prepared,

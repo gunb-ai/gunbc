@@ -4023,9 +4023,8 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
-        let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
-            picked.sources.into(),
-        ));
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(picked.into()));
         std::rc::Rc::try_unwrap(result)
             .ok()
             .and_then(|r| r.graph)

@@ -195,28 +195,6 @@ fn drain_rows() -> Vec<PhaseRow> {
     PHASES.with(|p| std::mem::take(&mut *p.borrow_mut()))
 }
 
-// ── THE OUTER BOUNDARY (§5a amendment A) ────────────────────────────────────────────────────
-//
-// `CompileRun.wall_ms` is sampled before the transaction's locals finish dropping, and output
-// materialization and diagnostic rendering happen in the caller. So the receipt printed by
-// `compile_emission_over` is missing everything outside the transaction, and a reader summing rows
-// against `wall_ms` silently absorbs that gap as zero. The CLI's `main` records the entry instant
-// here and prints the invocation rows on its return path, BEFORE it exits -- before every exit,
-// including the `Verdict::apply` path, which ends the process with `libc::_exit`. Printing at the
-// return path rather than from an `atexit` hook is what makes that path safe: an exit-time hook
-// would be skipped by `_exit` and the receipt would silently vanish exactly when a compile fails
-// to write its tree.
-//
-// The boundary this timer spans is MAIN ENTRY TO PRE-EXIT SAMPLING (named in the emitted rows as
-// `boundary=main_entry_to_pre_exit_sampling`): from `record_invocation_start`, main's first act,
-// to the sample taken at the print site on the return path. Within it sit argv decode, the
-// transactions, output materialization, diagnostic rendering, and whatever drops run before the
-// print. UNOBSERVED -- not in any row, NOT counted in `process_unattributed`: code before `main`
-// (the runtime's own startup, which happens before the start instant) and post-sample cleanup
-// (which happens after the sample). A reader must not read `process_unattributed` as "everything
-// outside the transactions for the whole process", because it is only everything outside the
-// transactions BETWEEN the two sampling instants.
-
 /// Process-lifetime receipts staged for the CLI return path. Process-global, not thread-local:
 /// the compile transaction and the printing site are the same thread in the CLI, but a host that
 /// drives a compile from a worker thread must not lose the row.
@@ -240,13 +218,6 @@ fn invocation_elapsed() -> Option<Duration> {
     INVOCATION_START.get().map(|started| started.elapsed())
 }
 
-/// Print the compile transaction's receipt: the drained phase rows with attribution, the
-/// transaction total, and the transaction's own unattributed time, and stage the invocation
-/// total for the process rows. One call site: `cli_run::compile_emission_over` (the wrapper),
-/// which passes the instant the transaction began so rows a PREDECESSOR recorded before it never
-/// count toward the root cover. Staging on EVERY disposition is what lets
-/// `invocation_receipt_lines` tell "a verb that never compiled" (print nothing) apart from
-/// "a compile that failed" (print everything the rows explain).
 /// The time the transaction's rows can PROVABLY account for, and the non-nettable raw total.
 /// Cover = timed rows entered with an empty `ACTIVE` stack (`parent=none`), never seen nested,
 /// first recorded inside the transaction: two such roots cannot contain each other, so summing

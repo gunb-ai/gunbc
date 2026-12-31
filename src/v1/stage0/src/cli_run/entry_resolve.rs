@@ -1253,9 +1253,8 @@ pub(super) fn strict_graph_from_resolved_sources(
 pub fn whole_tree_strict_sources(
     source_roots: &[String],
     exclude_substrings: &[String],
-) -> Result<WholeTreeStrictSources, String> {
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
     let index = try_build_module_index(source_roots)?;
-    let total = index.len();
     let all_sources: Vec<Rc<v1_compiler_compile::SourceFile>> = index
         .iter()
         .filter(|(module_path, sf)| {
@@ -1271,12 +1270,7 @@ pub fn whole_tree_strict_sources(
     if all_sources.is_empty() {
         return Err("whole-tree corpus is empty (no .dag modules under source roots)".to_string());
     }
-    let modules_excluded = total - all_sources.len();
-    Ok(WholeTreeStrictSources {
-        sources: all_sources,
-        modules_resolved: total - modules_excluded,
-        modules_excluded,
-    })
+    Ok(all_sources)
 }
 
 pub(crate) fn resolve_entry_file_under_roots(

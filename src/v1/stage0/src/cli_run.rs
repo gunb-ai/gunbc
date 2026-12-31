@@ -3538,11 +3538,6 @@ impl CompileDisposition {
     }
 }
 
-/// One compile's emission transaction, measured -- one subject, one or more render targets.
-/// Counts are reported whatever the disposition, because a stopped line is analysed before it
-/// restarts (gunbc.design_argument::fail_closed) -- but BESIDE a disposition saying which state produced them, never in
-/// place of one.
-/// One render target's emission from a shared resolution.
 #[derive(Debug, Clone)]
 pub struct TargetEmission {
     /// The target's name, DERIVED from the target by `render_target_name` rather than carried
@@ -3555,26 +3550,9 @@ pub struct TargetEmission {
 
 #[derive(Debug, Clone)]
 pub struct CompileRun {
-    /// WHAT THIS RUN WAS ABOUT. Named `entry: String` until the subject coproduct landed, at
-    /// which point the field silently widened to hold a directory -- a consumer reading it for
-    /// a `PrimaryRoot` compile got a root from a field promising a file. One name, two
-    /// meanings, which is the gunbc.design_argument::single_authority violation the fork closure exists to remove.
     pub subject: CompileSubject,
     pub closure_modules: usize,
-    /// Bytes of the resolved closure's sources: the byte half of the population a run measured,
-    /// read by the root demand measurement's census.
-    pub closure_source_bytes: u64,
-    pub blocking_diagnostics: usize,
-    pub advisory_diagnostics: usize,
-    pub wall_ms: u128,
     pub disposition: CompileDisposition,
-    /// ONE ENTRY PER REQUESTED RENDER TARGET, in the order the request named them. Empty
-    /// exactly when the disposition is `NotExecuted` -- there is no emission to hold.
-    ///
-    /// This was `result: Option<..>` while the transaction took ONE target — the shape that
-    /// forced multi-target callers onto a second pipeline. Resolution is shared across targets
-    /// (`compile_to_resolved_with_options` runs once); only emission is per target, the reason
-    /// `--target rust,dag` exists.
     pub emissions: Vec<TargetEmission>,
 }
 
@@ -4034,27 +4012,6 @@ pub fn primary_root_subject_closure(
     })
 }
 
-fn compile_not_executed(
-    subject: &CompileSubject,
-    started: std::time::Instant,
-    earlier_phase: &str,
-    cause: String,
-) -> CompileRun {
-    CompileRun {
-        subject: subject.clone(),
-        closure_modules: 0,
-        closure_source_bytes: 0,
-        blocking_diagnostics: 0,
-        advisory_diagnostics: 0,
-        wall_ms: started.elapsed().as_millis(),
-        disposition: CompileDisposition::NotExecuted {
-            earlier_phase: earlier_phase.to_string(),
-            cause,
-        },
-        emissions: Vec::new(),
-    }
-}
-
 /// WHAT THIS COMPILE IS ABOUT. Two subjects, one transaction.
 ///
 /// Before this coproduct the repository had TWO answers to "compile these sources": this
@@ -4323,32 +4280,6 @@ impl CompileRequest {
     }
 }
 
-/// THE ENTRY-NAMED ALIASES ARE GONE, AND THAT COMPLETES A RENAME THAT HAD SHIPPED HALF.
-///
-/// They were introduced pointing the wrong way -- `pub type CompileRun = EntryEmissionRun` --
-/// making the generic name an alias of the entry-named authority, so the canonical carrier
-/// stayed named for a subject it no longer describes. Reversing the direction fixed the
-/// authority but left both spellings live: the gunbc.design_argument::single_authority violation the fork closure removes, one layer
-/// out -- a reader greps `CompileRun`, finds callers, and concludes the entry-shaped carrier is
-/// still a thing.
-///
-/// Same reason the run carries `subject` rather than `entry`: `entry` silently widened to hold
-/// a root, so reading `run.entry` for a `PrimaryRoot` compile got a directory from a field that
-/// promises a file.
-
-/// THE EMISSION TRANSACTION. One subject -- an entry or a primary root -- emitted for every
-/// requested render target, over `source_roots`.
-///
-/// Both consumers call this and neither reimplements it: `gunbc compile --entry` (writes the
-/// tree, renders diagnostics) and `claim_executor --required-v2-emission` (drops the tree, reads
-/// only the disposition) -- so "the gate is green" and "the board's producer emitted" are one
-/// fact.
-///
-/// Silent-pick telemetry is captured INSIDE the transaction because the CLI's own gate reads
-/// it: left to the caller, one consumer refuses where the other does not.
-/// THE AUTHORED NAME FOR A RENDER TARGET, so a single-target caller need not invent one and two
-/// callers cannot invent different ones. The inverse of the CLI's `--target` parse; the pair
-/// keeps `compiled[rust]` and the `rust/` output subdirectory spelling one name.
 pub fn render_target_name(target: &crate::v1_compiler_artifact::RenderTarget) -> String {
     match target {
         crate::v1_compiler_artifact::RenderTarget::Rust => "rust",
@@ -4382,41 +4313,18 @@ pub fn compile_entry_emission(
     ))
 }
 
-/// THE ONE COMPILATION TRANSACTION, parameterized by subject.
-///
-/// It owns source-root indexing and precedence, subject source-set construction,
-/// memory admission, resolution and compilation, blocking/advisory classification,
-/// and the completion/refusal disposition. It formerly also owned silent-pick capture; that
-/// capture and the gate it fed were deleted as permanently green, and the sentence is
-/// corrected here because this is a public contract every modern compile goes through. A caller decodes argv, realizes
-/// the returned files, renders diagnostics and picks an exit code -- those are boundary
-/// concerns, not a second pipeline.
 pub fn compile_emission(request: &CompileRequest) -> CompileRun {
-    compile_emission_over(request, IndexResidency::SharedProcessPool)
-}
-
-/// WHO HOLDS THE INDEX A COMPILE RESOLVES OVER. The run's own pool lives in the thread's shared
-/// memo, one per precedence slot (`try_process_shared_index_for_pool`, which refuses a second).
-/// A compile over a different pool whose index nothing after it reads -- a fixture root compiled
-/// once by a control -- owns its index for the length of the compile instead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IndexResidency {
-    SharedProcessPool,
-    OwnedByThisCompile,
-}
-
-/// THE COMPILE TRANSACTION, AND ITS RECEIPT (§4 P0.1, §5a amendment A).
-///
-/// This is the outer boundary of ONE compile. The wrapper exists so the receipt is printed
-/// whatever the transaction's disposition — an early admission refusal still gets its rows,
-/// because an operator staring at a SIGKILL or a refusal is exactly who needs the receipt.
-/// `CompileRun.wall_ms` is sampled INSIDE the body before its locals finish dropping, and the
-/// caller materializes output and renders diagnostics after this returns, so the process rows
-/// staged here (printed at exit by `pre_entry_phase`) carry what falls outside even this.
-pub fn compile_emission_over(request: &CompileRequest, residency: IndexResidency) -> CompileRun {
-    match emission::prepare(request, residency) {
+    match emission::prepare(request) {
         Ok(prepared) => prepared.emit(),
-        Err(stopped) => stopped.into_run(),
+        Err(stopped) => CompileRun {
+            subject: request.subject.clone(),
+            closure_modules: 0,
+            disposition: CompileDisposition::NotExecuted {
+                earlier_phase: stopped.phase.to_string(),
+                cause: stopped.cause,
+            },
+            emissions: Vec::new(),
+        },
     }
 }
 
@@ -6868,12 +6776,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
         parse_clean: dag_paths.len(),
         index,
     })
-}
-
-pub struct WholeTreeStrictSources {
-    pub sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    pub modules_resolved: usize,
-    pub modules_excluded: usize,
 }
 
 /// The payload a panic carried, as text. `panic!("…")` and `panic!("{x}")` produce `&str` and
