@@ -201,23 +201,26 @@ test fn a_sessions_note_reaches_the_log_only_with_its_authority_checked() -> Boo
   let merge = test.claim.roadmap.roadmap_attested_acceptance_witness.merge_one
   let who = test.claim.roadmap.session_attestation_witness.session_ref(name: "deep-ant-617")
   over_a_scratch_log(judge: fn(instance) {
-    let close_on_day = fn(vouched, seen, day) { word(write: close_on(instance: instance, node: node, by: who, standing: none, seen: Present { value: seen }, notes: true, mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, vouched: vouched,
+    let close_as = fn(vouched, seen, day, mode, ticket) { word(write: close_on(instance: instance, node: node, by: who, standing: none, seen: Present { value: seen }, notes: true, mode: mode, ticket: ticket, vouched: vouched,
       day: day, red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: "[as delegate] I ran it" as std.types.NonEmptyStr })) }
     let claimed = gunbc.roadmap.roadmap_event_log.Claimed { assignee: test.claim.roadmap.roadmap_claim_balance_witness.cb_fabric(), return_to: test.claim.roadmap.roadmap_claim_balance_witness.cb_alice(), grain: gunbc.roadmap.roadmap_model.Pathless }
     let begin = [claimed, test.claim.roadmap.roadmap_attested_acceptance_witness.frozen_event(name: sample.headline as String, digest: gunbc.roadmap.operator_attestation.digest_text(receipt: noted(node: node))),
       test.claim.roadmap.roadmap_attested_acceptance_witness.delivery_event(url: test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set().url as String, commit: merge)]
+    let close_on_day = fn(vouched, seen, day) { close_as(vouched, seen, day, gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, sample) }
     let close = fn(vouched, seen) { close_on_day(vouched, seen, none) }
+    let other_name = gunbc.roadmap.roadmap_status.TicketFields { headline: "Another name", produces: sample.produces, needs: sample.needs, checks: sample.checks }
     let referred = put_after(instance: instance, node: node, previous: "", kinds: concat(begin, test.claim.roadmap.roadmap_attested_acceptance_witness.referral_steps(sequence: 1, judged: [merge])))
     let unchecked = close("", referred)
     let another = close("tidy-fox-2", referred)
     let before = test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance)
     let outdated = close("deep-ant-617", "")
+    let renamed = map([gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, gunbc.roadmap.piece_switch.WorkspaceDecides], mode => close_as("deep-ant-617", referred, none, mode, other_name))
     let accepted = close("deep-ant-617", referred)
     let standing = last_event(instance: instance, node: node)
     let repeated = close("deep-ant-617", referred)
     let next_day = close_on_day("deep-ant-617", referred, Present { value: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: 1800000000000)) })
     test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([unchecked, another, outdated, accepted, repeated, next_day], " | "),
-      starts_with(s: unchecked, prefix: "only the operator, or a session") && unchecked == another && before == 0 && outdated == "stale"
+      starts_with(s: unchecked, prefix: "only the operator, or a session") && unchecked == another && before == 0 && outdated == "stale" && renamed == [gunbc.roadmap.operator_attestation.requirements_changed, gunbc.roadmap.operator_attestation.requirements_changed]
         && accepted == join(["written ", standing], "") && repeated == join(["already recorded ", standing], "") && next_day == repeated
         && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 1)
   })

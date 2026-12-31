@@ -67,7 +67,23 @@ fn claimed_by(name: String, reviewer: String) -> gunbc.roadmap.roadmap_event_log
 test fn the_worker_is_who_claimed_the_piece_and_not_who_reviews_it() -> Bool {
   let start = test.claim.roadmap.acceptance_before_starts_witness.claimed()
   let events = [test.claim.roadmap.acceptance_before_starts_witness.after(previous: start, kind: claimed_by(name: "eager-ant-688", reviewer: "calm-elk-1"), at: "2026-12-11T09:01:00Z")]
-  gunbc.roadmap.session_attestation.claiming_sessions(events: events) == ["eager-ant-688"]
+  gunbc.roadmap.session_attestation.claiming_sessions(events: concat(events, [start])) == ["eager-ant-688"]
+}
+
+fn after_start(kinds: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventKind>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  fold(kinds, init: [test.claim.roadmap.acceptance_before_starts_witness.claimed()], f: (acc, kind) => match acc.first() {
+    Present { value: last } => concat([test.claim.roadmap.acceptance_before_starts_witness.after(previous: last, kind: kind, at: "2026-12-11T09:01:00Z")], acc)
+    Absent => acc
+  })
+}
+
+test fn a_canceled_start_is_no_work_and_a_released_one_still_is() -> Bool {
+  let failed = test.claim.roadmap.roadmap_attested_acceptance_witness.step_event(action: "piece_spawn_failed", members: [])
+  let first = claimed_by(name: "tidy-fox-2", reviewer: "calm-elk-1")
+  let second = claimed_by(name: "eager-ant-688", reviewer: "calm-elk-1")
+  let released = gunbc.roadmap.roadmap_event_log.Released
+  gunbc.roadmap.session_attestation.claiming_sessions(events: after_start(kinds: [first, released, failed, second])) == ["eager-ant-688"]
+    && gunbc.roadmap.session_attestation.claiming_sessions(events: after_start(kinds: [first, released, second])) == ["tidy-fox-2", "eager-ant-688"]
 }
 
 test fn a_delivery_missing_from_the_record_is_seen() -> Bool {
@@ -77,7 +93,10 @@ test fn a_delivery_missing_from_the_record_is_seen() -> Bool {
   let two = test.claim.roadmap.roadmap_attested_acceptance_witness.delivery_event(url: "https://github.com/gunb-ai/gunbc/pull/2", commit: w2)
   let part = test.claim.roadmap.roadmap_attested_acceptance_witness.referred_on(digest: "d", deliveries: [one], judged: [w1, w2])
   let whole = test.claim.roadmap.roadmap_attested_acceptance_witness.referred_on(digest: "d", deliveries: [one, two], judged: [w1, w2])
-  gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: part) == [w2] && gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: whole) == []
+  let third = test.claim.roadmap.roadmap_attested_acceptance_witness.delivery_event(url: "https://github.com/gunb-ai/gunbc/pull/3", commit: w1)
+  let shared = fn(deliveries) { gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: test.claim.roadmap.roadmap_attested_acceptance_witness.referred_on(digest: "d", deliveries: deliveries, judged: [w1, w1])) }
+  count(shared([one])) > 0 && count(shared([one, one])) > 0 && shared([one, third]) == []
+    && gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: part) == [w2] && gunbc.roadmap.operator_attestation.unrecorded_deliveries(events: whole) == []
     && count(gunbc.roadmap.operator_attestation.referred_merges(events: whole)) == 2
 }
 
