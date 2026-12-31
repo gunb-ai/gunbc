@@ -663,7 +663,7 @@ data method_separate_order_compose: DesignRow = design_row(
   title: "The method",
   statement: "We reason from explicit goals, facts and assumptions; separate concerns that have distinct meanings or authorities; order their composition by their real dependencies; and decompose until each part has one independently meaningful responsibility and an explicit contract.",
   premises: ["goal_safe_efficient_predictable", "time_is_the_measure"],
-  review: NotReviewableOnChange { reason: "the method as a whole; a change is judged against its applications below (minimize-redundancy, single-authority, conformance, consumption, root-generalization), never against the method directly" },
+  review: NotReviewableOnChange { reason: "the method as a whole; a change is judged against its applications below (explicit-composition, minimize-redundancy, single-authority, conformance, consumption, root-generalization), never against the method directly" },
 )
 
 data atomic_concern: DesignRow = design_row(
@@ -674,12 +674,34 @@ data atomic_concern: DesignRow = design_row(
   review: NotReviewableOnChange { reason: "a definition the reviewable rows apply: an under-decomposed leaf is judged by closed-grounded-substrate (a stringly leaf hiding named parts) and an over-split one by minimize-redundancy" },
 )
 
+data modeled_cause_questions: std.types.List<String> = [
+  "What determines this answer? Trace it back to independently meaningful facts, rules, constraints and choices. Could anything supplied to the decision, or written down as its result, be derived from them instead?",
+  "Can the model distinguish every case it needs to? Look for two materially different situations that reach the decision with identical inputs and need different answers.",
+  "Does the answer respond correctly to change? Show one change to a cause that must move the answer and one change that must leave it alone, in a test that goes red when the derivation is bypassed."
+]
+
+data modeled_cause_guidance: String = join(concat(["Before specifying an answer, ask whether to model the world in which that answer follows."], modeled_cause_questions), " ")
+
 data explicit_composition: DesignRow = design_row(
   name: "explicit_composition",
-  title: "Composition",
-  statement: "Separate concerns until their meanings are clear, then give their composition an explicit contract: a composition receives the decisions owned elsewhere and explicitly owns the rule that combines them.",
+  title: "Composition: model the causes, derive the consequences",
+  statement: "Model the independently governed facts, relationships, constraints and choices that determine an outcome, and compose them under an explicit contract that receives the decisions owned elsewhere and owns the rule that combines them; wherever that composition determines the answer, the answer is derived from it and never independently specified.",
   premises: ["method_separate_order_compose"],
-  review: NotReviewableOnChange { reason: "its defect, a composition that originates a decision it should receive, is a second home for that decision and is judged by single-authority" },
+  review: ReviewableOnChange { parts: [yes_no_review(
+      part: "explicit-composition",
+      question: join([
+        "Does the change specify an answer that its causes determine, or decide from inputs that have already lost a distinction the answer depends on? Ask this of the first implementation: it needs no duplicate and no second case. It covers quantities, classifications, eligibility, permissions, placement, behavior and structure.",
+        modeled_cause_guidance,
+        "One definition, a cited source, or a new case needing only a data row does not settle it: a table of answers can have all three. For a yes, name the cause that is missing and a case the change answers wrongly or cannot tell apart. A genuine choice is not a defect when it is declared with its authority and scope, and neither is a model that stops where no answer in use depends on more detail."
+      ], " "),
+      tells: [
+        "a table or field giving each kind, member or case its result, where the facts that produce the result are not modeled",
+        "a decision whose parameters cannot tell apart two situations that need different answers",
+        "a goal or preference someone stated, applied as if it were a fact about every subject it could be read to cover",
+        "a rule that does not apply, a rule whose applicability is unknown, and the absence of any rule all answered the same way",
+        "a test that pins the resulting value and passes unchanged when the derivation is replaced by that value"
+      ]
+    )] },
 )
 
 data grounding_is_intersubjective: DesignRow = design_row(

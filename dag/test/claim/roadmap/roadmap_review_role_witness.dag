@@ -62,6 +62,15 @@ test fn every_review_criterion_is_grounded_in_the_design_argument() -> Bool {
     && (match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "single-authority") { Present { value: _ } => true  Absent => false })
 }
 
+test fn every_change_is_asked_what_causes_its_answers() -> Bool {
+  let unrelated = gunbc.roadmap.roadmap_review_criteria.review_criteria_for_closure(closure: gunbc.roadmap.roadmap_review_criteria.ReachedModules { modules: ["dag.unrelated"] })
+  let document = gunbc.design_document.expected_design_md()
+  count(gunbc.design_argument.modeled_cause_questions) > 0
+    && any(unrelated, c => c.key == "explicit-composition"
+      && all(gunbc.design_argument.modeled_cause_questions, q => string_contains(s: gunbc.roadmap.roadmap_review_criteria.review_criterion_brief_text(c: c), pattern: q)))
+    && all(gunbc.design_argument.modeled_cause_questions, q => string_contains(s: document, pattern: q))
+}
+
 test fn the_brief_carries_the_criterion_the_diff_range_and_the_check_and_the_verdict_instruction_is_separate() -> Bool {
   match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "fail-closed") {
     Absent => false

@@ -79,11 +79,30 @@ Mathematical concepts, upstream contracts and opaque interfaces can supply an at
 
 *Cite as* `gunbc.design_argument::atomic_concern`.
 
-### Composition
+### Composition: model the causes, derive the consequences
 
-**Separate concerns until their meanings are clear, then give their composition an explicit contract: a composition receives the decisions owned elsewhere and explicitly owns the rule that combines them.**
+**Model the independently governed facts, relationships, constraints and choices that determine an outcome, and compose them under an explicit contract that receives the decisions owned elsewhere and owns the rule that combines them; wherever that composition determines the answer, the answer is derived from it and never independently specified.**
 
 A planner that combines a provider limit, a workflow policy and a current observation is doing real, necessary work: deciding whether those inputs admit an action. It receives each independently owned decision explicitly and never quietly invents one. Bringing several concerns together is not fusion; fusion is a composition that hides or originates the decisions it should receive.
+
+**Whenever you are about to specify an answer, first ask whether you should instead be modeling the world in which that answer follows** (ruling `gunbc.design_ruling.answers_follow_from_modeled_causes_2026_12_31::answers_follow_from_modeled_causes_2026_12_31`). This holds for quantities, classifications, eligibility, permissions, placement, behavior and structure alike, and from the first implementation, before there is a second case to generalize from. Where the model leaves a genuine choice, the choice is declared with its authority and scope.
+
+*e.g.* how much load may a power circuit carry? The first three answers below can each have one definition and a cited source, and the third even takes a new circuit as data. None of them models the problem:
+
+| Implementation | What it does |
+| --- | --- |
+| Every circuit gets 80% | generalizes a rule past the subjects it governs |
+| Breakers get 80%, strips get 100% | encodes the answers |
+| Each circuit declares its own percentage, with a citation | centralizes the answers |
+| The applicable regulation, the equipment's specification, the installation and the operator's policy compose to the allowable load | models the problem |
+
+Authors and reviewers ask three questions:
+
+1. What determines this answer? Trace it back to independently meaningful facts, rules, constraints and choices. Could anything supplied to the decision, or written down as its result, be derived from them instead?
+2. Can the model distinguish every case it needs to? Look for two materially different situations that reach the decision with identical inputs and need different answers.
+3. Does the answer respond correctly to change? Show one change to a cause that must move the answer and one change that must leave it alone, in a test that goes red when the derivation is bypassed.
+
+The second question finds the circuit defect in a signature: at revision `30b896ba1a5` `gunbc.fleet.circuit_power_plan::goal_of` receives only a rating, so an equally rated breaker and strip cannot get different answers. The model also keeps apart three conclusions that are easy to merge: a rule does not apply, whether it applies is unknown, and no applicable rule exists. It goes as deep as the answers in use depend on, and no deeper.
 
 *Cite as* `gunbc.design_argument::explicit_composition`.
 
