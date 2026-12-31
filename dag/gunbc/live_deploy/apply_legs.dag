@@ -884,15 +884,29 @@ fn deploy_apply_broker_unit_write_legs(spec: gunbc.live_deploy.spec.DeploymentSp
   }
 }
 
-fn deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> DeployApplyPlan {
-  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: spec) { ApplyPlanReady { legs: [] } } else { ApplyPlanReady { legs: deploy_apply_flex_aws_loop_legs(spec: spec, revision: revision) } }
+fn deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing) -> DeployApplyPlan {
+  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: spec) { ApplyPlanReady { legs: [] } } else { ApplyPlanReady { legs: match standing {
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns => deploy_apply_flex_aws_loop_legs(spec: spec, revision: revision)
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff => deploy_apply_flex_aws_loop_off_legs(spec: spec, revision: revision)
+  } } }
+}
+
+fn deploy_apply_flex_aws_loop_unit_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
+  [
+    apply_staged_leg(step: "flex-aws-loop-unit", dest: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_path() as String, payload: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_file(spec: spec, revision: revision))),
+    apply_root_leg(step: "flex-aws-loop-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
+  ]
 }
 
 fn deploy_apply_flex_aws_loop_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
-  concat([
-    apply_staged_leg(step: "flex-aws-loop-unit", dest: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_path() as String, payload: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_file(spec: spec, revision: revision))),
-    apply_root_leg(step: "flex-aws-loop-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
-  ], apply_enable_restart_legs(step: "flex-aws-loop", unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name))
+  concat(deploy_apply_flex_aws_loop_unit_legs(spec: spec, revision: revision), apply_enable_restart_legs(step: "flex-aws-loop", unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name))
+}
+
+fn deploy_apply_flex_aws_loop_off_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
+  concat(deploy_apply_flex_aws_loop_unit_legs(spec: spec, revision: revision), [
+    apply_root_leg(step: "flex-aws-loop-stop", argv: extdeps.systemd.systemctl.systemctl_stop_argv(unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name)),
+    apply_root_leg(step: "flex-aws-loop-disable", argv: extdeps.systemd.systemctl.systemctl_disable_argv(unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name)),
+  ])
 }
 
 fn deploy_apply_broker_unit_write_legs_owned(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, broker_base_url: std.types.NonEmptyStr) -> std.types.List<DeployApplyLeg> {

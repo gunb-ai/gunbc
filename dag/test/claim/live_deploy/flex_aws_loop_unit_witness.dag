@@ -32,3 +32,20 @@ test fn the_srv1_deploy_writes_enables_and_restarts_the_loop() -> Bool {
     && any(steps, s => s.starts_with("flex-aws-loop") && s.contains("restart"))
     && ((gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name as String) == "gunbc-flex-aws-loop.service")
 }
+
+fn planned_steps(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> std.types.List<String> {
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => map(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+    _ => ["refused"]
+  }
+}
+
+test fn the_srv1_deploy_as_declared_switches_the_loop_off_and_never_on() -> Bool {
+  planned_steps(plan: gunbc.live_deploy.apply_legs.deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: revision()))
+    == ["flex-aws-loop-unit", "flex-aws-loop-reload", "flex-aws-loop-stop", "flex-aws-loop-disable"]
+}
+
+test fn a_loop_declared_running_is_enabled_and_restarted() -> Bool {
+  planned_steps(plan: gunbc.live_deploy.apply_legs.deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: revision(), standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns))
+    == ["flex-aws-loop-unit", "flex-aws-loop-reload", "flex-aws-loop-enable", "flex-aws-loop-restart"]
+}
