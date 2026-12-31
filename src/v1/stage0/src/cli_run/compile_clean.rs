@@ -29,8 +29,7 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     match v1_interpreter::evaluate_entry(&ctx, "compile_clean_unlisted_import_use_blocks", &[]) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
-            "compile_clean_unlisted_import_use_blocks returned `{}`, expected Bool",
-            ctx.format_value(&other)
+            "compile_clean_unlisted_import_use_blocks returned `{other}`, expected Bool"
         )),
         Err(e) => Err(format!("compile_clean_unlisted_import_use_blocks: {e}")),
     }

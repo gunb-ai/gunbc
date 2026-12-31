@@ -95,20 +95,14 @@ fn fold(ctx: &InterpContext, name: &str, args: Vec<(&str, Value)>) -> Result<Val
 fn fold_int(ctx: &InterpContext, name: &str, binding: &Value) -> Result<i64, String> {
     match &fold(ctx, name, vec![("b", binding.clone())])? {
         Value::Int(n) => Ok(*n),
-        other => Err(format!(
-            "{name} answered {}, not an Int",
-            ctx.format_value(other)
-        )),
+        other => Err(format!("{name} answered {other}, not an Int")),
     }
 }
 
 fn fold_text(ctx: &InterpContext, name: &str, args: Vec<(&str, Value)>) -> Result<String, String> {
     match &fold(ctx, name, args)? {
         Value::Str(s) => Ok(s.to_string()),
-        other => Err(format!(
-            "{name} answered {}, not a String",
-            ctx.format_value(other)
-        )),
+        other => Err(format!("{name} answered {other}, not a String")),
     }
 }
 
@@ -159,10 +153,7 @@ fn bind_listener(ctx: &InterpContext, listener: &Value) -> Result<IngressListene
         ..
     } = listener
     else {
-        return Err(format!(
-            "listener {} is not a variant",
-            ctx.format_value(listener)
-        ));
+        return Err(format!("listener {listener} is not a variant"));
     };
     if ctx.sym_eq(*variant_name, "HttpIngressTcp") {
         let host = match ctx.field(fields, "host") {
@@ -499,12 +490,12 @@ fn evaluate_request(
         ..
     } = &frame
     else {
-        return Err(format!("http_ingress_frame answered {}", ctx.format_value(&frame)).into());
+        return Err(format!("http_ingress_frame answered {frame}").into());
     };
     let response = if !ctx.sym_eq(*variant_name, "NativeServeFramed") {
         ctx.field(fields, "response")
             .cloned()
-            .ok_or_else(|| format!("http_ingress_frame answered {}", ctx.format_value(&frame)))?
+            .ok_or_else(|| format!("http_ingress_frame answered {frame}"))?
     } else {
         let head = ctx
             .field(fields, "head")
@@ -544,10 +535,7 @@ fn handler_args(
     arguments: &Value,
 ) -> Result<Vec<(Option<String>, Value)>, String> {
     let Value::List(items) = arguments else {
-        return Err(format!(
-            "http_ingress_arguments answered {}",
-            ctx.format_value(arguments)
-        ));
+        return Err(format!("http_ingress_arguments answered {arguments}"));
     };
     items
         .iter()
@@ -563,10 +551,7 @@ fn handler_args(
                     .ok_or_else(|| format!("ingress argument {name} carries no value"))?;
                 Ok((Some(name), value))
             }
-            other => Err(format!(
-                "ingress argument {} is not a variant",
-                ctx.format_value(other)
-            )),
+            other => Err(format!("ingress argument {other} is not a variant")),
         })
         .collect()
 }
@@ -580,12 +565,7 @@ fn render_response(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, Stri
                 Some(Value::Str(s)) => s.to_string(),
                 _ => return Err("NativeServeOutgoing carries no body".to_string()),
             },
-            other => {
-                return Err(format!(
-                    "http_ingress_outgoing answered {}",
-                    ctx.format_value(other)
-                ))
-            }
+            other => return Err(format!("http_ingress_outgoing answered {other}")),
         };
         let head = fold_text(
             ctx,
@@ -608,11 +588,7 @@ fn render_response_in(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, R
             Some(Value::Str(s)) => s.to_string(),
             _ => return Err("NativeServeOutgoing carries no body".to_string().into()),
         },
-        other => {
-            return Err(
-                format!("http_ingress_outgoing answered {}", ctx.format_value(other)).into(),
-            )
-        }
+        other => return Err(format!("http_ingress_outgoing answered {other}").into()),
     };
     let head = match &eval(
         ctx,
@@ -623,13 +599,7 @@ fn render_response_in(ctx: &InterpContext, response: Value) -> Result<Vec<u8>, R
         ],
     )? {
         Value::Str(s) => s.to_string(),
-        other => {
-            return Err(format!(
-                "http_ingress_wire_head answered {}",
-                ctx.format_value(other)
-            )
-            .into())
-        }
+        other => return Err(format!("http_ingress_wire_head answered {other}").into()),
     };
     let mut bytes = head.into_bytes();
     bytes.extend_from_slice(body.as_bytes());
@@ -645,10 +615,6 @@ fn write_bytes(stream: &mut dyn IngressConnection, bytes: &[u8]) {
 /// Realize a bound `HttpIngressBinding`. Returns only on a startup refusal (exit status 1 or 2 and
 /// the reason); once the listener serves, it never returns.
 pub fn realize(ctx: &InterpContext, binding: Value) -> (i32, String) {
-    v1_interpreter::with_active_context(ctx, || realize_in(ctx, binding))
-}
-
-fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
     let startup = || -> Result<_, String> {
         // FAIL FAST ON THE DECLARED KEY SET -- FIRST, before ANY fallible consult, including
         // `http_ingress_handler_identity` itself (which is one of the declared names, so this
@@ -673,8 +639,7 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
                 .collect(),
             other => {
                 return Err(format!(
-                    "http_ingress_host_read_folds_reader answered a non-list: {}",
-                    ctx.format_value(other)
+                    "http_ingress_host_read_folds_reader answered a non-list: {other}"
                 ))
             }
         };
@@ -729,27 +694,17 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
             Value::Variant { fields, .. } => {
                 return Err(match ctx.field(fields, "reason") {
                     Some(Value::Str(s)) => s.to_string(),
-                    _ => ctx.format_value(&plan),
+                    _ => plan.to_string(),
                 })
             }
-            other => {
-                return Err(format!(
-                    "http_ingress_fact_plan answered {}",
-                    ctx.format_value(other)
-                ))
-            }
+            other => return Err(format!("http_ingress_fact_plan answered {other}")),
         };
         let listener_value = match &binding {
             Value::Record { fields, .. } => ctx
                 .field(fields, "listener")
                 .cloned()
                 .ok_or_else(|| "the binding carries no listener".to_string())?,
-            other => {
-                return Err(format!(
-                    "the binding {} is not a record",
-                    ctx.format_value(other)
-                ))
-            }
+            other => return Err(format!("the binding {other} is not a record")),
         };
         // WHAT A LISTENER MAY CARRY is the graph's (gunbc.http_ingress http_ingress_listener_refusal),
         // judged before any bind or path mutation, because a constructor may build its binding
@@ -767,16 +722,11 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
             } if ctx.sym_eq(*variant_name, "Present") => {
                 return Err(match ctx.field(fields, "value") {
                     Some(Value::Str(s)) => s.to_string(),
-                    _ => ctx.format_value(&refusal),
+                    _ => refusal.to_string(),
                 })
             }
             Value::Variant { variant_name, .. } if ctx.sym_eq(*variant_name, "Absent") => {}
-            other => {
-                return Err(format!(
-                    "http_ingress_listener_refusal answered {}",
-                    ctx.format_value(other)
-                ))
-            }
+            other => return Err(format!("http_ingress_listener_refusal answered {other}")),
         }
         let listener = bind_listener(ctx, &listener_value)?;
         let (bound_host, bound_port) = listener
@@ -802,17 +752,13 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
         )?;
         let Value::List(rows) = &table else {
             return Err(format!(
-                "http_ingress_pre_evaluation_routes answered {}",
-                ctx.format_value(&table)
+                "http_ingress_pre_evaluation_routes answered {table}"
             ));
         };
         let mut routes = Vec::with_capacity(rows.len());
         for row in rows.iter() {
             let Value::Record { fields, .. } = row else {
-                return Err(format!(
-                    "pre-evaluation route {} is not a record",
-                    ctx.format_value(row)
-                ));
+                return Err(format!("pre-evaluation route {row} is not a record"));
             };
             let text = |name: &str| match ctx.field(fields, name) {
                 Some(Value::Str(s)) => Ok(s.to_string()),
@@ -1301,44 +1247,42 @@ mod tests {
             None,
         )
         .unwrap_or_else(|_| panic!("{entry} resolves"));
-        v1_interpreter::with_active_context(&ctx, || {
-            let admitted = fold(
-                &ctx,
-                admission,
-                vec![("socket_path", v1_interpreter::str_value("/unused"))],
-            )
-            .expect("the constructor answers");
-            let IngressAnswer::Bound(binding) = ingress_answer(&admitted, &ctx) else {
-                panic!("the constructor answers a binding")
-            };
-            let declared = v1_interpreter::declared_parameter_names(&ctx, handler)
-                .expect("the handler is loaded");
-            let plan = fold(
-                &ctx,
-                "http_ingress_fact_plan",
-                vec![("b", binding.clone()), ("declared", str_list(&declared))],
-            )
-            .expect("the plan answers");
-            let Value::Variant { fields, .. } = &plan else {
-                panic!("the plan is a variant")
-            };
-            let facts = ctx.field(fields, "facts").expect("the plan holds").clone();
-            let answered = evaluate_request(
-                &ctx,
-                &binding,
-                &facts,
-                handler,
-                &mut std::io::empty(),
-                "GET /row HTTP/1.1",
-                &["Host: localhost".to_string()],
-                "",
-            );
-            match answered {
-                Ok(bytes) => String::from_utf8(bytes).expect("the answer is utf-8"),
-                Err(RequestFailure::Budget(e)) => panic!("budget: {e}"),
-                Err(RequestFailure::Defect(e)) => panic!("defect: {e}"),
-            }
-        })
+        let admitted = fold(
+            &ctx,
+            admission,
+            vec![("socket_path", v1_interpreter::str_value("/unused"))],
+        )
+        .expect("the constructor answers");
+        let IngressAnswer::Bound(binding) = ingress_answer(&admitted, &ctx) else {
+            panic!("the constructor answers a binding")
+        };
+        let declared =
+            v1_interpreter::declared_parameter_names(&ctx, handler).expect("the handler is loaded");
+        let plan = fold(
+            &ctx,
+            "http_ingress_fact_plan",
+            vec![("b", binding.clone()), ("declared", str_list(&declared))],
+        )
+        .expect("the plan answers");
+        let Value::Variant { fields, .. } = &plan else {
+            panic!("the plan is a variant")
+        };
+        let facts = ctx.field(fields, "facts").expect("the plan holds").clone();
+        let answered = evaluate_request(
+            &ctx,
+            &binding,
+            &facts,
+            handler,
+            &mut std::io::empty(),
+            "GET /row HTTP/1.1",
+            &["Host: localhost".to_string()],
+            "",
+        );
+        match answered {
+            Ok(bytes) => String::from_utf8(bytes).expect("the answer is utf-8"),
+            Err(RequestFailure::Budget(e)) => panic!("budget: {e}"),
+            Err(RequestFailure::Defect(e)) => panic!("defect: {e}"),
+        }
     }
 
     fn answer_in_the_plain_program(handler: &str) -> String {

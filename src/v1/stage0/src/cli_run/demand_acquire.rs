@@ -3287,7 +3287,7 @@ mod tests {
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
             let value = crate::v1_interpreter::evaluate_entry(&ctx, "pick", &[]).unwrap();
-            assert_eq!(ctx.format_value(&value), "7");
+            assert_eq!(value.to_string(), "7");
         }
         let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
         let expected = v1_compiler_compile::emit_resolved_for_target(fresh, RenderTarget::Rust);

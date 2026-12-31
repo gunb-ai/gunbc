@@ -2623,10 +2623,7 @@ fn claim_eval_step_standing_of(
                         ClaimEvalStepStanding::Admits { budget_steps }
                     })
                 }
-                _ => Err(format!(
-                    "invalid budget decision: {}",
-                    ctx.format_value(&decision)
-                )),
+                _ => Err(format!("invalid budget decision: {decision}")),
             }
         }
         Value::Variant {
@@ -2636,13 +2633,10 @@ fn claim_eval_step_standing_of(
         } if ctx.sym_eq(*variant_name, "ClaimEvalStepUnjudged") => Err(format!(
             "the budget policy refused the corpus-census allowance: {}",
             ctx.field(fields, "reason")
-                .map(|r| ctx.format_value(r))
+                .map(ToString::to_string)
                 .unwrap_or_default()
         )),
-        _ => Err(format!(
-            "unexpected budget decision: {}",
-            ctx.format_value(&decision)
-        )),
+        _ => Err(format!("unexpected budget decision: {decision}")),
     }
 }
 

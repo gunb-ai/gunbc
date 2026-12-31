@@ -80,11 +80,6 @@ impl Hash for Symbol {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct SymbolInterner {
-    index: std::collections::HashSet<&'static str>,
-}
-
 const CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP: usize = 16 * 1024 * 1024;
 
 #[derive(Default)]
@@ -187,28 +182,7 @@ mod selected_identity_path_tests {
     }
 }
 
-impl SymbolInterner {
-    pub fn intern(&mut self, s: &str) -> Symbol {
-        if let Some(symbol) = self.get(s) {
-            return symbol;
-        }
-        let spelling = canonical_symbol_spelling(s);
-        self.index.insert(spelling);
-        Symbol(spelling)
-    }
-
-    pub fn resolve(&self, sym: Symbol) -> &str {
-        sym.0
-    }
-
-    pub fn get(&self, s: &str) -> Option<Symbol> {
-        self.index.get(s).copied().map(Symbol)
-    }
-}
-
 thread_local! {
-    static ACTIVE_CTX: std::cell::Cell<Option<*const InterpContext>> =
-        const { std::cell::Cell::new(None) };
     static LEXICAL_BASE_ENV: std::cell::RefCell<Option<Rc<Env>>> =
         const { std::cell::RefCell::new(None) };
 }
@@ -271,37 +245,6 @@ fn capture_call_row(
             });
         }
     });
-}
-
-fn with_active_ctx<R>(ctx: &InterpContext, f: impl FnOnce() -> R) -> R {
-    ACTIVE_CTX.with(|cell| {
-        let prev = cell.replace(Some(ctx as *const InterpContext));
-        struct ActiveCtxGuard<'a> {
-            cell: &'a std::cell::Cell<Option<*const InterpContext>>,
-            prev: Option<*const InterpContext>,
-        }
-        impl Drop for ActiveCtxGuard<'_> {
-            fn drop(&mut self) {
-                self.cell.set(self.prev);
-            }
-        }
-        let _guard = ActiveCtxGuard { cell, prev };
-        f()
-    })
-}
-
-pub fn with_active_context<R>(ctx: &InterpContext, f: impl FnOnce() -> R) -> R {
-    with_active_ctx(ctx, f)
-}
-
-fn active_ctx() -> Option<&'static InterpContext> {
-    ACTIVE_CTX.with(|cell| cell.get().map(|ptr| unsafe { &*ptr }))
-}
-
-fn resolve_sym(sym: Symbol) -> String {
-    active_ctx()
-        .map(|ctx| ctx.resolve(sym).to_string())
-        .unwrap_or_else(|| sym.0.to_string())
 }
 
 fn coproduct_arm_name_matches(value_name: &str, pattern_name: &str) -> bool {
@@ -537,76 +480,12 @@ fn record_pattern_type_name_matches(
     parent_enum: Option<&String>,
     parent_identity: &crate::std_target_representation::VariantParentIdentity,
 ) -> bool {
-    let resolved = resolve_sym(record_type_name);
-    let name_matches = record_type_name == ctx.sym(pattern_name)
-        || resolved == pattern_name
-        || type_name_compatible(resolved.clone(), pattern_name.to_string());
+    let name_matches = record_type_name.0 == pattern_name
+        || type_name_compatible(record_type_name.0.to_owned(), pattern_name.to_owned());
     name_matches
         || parent_enum.is_some_and(|parent| {
             variant_arm_is_declared_in_coproduct(ctx, record_type_name, parent, parent_identity)
         })
-}
-
-pub fn free_monoid_symbol_value_to_dotted_string(value: &Value) -> String {
-    value_depth_guarded(|| match value {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } => {
-            let variant = resolve_sym(*variant_name);
-            if variant == "Empty" {
-                return String::new();
-            }
-            if variant == "Cons" {
-                let head = fields
-                    .iter()
-                    .find(|(k, _)| resolve_sym(*k) == "head")
-                    .and_then(|(_, v)| match v {
-                        Value::Str(s) => Some(s.to_string()),
-                        Value::Variant {
-                            variant_name,
-                            fields: sym_fields,
-                            ..
-                        } => {
-                            let variant = resolve_sym(*variant_name);
-                            if variant == "Symbol" || variant == "Atom" {
-                                sym_fields
-                                    .iter()
-                                    .find(|(k, _)| resolve_sym(*k) == "identity")
-                                    .and_then(|(_, v)| match v {
-                                        Value::Str(s) => Some(s.to_string()),
-                                        _ => None,
-                                    })
-                            } else {
-                                None
-                            }
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| panic!("free_monoid_symbol_to_dotted: Cons.head not Str"));
-                let tail = fields
-                    .iter()
-                    .find(|(k, _)| resolve_sym(*k) == "tail")
-                    .map(|(_, v)| v)
-                    .expect("free_monoid_symbol_to_dotted: Cons.tail missing");
-                let rest = free_monoid_symbol_value_to_dotted_string(tail);
-                if rest.is_empty() {
-                    head
-                } else {
-                    format!("{head}.{rest}")
-                }
-            } else {
-                panic!("free_monoid_symbol_to_dotted: unexpected variant '{variant}'");
-            }
-        }
-        other => {
-            panic!(
-                "free_monoid_symbol_to_dotted: expected FreeMonoid variant, got {}",
-                other.type_and_arm()
-            )
-        }
-    })
 }
 
 #[derive(Debug, Clone)]
@@ -736,18 +615,19 @@ fn hash_fields_commutative(fields: &[(Symbol, Value)]) -> u64 {
     acc
 }
 
-pub fn fields_get(fields: &[(Symbol, Value)], sym: Symbol) -> Option<&Value> {
+pub fn fields_get(fields: &[(Symbol, Value)], name: impl AsRef<str>) -> Option<&Value> {
+    let name = name.as_ref();
     // Field identity is the canonical spelling, never the order in which one evaluation
     // frame encountered it. Keep the logarithmic path for values built through
     // `sorted_fields`, then scan as the total fallback for host-built values whose constructors
     // preserve a modeled field order instead. A binary search alone silently made lookup
     // depend on those two unrelated orders agreeing.
-    if let Ok(i) = fields.binary_search_by_key(&sym, |(field, _)| *field) {
+    if let Ok(i) = fields.binary_search_by(|(field, _)| field.0.cmp(name)) {
         return Some(&fields[i].1);
     }
     fields
         .iter()
-        .find(|(field, _)| *field == sym)
+        .find(|(field, _)| field.0 == name)
         .map(|(_, value)| value)
 }
 
@@ -1002,14 +882,12 @@ impl Value {
 
     fn type_and_arm(&self) -> String {
         match self {
-            Value::Record { type_name, .. } if !resolve_sym(*type_name).is_empty() => {
-                resolve_sym(*type_name)
-            }
+            Value::Record { type_name, .. } if !type_name.0.is_empty() => type_name.0.to_owned(),
             Value::Variant {
                 type_name,
                 variant_name,
                 ..
-            } => format!("{}.{}", resolve_sym(*type_name), resolve_sym(*variant_name)),
+            } => format!("{}.{}", type_name.0, variant_name.0),
             other => other.type_label().to_string(),
         }
     }
@@ -1132,12 +1010,12 @@ impl fmt::Display for Value {
                 write!(f, "}}")
             }
             Value::Record { type_name, fields } => {
-                write!(f, "{} {{", resolve_sym(*type_name))?;
+                write!(f, "{} {{", type_name.0)?;
                 for (i, (k, v)) in fields.iter().enumerate() {
                     if i > 0 {
                         write!(f, ",")?;
                     }
-                    write!(f, " {}: {}", resolve_sym(*k), v)?;
+                    write!(f, " {}: {}", k.0, v)?;
                 }
                 write!(f, " }}")
             }
@@ -1147,14 +1025,14 @@ impl fmt::Display for Value {
                 fields,
             } => {
                 if fields.is_empty() {
-                    write!(f, "{}", resolve_sym(*variant_name))
+                    write!(f, "{}", variant_name.0)
                 } else {
-                    write!(f, "{} {{", resolve_sym(*variant_name))?;
+                    write!(f, "{} {{", variant_name.0)?;
                     for (i, (k, v)) in fields.iter().enumerate() {
                         if i > 0 {
                             write!(f, ",")?;
                         }
-                        write!(f, " {}: {}", resolve_sym(*k), v)?;
+                        write!(f, " {}: {}", k.0, v)?;
                     }
                     write!(f, " }}")
                 }
@@ -3939,7 +3817,7 @@ fn boolean() -> Bool { flag(seed: false) }
                 ..(*cast).clone()
             });
             let env = Env::with_binding(&Env::empty(), ctx.sym("x"), Value::Int(7));
-            with_active_ctx(&ctx, || eval_cast(&expr, &env, &ctx))
+            eval_cast(&expr, &env, &ctx)
         };
         assert!(matches!(run(Some("same")), Ok(Value::Int(7))));
         assert!(matches!(run(None), Ok(Value::Int(7))));
@@ -5031,8 +4909,8 @@ service pc.Probe {
         );
         let ctx_c = ctx_admitting(&fn_node);
         let ctx_a = ctx_admitting(&fn_node);
-        let type_a = ctx_a.sym("TypeFoo"); // ctx_a's first non-well-known symbol
-        let variant_a = ctx_a.sym("VariantX"); // ctx_a's second non-well-known symbol
+        let type_a = ctx_a.sym("TypeFoo");
+        let variant_a = ctx_a.sym("VariantX");
 
         let type_c = ctx_c.sym("TypeBar"); // same ordinal as type_a -- collides
         let variant_c = ctx_c.sym("VariantY"); // same ordinal as variant_a -- collides
@@ -5077,8 +4955,8 @@ service pc.Probe {
         );
         let ctx_c = ctx_admitting(&fn_node);
         let ctx_a = ctx_admitting(&fn_node);
-        let type_a = ctx_a.sym("Wrapper"); // ctx_a's first non-well-known symbol
-        let field_a = ctx_a.sym("alpha"); // ctx_a's second non-well-known symbol
+        let type_a = ctx_a.sym("Wrapper");
+        let field_a = ctx_a.sym("alpha");
 
         let type_c = ctx_c.sym("Wrapper"); // same ordinal as type_a, same string
         let field_c = ctx_c.sym("beta"); // same ordinal as field_a, DIFFERENT string
@@ -5120,22 +4998,20 @@ service pc.Probe {
         let ctx = ctx_admitting(&fn_node);
         let result = Value::Str(RcStr::from("ok"));
 
-        super::with_active_context(&ctx, || {
-            let mut entries: HashMap<super::CanonKey, Value> = HashMap::new();
-            let key =
-                super::CanonKey::new(Value::Str(RcStr::from("a"))).expect("Str is a valid map key");
-            entries.insert(key, Value::Int(1));
-            let args = [(None, super::map_value(entries))];
-            let _interner_guard = ctx.symbols.borrow();
+        let mut entries: HashMap<super::CanonKey, Value> = HashMap::new();
+        let key =
+            super::CanonKey::new(Value::Str(RcStr::from("a"))).expect("Str is a valid map key");
+        entries.insert(key, Value::Int(1));
+        let args = [(None, super::map_value(entries))];
+        let _interner_guard = ctx.symbols.borrow();
 
-            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
-            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
-                .expect("cross-claim memo hit for the same fn identity + content hash");
-            match loaded {
-                Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
-                other => panic!("expected Str, got {other:?}"),
-            }
-        });
+        store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
+        let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
+            .expect("cross-claim memo hit for the same fn identity + content hash");
+        match loaded {
+            Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
+            other => panic!("expected Str, got {other:?}"),
+        }
     }
 
     // Exercise the same lookup with a Cons chain rather than a string.
@@ -5151,44 +5027,42 @@ service pc.Probe {
         let ctx = ctx_admitting(&fn_node);
         let result = Value::Str(RcStr::from("ok"));
 
-        super::with_active_context(&ctx, || {
-            let list_type = ctx.sym("List");
-            let empty = Value::Variant {
-                type_name: list_type,
-                variant_name: ctx.sym("Empty"),
-                fields: Rc::new(vec![]),
-            };
-            let cons_inner = Value::Variant {
-                type_name: list_type,
-                variant_name: ctx.sym("Cons"),
-                fields: Rc::new(vec![
-                    (ctx.sym("head"), Value::Int(2)),
-                    (ctx.sym("tail"), empty),
-                ]),
-            };
-            let cons_outer = Value::Variant {
-                type_name: list_type,
-                variant_name: ctx.sym("Cons"),
-                fields: Rc::new(vec![
-                    (ctx.sym("head"), Value::Int(1)),
-                    (ctx.sym("tail"), cons_inner),
-                ]),
-            };
+        let list_type = ctx.sym("List");
+        let empty = Value::Variant {
+            type_name: list_type,
+            variant_name: ctx.sym("Empty"),
+            fields: Rc::new(vec![]),
+        };
+        let cons_inner = Value::Variant {
+            type_name: list_type,
+            variant_name: ctx.sym("Cons"),
+            fields: Rc::new(vec![
+                (ctx.sym("head"), Value::Int(2)),
+                (ctx.sym("tail"), empty),
+            ]),
+        };
+        let cons_outer = Value::Variant {
+            type_name: list_type,
+            variant_name: ctx.sym("Cons"),
+            fields: Rc::new(vec![
+                (ctx.sym("head"), Value::Int(1)),
+                (ctx.sym("tail"), cons_inner),
+            ]),
+        };
 
-            let mut entries: HashMap<super::CanonKey, Value> = HashMap::new();
-            let key = super::CanonKey::new(cons_outer).expect("Variant is a valid map key");
-            entries.insert(key, Value::Int(1));
-            let args = [(None, super::map_value(entries))];
-            let _interner_guard = ctx.symbols.borrow();
+        let mut entries: HashMap<super::CanonKey, Value> = HashMap::new();
+        let key = super::CanonKey::new(cons_outer).expect("Variant is a valid map key");
+        entries.insert(key, Value::Int(1));
+        let args = [(None, super::map_value(entries))];
+        let _interner_guard = ctx.symbols.borrow();
 
-            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
-            let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
-                .expect("cross-claim memo hit for the same fn identity + content hash");
-            match loaded {
-                Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
-                other => panic!("expected Str, got {other:?}"),
-            }
-        });
+        store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
+        let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
+            .expect("cross-claim memo hit for the same fn identity + content hash");
+        match loaded {
+            Value::Str(ref s) => assert_eq!(s.as_ref(), "ok"),
+            other => panic!("expected Str, got {other:?}"),
+        }
     }
 
     // Require the exact contents as well as a completed lookup.
@@ -5216,12 +5090,21 @@ service pc.Probe {
             ]),
         };
 
-        super::with_active_context(&ctx, || {
-            let _interner_guard = ctx.symbols.borrow();
-            let items = super::free_monoid_to_vec(&cons)
-                .expect("Cons/Empty chain must resolve under a held immutable interner borrow");
-            assert_eq!(items, vec![Value::Int(7)]);
-        });
+        let lookup = Value::Record {
+            type_name: ctx.sym("Map"),
+            fields: Rc::new(vec![(ctx.sym("lookup"), Value::Null)]),
+        };
+        let _interner_guard = ctx.symbols.borrow();
+        assert!(super::is_map_lookup_receiver(&lookup));
+        let items = super::free_monoid_to_vec(&cons)
+            .expect("Cons/Empty chain must resolve under a held immutable interner borrow");
+        assert_eq!(items, vec![Value::Int(7)]);
+        let Value::Variant { fields, .. } = &cons else {
+            unreachable!()
+        };
+        assert_eq!(ctx.field(fields, "head"), Some(&Value::Int(7)));
+        assert_eq!(ctx.field(fields, "never_interned"), None);
+        assert!(!super::is_map_lookup_receiver(&cons));
     }
 
     fn share_fixture_sources() -> Rc<im::Vector<Rc<crate::v1_compiler_compile::SourceFile>>> {
@@ -6580,8 +6463,7 @@ pub struct InterpContext {
     eval_recompute_hash_memo: std::cell::RefCell<EvalRecomputeHashMemo>,
     #[cfg(feature = "test_hooks")]
     map_insert_calls: Cell<u64>,
-    symbols: RefCell<SymbolInterner>,
-    free_monoid_symbols: [Symbol; 4],
+    symbols: RefCell<std::collections::HashSet<&'static str>>,
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     // Last segment of a type name -> the (module, declaration) pairs that declare it, built once
@@ -6673,7 +6555,13 @@ impl InterpContext {
     }
 
     pub fn sym(&self, s: &str) -> Symbol {
-        self.symbols.borrow_mut().intern(s)
+        let mut symbols = self.symbols.borrow_mut();
+        if let Some(&spelling) = symbols.get(s) {
+            return Symbol(spelling);
+        }
+        let spelling = canonical_symbol_spelling(s);
+        symbols.insert(spelling);
+        Symbol(spelling)
     }
 
     pub fn resolve(&self, sym: Symbol) -> String {
@@ -6685,11 +6573,7 @@ impl InterpContext {
     }
 
     pub fn field<'a>(&self, fields: &'a [(Symbol, Value)], name: &str) -> Option<&'a Value> {
-        fields_get(fields, self.sym(name))
-    }
-
-    pub fn format_value(&self, val: &Value) -> String {
-        with_active_ctx(self, || format!("{}", val))
+        fields_get(fields, name)
     }
 
     #[cfg(test)]
@@ -6921,9 +6805,6 @@ impl InterpContext {
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
-        let mut symbols = SymbolInterner::default();
-        let free_monoid_symbols =
-            ["Empty", "Cons", "head", "tail"].map(|name| symbols.intern(name));
         InterpContext {
             omitted: Default::default(),
             modules: indexes.modules.clone(),
@@ -6955,8 +6836,7 @@ impl InterpContext {
             eval_recompute_hash_memo: std::cell::RefCell::new(EvalRecomputeHashMemo::default()),
             #[cfg(feature = "test_hooks")]
             map_insert_calls: Cell::new(0),
-            symbols: RefCell::new(symbols),
-            free_monoid_symbols,
+            symbols: RefCell::default(),
             published_mock_keys: RefCell::new(None),
             governed_services: RefCell::new(None),
             wire_type_index: RefCell::new(None),
@@ -7263,16 +7143,14 @@ fn run_in_context_with_args(
     entry_fn: &str,
     args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
-    with_active_ctx(ctx, || {
-        let item_node = ctx
-            .lookup_fn(entry_fn)
-            .ok_or_else(|| InterpError::NoSuchFunction {
-                name: entry_fn.to_string(),
-            })?
-            .clone();
-        let env = Env::empty();
-        with_lexical_base_env(&env, || call_function(ctx, &item_node, args, &env))
-    })
+    let item_node = ctx
+        .lookup_fn(entry_fn)
+        .ok_or_else(|| InterpError::NoSuchFunction {
+            name: entry_fn.to_string(),
+        })?
+        .clone();
+    let env = Env::empty();
+    with_lexical_base_env(&env, || call_function(ctx, &item_node, args, &env))
 }
 
 /// The authored parameter names `entry_fn` declares, in declaration order; `None` when the
@@ -8911,20 +8789,16 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
                 ..
             },
             Value::Bool(_),
-        ) if fields.is_empty()
-            && matches!(resolve_sym(*variant_name).as_str(), "True" | "False") =>
-        {
-            Some(format!(
-                "{} vs {} — a native Bool and its True/False coproduct encoding are \
+        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => Some(format!(
+            "{} vs {} — a native Bool and its True/False coproduct encoding are \
                  two representations of one value; Value::eq cannot decide them, so \
                  `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
                  Ground the primitive into its realization to compare \
                  (gunbc.design_argument::goal_safe_efficient_predictable, \
                  gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-                describe_repr(a),
-                describe_repr(b),
-            ))
-        }
+            describe_repr(a),
+            describe_repr(b),
+        )),
         (
             Value::Int(_)
             | Value::Float(_)
@@ -8980,10 +8854,7 @@ fn is_content_hash_value(v: &Value) -> bool {
             type_name,
             variant_name,
             ..
-        } => {
-            resolve_sym(*type_name) == "ContentHash"
-                && is_content_hash_family_variant(&resolve_sym(*variant_name))
-        }
+        } => type_name.0 == "ContentHash" && is_content_hash_family_variant(variant_name.0),
         _ => false,
     }
 }
@@ -9032,7 +8903,7 @@ fn describe_repr(v: &Value) -> String {
         Value::Int(_) => "native Int".to_string(),
         Value::Float(_) => "native Float".to_string(),
         Value::Variant { variant_name, .. } => {
-            format!("coproduct Variant `{}`", resolve_sym(*variant_name))
+            format!("coproduct Variant `{}`", variant_name.0)
         }
         other => other.type_label().to_string(),
     }
@@ -9161,10 +9032,7 @@ mod argv_representation_ambiguity_tests {
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
-    use super::{
-        fresh_ctx, list_value, push_shell_argv_tokens, with_active_ctx, InterpContext, InterpError,
-        Value,
-    };
+    use super::{fresh_ctx, list_value, push_shell_argv_tokens, InterpContext, InterpError, Value};
 
     /// `Cons { head, tail }` over `Empty` — the representation a fold produces.
     fn monoid_of(ctx: &InterpContext, items: &[&str]) -> Value {
@@ -9188,71 +9056,64 @@ mod argv_representation_ambiguity_tests {
 
     #[test]
     fn native_list_of_two_strings_expands_to_two_argv_words() {
-        let ctx = fresh_ctx();
-        with_active_ctx(&ctx, || {
-            let mut argv = Vec::new();
-            push_shell_argv_tokens(
-                &mut argv,
-                list_value(vec![
-                    Value::Str(RcStr::from("main")),
-                    Value::Str(RcStr::from("HEAD")),
-                ]),
-            )
-            .expect("a native list is unambiguous and must expand");
-            assert_eq!(argv, vec!["main".to_string(), "HEAD".to_string()]);
-        });
+        let mut argv = Vec::new();
+        push_shell_argv_tokens(
+            &mut argv,
+            list_value(vec![
+                Value::Str(RcStr::from("main")),
+                Value::Str(RcStr::from("HEAD")),
+            ]),
+        )
+        .expect("a native list is unambiguous and must expand");
+        assert_eq!(argv, vec!["main".to_string(), "HEAD".to_string()]);
     }
 
     #[test]
     fn monoid_encoded_string_sequence_refuses() {
         let ctx = fresh_ctx();
-        with_active_ctx(&ctx, || {
-            let mut argv = Vec::new();
-            let result = push_shell_argv_tokens(&mut argv, monoid_of(&ctx, &["main", "HEAD"]));
-            match result {
-                Err(InterpError::TypeError { msg }) => {
-                    assert!(
-                        msg.contains("ambiguous"),
-                        "the refusal must name the ambiguity, got: {msg}"
-                    );
-                }
-                // The pre-refusal behaviour: one concatenated word. Named explicitly so the
-                // regression is legible rather than appearing as a bare count mismatch.
-                Ok(()) => panic!(
-                    "expected a refusal; the ambiguity was resolved silently into argv {argv:?} \
-                     (pre-fix this was the single word \"mainHEAD\")"
-                ),
-                Err(other) => panic!("expected a TypeError naming the ambiguity, got {other:?}"),
+        let mut argv = Vec::new();
+        let result = push_shell_argv_tokens(&mut argv, monoid_of(&ctx, &["main", "HEAD"]));
+        match result {
+            Err(InterpError::TypeError { msg }) => {
+                assert!(
+                    msg.contains("ambiguous"),
+                    "the refusal must name the ambiguity, got: {msg}"
+                );
             }
-        });
+            // The pre-refusal behaviour: one concatenated word. Named explicitly so the
+            // regression is legible rather than appearing as a bare count mismatch.
+            Ok(()) => panic!(
+                "expected a refusal; the ambiguity was resolved silently into argv {argv:?} \
+                     (pre-fix this was the single word \"mainHEAD\")"
+            ),
+            Err(other) => panic!("expected a TypeError naming the ambiguity, got {other:?}"),
+        }
     }
 
     #[test]
     fn codepoint_monoid_still_decodes_to_one_word() {
         let ctx = fresh_ctx();
-        with_active_ctx(&ctx, || {
-            // An Int-element monoid is a code-point sequence: unambiguous under one reading only,
-            // so it must keep decoding. This is the control that keeps the refusal from widening
-            // into every modeled string.
-            let mut cur = Value::Variant {
+        // An Int-element monoid is a code-point sequence: unambiguous under one reading only,
+        // so it must keep decoding. This is the control that keeps the refusal from widening
+        // into every modeled string.
+        let mut cur = Value::Variant {
+            type_name: ctx.sym("FreeMonoid"),
+            variant_name: ctx.sym("Empty"),
+            fields: Rc::new(Vec::new()),
+        };
+        for c in "hi".chars().rev() {
+            cur = Value::Variant {
                 type_name: ctx.sym("FreeMonoid"),
-                variant_name: ctx.sym("Empty"),
-                fields: Rc::new(Vec::new()),
+                variant_name: ctx.sym("Cons"),
+                fields: Rc::new(vec![
+                    (ctx.sym("head"), Value::Int(c as i64)),
+                    (ctx.sym("tail"), cur),
+                ]),
             };
-            for c in "hi".chars().rev() {
-                cur = Value::Variant {
-                    type_name: ctx.sym("FreeMonoid"),
-                    variant_name: ctx.sym("Cons"),
-                    fields: Rc::new(vec![
-                        (ctx.sym("head"), Value::Int(c as i64)),
-                        (ctx.sym("tail"), cur),
-                    ]),
-                };
-            }
-            let mut argv = Vec::new();
-            push_shell_argv_tokens(&mut argv, cur).expect("a codepoint monoid is a host string");
-            assert_eq!(argv, vec!["hi".to_string()]);
-        });
+        }
+        let mut argv = Vec::new();
+        push_shell_argv_tokens(&mut argv, cur).expect("a codepoint monoid is a host string");
+        assert_eq!(argv, vec!["hi".to_string()]);
     }
 }
 
@@ -9590,7 +9451,7 @@ pub(crate) fn optional_present_payload(
             if *variant_name != ctx.sym("Present") {
                 return Ok(None);
             }
-            match fields_get(fields, ctx.sym("value")) {
+            match fields_get(fields, "value") {
                 Some(payload) => Ok(Some(payload.clone())),
                 None => Err(InterpError::TypeError {
                     msg: format!(
@@ -10142,7 +10003,7 @@ fn bound_operation_invocation_value(
             // seed realization of v2.std.compilers.cli_surface ProcessArgvExpansion the shell
             // dispatcher uses, never as a rendering of the carrier.
             Value::Record { type_name, fields }
-                if resolve_sym(*type_name).rsplit('.').next() == Some("ProcessArgvExpansion") =>
+                if type_name.0.rsplit('.').next() == Some("ProcessArgvExpansion") =>
             {
                 let mut words = Vec::new();
                 push_process_argv_expansion(&mut words, fields)?;
@@ -13682,7 +13543,7 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
     }
 
     if let Value::Record { fields, .. } | Value::Variant { fields, .. } = &receiver_val {
-        if let Some(field_val) = fields_get(fields, ctx.sym(&method_name)) {
+        if let Some(field_val) = fields_get(fields, &method_name) {
             match field_val {
                 Value::Closure { .. } => {
                     let f = field_val.clone();
@@ -13813,23 +13674,15 @@ fn extract_field(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    let field_sym = ctx.sym(field);
     match value {
-        Value::Record { type_name, fields } => {
-            fields_get(fields, field_sym)
-                .cloned()
-                .ok_or_else(|| InterpError::NoSuchField {
-                    type_name: ctx.resolve(*type_name).to_string(),
-                    field: field.to_string(),
-                })
-        }
-        Value::Variant {
+        Value::Record { type_name, fields }
+        | Value::Variant {
             type_name, fields, ..
-        } => fields_get(fields, field_sym)
+        } => fields_get(fields, field)
             .cloned()
             .ok_or_else(|| InterpError::NoSuchField {
-                type_name: ctx.resolve(*type_name).to_string(),
-                field: field.to_string(),
+                type_name: type_name.0.to_owned(),
+                field: field.to_owned(),
             }),
         Value::Map(_) => {
             raw_map_lookup(value, &str_value(field), env, ctx).map(RawMapLookup::into_raw)
@@ -16162,7 +16015,7 @@ fn push_process_argv_expansion(
 ) -> InterpResult<()> {
     let surface = fields
         .iter()
-        .find(|(name, _)| resolve_sym(*name).rsplit('.').next() == Some("surface"))
+        .find(|(name, _)| name.0.rsplit('.').next() == Some("surface"))
         .map(|(_, v)| v)
         .ok_or_else(|| InterpError::TypeError {
             msg: "ProcessArgvExpansion carries no `surface` field; argv expansion refuses rather \
@@ -16171,17 +16024,17 @@ fn push_process_argv_expansion(
         })?;
     let arguments = match surface {
         Value::Record { type_name, fields } => {
-            if resolve_sym(*type_name).rsplit('.').next() != Some("CliSurface") {
+            if type_name.0.rsplit('.').next() != Some("CliSurface") {
                 return Err(InterpError::TypeError {
                     msg: format!(
                         "ProcessArgvExpansion.surface must be a CliSurface record, found `{}`",
-                        resolve_sym(*type_name)
+                        type_name.0
                     ),
                 });
             }
             fields
                 .iter()
-                .find(|(name, _)| resolve_sym(*name).rsplit('.').next() == Some("arguments"))
+                .find(|(name, _)| name.0.rsplit('.').next() == Some("arguments"))
                 .map(|(_, v)| v.clone())
                 .ok_or_else(|| InterpError::TypeError {
                     msg: "CliSurface carries no `arguments` field".to_string(),
@@ -16216,17 +16069,17 @@ fn push_process_argv_expansion(
     for item in items {
         let text = match &item {
             Value::Record { type_name, fields } => {
-                if resolve_sym(*type_name).rsplit('.').next() != Some("CliArgument") {
+                if type_name.0.rsplit('.').next() != Some("CliArgument") {
                     return Err(InterpError::TypeError {
                         msg: format!(
                             "CliSurface.arguments member must be a CliArgument record, found `{}`",
-                            resolve_sym(*type_name)
+                            type_name.0
                         ),
                     });
                 }
                 fields
                     .iter()
-                    .find(|(name, _)| resolve_sym(*name).rsplit('.').next() == Some("text"))
+                    .find(|(name, _)| name.0.rsplit('.').next() == Some("text"))
                     .map(|(_, v)| v.clone())
                     .ok_or_else(|| InterpError::TypeError {
                         msg: "CliArgument carries no `text` field".to_string(),
@@ -16271,7 +16124,7 @@ fn push_shell_argv_tokens(argv: &mut Vec<String>, val: Value) -> InterpResult<()
     value_depth_guarded(|| {
         match &val {
             Value::Record { type_name, fields }
-                if resolve_sym(*type_name).rsplit('.').next() == Some("ProcessArgvExpansion") =>
+                if type_name.0.rsplit('.').next() == Some("ProcessArgvExpansion") =>
             {
                 push_process_argv_expansion(argv, fields)
             }
@@ -16489,12 +16342,12 @@ fn operation_input_binding_entry(
             item.type_label()
         )));
     };
-    let Some(Value::Str(ref name)) = fields_get(fields, ctx.sym("name")).cloned() else {
+    let Some(Value::Str(ref name)) = fields_get(fields, "name").cloned() else {
         return Err(ArgvRefusalCause::BindingMalformed(
             "OperationInputBinding.name must be a String".to_string(),
         ));
     };
-    let Some(value) = fields_get(fields, ctx.sym("value")).cloned() else {
+    let Some(value) = fields_get(fields, "value").cloned() else {
         return Err(ArgvRefusalCause::BindingMalformed(format!(
             "OperationInputBinding `{name}` carries no value"
         )));
@@ -16506,7 +16359,7 @@ fn operation_input_binding_entry(
             ..
         } => {
             if *variant_name == ctx.sym("InputText") {
-                match fields_get(fields, ctx.sym("text")).cloned() {
+                match fields_get(fields, "text").cloned() {
                     Some(Value::Str(ref text)) => Value::Str(text.clone()),
                     _ => {
                         return Err(ArgvRefusalCause::BindingMalformed(format!(
@@ -16515,7 +16368,7 @@ fn operation_input_binding_entry(
                     }
                 }
             } else if *variant_name == ctx.sym("InputTextList") {
-                match fields_get(fields, ctx.sym("items")).cloned() {
+                match fields_get(fields, "items").cloned() {
                     Some(items) => match free_monoid_to_vec(&items) {
                         Some(vals) => list_value(vals),
                         None => {
@@ -17379,7 +17232,7 @@ pub const EFFECT_EXPECTATION_ARG: &str = "expect";
 /// a failure arm refuses, never widens).
 fn expectation_from_declared_arg(val: &Value) -> InterpResult<ExpectedOutcome> {
     match val {
-        Value::Variant { variant_name, .. } => match resolve_sym(*variant_name).as_str() {
+        Value::Variant { variant_name, .. } => match variant_name.0 {
             "ExpectSuccess" => Ok(ExpectedOutcome::ExpectSuccess),
             "ExpectFailure" => Ok(ExpectedOutcome::ExpectFailure),
             "OutcomeIsData" => Ok(ExpectedOutcome::OutcomeIsData),
@@ -23927,9 +23780,9 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.discriminant" { "discriminant" } => match $positional.first() {
                 Some(Value::Variant { variant_name, .. }) => {
-                    Ok(Some(str_value(resolve_sym(*variant_name))))
+                    Ok(Some(str_value(variant_name.0)))
                 }
-                Some(Value::Record { type_name, .. }) => Ok(Some(str_value(resolve_sym(*type_name)))),
+                Some(Value::Record { type_name, .. }) => Ok(Some(str_value(type_name.0))),
                 _ => Ok(None),
             },
 
@@ -25006,8 +24859,7 @@ mod chars_receiver_tests {
     use std::rc::Rc;
 
     use super::{
-        expect_str_free_monoid, fresh_ctx, list_value, str_value, with_active_context,
-        InterpContext, InterpError, Value,
+        expect_str_free_monoid, fresh_ctx, list_value, str_value, InterpContext, InterpError, Value,
     };
 
     fn empty_string(ctx: &InterpContext) -> Value {
@@ -25036,20 +24888,18 @@ mod chars_receiver_tests {
     #[test]
     fn chars_receiver_grounds_every_string_realization() {
         let ctx = fresh_ctx();
-        with_active_context(&ctx, || {
-            assert_eq!(
-                expect_str_free_monoid(Some(&str_value("ab")), "chars").unwrap(),
-                "ab"
-            );
-            assert_eq!(
-                expect_str_free_monoid(Some(&empty_string(&ctx)), "chars").unwrap(),
-                ""
-            );
-            assert_eq!(
-                expect_str_free_monoid(Some(&cons_string(&ctx, "hé")), "chars").unwrap(),
-                "hé"
-            );
-        });
+        assert_eq!(
+            expect_str_free_monoid(Some(&str_value("ab")), "chars").unwrap(),
+            "ab"
+        );
+        assert_eq!(
+            expect_str_free_monoid(Some(&empty_string(&ctx)), "chars").unwrap(),
+            ""
+        );
+        assert_eq!(
+            expect_str_free_monoid(Some(&cons_string(&ctx, "hé")), "chars").unwrap(),
+            "hé"
+        );
     }
 
     #[test]
@@ -25070,20 +24920,18 @@ mod chars_receiver_tests {
             variant_name: ctx.sym("Some"),
             fields: Rc::new(vec![(ctx.sym("value"), Value::Int(65))]),
         };
-        with_active_context(&ctx, || {
-            for v in [
-                list_value(vec![Value::Int(97)]),
-                non_codepoint_chain,
-                optional_some,
-                Value::Int(97),
-            ] {
-                let err = expect_str_free_monoid(Some(&v), "chars").unwrap_err();
-                assert!(
-                    matches!(err, InterpError::TypeError { .. }),
-                    "expected TypeError, got {err:?}"
-                );
-            }
-        });
+        for v in [
+            list_value(vec![Value::Int(97)]),
+            non_codepoint_chain,
+            optional_some,
+            Value::Int(97),
+        ] {
+            let err = expect_str_free_monoid(Some(&v), "chars").unwrap_err();
+            assert!(
+                matches!(err, InterpError::TypeError { .. }),
+                "expected TypeError, got {err:?}"
+            );
+        }
     }
 }
 
@@ -25098,17 +24946,15 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
                 variant_name,
                 fields,
                 ..
-            } => {
-                let [empty, cons, head, tail] = active_ctx()?.free_monoid_symbols;
-                if *variant_name == cons {
-                    out.push(fields_get(fields, head)?.clone());
-                    cur = fields_get(fields, tail)?;
+            } => match variant_name.0 {
+                "Cons" => {
+                    out.push(fields_get(fields, "head")?.clone());
+                    cur = fields_get(fields, "tail")?;
                     continue;
                 }
-                if *variant_name != empty {
-                    return None;
-                }
-            }
+                "Empty" => (),
+                _ => return None,
+            },
             _ => return None,
         }
         #[cfg(test)]
@@ -25412,9 +25258,9 @@ fn expect_list(val: &Value, context: &str) -> InterpResult<Rc<RrbVector<Value>>>
 fn is_map_lookup_receiver(val: &Value) -> bool {
     match val {
         Value::Map(_) => true,
-        Value::Record { fields, .. } | Value::Variant { fields, .. } => active_ctx()
-            .map(|ctx| fields_get(fields, ctx.sym("lookup")).is_some())
-            .unwrap_or(false),
+        Value::Record { fields, .. } | Value::Variant { fields, .. } => {
+            fields_get(fields, "lookup").is_some()
+        }
         _ => false,
     }
 }
@@ -25433,8 +25279,7 @@ fn raw_map_lookup(
             None => Ok(RawMapLookup::NeedsWrap(Value::Null)),
         },
         Value::Record { fields, .. } | Value::Variant { fields, .. } => {
-            let lookup_sym = ctx.sym("lookup");
-            match fields_get(fields, lookup_sym) {
+            match fields_get(fields, "lookup") {
                 Some(lookup @ Value::Closure { .. }) => Ok(RawMapLookup::AlreadyOptional(
                     apply_closure(lookup, std::slice::from_ref(key), env, ctx)?,
                 )),
@@ -25448,12 +25293,9 @@ fn raw_map_lookup(
                     msg: "Map.lookup field is not callable".to_string(),
                 }),
                 None => match key {
-                    Value::Str(s) => {
-                        let k = ctx.sym(s);
-                        Ok(RawMapLookup::NeedsWrap(
-                            fields_get(fields, k).cloned().unwrap_or(Value::Null),
-                        ))
-                    }
+                    Value::Str(s) => Ok(RawMapLookup::NeedsWrap(
+                        fields_get(fields, s).cloned().unwrap_or(Value::Null),
+                    )),
                     _ => Ok(RawMapLookup::NeedsWrap(Value::Null)),
                 },
             }
@@ -25742,7 +25584,7 @@ fn expect_fma_contraction_policy_wire(val: Option<&Value>, context: &str) -> Int
     };
     match v {
         Value::Variant { variant_name, .. } => {
-            let name = resolve_sym(*variant_name);
+            let name = variant_name.0;
             if name == "FmaContractionRefused" {
                 Ok(0)
             } else if name == "FmaContractionPermitted" {
@@ -31976,8 +31818,8 @@ mod env_frame_scoping_tests {
 
     #[test]
     fn a_frame_keeps_one_member_per_name_and_the_later_value_wins() {
-        let mut interner = SymbolInterner::default();
-        let (a, b) = (interner.intern("a"), interner.intern("b"));
+        let ctx = fresh_ctx();
+        let (a, b) = (ctx.sym("a"), ctx.sym("b"));
         let mut frame = EnvBindings::new();
         frame.insert(a, Value::Int(1));
         frame.insert(b, Value::Int(2));
@@ -31996,9 +31838,9 @@ mod env_frame_scoping_tests {
 
     #[test]
     fn a_frame_past_the_scan_bound_keeps_every_member() {
-        let mut interner = SymbolInterner::default();
+        let ctx = fresh_ctx();
         let names: Vec<Symbol> = (0..(3 * ENV_FRAME_SCAN_MAX))
-            .map(|i| interner.intern(&format!("n{i}")))
+            .map(|i| ctx.sym(&format!("n{i}")))
             .collect();
         let mut frame = EnvBindings::new();
         for (i, name) in names.iter().enumerate() {
@@ -32023,7 +31865,7 @@ mod env_frame_scoping_tests {
             assert_eq!(frame.get(name), Some(&Value::Int(want)), "member n{i}");
         }
         let parent = Env::extend(&Env::empty(), frame);
-        let unbound = interner.intern("unbound");
+        let unbound = ctx.sym("unbound");
         let child = Env::with_binding(&parent, names[1], Value::Int(100));
         assert_eq!(
             child.lookup(names[1]),

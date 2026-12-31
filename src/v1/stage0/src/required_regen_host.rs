@@ -265,10 +265,8 @@ fn emitted_tree_packages(
         name: &str,
         args: &[(Option<String>, ModelValue)],
     ) -> Result<T, String> {
-        let value = v1_interpreter::with_active_context(ctx, || {
-            v1_interpreter::evaluate_entry(ctx, name, args)
-        })
-        .map_err(|e| format!("refusal: {name} did not evaluate: {e}"))?;
+        let value = v1_interpreter::evaluate_entry(ctx, name, args)
+            .map_err(|e| format!("refusal: {name} did not evaluate: {e}"))?;
         let wire = super::value_to_wire_json(&value, ctx)
             .map_err(|e| format!("refusal: {name} did not wire-encode: {e}"))?;
         serde_json::from_value(wire).map_err(|e| format!("refusal: {name} did not decode: {e}"))

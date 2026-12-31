@@ -2850,12 +2850,6 @@ pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, St
     Ok(result)
 }
 
-pub fn free_monoid_symbol_value_to_dotted_string(value: &v1_interpreter::Value) -> String {
-    crate::v1_interpreter::value_depth_guarded(|| {
-        v1_interpreter::free_monoid_symbol_value_to_dotted_string(value)
-    })
-}
-
 pub(crate) type ModuleSourceIndex = HashMap<String, Rc<v1_compiler_compile::SourceFile>>;
 
 /// WHETHER ONE `--source-root` IS A DIRECTORY TO WALK, as a typed refusal. The one admission every
@@ -9054,12 +9048,8 @@ pub fn classify_exit(
                 }
             }
         }
-        // Non-variant returns: render the actual value (symbols resolve to their
-        // interned names via the active context) instead of an opaque "<non-variant>".
-        // This makes `--function`-run diagnostics — e.g. a helper returning a
-        // diagnostic reason Symbol — legible instead of blind.
         other => ExitClass::NotProcessExit {
-            type_name: ctx.format_value(other),
+            type_name: other.to_string(),
         },
     }
 }
@@ -9175,7 +9165,7 @@ pub fn classify_cli_wire(
             }
         }
         other => CliWireClass::NotCliWire {
-            type_name: ctx.format_value(other),
+            type_name: other.to_string(),
         },
     }
 }
@@ -9789,10 +9779,7 @@ fn parse_reads_live_tree_disposition(
                 ))
             }
         }
-        other => Err(format!(
-            "expected LiveTreeDisposition, got `{}`",
-            ctx.format_value(other)
-        )),
+        other => Err(format!("expected LiveTreeDisposition, got `{other}`")),
     }
 }
 
@@ -9802,10 +9789,7 @@ fn discovery_row_from_floor_discovery_row_value(
 ) -> Result<DiscoveryRow, String> {
     use v1_interpreter::Value;
     let Value::Record { fields, .. } = val else {
-        return Err(format!(
-            "expected FloorDiscoveryRow record, got `{}`",
-            ctx.format_value(val)
-        ));
+        return Err(format!("expected FloorDiscoveryRow record, got `{val}`"));
     };
     let label = match ctx.field(fields, "label") {
         Some(Value::Str(s)) => s.to_string(),
@@ -9862,8 +9846,7 @@ fn parse_floor_discovery_producer_result(
                     Ok(out)
                 }
                 other => Err(format!(
-                    "FloorDiscoveryAccepted.rows not a List: `{}`",
-                    ctx.format_value(other)
+                    "FloorDiscoveryAccepted.rows not a List: `{other}`"
                 )),
             }
         }
@@ -9882,8 +9865,7 @@ fn parse_floor_discovery_producer_result(
             Err(reason)
         }
         other => Err(format!(
-            "floor_discovery_finalize_source_outcomes returned `{}`, expected FloorDiscoveryProducerResult",
-            ctx.format_value(other)
+            "floor_discovery_finalize_source_outcomes returned `{other}`, expected FloorDiscoveryProducerResult"
         )),
     }
 }
@@ -11595,16 +11577,15 @@ mod witness_layer_roots_compile_clean_tests {
             ..
         } = &result
         else {
-            panic!("unexpected {function} result {}", ctx.format_value(&result));
+            panic!("unexpected {function} result {result}");
         };
         assert!(
             ctx.sym_eq(*variant_name, expected),
-            "expected {expected}, got {}",
-            ctx.format_value(&result)
+            "expected {expected}, got {result}"
         );
         for &(field, want) in text {
             let Some(Value::Str(actual)) = ctx.field(fields, field) else {
-                panic!("missing {field} in {}", ctx.format_value(&result));
+                panic!("missing {field} in {result}");
             };
             if field == "reason" {
                 assert!(actual.contains(want), "{actual}");
@@ -11616,8 +11597,7 @@ mod witness_layer_roots_compile_clean_tests {
             assert!(
                 matches!(ctx.field(fields, "kind"), Some(Value::Variant { variant_name, .. })
                 if ctx.sym_eq(*variant_name, name)),
-                "expected {name}, got {}",
-                ctx.format_value(&result)
+                "expected {name}, got {result}"
             );
         }
     }
