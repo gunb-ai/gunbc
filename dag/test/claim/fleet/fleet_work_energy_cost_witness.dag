@@ -8,8 +8,9 @@ test fn witness_marginal_rate_sums_only_the_volumetric_components() -> Bool {
     && std.measure.money_per_kilowatt_hour_micros(q: extdeps.energy.con_edison.el1_marginal_volumetric_rate()) == 376270
 }
 
-test fn witness_site_rate_is_the_eia_pennsylvania_residential_average() -> Bool {
-  std.measure.money_per_kilowatt_hour_micros(q: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate) == 222000
+test fn witness_site_rate_is_the_bill_and_within_a_tenth_of_the_state_average() -> Bool {
+  std.measure.money_per_kilowatt_hour_micros(q: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate) == 216000
+    && std.measure.money_per_kilowatt_hour_micros(q: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate) * 10 > std.measure.money_per_kilowatt_hour_micros(q: extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.price) * 9
     && std.measure.money_per_kilowatt_hour_micros(q: extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.price) == 222000
     && std.measure.money_per_kilowatt_hour_micros(q: extdeps.eia.electric_power_monthly.pennsylvania_residential_2025_09.price) == 204300
     && (match extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.sector { extdeps.eia.electric_power_monthly.Residential => true  _ => false })
@@ -33,7 +34,7 @@ fn srv3_priced_on_the_parts_of_its_reading(seconds: std.nat.Nat) -> gunbc.fleet.
 test fn witness_unchanged_assembly_prices_as_today() -> Bool {
   match srv3_priced_on_the_parts_of_its_reading(seconds: 600) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } =>
-      gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 3478 && std.measure.watt_count(w: cost.draw) == 94
+      gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 3384 && std.measure.watt_count(w: cost.draw) == 94
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
 }

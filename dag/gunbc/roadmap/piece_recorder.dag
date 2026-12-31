@@ -94,9 +94,14 @@ fn lapse(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   if !holds_lease(ctx: ctx, h: item.history, now: 0) || holds_lease(ctx: ctx, h: item.history, now: ctx.now) { Refuse { reason: "not a lapsed lease" } } else { to_the_back(ctx: ctx, item: item) }
 }
 
+fn returns(item: gunbc.roadmap.piece_snapshot.Item) -> Int {
+  let n = gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "returns")
+  if n > 0 { n } else { 0 }
+}
+
 fn to_the_back(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   let done = item.history.finish
-  let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: last_place(s: ctx.snapshot) + 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: gunbc.roadmap.piece_history.number(doc: done, key: "last_merge")), gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: done, key: "merges"))])
+  let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: last_place(s: ctx.snapshot) + 1), gunbc.roadmap.piece_history.integer_member(key: "returns", n: returns(item: item) + 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: gunbc.roadmap.piece_history.number(doc: done, key: "last_merge")), gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: done, key: "merges"))])
   Append { events: [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: prior(item: item))], token: "" }
 }
 
@@ -131,7 +136,8 @@ fn finish(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, index: Int) -> 
 
 fn ahead(other: gunbc.roadmap.piece_snapshot.Item, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
   if (other.history.state == "judging") != (item.history.state == "judging") { other.history.state == "judging" }
-  else { gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") <= gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence") }
+  else if returns(item: other) != returns(item: item) { returns(item: other) < returns(item: item) }
+  else { gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") >= gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence") }
 }
 
 fn queue_head(s: gunbc.roadmap.piece_snapshot.Snapshot, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {

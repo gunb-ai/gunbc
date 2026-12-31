@@ -50,7 +50,7 @@ fn administrator_access_legs(subject: gunbc.runner.runner_host_file_converge.Fle
       gunbc.host.administrator_access_converge.AdministratorAccessReadings {
         read: gunbc.fleet.fleet_multi_principal_probe.administrator_access_read_over_ssh(host: subject.host, target: subject.target, context: context),
         account: account_leg(subject: subject, context: context, login: subject.target.principal),
-        keys: session_leg(subject: subject, context: context, argv: ["/bin/cat", ".ssh/authorized_keys"]),
+        keys_dump: session_leg(subject: subject, context: context, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.od_hex_file_command(path: ".ssh/authorized_keys"))),
         password_logins: password_login_journal(subject: subject, context: context),
       }
     },

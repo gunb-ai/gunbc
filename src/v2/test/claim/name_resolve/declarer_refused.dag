@@ -29,11 +29,30 @@ data dr_nested_user_source: String = "module v2.test.dr.nested_user\n\nimport v2
 
 data dr_sum_source: String = "module v2.test.dr.sum\n\ntype Sum = Good | Bad { value: Nowhere }\n"
 
+data dr_sum_tag_user_source: String = "module v2.test.dr.sum_tag_user\n\nimport v2.test.dr.sum { Sum }\n\nfn g() -> Int {\n  Sum { value: 1 }\n}\n"
+data dr_half_source: String = "module v2.test.dr.half\n\ntype Broken = Lost { value: Nowhere }\ntype Half = Ok { value: Int } | Err { value: Int }\n"
+data dr_half_user_source: String = "module v2.test.dr.half_user\n\nimport v2.test.dr.half { Half }\n\nfn g() -> Int {\n  Half { value: 1 }\n}\n"
+data dr_sum_relay_source: String = "module v2.test.dr.sum_relay\n\nimport v2.test.dr.sum { Sum }\n\nfn dr_relay_note() -> Int {\n  0\n}\n"
+data dr_sum_relay_user_source: String = "module v2.test.dr.sum_relay_user\n\nfn g() -> Int {\n  v2.test.dr.sum_relay.Sum { value: 1 }\n}\n"
+
+data dr_sum_dotted_user_source: String = "module v2.test.dr.sum_dotted_user\n\nfn g() -> Int {\n  v2.test.dr.sum.Sum { value: 1 }\n}\n"
+
 data dr_variant_user_source: String = "module v2.test.dr.variant_user\n\nimport v2.test.dr.sum { Good }\nfn f(x: Int) -> Int {\n  let g = Good\n  x\n}\n"
 
 data dr_relay_source: String = "module v2.test.dr.relay\n\nimport v2.test.dr.sum { Good }\nfn relay(x: Int) -> Int {\n  let g = Good\n  x\n}\n"
 
 data dr_relay_user_source: String = "module v2.test.dr.relay_user\n\nimport v2.test.dr.relay { relay }\nfn h(x: Int) -> Int { relay(x: x) }\n"
+data dr7_recfn_source: String = "module v2.test.dr7.recfn\n\nfn make(x: Int) -> Int {\n  x\n}\n"
+data dr7_relay_source: String = "module v2.test.dr7.relay\n\nimport v2.test.dr7.recfn { make }\nimport v2.test.dr7.nowhere { Gone }\n"
+data dr7_short_user_source: String = "module v2.test.dr7.short_user\n\nimport v2.test.dr7.relay { make }\n\nfn g() -> Int {\n  make { value: 1 }\n}\n"
+data dr7_both_relay_source: String = "module v2.test.dr7.both_relay\n\nimport v2.test.dr.sum { Sum }\nimport v2.test.dr7.nowhere { Gone }\n"
+data dr7_both_short_user_source: String = "module v2.test.dr7.both_short_user\n\nimport v2.test.dr7.both_relay { Sum }\n\nfn g() -> Int {\n  Sum { value: 1 }\n}\n"
+data dr7_both_user_source: String = "module v2.test.dr7.both_user\n\nfn g() -> Int {\n  v2.test.dr7.both_relay.Sum { value: 1 }\n}\n"
+data dr7_body_relay_source: String = "module v2.test.dr7.body_relay\n\nimport v2.test.dr.sum { Sum }\n\ntype LostB = BadB { value: NowhereB }\n"
+data dr7_body_user2_source: String = "module v2.test.dr7.body_user2\n\nimport v2.test.dr7.body_relay { Sum }\n\nfn g() -> Int {\n  Sum { value: 1 }\n}\n"
+data dr7_dotted_none_source: String = "module v2.test.dr7.dotted_none\n\nfn g() -> Int {\n  v2.test.dr7.body_relay.Sum { value: 1 }\n}\n"
+data dr7_twin_relay_source: String = "module v2.test.dr7.twin_relay\n\nimport v2.test.dr7.recfn { make }\n\ntype HeldB = OkB { value: Int }\n"
+data dr7_twin_user_source: String = "module v2.test.dr7.twin_user\n\nfn g() -> Int {\n  v2.test.dr7.twin_relay.make { value: 1 }\n}\n"
 
 fn dr_read(text: String, id: v2.std.node.Symbol, path: String, root: v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.compiler.source_authority.DagSourceReadWitness {
@@ -57,11 +76,28 @@ fn dr_context() -> v2.std.diagnostic.Outcome<v2.compiler.source_root_eval.Native
     dr_read(text: dr_p_child_source, id: ^dr_p_child, path: "src/v2/test/fixture/dr/p_child.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_nested_user_source, id: ^dr_nested_user, path: "src/v2/test/fixture/dr/nested_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_sum_source, id: ^dr_sum, path: "src/v2/test/fixture/dr/sum.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_tag_user_source, id: ^dr_sum_tag_user, path: "src/v2/test/fixture/dr/sum_tag_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_half_source, id: ^dr_half, path: "src/v2/test/fixture/dr/half.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_half_user_source, id: ^dr_half_user, path: "src/v2/test/fixture/dr/half_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_dotted_user_source, id: ^dr_sum_dotted_user, path: "src/v2/test/fixture/dr/sum_dotted_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_relay_source, id: ^dr_sum_relay, path: "src/v2/test/fixture/dr/sum_relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_sum_relay_user_source, id: ^dr_sum_relay_user, path: "src/v2/test/fixture/dr/sum_relay_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_variant_user_source, id: ^dr_variant_user, path: "src/v2/test/fixture/dr/variant_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_relay_source, id: ^dr_relay, path: "src/v2/test/fixture/dr/relay.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_relay_user_source, id: ^dr_relay_user, path: "src/v2/test/fixture/dr/relay_user.dag", root: v2.std.cross_tree.import_model.DagTree),
     dr_read(text: dr_body_decl_source, id: ^dr_body_decl, path: "src/v2/test/fixture/dr/body_decl.dag", root: v2.std.cross_tree.import_model.DagTree),
-    dr_read(text: dr_body_user_source, id: ^dr_body_user, path: "src/v2/test/fixture/dr/body_user.dag", root: v2.std.cross_tree.import_model.DagTree)
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr_body_user_source, id: ^dr_body_user, path: "src/v2/test/fixture/dr/body_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_recfn_source, id: ^dr7_recfn, path: "src/v2/test/fixture/dr7/dr7_recfn.dag", root: v2.std.cross_tree.import_model.V2Tree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_relay_source, id: ^dr7_relay, path: "src/v2/test/fixture/dr7/dr7_relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_short_user_source, id: ^dr7_short_user, path: "src/v2/test/fixture/dr7/dr7_short_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_both_relay_source, id: ^dr7_both_relay, path: "src/v2/test/fixture/dr7/dr7_both_relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_both_short_user_source, id: ^dr7_both_short_user, path: "src/v2/test/fixture/dr7/dr7_both_short_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_both_user_source, id: ^dr7_both_user, path: "src/v2/test/fixture/dr7/dr7_both_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_body_relay_source, id: ^dr7_body_relay, path: "src/v2/test/fixture/dr7/dr7_body_relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_body_user2_source, id: ^dr7_body_user2, path: "src/v2/test/fixture/dr7/dr7_body_user2.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_dotted_none_source, id: ^dr7_dotted_none, path: "src/v2/test/fixture/dr7/dr7_dotted_none.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_twin_relay_source, id: ^dr7_twin_relay, path: "src/v2/test/fixture/dr7/dr7_twin_relay.dag", root: v2.std.cross_tree.import_model.DagTree),
+    v2.test.claim.name_resolve.declarer_refused.dr_read(text: v2.test.claim.name_resolve.declarer_refused.dr7_twin_user_source, id: ^dr7_twin_user, path: "src/v2/test/fixture/dr7/dr7_twin_user.dag", root: v2.std.cross_tree.import_model.DagTree)
   ])
 }
 
@@ -72,8 +108,18 @@ type DrVerdicts {
   missing: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   nested_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   variant_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  sum_tag_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  half_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  sum_dotted_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  sum_relay_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   relay_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
   body_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  short_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  both_short_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  both_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  body_user2: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  dotted_none: v2.compiler.source_root_eval.NativeModuleResolveVerdict
+  twin_user: v2.compiler.source_root_eval.NativeModuleResolveVerdict
 }
 
 fn dr_verdicts() -> std.optional.Optional<DrVerdicts> {
@@ -89,8 +135,18 @@ fn dr_verdicts() -> std.optional.Optional<DrVerdicts> {
           missing: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.missing", path: ^dr_missing).verdict,
           nested_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.nested_user", path: ^dr_nested_user).verdict,
           variant_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.variant_user", path: ^dr_variant_user).verdict,
+          sum_tag_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.sum_tag_user", path: ^dr_sum_tag_user).verdict,
+          half_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.half_user", path: ^dr_half_user).verdict,
+          sum_dotted_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.sum_dotted_user", path: ^dr_sum_dotted_user).verdict,
+          sum_relay_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.sum_relay_user", path: ^dr_sum_relay_user).verdict,
           relay_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.relay_user", path: ^dr_relay_user).verdict,
-          body_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.body_user", path: ^dr_body_user).verdict
+          body_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr.body_user", path: ^dr_body_user).verdict,
+          short_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr7.short_user", path: ^dr7_short_user).verdict,
+          both_short_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr7.both_short_user", path: ^dr7_both_short_user).verdict,
+          both_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr7.both_user", path: ^dr7_both_user).verdict,
+          body_user2: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr7.body_user2", path: ^dr7_body_user2).verdict,
+          dotted_none: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr7.dotted_none", path: ^dr7_dotted_none).verdict,
+          twin_user: v2.compiler.source_root_eval.native_module_resolve_verdict(context: context, refusal_index: index, module: "v2.test.dr7.twin_user", path: ^dr7_twin_user).verdict
         })
       }
   }
@@ -204,22 +260,9 @@ fn dr_fatal_declarer(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict)
   match dr_refused_first(v: v) {
     std.optional.Absent => "none"
     std.optional.Present { value: d } =>
-      match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
-        v2.std.diagnostic.Suggested { node: _ } => "other"
-        v2.std.diagnostic.Unavailable { reason: r } =>
-          match r {
-            v2.std.diagnostic.DeclarerRefused { declarer: q } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: q)
-            v2.std.diagnostic.UserInputBoundary => "other"
-            v2.std.diagnostic.AmbiguousIntent => "other"
-            v2.std.diagnostic.ExternalContractUnknown => "other"
-            v2.std.diagnostic.CorrectionNotModeled => "other"
-            RequestedModuleMissing { requested: _ } => "other"
-            v2.std.diagnostic.GroundingSiteUnruled { site: _, cause: _, binder: _ } => "other"
-          }
-      }
+      v2.test.claim.name_resolve.declarer_refused.dr_diag_declarer(di: v2.std.diagnostic.diagnostics_fatal(d: d))
   }
 }
-
 test fn a_declarer_refused_diagnostic_carries_the_refused_declarer_module() -> Bool {
   match dr_verdicts() {
     std.optional.Absent => false
@@ -243,6 +286,45 @@ test fn a_variant_of_a_refused_coproduct_is_declarer_refused() -> Bool {
       dr_refuses_with(v: vs.variant_user, reason: ^resolve_reason_declarer_refused)
         && dr_chain_names_cause(v: vs.variant_user, reason: ^resolve_reason_unbound_symbol)
         && dr_fatal_declarer(v: vs.variant_user) == "v2.test.dr.sum"
+  }
+}
+
+test fn an_imported_coproduct_type_tag_from_a_refused_declarer_is_declarer_refused() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.sum_tag_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.sum_tag_user, name: ^Nowhere)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.sum_tag_user) == "v2.test.dr.sum"
+  }
+}
+
+test fn an_imported_dotted_coproduct_type_tag_from_a_refused_declarer_is_declarer_refused() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.sum_dotted_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.sum_dotted_user, name: ^Nowhere)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.sum_dotted_user) == "v2.test.dr.sum"
+  }
+}
+
+test fn a_bare_tag_of_a_variant_type_beside_a_refused_one_refuses_as_not_a_constructor_holds() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.half_user, reason: ^resolve_reason_construct_tag_not_a_constructor)
+        && !v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.half_user, reason: ^resolve_reason_declarer_refused)
+  }
+}
+
+test fn a_dotted_coproduct_tag_written_through_an_importing_module_refuses_with_the_declarer_holds() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.sum_relay_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.sum_relay_user, name: ^Nowhere)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.sum_relay_user) == "v2.test.dr.sum"
   }
 }
 
@@ -285,5 +367,100 @@ test fn a_declarer_body_refusal_heads_the_importer_chain_and_declarer_refused_is
             && v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_declarer_refused
             && dr_fatal_declarer(v: vs.body_user) == "v2.test.dr.body_decl"
       }
+  }
+}
+
+fn dr_diag_declarer(di: v2.std.diagnostic.Diagnostic) -> String {
+  match di.correction {
+    v2.std.diagnostic.Suggested { node: _ } => "other"
+    v2.std.diagnostic.Unavailable { reason: r } =>
+      match r {
+        v2.std.diagnostic.DeclarerRefused { declarer: q } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: q)
+        v2.std.diagnostic.UserInputBoundary => "other"
+        v2.std.diagnostic.AmbiguousIntent => "other"
+        v2.std.diagnostic.ExternalContractUnknown => "other"
+        v2.std.diagnostic.CorrectionNotModeled => "other"
+        v2.std.diagnostic.RequestedModuleMissing => "other"
+        v2.std.diagnostic.GroundingSiteUnruled => "other"
+      }
+  }
+}
+
+fn dr_chain_has_refused_diagnostic_named(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, name: String) -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_refused_first(v: v) {
+    std.optional.Present { value: d } =>
+      fold(concat([d.head], d.tail), init: false, f: fn(found, di) {
+        found || (di.reason == ^resolve_reason_declarer_refused && v2.test.claim.name_resolve.declarer_refused.dr_diag_declarer(di: di) == name)
+      })
+    std.optional.Absent => false
+  }
+}
+
+test fn a_short_form_through_a_module_unavailable_by_its_own_imports_names_that_module() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.short_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.short_user) == "v2.test.dr7.relay"
+  }
+}
+
+test fn a_refused_declaration_short_through_a_module_unavailable_by_its_own_imports_keeps_both_refusals() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.both_short_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.both_short_user, name: "v2.test.dr7.both_relay")
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.both_short_user, name: "v2.test.dr.sum")
+  }
+}
+
+test fn a_refused_declaration_short_through_a_module_unavailable_by_its_own_imports_names_the_declaration_last() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.both_short_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.both_short_user) == "v2.test.dr.sum"
+  }
+}
+
+test fn a_short_form_tag_behind_a_module_refused_in_its_own_body_names_the_declaration() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.body_user2, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.body_user2) == "v2.test.dr.sum"
+        && !v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.body_user2, name: "v2.test.dr7.body_relay")
+  }
+}
+
+test fn a_dotted_tag_through_a_module_refused_in_its_own_body_names_the_declaration() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.dotted_none, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.dotted_none) == "v2.test.dr.sum"
+        && !v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.dotted_none, name: "v2.test.dr7.body_relay")
+  }
+}
+
+test fn a_dotted_tag_under_a_sound_importing_module_refuses_as_not_a_constructor() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.twin_user, reason: ^resolve_reason_construct_tag_not_a_constructor)
+        && !v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.twin_user, name: "v2.test.dr7.recfn")
+        && !v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.twin_user, name: "v2.test.dr7.twin_relay")
+  }
+}
+
+test fn a_dotted_tag_through_a_module_unavailable_by_its_own_imports_keeps_both_refusals_and_names_the_declaration_last() -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_verdicts() {
+    std.optional.Absent => false
+    std.optional.Present { value: vs } =>
+      v2.test.claim.name_resolve.declarer_refused.dr_refuses_with(v: vs.both_user, reason: ^resolve_reason_declarer_refused)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.both_user, name: "v2.test.dr7.both_relay")
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_has_refused_diagnostic_named(v: vs.both_user, name: "v2.test.dr.sum")
+        && v2.test.claim.name_resolve.declarer_refused.dr_fatal_declarer(v: vs.both_user) == "v2.test.dr.sum"
   }
 }
