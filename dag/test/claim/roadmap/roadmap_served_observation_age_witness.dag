@@ -176,7 +176,8 @@ fn freshness_word(observed_at: String, recorded_at: std.types.List<String>) -> S
 }
 
 test fn an_event_that_names_only_its_day_counts_until_the_end_of_that_day() -> Bool {
-  freshness_word(observed_at: "2026-12-31T18:00:00Z", recorded_at: ["2026-12-31", "2026-12-31T17:00:00Z"]) == "2026-12-31T23:59:59Z"
+  freshness_word(observed_at: "2026-12-31T18:00:00Z", recorded_at: ["2026-12-31", "2026-12-31T17:00:00Z"]) == "2027-01-01T00:00:00Z"
+    && freshness_word(observed_at: "2026-12-31T23:59:59Z", recorded_at: ["2026-12-31"]) == "2027-01-01T00:00:00Z"
     && freshness_word(observed_at: "2027-01-01T00:00:00Z", recorded_at: ["2026-12-31", "2026-12-31T17:00:00Z"]) == "current"
     && freshness_word(observed_at: "2027-01-01T00:00:00Z", recorded_at: ["2026-12-31", "2027-01-01T00:00:01Z"]) == "2027-01-01T00:00:01Z"
     && all(["", "2026-13-31", "2026-02-30", "yesterday"], at => freshness_word(observed_at: "2027-01-01T00:00:00Z", recorded_at: [at]) == "unread")

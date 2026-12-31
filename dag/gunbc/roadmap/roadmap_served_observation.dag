@@ -1068,7 +1068,8 @@ fn served_observation_admit_instant(text: String) -> extdeps.time.rfc3339.Rfc333
 
 fn served_observation_event_instant(text: String) -> extdeps.time.rfc3339.Rfc3339Timestamp? {
   match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: text) {
-    Present { value: _ } => served_observation_admit_instant(text: join([text, "T23:59:59Z"], ""))
+    Present { value: day } => served_observation_admit_instant(text: extdeps.units.iso8601_calendar.iso8601_utc_text(
+      unix: (extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: day.year, m: day.month, d: day.day) + 1) * extdeps.units.iso8601_calendar.iso8601_seconds_per_day()))
     Absent => served_observation_admit_instant(text: text)
   }
 }

@@ -349,8 +349,6 @@ fn roadmap_event_snapshot_close(layout: RoadmapEventCarrierLayout) -> CarrierSna
 fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String = "", mode: gunbc.roadmap.piece_switch.Mode = gunbc.roadmap.piece_switch.mode, notes: Bool = gunbc.roadmap.piece_switch.notes_admitted, vouched: String = "") -> CarrierClosed<RoadmapEventAppend> {
   if gunbc.roadmap.piece_switch.reserved(mode: mode, kind: event.kind) && !gunbc.roadmap.operator_attestation.returns_a_piece(event: event) {
     CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "piece-authority", reason: "the acceptor owns this kind of event" }, close: SnapshotNotOpened }
-  } else if !roadmap_event_instant_is_written(text: event.recorded_at) {
-    CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "recorded-at", reason: join(["recorded_at '", event.recorded_at, "' is not an RFC 3339 UTC instant"], "") }, close: SnapshotNotOpened }
   } else if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
     CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "operation-invalid", reason: "operation identity must be 1–128 URL-safe ASCII characters" }, close: SnapshotNotOpened }
   } else {
@@ -368,7 +366,7 @@ fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.
 
 fn roadmap_event_instant_is_written(text: String) -> Bool {
   match extdeps.time.rfc3339.rfc3339_parse_instant(text: text) {
-    extdeps.time.rfc3339.Rfc3339InstantParsed { instant: _, spelling: _ } => extdeps.time.rfc3339.rfc3339_is_canonically_spelled(value: text as extdeps.time.rfc3339.Rfc3339Timestamp)
+    extdeps.time.rfc3339.Rfc3339InstantParsed { instant: _, spelling } => spelling.fraction_digits == 0 && extdeps.time.rfc3339.rfc3339_is_canonically_spelled(value: text as extdeps.time.rfc3339.Rfc3339Timestamp)
     extdeps.time.rfc3339.Rfc3339InstantRefused { cause: _ } => false
   }
 }
@@ -636,7 +634,9 @@ fn roadmap_event_commit(layout: RoadmapEventCarrierLayout, args: std.types.List<
 fn roadmap_event_publish_private(layout: RoadmapEventCarrierLayout, env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope,
   operation: String, receipt_path: String, expected_commit: String) -> RoadmapEventAppend {
   let rel = roadmap_event_file_relative(identity: env.event.identity, id: env.id)
-  match carrier_exec_program(program: layout.directory_program, workdir: layout.worktree as String,
+  if !roadmap_event_instant_is_written(text: env.event.recorded_at) {
+    EventAppendRefused { id: env.id, step: "recorded-at", reason: join(["recorded_at '", env.event.recorded_at, "' is not an RFC 3339 UTC instant in whole seconds"], "") }
+  } else { match carrier_exec_program(program: layout.directory_program, workdir: layout.worktree as String,
     args: ["-d", roadmap_event_identity_dir(layout: layout, identity: env.event.identity), roadmap_operation_identity_dir(layout: layout, identity: env.event.identity)]) {
     CarrierExecFailed { exit_code: _, stderr } => EventAppendRefused { id: env.id, step: "mkdir", reason: stderr }
     CarrierExecOk { stdout: _ } => {
@@ -667,7 +667,7 @@ fn roadmap_event_publish_private(layout: RoadmapEventCarrierLayout, env: gunbc.r
         }
       } }
     }
-  }
+  } }
 }
 
 type EventFileRead

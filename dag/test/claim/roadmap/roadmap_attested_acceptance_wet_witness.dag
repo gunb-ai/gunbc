@@ -72,11 +72,11 @@ fn noted(node: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     first_artifact: base.first_artifact, further_artifacts: base.further_artifacts, at: base.at })
 }
 
-fn put_after(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String, previous: String, kinds: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventKind>) -> String {
+fn put_after(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String, previous: String, kinds: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventKind>, at: String = "2026-12-28T09:00:00Z") -> String {
   let layout = test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance)
   fold(kinds, init: previous, f: (last, kind) => if starts_with(s: last, prefix: "refused") { last } else {
     let event = gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: node).identity, author: test.claim.roadmap.roadmap_claim_balance_witness.cb_fabric(),
-      parent: if last == "" { none } else { Present { value: last as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId } }, kind: kind, recorded_at: "2026-12-28T09:00:00Z" }
+      parent: if last == "" { none } else { Present { value: last as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId } }, kind: kind, recorded_at: at }
     let ready = match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_ensure(layout: layout) {
       gunbc.roadmap.roadmap_event_carrier.CarrierReady => gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_sync(layout: layout)
       gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step, reason } => gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step: step, reason: reason }
@@ -117,10 +117,10 @@ fn last_event(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardIn
   }
 }
 
-fn append_step(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String, parent: String, at: String = "2026-12-28T09:00:00Z") -> String {
+fn append_step(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String, parent: String) -> String {
   match gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance), mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, notes: true,
     event: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: node).identity, author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: test.claim.roadmap.roadmap_attested_acceptance_witness.operator_ref() },
-      parent: Present { value: parent as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, recorded_at: at,
+      parent: Present { value: parent as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, recorded_at: "2026-12-28T09:00:00Z",
       kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: noted(node: node), evidence: test.claim.roadmap.roadmap_operator_close_retire_witness.earned(test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set()) } }).result {
     gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason: _ } => step
     _ => "written"
@@ -283,7 +283,9 @@ test fn a_recorded_acceptance_leaves_the_standings_readable() -> Bool {
 
 test fn an_event_without_an_instant_is_not_appended() -> Bool {
   over_a_scratch_log(judge: fn(instance) {
-    let steps = map(["2026-12-31", "", "2026-12-31T09:00:00+00:00", "2026-12-31T99:00:00Z"], at => append_step(instance: instance, node: "node-no-instant", parent: "", at: at))
-    all(steps, step => step == "recorded-at") && append_step(instance: instance, node: "node-no-instant", parent: "") != "recorded-at"
+    let put = fn(at) { put_after(instance: instance, node: "node-no-instant", previous: "", kinds: [gunbc.roadmap.roadmap_event_log.Retired { reason: "fixture" as std.types.NonEmptyStr }], at: at) }
+    let refused = all(["2026-12-31", "", "clock observation refused", "2026-12-31T09:00:00+00:00", "2026-12-31T09:00:00.123Z", "2026-12-31T99:00:00Z"], at => starts_with(s: put(at), prefix: "refused recorded-at"))
+    let nothing = test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0 && last_event(instance: instance, node: "node-no-instant") == "refused no single last event"
+    refused && nothing && !starts_with(s: put("2026-12-31T09:00:00Z"), prefix: "refused")
   })
 }
