@@ -899,7 +899,8 @@ fn deploy_apply_flex_aws_loop_unit_legs(spec: gunbc.live_deploy.spec.DeploymentS
 }
 
 fn deploy_apply_flex_aws_loop_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
-  concat(deploy_apply_flex_aws_loop_unit_legs(spec: spec, revision: revision), apply_enable_restart_legs(step: "flex-aws-loop", unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name))
+  concat(concat(deploy_apply_flex_aws_loop_unit_legs(spec: spec, revision: revision), apply_enable_restart_legs(step: "flex-aws-loop", unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name)),
+    [apply_root_leg(step: "flex-aws-loop-start", argv: extdeps.systemd.systemctl.systemctl_start_argv(unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name))])
 }
 
 fn deploy_apply_flex_aws_loop_off_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
