@@ -900,8 +900,8 @@ pub fn census_declaration_bound_formals(
         );
         Rc::new({
             let mut __result = Vec::new();
-            for p in Rc::new({
-                let mut __result = Vec::new();
+            for p in {
+                let mut __result = std::vec::Vec::new();
                 for p in node.params.clone().iter().cloned() {
                     if !{
                         let mut __found = false;
@@ -922,9 +922,8 @@ pub fn census_declaration_bound_formals(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push({
                     let declared_type = nullary_owner_import_stamp(

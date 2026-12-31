@@ -1432,17 +1432,16 @@ pub fn bare_variant_reference_missing_field_diagnostics(
         ) {
             Some(variant_node) => Rc::new({
                 let mut __result = Vec::new();
-                for sf in Rc::new({
-                    let mut __result = Vec::new();
+                for sf in {
+                    let mut __result = std::vec::Vec::new();
                     for sf in variant_node.children.clone().iter().cloned() {
                         if declared_field_is_required(sf.clone()) {
                             __result.push(sf);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(crate::v1_std_core::make_error_node(
                         Rc::new(CompilerDiagnostic::MissingField {
@@ -1476,17 +1475,16 @@ pub fn bare_product_reference_missing_field_diagnostics(
             {
                 Rc::new({
                     let mut __result = Vec::new();
-                    for sf in Rc::new({
-                        let mut __result = Vec::new();
+                    for sf in {
+                        let mut __result = std::vec::Vec::new();
                         for sf in decl.children.clone().iter().cloned() {
                             if declared_field_is_required(sf.clone()) {
                                 __result.push(sf);
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(crate::v1_std_core::make_error_node(
                             Rc::new(CompilerDiagnostic::MissingField {
@@ -5144,7 +5142,7 @@ pub fn equality_route_at_reference(
 pub fn equality_root_refused_leaf_names() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
-            Rc::new({ let mut __result = Vec::new(); for d in Rc::new({ let mut __result = Vec::new(); for d in equality_route_declarations().iter().cloned() { if !d.admitted_at_root.clone() { __result.push(d); } } __result }).iter().cloned() { __result.push(d.declared_name.clone()); } __result })
+            Rc::new({ let mut __result = Vec::new(); for d in { let mut __result = std::vec::Vec::new(); for d in equality_route_declarations().iter().cloned() { if !d.admitted_at_root.clone() { __result.push(d); } } __result }.into_iter() { __result.push(d.declared_name.clone()); } __result })
         };
     }
     CACHED.with(|c: &Rc<Vec<String>>| c.clone())
@@ -6454,8 +6452,8 @@ pub fn equality_table_with_module(
     typed: Rc<TypedModule>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, bool>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for item in typed.items.clone().iter().cloned() {
             if (equality_declaration_is_walked(item.clone())
                 || equality_declaration_is_marker(item.clone(), source_indices.clone()))
@@ -6464,9 +6462,8 @@ pub fn equality_table_with_module(
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         table.clone(),
         |acc: Rc<HashMap<String, bool>>, d: Rc<crate::v1_std_core::Node>| match v1_rt::map_get(
@@ -6573,17 +6570,16 @@ pub fn build_equality_by_target(
             seed,
             v1_rt::int_add((declarations.clone().len() as i64), 1),
         );
-        Rc::new({
-            let mut __result = Vec::new();
+        {
+            let mut __result = std::vec::Vec::new();
             for item in items.iter().cloned() {
                 if equality_declaration_is_marker(item.clone(), source_indices.clone()) {
                     __result.push(item);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             settled.clone(),
             |acc: Rc<HashMap<String, bool>>, d: Rc<Node>| {
@@ -6949,17 +6945,16 @@ pub fn equality_live_plans(
             let mut fuel = __tco_loop_fuel;
             let next = Rc::new({
                 let mut __result = Vec::new();
-                for p in Rc::new({
-                    let mut __result = Vec::new();
+                for p in {
+                    let mut __result = std::vec::Vec::new();
                     for p in plans.iter().cloned() {
                         if equality_plan_reaches_route(p.clone(), live.clone()) {
                             __result.push(p);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(p.declaration.clone());
                 }
@@ -7105,8 +7100,8 @@ pub fn equality_plan_of_walk(w: Rc<EqualityWalk>) -> Option<Rc<EqualityPlan>> {
                 root: equality_step_normalized(w.step.clone(), live.clone()),
                 declarations: Rc::new({
                     let mut __result = Vec::new();
-                    for p in Rc::new({
-                        let mut __result = Vec::new();
+                    for p in {
+                        let mut __result = std::vec::Vec::new();
                         for p in plans.iter().cloned() {
                             if {
                                 let mut __found = false;
@@ -7122,9 +7117,8 @@ pub fn equality_plan_of_walk(w: Rc<EqualityWalk>) -> Option<Rc<EqualityPlan>> {
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(equality_declaration_plan_normalized(
                             p.clone(),
@@ -7276,7 +7270,7 @@ pub fn equality_derived_target(plan: Rc<EqualityPlan>) -> Rc<EqualityDerivedTarg
     crate::std_operator_realization::EqualityStep::EqualityThroughPlan { declaration: key, .. } => match Rc::new({ let mut __result = Vec::new(); for d in plan.declarations.clone().iter().cloned() { if (d.declaration.clone() == key.clone()) { __result.push(d); } } __result }).first().cloned() {
     Some(d) => if !equality_plan_synthesizable(plan.clone()) {
         Rc::new(EqualityDerivedTarget::EqualityRootRefused {
-    member: ["a generic or unidentified declaration reaches a routed equality, so no derived equality is synthesized for it: ", (Rc::new({ let mut __result = Vec::new(); for x in Rc::new({ let mut __result = Vec::new(); for x in plan.declarations.clone().iter().cloned() { if (x.generic.clone() || !equality_reading_is_read(x.reading.clone())) { __result.push(x); } } __result }).iter().cloned() { __result.push([(x.declaration.clone()).as_str(), (if x.generic.clone() {
+    member: ["a generic or unidentified declaration reaches a routed equality, so no derived equality is synthesized for it: ", (Rc::new({ let mut __result = Vec::new(); for x in { let mut __result = std::vec::Vec::new(); for x in plan.declarations.clone().iter().cloned() { if (x.generic.clone() || !equality_reading_is_read(x.reading.clone())) { __result.push(x); } } __result }.into_iter() { __result.push([(x.declaration.clone()).as_str(), (if x.generic.clone() {
             " generic".to_string()
         } else {
             " unreadable".to_string()
@@ -8271,12 +8265,12 @@ pub fn refinement_chain_link_identities(
     {
         let identified = Rc::new({
             let mut __result = Vec::new();
-            for id in Rc::new({
-                let mut __result = Vec::new();
-                for site in Rc::new({
-                    let mut __result = Vec::new();
-                    for site in Rc::new({
-                        let mut __result = Vec::new();
+            for id in {
+                let mut __result = std::vec::Vec::new();
+                for site in {
+                    let mut __result = std::vec::Vec::new();
+                    for site in {
+                        let mut __result = std::vec::Vec::new();
                         for link in links.iter().cloned() {
                             __result.push(refinement_chain_link_identity(
                                 link.clone(),
@@ -8284,18 +8278,16 @@ pub fn refinement_chain_link_identities(
                             ));
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         if (site.clone() != std::option::Option::None) {
                             __result.push(site);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(match site.clone() {
                         Some(id) => id.clone(),
@@ -8303,9 +8295,8 @@ pub fn refinement_chain_link_identities(
                     });
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 if (id.clone() != "".to_string()) {
                     __result.push(id);
@@ -12161,17 +12152,16 @@ pub fn callable_generic_names(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for p in Rc::new({
-            let mut __result = Vec::new();
+        for p in {
+            let mut __result = std::vec::Vec::new();
             for p in arrow.params.clone().iter().cloned() {
                 if param_is_generic_decl(p.clone(), source_indices.clone()) {
                     __result.push(p);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(crate::v1_std_core::param_node_name_at(
                 p.clone(),
@@ -13073,17 +13063,16 @@ pub fn direct_call_shape_diags(
         });
         let positionally_eligible_names = Rc::new({
             let mut __result = Vec::new();
-            for p in Rc::new({
-                let mut __result = Vec::new();
+            for p in {
+                let mut __result = std::vec::Vec::new();
                 for p in sig_params.iter().cloned() {
                     if param_binds_positionally(p.clone(), source_indices.clone()) {
                         __result.push(p);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(crate::v1_std_core::authored_name_at(
                     source_indices.clone(),
@@ -13667,7 +13656,7 @@ pub fn builtin_call_application_plan(
                     {
                         __result.extend((*{
                 let param = pair.1.clone();
-let matched = Rc::new({ let mut __result = Vec::new(); for ap in Rc::new({ let mut __result = Vec::new(); for ap in Rc::new(typed_args.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned() { if (builtin_argument_bound_name(func_name.clone(), ap.1.clone(), ap.0.clone(), scope.clone()) == param.name.clone()) { __result.push(ap); } } __result }).iter().cloned() { __result.push(ap.0.clone()); } __result }).first().cloned();
+let matched = Rc::new({ let mut __result = Vec::new(); for ap in { let mut __result = std::vec::Vec::new(); for ap in Rc::new(typed_args.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned() { if (builtin_argument_bound_name(func_name.clone(), ap.1.clone(), ap.0.clone(), scope.clone()) == param.name.clone()) { __result.push(ap); } } __result }.into_iter() { __result.push(ap.0.clone()); } __result }).first().cloned();
 match (*param.ty.clone()).clone() {
     crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => Rc::new(vec![]),
     _ => {
@@ -14506,17 +14495,16 @@ pub fn frontier_occurrence_budget_diags(
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for r in Rc::new({
-            let mut __result = Vec::new();
+        for r in {
+            let mut __result = std::vec::Vec::new();
             for r in unresolved_method_frontier().iter().cloned() {
                 if (r.module_name.clone() == module_name.clone()) {
                     __result.push(r);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.extend(
                 (*frontier_row_budget_diags(
@@ -20747,8 +20735,8 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                             let arm_node = pair.1.clone();
                             let original_list = Rc::new({
                                 let mut __result = Vec::new();
-                                for ap in Rc::new({
-                                    let mut __result = Vec::new();
+                                for ap in {
+                                    let mut __result = std::vec::Vec::new();
                                     for ap in Rc::new(
                                         arm_infer_results
                                             .clone()
@@ -20766,9 +20754,8 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                                         }
                                     }
                                     __result
-                                })
-                                .iter()
-                                .cloned()
+                                }
+                                .into_iter()
                                 {
                                     __result.push(ap.1.clone());
                                 }
@@ -25230,8 +25217,8 @@ pub fn infer_record_lit_structural(
                 let supplied = first_record_fields(field_inits.clone(), si_presence.clone());
                 Rc::new({
                     let mut __result = Vec::new();
-                    for sf in Rc::new({
-                        let mut __result = Vec::new();
+                    for sf in {
+                        let mut __result = std::vec::Vec::new();
                         for sf in presence_fields.iter().cloned() {
                             if (declared_field_is_required(sf.clone())
                                 && (v1_rt::map_get(
@@ -25246,9 +25233,8 @@ pub fn infer_record_lit_structural(
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(crate::v1_std_core::make_error_node(
                             Rc::new(CompilerDiagnostic::MissingField {
@@ -26355,8 +26341,8 @@ pub fn resolve_collection_field(
                             if (base_type.clone() != "".to_string()) {
                                 break Rc::new({
                                     let mut __result = Vec::new();
-                                    for f in Rc::new({
-                                        let mut __result = Vec::new();
+                                    for f in {
+                                        let mut __result = std::vec::Vec::new();
                                         for f in crate::v1_compiler_infer_env::inductive_fields_for(
                                             ctx.type_env.clone(),
                                             base_type.clone(),
@@ -26369,9 +26355,8 @@ pub fn resolve_collection_field(
                                             }
                                         }
                                         __result
-                                    })
-                                    .iter()
-                                    .cloned()
+                                    }
+                                    .into_iter()
                                     {
                                         if match f.shape.clone() {
                                             crate::std_induction::RecursionShape::ListRecursion => {
@@ -27547,8 +27532,8 @@ pub fn build_call_evidence(
         );
         let positional_args = Rc::new({
             let mut __result = Vec::new();
-            for arg_node in Rc::new({
-                let mut __result = Vec::new();
+            for arg_node in {
+                let mut __result = std::vec::Vec::new();
                 for arg_node in call_node.children.clone().iter().cloned() {
                     if (crate::v1_std_core::arg_name_at(
                         arg_node.clone(),
@@ -27559,9 +27544,8 @@ pub fn build_call_evidence(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(crate::v1_std_core::arg_value(arg_node.clone()));
             }
@@ -34156,16 +34140,17 @@ pub fn kernel_coproduct_variant_locals(env: Rc<TypeEnv>) -> Rc<HashMap<String, R
             let owners = kernel_arm_owner_bindings(
                 env.clone(),
                 Rc::new({
-                    let mut __keyed: Vec<_> = Rc::new(v1_rt::map_values(&kernel.bindings.clone()))
-                        .iter()
-                        .cloned()
-                        .map(|__e: Rc<crate::v1_compiler_infer_env::TypeBinding>| {
-                            let __k = (|b: Rc<crate::v1_compiler_infer_env::TypeBinding>| {
-                                b.name.clone()
-                            })(__e.clone());
-                            (__k, __e)
-                        })
-                        .collect();
+                    let mut __keyed: std::vec::Vec<_> =
+                        Rc::new(v1_rt::map_values(&kernel.bindings.clone()))
+                            .iter()
+                            .cloned()
+                            .map(|__e: Rc<crate::v1_compiler_infer_env::TypeBinding>| {
+                                let __k = (|b: Rc<crate::v1_compiler_infer_env::TypeBinding>| {
+                                    b.name.clone()
+                                })(__e.clone());
+                                (__k, __e)
+                            })
+                            .collect();
                     __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
                     __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
                 }),
@@ -34291,16 +34276,18 @@ pub fn kernel_optional_owner_declaring(env: Rc<TypeEnv>, name: String) -> Option
 pub fn kernel_variant_owner_candidates(env: Rc<TypeEnv>, name: String) -> Rc<Vec<String>> {
     match env.parents.clone().last().cloned() {
         Some(kernel) => Rc::new({
-            let mut __keyed: Vec<_> = Rc::new(v1_rt::map_values(&kernel.bindings.clone()))
-                .iter()
-                .cloned()
-                .map(|__e: Rc<crate::v1_compiler_infer_env::TypeBinding>| {
-                    let __k = (|b: Rc<crate::v1_compiler_infer_env::TypeBinding>| b.name.clone())(
-                        __e.clone(),
-                    );
-                    (__k, __e)
-                })
-                .collect();
+            let mut __keyed: std::vec::Vec<_> =
+                Rc::new(v1_rt::map_values(&kernel.bindings.clone()))
+                    .iter()
+                    .cloned()
+                    .map(|__e: Rc<crate::v1_compiler_infer_env::TypeBinding>| {
+                        let __k =
+                            (|b: Rc<crate::v1_compiler_infer_env::TypeBinding>| b.name.clone())(
+                                __e.clone(),
+                            );
+                        (__k, __e)
+                    })
+                    .collect();
             __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
             __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         })
@@ -35879,8 +35866,8 @@ pub fn file_named_imports_of(
     module_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, String>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for imp in crate::v1_std_core::module_imports(module_node)
             .iter()
             .cloned()
@@ -35890,9 +35877,8 @@ pub fn file_named_imports_of(
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         v1_rt::rc_empty_map::<String, String>(),
         |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| {
@@ -36223,8 +36209,8 @@ pub fn stamp_field_type_from_decl_params(
             if is_bare.clone() {
                 {
                     let nm = type_node_label(field_type.clone(), source_indices.clone());
-                    let is_param = Rc::new({
-                        let mut __result = Vec::new();
+                    let is_param = {
+                        let mut __result = std::vec::Vec::new();
                         for p in serving_decl.params.clone().iter().cloned() {
                             __result.push(crate::v1_std_core::generic_param_name_at(
                                 p.clone(),
@@ -36232,9 +36218,8 @@ pub fn stamp_field_type_from_decl_params(
                             ));
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     .fold(false, |acc: bool, pn: String| {
                         (acc || (pn.clone() == nm.clone()))
                     });
@@ -36354,8 +36339,8 @@ pub fn census_qualify_leaf_binding(
 ) -> Rc<TypeBinding> {
     {
         let node = binding.resolved.clone();
-        let excluded = Rc::new({
-            let mut __result = Vec::new();
+        let excluded = {
+            let mut __result = std::vec::Vec::new();
             for p in node.params.clone().iter().cloned() {
                 __result.push(crate::v1_std_core::generic_param_name_at(
                     p.clone(),
@@ -36363,9 +36348,8 @@ pub fn census_qualify_leaf_binding(
                 ));
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             v1_rt::rc_map_insert(
                 v1_rt::rc_empty_map::<String, bool>(),
@@ -36827,8 +36811,8 @@ pub fn census_duplicate_provider_diagnostics(
         );
         Rc::new({
             let mut __result = Vec::new();
-            for path in Rc::new({
-                let mut __result = Vec::new();
+            for path in {
+                let mut __result = std::vec::Vec::new();
                 for path in Rc::new(v1_rt::map_keys(&providers)).iter().cloned() {
                     if match v1_rt::map_get(&providers, path.clone()) {
                         std::option::Option::None => false,
@@ -36838,9 +36822,8 @@ pub fn census_duplicate_provider_diagnostics(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.extend(
                     (*provider_errors_for(providers.clone(), path.clone()))
@@ -39120,8 +39103,8 @@ pub fn build_variant_export_surface(
 ) -> Rc<VariantExportSurface> {
     {
         let own = collect_own_variant_export_surface(tm.items.clone(), source_indices.clone());
-        let reexports = Rc::new({
-            let mut __result = Vec::new();
+        let reexports = {
+            let mut __result = std::vec::Vec::new();
             for imp in crate::v1_std_core::module_imports(tm.module.clone())
                 .iter()
                 .cloned()
@@ -39131,9 +39114,8 @@ pub fn build_variant_export_surface(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             empty_variant_export_surface(),
             |acc: Rc<VariantExportSurface>, imp: Rc<Node>| {
@@ -39294,12 +39276,12 @@ pub fn bind_local_func_conformance(
     {
         let bound_local = Rc::new(v1_rt::map_keys(&func_env.local.clone())).iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<ResolvedFuncSig>>(), |acc: Rc<HashMap<String, Rc<ResolvedFuncSig>>>, name: String| match v1_rt::map_get(&func_env.local.clone(), name.clone()) {
     Some(sig) => {
-            let generic_names = Rc::new({ let mut __result = Vec::new(); for p in Rc::new({ let mut __result = Vec::new(); for p in sig.params.clone().iter().cloned() { if param_is_generic_decl(p.clone(), env.source_indices.clone()) { __result.push(p); } } __result }).iter().cloned() { __result.push(crate::v1_std_core::param_node_name_at(p.clone(), env.source_indices.clone())); } __result });
+            let generic_names = Rc::new({ let mut __result = Vec::new(); for p in { let mut __result = std::vec::Vec::new(); for p in sig.params.clone().iter().cloned() { if param_is_generic_decl(p.clone(), env.source_indices.clone()) { __result.push(p); } } __result }.into_iter() { __result.push(crate::v1_std_core::param_node_name_at(p.clone(), env.source_indices.clone())); } __result });
 v1_rt::rc_map_insert(acc.clone(), name.clone(), Rc::new(crate::v1_compiler_infer_sigs::ResolvedFuncSig {
     name: sig.name.clone(),
     params: sig.params.clone(),
     resolved_formals: Rc::new(ResolvedFormals::DeclarationBoundFormals {
-    formals: Rc::new({ let mut __result = Vec::new(); for p in Rc::new({ let mut __result = Vec::new(); for p in sig.params.clone().iter().cloned() { if !param_is_generic_decl(p.clone(), env.source_indices.clone()) { __result.push(p); } } __result }).iter().cloned() { __result.push({
+    formals: Rc::new({ let mut __result = Vec::new(); for p in { let mut __result = std::vec::Vec::new(); for p in sig.params.clone().iter().cloned() { if !param_is_generic_decl(p.clone(), env.source_indices.clone()) { __result.push(p); } } __result }.into_iter() { __result.push({
                 let declared_type = crate::v1_compiler_infer_resolve::reference_with_declaration(crate::v1_std_core::param_node_type_expr(p.clone()), env.clone());
 Rc::new(crate::v1_std_core::ResolvedFormal {
     parameter_identity: crate::v1_std_core::param_node_name_at(p.clone(), env.source_indices.clone()),
@@ -42997,8 +42979,8 @@ pub fn compiler_nullary_rows(
             let scope = equality_synthesis_scope(env.clone(), module_name.clone());
             let refs = Rc::new({
                 let mut __result = Vec::new();
-                for s in Rc::new({
-                    let mut __result = Vec::new();
+                for s in {
+                    let mut __result = std::vec::Vec::new();
                     for item in items.iter().cloned() {
                         __result.extend(
                             (*nullary_call_sites(item.clone(), scope.clone()))
@@ -43007,9 +42989,8 @@ pub fn compiler_nullary_rows(
                         );
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.extend((*match (*nullary_site_reading(s.clone(), env.clone(), module_name.clone())).clone() {
     crate::v1_compiler_infer::NullarySite::NullarySiteOk { t_ref, .. } => Rc::new(vec![t_ref.clone()]),
@@ -43136,17 +43117,16 @@ pub fn nullary_synthesize_item(
                         let param_name = nullary_generic_param_name(decl.clone(), env.clone());
                         let params = Rc::new({
                             let mut __result = Vec::new();
-                            for p in Rc::new({
-                                let mut __result = Vec::new();
+                            for p in {
+                                let mut __result = std::vec::Vec::new();
                                 for p in decl.params.clone().iter().cloned() {
                                     if (p.name.clone() != param_name.clone()) {
                                         __result.push(p);
                                     }
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 __result.push(nullary_concretize(
                                     p.clone(),
@@ -44775,8 +44755,8 @@ pub fn resolve_env_bindings(
     {
         let remaining = Rc::new({
             let mut __result = Vec::new();
-            for b in Rc::new({
-                let mut __result = Vec::new();
+            for b in {
+                let mut __result = std::vec::Vec::new();
                 for b in Rc::new(v1_rt::map_values(&env.bindings.clone()))
                     .iter()
                     .cloned()
@@ -44791,9 +44771,8 @@ pub fn resolve_env_bindings(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(b.name.clone());
             }
@@ -45588,10 +45567,10 @@ pub fn item_declared_names(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for n in Rc::new({
-            let mut __result = Vec::new();
-            for n in Rc::new({
-                let mut __result = Vec::new();
+        for n in {
+            let mut __result = std::vec::Vec::new();
+            for n in {
+                let mut __result = std::vec::Vec::new();
                 for i in items.iter().cloned() {
                     __result.push(crate::v1_std_core::authored_name_at(
                         source_indices.clone(),
@@ -45599,18 +45578,16 @@ pub fn item_declared_names(
                     ));
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 if (n.clone() != "".to_string()) {
                     __result.push(n);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(n.clone());
         }
@@ -45698,10 +45675,10 @@ pub fn closure_provider_acquisition_step(
         }),
         Rc::new({
             let mut __result = Vec::new();
-            for n in Rc::new({
-                let mut __result = Vec::new();
-                for n in Rc::new({
-                    let mut __result = Vec::new();
+            for n in {
+                let mut __result = std::vec::Vec::new();
+                for n in {
+                    let mut __result = std::vec::Vec::new();
                     for m in modules.iter().cloned() {
                         __result.push(crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
@@ -45709,18 +45686,16 @@ pub fn closure_provider_acquisition_step(
                         ));
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     if (n.clone() != "".to_string()) {
                         __result.push(n);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(n.clone());
             }

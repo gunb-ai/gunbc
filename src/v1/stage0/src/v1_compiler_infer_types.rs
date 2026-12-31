@@ -1325,8 +1325,8 @@ pub fn algebra_child_or_placeholder(
         };
         match Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new({
-                let mut __result = Vec::new();
+            for pair in {
+                let mut __result = std::vec::Vec::new();
                 for pair in Rc::new(
                     base.children
                         .clone()
@@ -1344,9 +1344,8 @@ pub fn algebra_child_or_placeholder(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(pair.1.clone());
             }
@@ -1860,8 +1859,8 @@ pub fn build_type_substitution(
             |subst: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<AlgebraTypeTemplate>)| {
                 let arg_type = match Rc::new({
                     let mut __result = Vec::new();
-                    for ap in Rc::new({
-                        let mut __result = Vec::new();
+                    for ap in {
+                        let mut __result = std::vec::Vec::new();
                         for ap in Rc::new(
                             arg_types
                                 .clone()
@@ -1879,9 +1878,8 @@ pub fn build_type_substitution(
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(ap.1.clone());
                     }
@@ -4998,8 +4996,8 @@ pub fn wire_coproduct_parents_with_arm(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
                     Rc::new({
                         let mut __result = Vec::new();
-                        for item in Rc::new({
-                            let mut __result = Vec::new();
+                        for item in {
+                            let mut __result = std::vec::Vec::new();
                             for item in crate::v1_std_core::module_items(m.clone()).iter().cloned()
                             {
                                 if ((item.module_item_kind.clone()
@@ -5025,9 +5023,8 @@ pub fn wire_coproduct_parents_with_arm(
                                 }
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         {
                             __result.push(Rc::new(WireArmParent {
                                 module_path: module_path.clone(),

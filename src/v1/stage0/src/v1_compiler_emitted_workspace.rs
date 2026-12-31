@@ -175,8 +175,8 @@ pub fn emitted_workspace_section(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>) 
     {
         let members = Rc::new({
             let mut __result = Vec::new();
-            for r in Rc::new({
-                let mut __result = Vec::new();
+            for r in {
+                let mut __result = std::vec::Vec::new();
                 for r in rows.iter().cloned() {
                     if (r.crate_dir.clone()
                         != crate::gunbc_emitted_crate_workspace::emitted_workspace_root_crate_dir())
@@ -185,9 +185,8 @@ pub fn emitted_workspace_section(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>) 
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(["    \"", (r.crate_dir.clone()).as_str(), "\","].concat());
             }

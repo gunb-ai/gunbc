@@ -1693,17 +1693,16 @@ pub fn default_pattern_rows(
 ) -> Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for r in Rc::new({
-            let mut __result = Vec::new();
+        for r in {
+            let mut __result = std::vec::Vec::new();
             for r in rows.iter().cloned() {
                 if pattern_row_is_irrefutable(r.clone()) {
                     __result.push(r);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(Rc::new(v1_rt::list_skip(&r.clone(), 1)));
         }

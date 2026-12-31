@@ -244,17 +244,16 @@ pub fn is_trivia_shape(shape: TokenShape) -> bool {
 }
 
 pub fn last_code_token_end(tokens: Rc<Vec<Rc<Token>>>) -> Option<i64> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for t in tokens.iter().cloned() {
             if !is_trivia_shape(t.shape.clone()) {
                 __result.push(t);
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(std::option::Option::None, |acc: _, t: Rc<Token>| {
         Some(t.span.end.clone())
     })

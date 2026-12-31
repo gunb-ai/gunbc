@@ -4,6 +4,8 @@
 use self::RustHostSeamBridgeDecision::*;
 use self::RustHostSeamCallShape::*;
 use self::RustListExtension::*;
+use self::RustSequenceStorage::*;
+use self::RustSequenceUse::*;
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_languages_rust_capabilities::RustCapability;
 use crate::extdeps_languages_rust_capabilities::RustCapability::*;
@@ -80,16 +82,60 @@ pub fn rust_keywords() -> Rc<HashMap<String, String>> {
     CACHED.with(|c: &Rc<HashMap<String, String>>| c.clone())
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum RustSequenceUse {
+    RustSequenceValue,
+    RustImmediateTraversal,
+    RustSortWorkspace,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum RustSequenceStorage {
+    RustTargetVector,
+    RustOwnedBuffer,
+}
+
+pub fn rust_sequence_storage(demand: RustSequenceUse) -> RustSequenceStorage {
+    match demand.clone() {
+        crate::extdeps_languages_rust_emit::RustSequenceUse::RustSequenceValue => {
+            RustSequenceStorage::RustTargetVector
+        }
+        crate::extdeps_languages_rust_emit::RustSequenceUse::RustImmediateTraversal => {
+            RustSequenceStorage::RustOwnedBuffer
+        }
+        crate::extdeps_languages_rust_emit::RustSequenceUse::RustSortWorkspace => {
+            RustSequenceStorage::RustOwnedBuffer
+        }
+    }
+}
+
+pub fn rust_sequence_buffer(demand: RustSequenceUse) -> String {
+    match rust_sequence_storage(demand) {
+        crate::extdeps_languages_rust_emit::RustSequenceStorage::RustTargetVector => {
+            "Vec".to_string()
+        }
+        crate::extdeps_languages_rust_emit::RustSequenceStorage::RustOwnedBuffer => {
+            "std::vec::Vec".to_string()
+        }
+    }
+}
+
 pub fn rust_container_templates() -> Rc<HashMap<String, String>> {
     thread_local! {
         static CACHED: Rc<HashMap<String, String>> = {
             let mut __m = HashMap::new();
-            __m.insert("list".to_string(), "Vec<{0}>".to_string());
+            __m.insert("list".to_string(), [(rust_sequence_buffer(RustSequenceUse::RustSequenceValue)).as_str(), "<{0}>"].concat());
             __m.insert("set".to_string(), "BTreeSet<{0}>".to_string());
             __m.insert("pointwise_power".to_string(), "BTreeSet<{0}>".to_string());
             __m.insert("optional".to_string(), "Option<{0}>".to_string());
             __m.insert("map".to_string(), "HashMap<{0}, {1}>".to_string());
-            __m.insert("free_monoid".to_string(), "Vec<{0}>".to_string());
+            __m.insert("free_monoid".to_string(), [(rust_sequence_buffer(RustSequenceUse::RustSequenceValue)).as_str(), "<{0}>"].concat());
             __m.insert("boolean_algebra".to_string(), "bool".to_string());
             Rc::new(__m)
         };
@@ -1523,7 +1569,7 @@ pub struct HigherOrderMethodSpec {
 pub fn rust_higher_order_methods() -> Rc<Vec<Rc<HigherOrderMethodSpec>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<HigherOrderMethodSpec>>> = {
-            serde_json::from_str("[{\"method_name\": \"filter\", \"inline_template\": \"{ let mut __result = Vec::new(); for {param} in {iter} { if {body} { __result.push({param}); } } __result }\", \"fn_ref_template\": \"{iter}.filter(|__item| ({arg})((*__item).clone())).collect::<Vec<_>>()\", \"wraps_in_sharing\": true}, {\"method_name\": \"any\", \"inline_template\": \"{ let mut __found = false; for {param} in {iter} { if {body} { __found = true; break; } } __found }\", \"fn_ref_template\": \"{iter}.any({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"all\", \"inline_template\": \"{ let mut __all = true; for {param} in {iter} { if !({body}) { __all = false; break; } } __all }\", \"fn_ref_template\": \"{iter}.all({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"flat_map\", \"inline_template\": \"{ let mut __result = Vec::new(); for {param} in {iter} { __result.extend({inner_iter}); } __result }\", \"fn_ref_template\": \"{iter}.flat_map({arg}).collect::<Vec<_>>()\", \"wraps_in_sharing\": true}]")
+            serde_json::from_str("[{\"method_name\": \"filter\", \"inline_template\": \"{ let mut __result = {buffer}::new(); for {param} in {iter} { if {body} { __result.push({param}); } } __result }\", \"fn_ref_template\": \"{iter}.filter(|__item| ({arg})((*__item).clone())).collect::<{buffer}<_>>()\", \"wraps_in_sharing\": true}, {\"method_name\": \"any\", \"inline_template\": \"{ let mut __found = false; for {param} in {iter} { if {body} { __found = true; break; } } __found }\", \"fn_ref_template\": \"{iter}.any({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"all\", \"inline_template\": \"{ let mut __all = true; for {param} in {iter} { if !({body}) { __all = false; break; } } __all }\", \"fn_ref_template\": \"{iter}.all({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"flat_map\", \"inline_template\": \"{ let mut __result = {buffer}::new(); for {param} in {iter} { __result.extend({inner_iter}); } __result }\", \"fn_ref_template\": \"{iter}.flat_map({arg}).collect::<{buffer}<_>>()\", \"wraps_in_sharing\": true}]")
                 .expect("valid data definition")
         };
     }
@@ -1802,3 +1848,14 @@ pub fn rust_pair_completion_nonpolynomial_body_dissolve_on() -> Rc<DissolutionCo
     }
     CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustSequenceValue;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustImmediateTraversal;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustSortWorkspace;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustTargetVector;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustOwnedBuffer;

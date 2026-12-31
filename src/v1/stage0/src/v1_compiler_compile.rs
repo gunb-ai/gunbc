@@ -151,8 +151,8 @@ pub fn merge_occurrence_transports(
 pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for m in Rc::new({
-            let mut __result = Vec::new();
+        for m in {
+            let mut __result = std::vec::Vec::new();
             for m in typed.modules.clone().iter().cloned() {
                 if {
                     let mut __found = false;
@@ -168,24 +168,22 @@ pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> 
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.extend(
                 (*Rc::new({
                     let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in m.items.clone().iter().cloned() {
                             if (item.body.clone() != std::option::Option::None) {
                                 __result.push(item);
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(Rc::new(crate::v1_compiler_complexity::FuncEntry {
                             name: crate::v1_std_core::authored_name_at(
@@ -216,17 +214,16 @@ pub fn build_recursion_context(typed: Rc<ResolvedGraph>) -> RecursionContext {
 pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for item in Rc::new({
-            let mut __result = Vec::new();
+        for item in {
+            let mut __result = std::vec::Vec::new();
             for item in m.items.clone().iter().cloned() {
                 if (item.body.clone() != std::option::Option::None) {
                     __result.push(item);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(crate::v1_compiler_ownership::analyze_ownership(
                 crate::v1_std_core::authored_name_at(
@@ -245,8 +242,8 @@ pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>
 pub fn extract_ownership_proofs(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<OwnershipProof>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for m in Rc::new({
-            let mut __result = Vec::new();
+        for m in {
+            let mut __result = std::vec::Vec::new();
             for m in typed.modules.clone().iter().cloned() {
                 if {
                     let mut __found = false;
@@ -262,9 +259,8 @@ pub fn extract_ownership_proofs(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<Ownership
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.extend((*module_ownership_proofs(m.clone())).iter().cloned());
         }
@@ -301,17 +297,16 @@ pub fn test_marked_declaration_keys(
     typed.modules.clone().iter().cloned().fold(
         v1_rt::rc_empty_map::<String, bool>(),
         |acc: Rc<HashMap<String, bool>>, m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
-            Rc::new({
-                let mut __result = Vec::new();
+            {
+                let mut __result = std::vec::Vec::new();
                 for item in m.items.clone().iter().cloned() {
                     if (item.declaration_marker.clone() == DeclarationMarker::TestMarked) {
                         __result.push(item);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             .fold(
                 acc,
                 |inner: Rc<HashMap<String, bool>>, item: Rc<crate::v1_std_core::Node>| {
@@ -408,8 +403,8 @@ pub fn visible_declaration_keys(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, String>> {
     {
-        let wildcard = Rc::new({
-            let mut __result = Vec::new();
+        let wildcard = {
+            let mut __result = std::vec::Vec::new();
             for imp in crate::v1_std_core::module_imports(m.module.clone())
                 .iter()
                 .cloned()
@@ -419,9 +414,8 @@ pub fn visible_declaration_keys(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             v1_rt::rc_empty_map::<String, String>(),
             |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| match v1_rt::map_get(
@@ -439,8 +433,8 @@ pub fn visible_declaration_keys(
                 std::option::Option::None => acc.clone(),
             },
         );
-        let named = Rc::new({
-            let mut __result = Vec::new();
+        let named = {
+            let mut __result = std::vec::Vec::new();
             for imp in crate::v1_std_core::module_imports(m.module.clone())
                 .iter()
                 .cloned()
@@ -450,9 +444,8 @@ pub fn visible_declaration_keys(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             wildcard.clone(),
             |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| {
@@ -757,10 +750,10 @@ pub fn module_test_references(
                 __result.extend(
                     (*Rc::new({
                         let mut __result = Vec::new();
-                        for key in Rc::new({
-                            let mut __result = Vec::new();
-                            for key in Rc::new({
-                                let mut __result = Vec::new();
+                        for key in {
+                            let mut __result = std::vec::Vec::new();
+                            for key in {
+                                let mut __result = std::vec::Vec::new();
                                 for name in crate::v1_std_core::import_specific_names_at(
                                     imp.clone(),
                                     source_indices.clone(),
@@ -782,18 +775,16 @@ pub fn module_test_references(
                                     );
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 if v1_rt::map_contains_key(&test_keys, key.clone()) {
                                     __result.push(key);
                                 }
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         {
                             __result.push(Rc::new(TestReferenceOccurrence {
                                 module_name: module_name.clone(),
@@ -849,8 +840,8 @@ pub fn test_reference_diagnostics(
         );
         Rc::new({
             let mut __result = Vec::new();
-            for o in Rc::new({
-                let mut __result = Vec::new();
+            for o in {
+                let mut __result = std::vec::Vec::new();
                 for m in typed.modules.clone().iter().cloned() {
                     __result.extend(
                         (*module_test_references(
@@ -864,9 +855,8 @@ pub fn test_reference_diagnostics(
                     );
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(test_reference_occurrence_diag(o.clone()));
             }
@@ -3308,17 +3298,16 @@ pub fn interpreter_blocking_diagnostic_messages_with_source_indices(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for d in Rc::new({
-            let mut __result = Vec::new();
+        for d in {
+            let mut __result = std::vec::Vec::new();
             for d in diagnostics.iter().cloned() {
                 if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
                     __result.push(d);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push({
                 let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());

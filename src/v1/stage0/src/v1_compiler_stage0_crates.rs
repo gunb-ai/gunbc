@@ -986,7 +986,7 @@ pub fn render_stage0_layered_core_lib(
         let reexports = Rc::new({
             let mut __result = Vec::new();
             for ident in Rc::new({
-                let mut __keyed: Vec<_> = reexport_idents
+                let mut __keyed: std::vec::Vec<_> = reexport_idents
                     .iter()
                     .cloned()
                     .map(|__e: String| {
@@ -1118,7 +1118,7 @@ pub fn render_partition_facade_lib_outcome(
 pub fn partition_facade_wrapper_reexports_outcome(
     spec: Rc<Stage0CrateSpec>,
 ) -> Rc<Stage0ReexportLinesOutcome> {
-    Rc::new({ let mut __result = Vec::new(); for row in spec.partition_rows.clone().iter().cloned() { if row.carries_non_empty_wrappers.clone() { __result.push(row); } } __result }).iter().cloned().fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
+    { let mut __result = std::vec::Vec::new(); for row in spec.partition_rows.clone().iter().cloned() { if row.carries_non_empty_wrappers.clone() { __result.push(row); } } __result }.into_iter().fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
     lines: Rc::new(vec![]),
 }), |acc: Rc<Stage0ReexportLinesOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: missing, .. } => Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound {

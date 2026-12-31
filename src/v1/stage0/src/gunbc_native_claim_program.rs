@@ -325,17 +325,16 @@ pub fn native_claim_program_standing(stdout: String, status: i64) -> Rc<ProcessE
             let breaks = native_claim_join_breaks(roster.clone(), rows.clone());
             let failed = Rc::new({
                 let mut __result = Vec::new();
-                for r in Rc::new({
-                    let mut __result = Vec::new();
+                for r in {
+                    let mut __result = std::vec::Vec::new();
                     for r in rows.iter().cloned() {
                         if !r.held.clone() {
                             __result.push(r);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(r.identity.clone());
                 }

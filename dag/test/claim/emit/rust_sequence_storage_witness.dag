@@ -1,0 +1,33 @@
+module test.claim.emit.rust_sequence_storage_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn private_buffers_and_published_sequences_have_distinct_storage() -> Bool {
+  extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustImmediateTraversal) == extdeps.languages.rust.emit.RustOwnedBuffer
+    && extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustSortWorkspace) == extdeps.languages.rust.emit.RustOwnedBuffer
+    && extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustSequenceValue) == extdeps.languages.rust.emit.RustTargetVector
+}
+
+test data immediate_maps_are_eager_and_consumed_by_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.consumed\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> map(x => x + 1) |> filter(x => x > 0) |> fold(init: 0, f: (a, x) => a + x) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_consumed.rs",
+    includes: ["let mut __result = std::vec::Vec::new()", ".into_iter()", ".fold("],
+    excludes: ["let mut __result = Vec::new()", "\{buffer\}"]
+  )
+
+test data returned_maps_keep_the_target_vector: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.retained\nimport std.types { List, Int }\nfn keep(xs: List<Int>) -> List<Int> { xs |> map(x => x + 1) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_retained.rs",
+    includes: ["let mut __result = Vec::new()", "Rc::new("],
+    excludes: ["std::vec::Vec::new()", ".into_iter()"]
+  )

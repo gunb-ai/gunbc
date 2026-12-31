@@ -3464,8 +3464,8 @@ pub fn census_owner_import_decl(
         let is_qualified = (qualified_all_but_last(name.clone()) != "".to_string());
         let hits = Rc::new({
             let mut __result = Vec::new();
-            for r in Rc::new({
-                let mut __result = Vec::new();
+            for r in {
+                let mut __result = std::vec::Vec::new();
                 for r in rows.iter().cloned() {
                     if match v1_rt::map_get(&r.names.clone(), name.clone()) {
                         Some(_) => true,
@@ -3475,9 +3475,8 @@ pub fn census_owner_import_decl(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.extend(
                     (*match symbol_index_lookup(

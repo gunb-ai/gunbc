@@ -407,7 +407,7 @@ pub fn trailing_space_start(mut __tco_loop_source: String, mut __tco_loop_at: i6
 
 pub fn apply_edits(source: String, edits: Rc<Vec<Rc<CharEdit>>>) -> String {
     Rc::new({
-        let mut __keyed: Vec<_> = Rc::new(
+        let mut __keyed: std::vec::Vec<_> = Rc::new(
             edits
                 .clone()
                 .iter()

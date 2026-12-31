@@ -53,15 +53,14 @@ pub fn unserved_route_roots(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for root in Rc::new({
-            let mut __result = Vec::new();
+        for root in {
+            let mut __result = std::vec::Vec::new();
             for root in source_roots.iter().cloned() {
                 __result.push(normalized_route_root(root.clone()));
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             if !{
                 let mut __found = false;

@@ -60,8 +60,8 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         });
         let test_files = Rc::new({
             let mut __result = Vec::new();
-            for f in Rc::new({
-                let mut __result = Vec::new();
+            for f in {
+                let mut __result = std::vec::Vec::new();
                 for tm in typed.modules.clone().iter().cloned() {
                     __result.push(emit_py_test_file(
                         crate::v1_std_core::authored_name_at(
@@ -85,9 +85,8 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                     ));
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 if (v1_rt::string_length(&f.content.clone()) > 0) {
                     __result.push(f);

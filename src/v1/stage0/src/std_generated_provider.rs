@@ -485,8 +485,8 @@ pub fn stalled_acquisition_step(
     provider_acquisition_step(
         Rc::new({
             let mut __result = Vec::new();
-            for d in Rc::new({
-                let mut __result = Vec::new();
+            for d in {
+                let mut __result = std::vec::Vec::new();
                 for d in demands.iter().cloned() {
                     if {
                         let mut __found = false;
@@ -502,9 +502,8 @@ pub fn stalled_acquisition_step(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(Rc::new(ObservedProviderDemand {
                     demand: d.clone(),

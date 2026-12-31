@@ -110,7 +110,7 @@ impl PartitionR4ValidityVerdict {
 
 pub fn list_unique_sorted_ids(items: Rc<Vec<NonEmptyStr>>) -> Rc<Vec<NonEmptyStr>> {
     Rc::new({
-        let mut __keyed: Vec<_> = items
+        let mut __keyed: std::vec::Vec<_> = items
             .iter()
             .cloned()
             .map(|__e: NonEmptyStr| {

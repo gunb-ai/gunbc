@@ -2055,17 +2055,16 @@ pub fn fn_reach_targets(
                 }
             }
         };
-        Rc::new({
-            let mut __result = Vec::new();
+        {
+            let mut __result = std::vec::Vec::new();
             for t in spelled.iter().cloned() {
                 if !field_type_is_realized_container(t.clone()) {
                     __result.push(t);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, t: String| {
             v1_rt::concat(acc, fn_reach_target_keys(summaries.clone(), t.clone()))
         })

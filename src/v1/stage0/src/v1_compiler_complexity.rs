@@ -1154,8 +1154,8 @@ pub fn parser_record_field_value(
 ) -> Option<Rc<Node>> {
     Rc::new({
         let mut __result = Vec::new();
-        for child in Rc::new({
-            let mut __result = Vec::new();
+        for child in {
+            let mut __result = std::vec::Vec::new();
             for child in expr.children.clone().iter().cloned() {
                 if (crate::v1_std_core::field_init_node_name_at(child.clone(), si.clone())
                     == field_name.clone())
@@ -1164,9 +1164,8 @@ pub fn parser_record_field_value(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(crate::v1_std_core::field_init_node_value(child.clone()));
         }
@@ -1635,17 +1634,16 @@ pub fn build_call_graph_from_parser_edges(
     Rc::new(crate::std_graph::CallGraph {
         edges: Rc::new({
             let mut __result = Vec::new();
-            for edge in Rc::new({
-                let mut __result = Vec::new();
+            for edge in {
+                let mut __result = std::vec::Vec::new();
                 for edge in edges.iter().cloned() {
                     if (edge.caller.clone() != edge.callee.clone()) {
                         __result.push(edge);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(Rc::new(crate::std_graph::GraphEdge {
                     caller: edge.caller.clone(),
@@ -2645,8 +2643,8 @@ pub fn recursive_param_name_for_arg(
         Some(name) => Some(name.clone()),
         std::option::Option::None => Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new({
-                let mut __result = Vec::new();
+            for pair in {
+                let mut __result = std::vec::Vec::new();
                 for pair in Rc::new(
                     params
                         .clone()
@@ -2664,9 +2662,8 @@ pub fn recursive_param_name_for_arg(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(crate::v1_std_core::param_node_name_at(
                     pair.1.clone(),
@@ -5831,8 +5828,8 @@ pub fn build_call_graph(
                     __result.extend(
                         (*Rc::new({
                             let mut __result = Vec::new();
-                            for callee in Rc::new({
-                                let mut __result = Vec::new();
+                            for callee in {
+                                let mut __result = std::vec::Vec::new();
                                 for callee in crate::v1_compiler_infer_sigs::local_callees_in_expr(
                                     entry.body.clone(),
                                     local_func_set.clone(),
@@ -5846,9 +5843,8 @@ pub fn build_call_graph(
                                     }
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 __result.push(Rc::new(crate::std_graph::GraphEdge {
                                     caller: entry.name.clone(),

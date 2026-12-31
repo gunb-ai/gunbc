@@ -4455,8 +4455,8 @@ pub fn expr_has_non_tail_self_call(
                     {
                         let init_bad = {
                             let mut __found = false;
-                            for p in Rc::new({
-                                let mut __result = Vec::new();
+                            for p in {
+                                let mut __result = std::vec::Vec::new();
                                 for p in Rc::new(
                                     ss.clone()
                                         .iter()
@@ -4473,9 +4473,8 @@ pub fn expr_has_non_tail_self_call(
                                     }
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 if expr_has_non_tail_self_call(
                                     p.1.clone(),

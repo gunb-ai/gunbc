@@ -105,7 +105,7 @@ pub fn stage0_partition_module_owner_package_name(
     {
         let owners = Rc::new({
             let mut __result = Vec::new();
-            for row in Rc::new({ let mut __result = Vec::new(); for row in rows.iter().cloned() { if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_is_module_bearing(row.kind.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == module_basename.clone()) { __found = true; break; } } __found }) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.package_name.clone()); }
+            for row in { let mut __result = std::vec::Vec::new(); for row in rows.iter().cloned() { if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_is_module_bearing(row.kind.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == module_basename.clone()) { __found = true; break; } } __found }) { __result.push(row); } } __result }.into_iter() { __result.push(row.package_name.clone()); }
             __result
         });
         let owner_count = (owners.clone().len() as i64);
@@ -196,17 +196,16 @@ pub fn stage0_package_direct_dependencies(
     } else {
         Rc::new({
             let mut __result = Vec::new();
-            for row in Rc::new({
-                let mut __result = Vec::new();
+            for row in {
+                let mut __result = std::vec::Vec::new();
                 for row in packages.rows.clone().iter().cloned() {
                     if (row.package_name.clone() == package_name.clone()) {
                         __result.push(row);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.extend((*crate::gunbc_stage0_stage0_partition_package_graph::partition_package_dependency_names_over(row.clone(), packages.rows.clone())).iter().cloned());
             }

@@ -12077,8 +12077,8 @@ pub fn operation_requires_declaration(
     {
         let members = Rc::new({
             let mut __result = Vec::new();
-            for p in Rc::new({
-                let mut __result = Vec::new();
+            for p in {
+                let mut __result = std::vec::Vec::new();
                 for p in op.properties.clone().iter().cloned() {
                     if (crate::v1_std_core::field_init_node_name_at(
                         p.clone(),
@@ -12089,9 +12089,8 @@ pub fn operation_requires_declaration(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.extend((*p.children.clone()).iter().cloned());
             }

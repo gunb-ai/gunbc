@@ -470,8 +470,8 @@ pub struct CgroupBoundingDirsFold {
 }
 
 pub fn cgroup_v2_bounding_dirs(mount_point: String, relative_path: String) -> Rc<Vec<String>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for p in Rc::new(
             relative_path
                 .clone()
@@ -487,9 +487,8 @@ pub fn cgroup_v2_bounding_dirs(mount_point: String, relative_path: String) -> Rc
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         Rc::new(CgroupBoundingDirsFold {
             prefix: mount_point.clone(),

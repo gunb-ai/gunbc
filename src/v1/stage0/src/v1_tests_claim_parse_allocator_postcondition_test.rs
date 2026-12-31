@@ -87,7 +87,7 @@ pub fn sorted_ascending(xs: Rc<Vec<i64>>) -> bool {
 pub fn postcondition_holds(parsed: Rc<ParseWithTableResult>) -> bool {
     {
         let ids = Rc::new({
-            let mut __keyed: Vec<_> = published_ids(parsed.clone())
+            let mut __keyed: std::vec::Vec<_> = published_ids(parsed.clone())
                 .iter()
                 .cloned()
                 .map(|__e: i64| {

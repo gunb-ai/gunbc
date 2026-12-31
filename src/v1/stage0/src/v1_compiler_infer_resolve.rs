@@ -1801,8 +1801,8 @@ Rc::new(NodeResolveResult {
                                 );
                                 match Rc::new({
                                     let mut __result = Vec::new();
-                                    for p in Rc::new({
-                                        let mut __result = Vec::new();
+                                    for p in {
+                                        let mut __result = std::vec::Vec::new();
                                         for p in Rc::new(
                                             resolved_args
                                                 .clone()
@@ -1820,9 +1820,8 @@ Rc::new(NodeResolveResult {
                                             }
                                         }
                                         __result
-                                    })
-                                    .iter()
-                                    .cloned()
+                                    }
+                                    .into_iter()
                                     {
                                         __result.push(p.1.clone());
                                     }
@@ -3985,8 +3984,8 @@ pub fn fn_type_param_names(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for p in Rc::new({
-            let mut __result = Vec::new();
+        for p in {
+            let mut __result = std::vec::Vec::new();
             for p in item.params.clone().iter().cloned() {
                 if (crate::v1_std_core::param_node_name_at(p.clone(), source_indices.clone())
                     == crate::v1_std_core::authored_name_at(
@@ -3998,9 +3997,8 @@ pub fn fn_type_param_names(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(crate::v1_std_core::param_node_name_at(
                 p.clone(),
@@ -4014,8 +4012,8 @@ pub fn fn_type_param_names(
 pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new({
-            let mut __result = Vec::new();
+        for pair in {
+            let mut __result = std::vec::Vec::new();
             for pair in Rc::new(
                 names
                     .clone()
@@ -4048,9 +4046,8 @@ pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String>
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(pair.1.clone());
         }

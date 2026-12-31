@@ -80,7 +80,7 @@ pub fn swept_region_key(r: Rc<SweptRegion>) -> String {
 
 pub fn swept_region_order(regions: Rc<Vec<Rc<SweptRegion>>>) -> Rc<Vec<Rc<SweptRegion>>> {
     Rc::new({
-        let mut __keyed: Vec<_> = regions
+        let mut __keyed: std::vec::Vec<_> = regions
             .iter()
             .cloned()
             .map(|__e: Rc<SweptRegion>| {
@@ -266,7 +266,7 @@ pub fn region_key_index(
             },
         );
         let ordered = Rc::new({
-            let mut __keyed: Vec<_> = regions
+            let mut __keyed: std::vec::Vec<_> = regions
                 .iter()
                 .cloned()
                 .map(|__e: Rc<AnnotationRegion>| {

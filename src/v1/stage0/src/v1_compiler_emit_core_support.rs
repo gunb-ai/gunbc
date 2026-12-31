@@ -696,8 +696,8 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
             __result.extend(
                 (*Rc::new({
                     let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in tm.items.clone().iter().cloned() {
                             if (item.module_item_kind.clone()
                                 == ParsedModuleItemKind::ModuleItemService)
@@ -706,15 +706,14 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.extend(
                             (*Rc::new({
                                 let mut __result = Vec::new();
-                                for c in Rc::new({
-                                    let mut __result = Vec::new();
+                                for c in {
+                                    let mut __result = std::vec::Vec::new();
                                     for c in item.children.clone().iter().cloned() {
                                         if {
                                             let mut __found = false;
@@ -735,9 +734,8 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
                                         }
                                     }
                                     __result
-                                })
-                                .iter()
-                                .cloned()
+                                }
+                                .into_iter()
                                 {
                                     __result.push(Rc::new(TestProjection {
                                         module_name: crate::v1_std_core::authored_name_at(

@@ -182,10 +182,10 @@ pub fn emitted_workspace_unit_rows(
                     crate_dir: emitted_workspace_crate_dir(package.clone()),
                     kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
                     modules: Rc::new({
-                        let mut __keyed: Vec<_> = Rc::new({
-                            let mut __result = Vec::new();
-                            for m in Rc::new({
-                                let mut __result = Vec::new();
+                        let mut __keyed: std::vec::Vec<_> = {
+                            let mut __result = std::vec::Vec::new();
+                            for m in {
+                                let mut __result = std::vec::Vec::new();
                                 for m in modules.iter().cloned() {
                                     if match v1_rt::map_get(&assignment, m.clone()) {
                                         Some(u) => (u.clone() == unit_id.clone()),
@@ -195,16 +195,14 @@ pub fn emitted_workspace_unit_rows(
                                     }
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 __result.push(m.clone());
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         .map(|__e: String| {
                             let __k = (|m: String| m.clone())(__e.clone());
                             (__k, __e)
@@ -281,7 +279,7 @@ pub fn emitted_workspace_derived_rows(
 }),
 }),
     crate::gunbc_crate_partition::DerivedDepPackages::DerivedDepPackagesOk { packages: packages, .. } => Rc::new(DerivedRowsBuild::DerivedRowsOk {
-    rows: v1_rt::rc_list_push(rows.clone(), emitted_workspace_generated_row(row.clone(), v1_rt::concat(Rc::new(vec![emitted_workspace_runtime_package()]), Rc::new({ let mut __keyed: Vec<_> = packages.iter().cloned().map(|__e: String| { let __k = (|p: String| p.clone())(__e.clone()); (__k, __e) }).collect(); __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0)); __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>() })))),
+    rows: v1_rt::rc_list_push(rows.clone(), emitted_workspace_generated_row(row.clone(), v1_rt::concat(Rc::new(vec![emitted_workspace_runtime_package()]), Rc::new({ let mut __keyed: std::vec::Vec<_> = packages.iter().cloned().map(|__e: String| { let __k = (|p: String| p.clone())(__e.clone()); (__k, __e) }).collect(); __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0)); __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>() })))),
 }),
 },
 })

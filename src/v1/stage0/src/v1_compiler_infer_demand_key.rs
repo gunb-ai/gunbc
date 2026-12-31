@@ -246,12 +246,12 @@ pub fn kernel_reads(
     {
         let aliases = Rc::new({
             let mut __result = Vec::new();
-            for edge in Rc::new({
-                let mut __result = Vec::new();
-                for edge in Rc::new({
-                    let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+            for edge in {
+                let mut __result = std::vec::Vec::new();
+                for edge in {
+                    let mut __result = std::vec::Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in items.iter().cloned() {
                             if (item.module_item_kind.clone()
                                 == ParsedModuleItemKind::ModuleItemTypeDeclaration)
@@ -260,9 +260,8 @@ pub fn kernel_reads(
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.extend(
                             (*crate::v1_compiler_infer::realization_row_edges(
@@ -274,9 +273,8 @@ pub fn kernel_reads(
                         );
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     if ((edge.reader.clone() == "alias_rhs_expansion".to_string())
                         || (edge.reader.clone() == "where_refinement_chain".to_string()))
@@ -285,9 +283,8 @@ pub fn kernel_reads(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(edge.name.clone());
             }
@@ -661,8 +658,8 @@ pub fn declared_row_keys(owner: String, items: Rc<Vec<Rc<Node>>>) -> Rc<Vec<Rc<R
             __result.extend(
                 (*Rc::new({
                     let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in items.iter().cloned() {
                             if ((item.module_item_kind.clone()
                                 == ParsedModuleItemKind::ModuleItemDataValue)
@@ -672,9 +669,8 @@ pub fn declared_row_keys(owner: String, items: Rc<Vec<Rc<Node>>>) -> Rc<Vec<Rc<R
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.extend(
                             (*Rc::new({
@@ -763,17 +759,16 @@ pub fn visible_reads(
             ancestors.clone(),
             Rc::new({
                 let mut __result = Vec::new();
-                for i in Rc::new({
-                    let mut __result = Vec::new();
+                for i in {
+                    let mut __result = std::vec::Vec::new();
                     for i in imports.iter().cloned() {
                         if crate::v1_std_core::import_is_all(i.clone()) {
                             __result.push(i);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(i.name.clone());
                 }
@@ -951,8 +946,8 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
     {
         let newly_reached = Rc::new({
             let mut __result = Vec::new();
-            for i in Rc::new({
-                let mut __result = Vec::new();
+            for i in {
+                let mut __result = std::vec::Vec::new();
                 for name in selection.pending.clone().iter().cloned() {
                     __result.extend(
                         (*match v1_rt::map_get(&selection.bindings.clone(), name.clone()) {
@@ -964,9 +959,8 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
                     );
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 if (v1_rt::map_get(&selection.expanded.clone(), i.clone())
                     == std::option::Option::None)
@@ -996,7 +990,7 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
                 ),
             }),
             indices: Rc::new({
-                let mut __keyed: Vec<_> = Rc::new(v1_rt::map_keys(&batch))
+                let mut __keyed: std::vec::Vec<_> = Rc::new(v1_rt::map_keys(&batch))
                     .iter()
                     .cloned()
                     .map(|__e: i64| {
@@ -1058,8 +1052,8 @@ pub fn project_declarations(
 ) -> Rc<Vec<Rc<Node>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new({
-            let mut __result = Vec::new();
+        for pair in {
+            let mut __result = std::vec::Vec::new();
             for pair in Rc::new(
                 items
                     .clone()
@@ -1079,9 +1073,8 @@ pub fn project_declarations(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(pair.1.clone());
         }
@@ -1303,17 +1296,16 @@ pub fn service_operation_keys(
                             } else {
                                 Rc::new({
                                     let mut __result = Vec::new();
-                                    for service in Rc::new({
-                                        let mut __result = Vec::new();
+                                    for service in {
+                                        let mut __result = std::vec::Vec::new();
                                         for service in names.iter().cloned() {
                                             if (service.clone() != "".to_string()) {
                                                 __result.push(service);
                                             }
                                         }
                                         __result
-                                    })
-                                    .iter()
-                                    .cloned()
+                                    }
+                                    .into_iter()
                                     {
                                         __result.push(Rc::new(OperationKey {
                                             name: [(service).as_str(), ".", (operation).as_str()]

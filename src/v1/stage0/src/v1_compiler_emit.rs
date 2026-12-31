@@ -359,15 +359,14 @@ Rc::new(InterpPart {
                 .join(&"".to_string());
                 let args = Rc::new({
                     let mut __result = Vec::new();
-                    for a in Rc::new({
-                        let mut __result = Vec::new();
+                    for a in {
+                        let mut __result = std::vec::Vec::new();
                         for p in fmt_parts.iter().cloned() {
                             __result.push(p.arg_expr.clone());
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         if (a.clone() != "".to_string()) {
                             __result.push(a);
@@ -1168,8 +1167,8 @@ pub fn to_camel(name: String) -> String {
                 };
                 let rest_parts = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new({
-                        let mut __result = Vec::new();
+                    for pair in {
+                        let mut __result = std::vec::Vec::new();
                         for pair in Rc::new(
                             parts
                                 .clone()
@@ -1187,9 +1186,8 @@ pub fn to_camel(name: String) -> String {
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(crate::v1_compiler_emit_core_support::capitalize_first(
                             pair.1.clone(),
@@ -6457,7 +6455,7 @@ pub fn unmodeled_transport_diagnostics(
                     __result.extend((*{
             let env = tm.type_env.clone();
 let module_name = crate::v1_compiler_infer_env::authored_name(env.clone(), tm.module.clone());
-Rc::new({ let mut __result = Vec::new(); for item in Rc::new({ let mut __result = Vec::new(); for item in tm.items.clone().iter().cloned() { if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) { __result.push(item); } } __result }).iter().cloned() { __result.extend((*{
+Rc::new({ let mut __result = Vec::new(); for item in { let mut __result = std::vec::Vec::new(); for item in tm.items.clone().iter().cloned() { if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) { __result.push(item); } } __result }.into_iter() { __result.extend((*{
                 let service_name = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
 let fallback = service_fallback_transport(item.clone());
 Rc::new({ let mut __result = Vec::new(); for op_node in item.children.clone().iter().cloned() { __result.extend((*{
@@ -6500,17 +6498,16 @@ if ((errors.clone().len() as i64) == 0) {
                     __result.extend(
                         (*Rc::new({
                             let mut __result = Vec::new();
-                            for group in Rc::new({
-                                let mut __result = Vec::new();
+                            for group in {
+                                let mut __result = std::vec::Vec::new();
                                 for group in groups.iter().cloned() {
                                     if (group.kind.clone() == kind.clone()) {
                                         __result.push(group);
                                     }
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 __result.extend((*group.errors.clone()).iter().cloned());
                             }
@@ -8097,15 +8094,14 @@ Rc::new(InterpPart {
                 .join(&"".to_string());
                 let args = Rc::new({
                     let mut __result = Vec::new();
-                    for a in Rc::new({
-                        let mut __result = Vec::new();
+                    for a in {
+                        let mut __result = std::vec::Vec::new();
                         for p in fmt_parts.iter().cloned() {
                             __result.push(p.arg_expr.clone());
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         if (a.clone() != "".to_string()) {
                             __result.push(a);

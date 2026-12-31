@@ -48,8 +48,8 @@ pub struct DagNodeIds {
 pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
     {
         let ordered_slots = Rc::new({
-            let mut __keyed: Vec<_> = Rc::new({
-                let mut __result = Vec::new();
+            let mut __keyed: std::vec::Vec<_> = {
+                let mut __result = std::vec::Vec::new();
                 for bucket in Rc::new(v1_rt::map_values(&slots.buckets.clone()))
                     .iter()
                     .cloned()
@@ -57,9 +57,8 @@ pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
                     __result.extend((*bucket.clone()).iter().cloned());
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             .map(|__e: Rc<DagCollectSlot>| {
                 let __k = (|s: Rc<DagCollectSlot>| s.seq.clone())(__e.clone());
                 (__k, __e)
@@ -243,7 +242,7 @@ pub fn connective_name(value: Connective) -> String {
 
 pub fn dag_node_bag_hash(digests: Rc<Vec<String>>) -> String {
     Rc::new({
-        let mut __keyed: Vec<_> = digests
+        let mut __keyed: std::vec::Vec<_> = digests
             .iter()
             .cloned()
             .map(|__e: String| {

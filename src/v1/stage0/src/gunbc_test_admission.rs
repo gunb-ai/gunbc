@@ -56,17 +56,16 @@ pub fn admit_resolvable_exact_targets(
                 __result
             }),
             native: n.clone(),
-            claim: Rc::new({
-                let mut __result = Vec::new();
+            claim: {
+                let mut __result = std::vec::Vec::new();
                 for l in e.iter().cloned() {
                     if (!registry_binds(l.clone()) && module_resolves(l.clone())) {
                         __result.push(l);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             .fold(
                 c.clone(),
                 |acc: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>,

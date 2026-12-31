@@ -164,8 +164,8 @@ pub fn uncovered_occurrences(source: String) -> Rc<Vec<String>> {
         let parsed = parse_fixture(source);
         Rc::new({
             let mut __result = Vec::new();
-            for e in Rc::new({
-                let mut __result = Vec::new();
+            for e in {
+                let mut __result = std::vec::Vec::new();
                 for e in parsed
                     .occurrence_transport
                     .index
@@ -179,9 +179,8 @@ pub fn uncovered_occurrences(source: String) -> Rc<Vec<String>> {
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(
                     [
@@ -324,8 +323,8 @@ pub fn erased_scope_texts(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for scope in Rc::new({
-            let mut __result = Vec::new();
+        for scope in {
+            let mut __result = std::vec::Vec::new();
             for scope in parsed.source_extents.erased_scopes.clone().iter().cloned() {
                 if match scope.kind.clone() {
                     crate::v1_compiler_parse::ErasedSourceScopeKind::ErasedParenScope => {
@@ -339,9 +338,8 @@ pub fn erased_scope_texts(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(extent_text(source.clone(), scope.extent.clone()));
         }
