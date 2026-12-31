@@ -11200,28 +11200,14 @@ fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.no
 
 type InferCalleeDataCodomainWalkStep {
   head: std.decl_ref.DeclarationRef
-  args: std.types.List<v2.std.node.Node>
+  size: Int
 }
 
-fn infer_callee_data_codomain_walk_args_eq(a: std.types.List<v2.std.node.Node>, b: std.types.List<v2.std.node.Node>) -> Bool {
-  match a {
-    std.algebra.Empty => match b {
-      std.algebra.Empty => true
-      std.algebra.Cons { head: _, tail: _ } => false
-    }
-    std.algebra.Cons { head: x, tail: xs } =>
-      match b {
-        std.algebra.Empty => false
-        std.algebra.Cons { head: y, tail: ys } => v2.std.node.node_equal_ignoring_provenance(a: x, b: y) && v2.compiler.infer.infer_callee_data_codomain_walk_args_eq(a: xs, b: ys)
-      }
-  }
-}
-
-fn infer_callee_data_codomain_walk_seen(head: std.decl_ref.DeclarationRef, args: std.types.List<v2.std.node.Node>, seen: std.types.List<InferCalleeDataCodomainWalkStep>) -> Bool {
+fn infer_callee_data_codomain_walk_seen(head: std.decl_ref.DeclarationRef, size: Int, seen: std.types.List<InferCalleeDataCodomainWalkStep>) -> Bool {
   match seen {
     std.algebra.Empty => false
     std.algebra.Cons { head: s, tail: rest } =>
-      (std.decl_ref.declaration_ref_eq(a: s.head, b: head) && v2.compiler.infer.infer_callee_data_codomain_walk_args_eq(a: s.args, b: args)) || v2.compiler.infer.infer_callee_data_codomain_walk_seen(head: head, args: args, seen: rest)
+      (std.decl_ref.declaration_ref_eq(a: s.head, b: head) && s.size <= size) || v2.compiler.infer.infer_callee_data_codomain_walk_seen(head: head, size: size, seen: rest)
   }
 }
 
@@ -11235,10 +11221,11 @@ fn infer_callee_data_codomain_head_walk(t: v2.std.node.Node, declarations: v2.st
           match v2.compiler.infer.infer_type_declaration_ref(t: t) {
             std.optional.Absent => std.optional.optional_absent()
             std.optional.Present { value: head } =>
-              if v2.compiler.infer.infer_callee_data_codomain_walk_seen(head: head, args: v2.compiler.infer.infer_type_head_and_args(t: t).args, seen: seen) {
+              let size = v2.std.node.node_subtree_count(n: t)
+              if v2.compiler.infer.infer_callee_data_codomain_walk_seen(head: head, size: size, seen: seen) {
                 std.optional.optional_absent()
               } else {
-                v2.compiler.infer.infer_callee_data_codomain_head_walk(t: rhs, declarations: declarations, bindings: bindings, seen: std.algebra.list_snoc_item(xs: seen, item: v2.compiler.infer.InferCalleeDataCodomainWalkStep { head: head, args: v2.compiler.infer.infer_type_head_and_args(t: t).args }))
+                v2.compiler.infer.infer_callee_data_codomain_head_walk(t: rhs, declarations: declarations, bindings: bindings, seen: std.algebra.list_snoc_item(xs: seen, item: v2.compiler.infer.InferCalleeDataCodomainWalkStep { head: head, size: size }))
               }
           }
       }

@@ -633,3 +633,61 @@ test fn a_call_through_a_circle_of_type_aliases_is_accepted_by_typing() -> Bool 
       )
   }
 }
+
+fn ntb_growing_alias_source() -> String {
+  "module m\n\ntype W<T> { w: T }\n\ntype G<T> = G<W<T>>\n\ndata n: G<Int> = 3\n"
+}
+
+fn ntb_turn_growing_alias_source() -> String {
+  "module m\n\ntype W<T> { w: T }\n\ntype P<T> = Q<W<T>>\n\ntype Q<T> = P<W<T>>\n\ndata n: P<Int> = 3\n"
+}
+
+fn ntb_alias_three_deep_source() -> String {
+  "module p\n\ntype Id<T> = T\n\ndata counter: Id<Id<Id<Int>>> = 3\n\nfn use_counter() -> Int {\n  counter()\n}\n"
+}
+
+test fn a_call_of_growing_alias_data_is_accepted_by_typing() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble_pair(
+    m_src: test.claim.native_typed_bar_controls.ntb_growing_alias_source(),
+    p_src: test.claim.native_typed_bar_controls.ntb_circle_caller_source()
+  )
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^m, name: ^n) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
+      test.claim.native_typed_bar_controls.ntb_accepted_wholly(
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved)
+      )
+  }
+}
+
+test fn a_call_of_turn_growing_alias_data_is_accepted_by_typing() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble_pair(
+    m_src: test.claim.native_typed_bar_controls.ntb_turn_growing_alias_source(),
+    p_src: test.claim.native_typed_bar_controls.ntb_circle_caller_source()
+  )
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^m, name: ^n) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
+      test.claim.native_typed_bar_controls.ntb_accepted_wholly(
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved)
+      )
+  }
+}
+
+fn ntb_alias_three_deep_row() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_alias_three_deep_source())
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^counter) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(
+        module: ^p,
+        name: ^counter,
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved),
+        app: app
+      )
+  }
+}
+
+test fn a_call_of_alias_data_three_deep_refuses_with_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_alias_three_deep_row()
+}
