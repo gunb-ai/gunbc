@@ -9628,8 +9628,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
         arm_nodes |> enumerate |> map(pair =>
           let idx = pair.first
           let arm_node = pair.second
-          let original_list = arm_infer_results |> enumerate |> filter(ap => ap.first == idx) |> map(ap => ap.second)
-          let original = match original_list |> first {
+          let original = match get(xs: arm_infer_results, index: idx) {
             Present { value: ar } => ar
             Absent => ArmInferResult { typed_arm: arm_node, emissions: infer_emissions_empty(), body_type: scrut_rt }
           }
@@ -19286,7 +19285,7 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
       Absent => []
     }
   )
-  let diag_chunks = graph.modules |> map(rm =>
+  let module_diagnostics = graph.modules |> flat_map(rm =>
     match map_get(state.diags_by_name, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module)) {
       Present { value: d } => d
       Absent => []
@@ -19302,7 +19301,7 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
     v1.compiler.infer_service.EffectsIncomplete { partial: _, causes: causes } => causes
   }
   let incompleteness_diagnostics = effect_incompleteness_diagnostics(causes: incompleteness_causes)
-  let demand_chunks = graph.modules |> map(rm =>
+  let module_demands = graph.modules |> flat_map(rm =>
     match map_get(state.demands_by_name, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module)) {
       Present { value: d } => d
       Absent => []
@@ -19313,27 +19312,14 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
     graph: v1.compiler.infer_items.TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: module_nodes, source_indices: source_indices), v1.compiler.infer.service_name_diagnostics(module_nodes: module_nodes, source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(scope: scope, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: module_nodes, source_indices: source_indices), v1.compiler.infer.service_name_diagnostics(module_nodes: module_nodes, source_indices: source_indices), concat(concat(module_diagnostics, incompleteness_diagnostics), realization_profile_diagnostic(scope: scope, modules: graph.modules, diagnostics: module_diagnostics, source_indices: source_indices)))
     },
-    provider_demands: std.generated_provider.group_provider_demands(demands: flat_map(demand_chunks, c => c))
+    provider_demands: std.generated_provider.group_provider_demands(demands: module_demands)
   }
 }
 
 fn realization_count_text(value: Int) -> String {
-  fold(realization_count_digits(value: value, acc: []), init: "", f: (acc, ch) => concat(acc, ch))
-}
-
-fn realization_count_digits(value: Int, acc: List<String>) -> List<String> {
-  if value <= 0 { acc } else {
-    let rest = value / 10
-    realization_count_digits(value: rest, acc: concat([realization_digit_char(value - (rest * 10))], acc))
-  }
-}
-
-fn realization_digit_char(digit: Int) -> String {
-  if digit == 0 { "0" } else if digit == 1 { "1" } else if digit == 2 { "2" } else if digit == 3 { "3" }
-  else if digit == 4 { "4" } else if digit == 5 { "5" } else if digit == 6 { "6" } else if digit == 7 { "7" }
-  else if digit == 8 { "8" } else { "9" }
+  if value <= 0 { "" } else { to_string(value: value) }
 }
 
 fn realization_profile_diagnostic(scope: DeclarationScope, modules: List<v1.compiler.resolve.ResolvedModule>, diagnostics: List<v1.std.core.ErrorNode>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
@@ -19342,9 +19328,12 @@ fn realization_profile_diagnostic(scope: DeclarationScope, modules: List<v1.comp
     ReachableFrom { requested: _ } =>
     let realized_counts = modules |> map(rm => count(v1.std.core.module_items(n: rm.module)))
     let declarations = fold(realized_counts, init: 0, f: (total, n) => total + n)
-    let modules_realized = count(realized_counts |> filter(n => n > 0))
-    let gaps = count(fold(diagnostics, init: [], f: (acc, d) =>
-      match d.diagnostic { v1.std.core.DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => list_push(acc: acc, item: d)  _ => acc }))
+    let modules_realized = fold(realized_counts, init: 0, f: (total, n) => if n > 0 { total + 1 } else { total })
+    let gaps = fold(diagnostics, init: 0, f: (total, d) =>
+      match d.diagnostic {
+        v1.std.core.DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => total + 1
+        _ => total
+      })
     match first(modules) {
       Absent => []
       Present { value: head } => [ v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationRealizationProfile {
