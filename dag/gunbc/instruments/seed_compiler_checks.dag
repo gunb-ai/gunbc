@@ -26,12 +26,16 @@ fn run_trial(trial: SeedTrial) -> SeedTrialReport {
     CompilerCheck { check_name: n } => n
     _ => "sequence_contract"
   }
+  let package_name = match trial {
+    ParserSequenceSpine => "sequence-spine-parser-test"
+    _ => "v1-compiler"
+  }
   let target = match trial {
     CompilerCheck { check_name: _ } => ["--features", "text_lookup_work_counter", "--test", "seed_compiler"]
     TypedSequenceSpine => ["--test", "sequence_spine_typed"]
     SharedSequenceSpine => ["--test", "sequence_spine_shared"]
     TypedLeafSequenceSpine => ["--test", "sequence_spine_leaves"]
-    ParserSequenceSpine => ["--features", "sequence_spine_parser", "--test", "sequence_spine_parser"]
+    ParserSequenceSpine => ["--test", "sequence_spine_parser"]
   }
   let capture = match trial {
     CompilerCheck { check_name: _ } => []
@@ -58,7 +62,7 @@ fn run_trial(trial: SeedTrial) -> SeedTrialReport {
           cargo_bin: cargo_path,
           env: env,
           extra_args: concat([
-            "--locked", "--release", "--target-dir", "target", "-p", "v1-compiler",
+            "--locked", "--release", "--target-dir", "target", "-p", package_name,
           ], target, [
             "--", "--include-ignored", "--exact", name, "--color", "never",
           ], capture),

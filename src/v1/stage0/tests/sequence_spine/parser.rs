@@ -1,14 +1,14 @@
 //! Edit actual token snapshots, retain the original, and pass the result to
 //! the seed parser. Compare the existing vector boundary with a second
 //! build of the lexer and parser using typed leaves throughout.
-#[path = "sequence_spine/leaves.rs"]
+#[path = "leaves.rs"]
 mod leaves;
 
 use im::{HashMap, Vector};
 use leaves::Sequence;
 use std::hint::black_box;
 use std::rc::Rc;
-#[path = "sequence_spine/timing.rs"]
+#[path = "timing.rs"]
 mod timing;
 use timing::median;
 use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
@@ -16,8 +16,7 @@ use v1_compiler::v1_compiler_parse::parse;
 use v1_compiler::v1_compiler_tokenize::tokenize_module;
 use v1_compiler::v1_std_core::{build_newline_index, ModuleTokens, Token};
 
-#[cfg(feature = "sequence_spine_parser")]
-include!("sequence_spine/direct.rs");
+include!("direct.rs");
 
 type Tokens = Vector<Rc<Token>>;
 
@@ -34,23 +33,13 @@ fn check(file: &str, source: &str) {
         original_parse.error.is_none(),
         "{file} must parse before editing"
     );
-    #[cfg(feature = "sequence_spine_parser")]
     let lex_direct = |text: &str| {
         v1_compiler_tokenize::tokenize_module(text.into(), file.into(), dag_parse_environment())
     };
-    #[cfg(feature = "sequence_spine_parser")]
     let tree = {
         let direct = lex_direct(source);
         assert!(direct.tokens.iter().eq(tokens.iter()));
         direct.tokens.0.clone()
-    };
-    #[cfg(not(feature = "sequence_spine_parser"))]
-    let tree = {
-        let mut tree = Sequence::new();
-        for t in tokens {
-            tree.push(t.clone());
-        }
-        tree
     };
     // Rename a declaration near the middle without shifting subsequent
     // source coordinates, then break the same declaration to exercise errors.
@@ -158,7 +147,6 @@ fn check(file: &str, source: &str) {
             assert!(items == *fresh.tokens);
             assert!(run(items) == expected, "parse result mismatch in {file}");
         }
-        #[cfg(feature = "sequence_spine_parser")]
         {
             let input = |version| {
                 Rc::new(v1_std_core::ModuleTokens {
@@ -229,10 +217,10 @@ fn sequence_contract() {
     );
     check(
         "dag/std/list.dag",
-        include_str!("../../../../dag/std/list.dag"),
+        include_str!("../../../../../dag/std/list.dag"),
     );
     check(
         "src/v1/01_tokenize.dag",
-        include_str!("../../../../src/v1/01_tokenize.dag"),
+        include_str!("../../../../../src/v1/01_tokenize.dag"),
     );
 }

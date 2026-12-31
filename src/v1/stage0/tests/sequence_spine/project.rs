@@ -50,12 +50,12 @@ impl VisitMut for TokenStorage {
 }
 
 fn source(name: &str) -> syn::File {
-    println!("cargo:rerun-if-changed=src/{name}.rs");
-    let text = fs::read_to_string(format!("src/{name}.rs")).unwrap();
+    println!("cargo:rerun-if-changed=../../src/{name}.rs");
+    let text = fs::read_to_string(format!("../../src/{name}.rs")).unwrap();
     syn::parse_file(&text).unwrap()
 }
 
-pub fn emit() {
+fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut core = source("v1_std_core");
     core.items.retain(|item| match item {
