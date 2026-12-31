@@ -215,7 +215,7 @@ test fn a_sessions_note_reaches_the_log_only_with_its_authority_checked() -> Boo
     let accepted = close("deep-ant-617", referred)
     let standing = last_event(instance: instance, node: node)
     let repeated = close("deep-ant-617", referred)
-    let next_day = close_on_day("deep-ant-617", referred, Present { value: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: 1800000000 as std.types.EpochSecs) })
+    let next_day = close_on_day("deep-ant-617", referred, Present { value: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: 1800000000000)) })
     test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([unchecked, another, outdated, accepted, repeated, next_day], " | "),
       starts_with(s: unchecked, prefix: "only the operator, or a session") && unchecked == another && before == 0 && outdated == "stale"
         && accepted == join(["written ", standing], "") && repeated == join(["already recorded ", standing], "") && next_day == repeated
