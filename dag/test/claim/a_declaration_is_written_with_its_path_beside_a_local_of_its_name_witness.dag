@@ -1,0 +1,96 @@
+module test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness
+
+data library: String = "module lp.reader\n\ntype Person { name: String }\n\ntype Holder { slot: fn(lp.reader.Person) -> Bool }\n\nfn named(person: lp.reader.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn is_ready(count: Int) -> Bool {\n  count == 1\n}\n\nfn apply(f: fn(lp.reader.Person) -> Bool, person: lp.reader.Person) -> Bool {\n  f(person)\n}\n\n"
+
+fn fixture(reader: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.library, reader)))
+}
+
+fn written(reader: String, includes: List<String>, excludes: List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.fixture(reader: reader),
+    emitted_file: "src/lp_reader.rs",
+    includes: includes,
+    excludes: excludes,
+  )
+}
+
+fn refused(reader: String, name: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.fixture(reader: reader),
+    rendered_path: "src/lp_reader.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EmittedSymbolCollision", subject: name)],
+  )
+}
+
+test fn a_call_beside_a_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(named: fn(lp.reader.Person) -> Bool, person: lp.reader.Person) -> Bool {\n  lp.reader.named(person: person)\n}\n", includes: ["crate::lp_reader::named(person)"], excludes: [])
+}
+
+test fn a_call_of_the_parameter_itself_stays_short() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(named: fn(lp.reader.Person) -> Bool, person: lp.reader.Person) -> Bool {\n  named(person)\n}\n", includes: ["    named(person)"], excludes: ["crate::lp_reader::named"])
+}
+
+test fn a_function_handed_over_beside_a_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(named: fn(lp.reader.Person) -> Bool, person: lp.reader.Person) -> Bool {\n  lp.reader.apply(f: lp.reader.named, person: person)\n}\n", includes: ["apply(crate::lp_reader::named, person)"], excludes: [])
+}
+
+test fn a_function_handed_to_filter_beside_a_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(named: fn(lp.reader.Person) -> Bool, people: List<lp.reader.Person>) -> List<lp.reader.Person> {\n  people |> filter(lp.reader.named)\n}\n", includes: ["(crate::lp_reader::named)("], excludes: [])
+}
+
+test fn a_function_with_another_spelling_of_a_parameter_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(isReady: Bool, count: Int) -> Bool {\n  isReady && lp.reader.is_ready(count: count)\n}\n", includes: ["crate::lp_reader::is_ready(count)"], excludes: [])
+}
+
+test fn a_call_in_a_stored_function_beside_a_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(named: Bool) -> lp.reader.Holder {\n  lp.reader.Holder { slot: fn(person) { named && lp.reader.named(person: person) } }\n}\n", includes: ["crate::lp_reader::named("], excludes: [])
+}
+
+test fn a_call_beside_a_let_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(person: lp.reader.Person) -> Bool {\n  let named = true\n  lp.reader.named(person: person) || !named\n}\n", includes: ["crate::lp_reader::named(person)"], excludes: [])
+}
+
+test fn a_call_beside_a_lambda_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(people: List<lp.reader.Person>) -> List<lp.reader.Person> {\n  people |> filter(named => lp.reader.named(person: named))\n}\n", includes: ["crate::lp_reader::named(named"], excludes: [])
+}
+
+test fn a_call_beside_a_match_name_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(name: String?) -> Bool {\n  match name {\n    std.optional.Present { value: named } => lp.reader.named(person: lp.reader.Person { name: named })\n    std.optional.Absent => false\n  }\n}\n", includes: ["crate::lp_reader::named("], excludes: [])
+}
+
+test fn a_call_of_itself_beside_a_parameter_of_its_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(read: Int) -> Int {\n  if read == 0 { 0 } else { 1 + lp.reader.read(read: read - 1) }\n}\n", includes: ["crate::lp_reader::read("], excludes: [])
+}
+
+test fn a_call_without_a_local_of_its_name_stays_short() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(person: lp.reader.Person) -> Bool {\n  lp.reader.named(person: person)\n}\n", includes: ["    named(person)"], excludes: ["crate::lp_reader::named"])
+}
+
+test fn a_match_name_with_another_spelling_of_a_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.refused(reader: "fn read(is_done: Bool, other: Bool?) -> Bool {\n  match other {\n    std.optional.Present { value: isDone } => is_done\n    std.optional.Absent => false\n  }\n}\n", name: "is_done")
+}
+
+test fn two_parameters_with_two_spellings_of_one_name_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.refused(reader: "fn read(isDone: Bool, is_done: Bool) -> Bool {\n  isDone && !is_done\n}\n", name: "is_done")
+}
+
+test fn a_let_with_another_spelling_of_a_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.refused(reader: "fn read(is_done: Bool) -> Bool {\n  let isDone = !is_done\n  is_done || isDone\n}\n", name: "is_done")
+}
+
+test fn two_spellings_of_one_name_in_separate_branches_are_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(strict: Bool) -> Bool {\n  if strict {\n    let is_done = strict\n    is_done\n  } else {\n    let isDone = !strict\n    isDone\n  }\n}\n", includes: ["let is_done = strict.clone()", "let is_done = !strict.clone()"], excludes: [])
+}
+
+test fn the_same_spelling_inside_another_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(value: Bool, other: Bool?) -> Bool {\n  match other {\n    std.optional.Present { value: value } => value\n    std.optional.Absent => false\n  }\n}\n", includes: ["Some(value) => value"], excludes: [])
+}
+
+test fn a_type_parameter_beside_a_parameter_of_its_letter_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read<T>(t: T, other: T) -> T {\n  t\n}\n", includes: ["(t: T, other: T) -> T"], excludes: [])
+}
+
+test fn a_parameter_handed_over_under_its_own_name_stays_short() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(named: fn(lp.reader.Person) -> Bool, person: lp.reader.Person) -> Bool {\n  lp.reader.apply(f: named, person: person)\n}\n", includes: ["apply(named, person)"], excludes: [])
+}

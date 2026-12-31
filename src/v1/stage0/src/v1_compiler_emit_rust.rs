@@ -3370,6 +3370,333 @@ pub fn rust_reference_name(
     }
 }
 
+pub fn rust_declaration_spelling(
+    rust_name: String,
+    this_module: String,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<RustReferenceSpelling> {
+    if v1_rt::map_has(&emit_info.local_names.clone(), rust_name.clone()) {
+        Rc::new(RustReferenceSpelling::PathAlways)
+    } else {
+        Rc::new(RustReferenceSpelling::PathWhenForeign {
+            this_module: this_module.clone(),
+        })
+    }
+}
+
+pub fn rust_value_reference_spelling(
+    authored: String,
+    rust_name: String,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<RustReferenceSpelling> {
+    match v1_rt::map_get(&emit_info.local_names.clone(), rust_name.clone()) {
+        Some(spellings) => {
+            if {
+                let mut __found = false;
+                for s in spellings.iter().cloned() {
+                    if (s.clone() == authored.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                Rc::new(RustReferenceSpelling::ShortUntilPathsEverywhere)
+            } else {
+                Rc::new(RustReferenceSpelling::PathAlways)
+            }
+        }
+        std::option::Option::None => Rc::new(RustReferenceSpelling::ShortUntilPathsEverywhere),
+    }
+}
+
+pub fn local_names_bound_at(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    {
+        let own = match (*n.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprLet => {
+                Rc::new(vec![crate::v1_std_core::let_binding_name_at(
+                    n.clone(),
+                    source_indices.clone(),
+                )])
+            }
+            crate::v1_std_core::ExprData::ExprForEach => {
+                Rc::new(vec![crate::v1_std_core::foreach_variable_at(
+                    n.clone(),
+                    source_indices.clone(),
+                )])
+            }
+            crate::v1_std_core::ExprData::ExprLambda => {
+                crate::v1_std_core::lambda_param_names_at(n.clone(), source_indices.clone())
+            }
+            _ => Rc::new(vec![]),
+        };
+        let params = Rc::new({
+            let mut __result = Vec::new();
+            for p in function_value_params(n.params.clone()).iter().cloned() {
+                __result.push(crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    p.clone(),
+                ));
+            }
+            __result
+        });
+        let pattern = match n.match_pattern.clone() {
+            Some(p) => crate::v1_compiler_infer_queries::descent_pattern_bound_names(p.clone()),
+            std::option::Option::None => Rc::new(vec![]),
+        };
+        Rc::new({
+            let mut __result = Vec::new();
+            for name in v1_rt::concat(own.clone(), v1_rt::concat(params.clone(), pattern.clone()))
+                .iter()
+                .cloned()
+            {
+                if ((name.clone() != "".to_string()) && (name.clone() != "_".to_string())) {
+                    __result.push(name);
+                }
+            }
+            __result
+        })
+    }
+}
+
+pub fn local_names_into(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    acc: Rc<HashMap<String, Rc<Vec<String>>>>,
+) -> Rc<HashMap<String, Rc<Vec<String>>>> {
+    {
+        let here = local_names_bound_at(n.clone(), source_indices.clone())
+            .iter()
+            .cloned()
+            .fold(
+                acc.clone(),
+                |names: Rc<HashMap<String, Rc<Vec<String>>>>, name: String| {
+                    let rust_name =
+                        crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust);
+                    match v1_rt::map_get(&names, rust_name.clone()) {
+                        Some(spellings) => {
+                            if {
+                                let mut __found = false;
+                                for s in spellings.iter().cloned() {
+                                    if (s.clone() == name.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            } {
+                                names.clone()
+                            } else {
+                                v1_rt::rc_map_insert(
+                                    names.clone(),
+                                    rust_name.clone(),
+                                    v1_rt::rc_list_push(spellings.clone(), name.clone()),
+                                )
+                            }
+                        }
+                        std::option::Option::None => v1_rt::rc_map_insert(
+                            names.clone(),
+                            rust_name.clone(),
+                            Rc::new(vec![name.clone()]),
+                        ),
+                    }
+                },
+            );
+        let children = n.children.clone().iter().cloned().fold(
+            here.clone(),
+            |names: Rc<HashMap<String, Rc<Vec<String>>>>, c: Rc<crate::v1_std_core::Node>| {
+                local_names_into(c.clone(), source_indices.clone(), names)
+            },
+        );
+        match n.body.clone() {
+            Some(b) => local_names_into(b.clone(), source_indices.clone(), children),
+            std::option::Option::None => children.clone(),
+        }
+    }
+}
+
+pub fn emit_info_with_local_names(
+    emit_info: Rc<EmitGraphInfo>,
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<EmitGraphInfo> {
+    Rc::new(EmitGraphInfo {
+        local_names: local_names_into(
+            item,
+            source_indices,
+            v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+        ),
+        ..(*emit_info).clone()
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LocalNameChain {
+    pub names: Rc<HashMap<String, String>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+pub fn local_name_chain_with(
+    chain: Rc<LocalNameChain>,
+    names: Rc<Vec<String>>,
+    site: Rc<Node>,
+    module_name: String,
+) -> Rc<LocalNameChain> {
+    names
+        .iter()
+        .cloned()
+        .fold(chain.clone(), |acc: Rc<LocalNameChain>, name: String| {
+            let rust_name = crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust);
+            let outer = match v1_rt::map_get(&acc.names.clone(), rust_name.clone()) {
+                Some(found) => found.clone(),
+                std::option::Option::None => name.clone(),
+            };
+            Rc::new(LocalNameChain {
+                names: v1_rt::rc_map_insert(acc.names.clone(), rust_name.clone(), name.clone()),
+                diagnostics: if (outer.clone() == name.clone()) {
+                    acc.diagnostics.clone()
+                } else {
+                    v1_rt::rc_list_push(
+                        acc.diagnostics.clone(),
+                        crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::EmittedSymbolCollision {
+                                symbol: rust_name.clone(),
+                                identities: Rc::new(vec![outer.clone(), name.clone()]),
+                                span: site.span.clone(),
+                            }),
+                            module_name.clone(),
+                        ),
+                    )
+                },
+            })
+        })
+}
+
+pub fn local_name_chain_after(
+    chain: Rc<LocalNameChain>,
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    module_name: String,
+) -> Rc<LocalNameChain> {
+    {
+        let bound = local_names_bound_at(n.clone(), source_indices.clone());
+        match (*n.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprLet => {
+                let value = local_name_chain_after(
+                    chain.clone(),
+                    crate::v1_std_core::let_value(n.clone()),
+                    source_indices.clone(),
+                    module_name.clone(),
+                );
+                let inner = local_name_chain_with(
+                    Rc::new(LocalNameChain {
+                        names: chain.names.clone(),
+                        diagnostics: value.diagnostics.clone(),
+                    }),
+                    bound.clone(),
+                    n.clone(),
+                    module_name.clone(),
+                );
+                match crate::v1_std_core::let_body(n.clone()) {
+                    Some(b) => {
+                        let body = local_name_chain_after(
+                            inner,
+                            b.clone(),
+                            source_indices.clone(),
+                            module_name.clone(),
+                        );
+                        Rc::new(LocalNameChain {
+                            names: chain.names.clone(),
+                            diagnostics: body.diagnostics.clone(),
+                        })
+                    }
+                    std::option::Option::None => inner.clone(),
+                }
+            }
+            _ => {
+                let inner = local_name_chain_with(
+                    chain.clone(),
+                    bound.clone(),
+                    n.clone(),
+                    module_name.clone(),
+                );
+                let children = n.children.clone().iter().cloned().fold(
+                    inner.clone(),
+                    |acc: Rc<LocalNameChain>, c: Rc<crate::v1_std_core::Node>| {
+                        local_name_chain_after(
+                            acc,
+                            c.clone(),
+                            source_indices.clone(),
+                            module_name.clone(),
+                        )
+                    },
+                );
+                let whole = match n.body.clone() {
+                    Some(b) => local_name_chain_after(
+                        Rc::new(LocalNameChain {
+                            names: inner.names.clone(),
+                            diagnostics: children.diagnostics.clone(),
+                        }),
+                        b.clone(),
+                        source_indices.clone(),
+                        module_name.clone(),
+                    ),
+                    std::option::Option::None => children.clone(),
+                };
+                Rc::new(LocalNameChain {
+                    names: chain.names.clone(),
+                    diagnostics: whole.diagnostics.clone(),
+                })
+            }
+        }
+    }
+}
+
+pub fn local_name_collision_diagnostics(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<ErrorNode>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for tm in typed.modules.clone().iter().cloned() {
+            __result.extend(
+                (*{
+                    let source_indices = tm.type_env.source_indices.clone();
+                    let module_name = crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        tm.module.clone(),
+                    );
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for item in tm.items.clone().iter().cloned() {
+                            __result.extend(
+                                (*{
+                                    let walked = local_name_chain_after(
+                                        Rc::new(LocalNameChain {
+                                            names: v1_rt::rc_empty_map::<String, String>(),
+                                            diagnostics: Rc::new(vec![]),
+                                        }),
+                                        item.clone(),
+                                        source_indices.clone(),
+                                        module_name.clone(),
+                                    );
+                                    walked.diagnostics.clone()
+                                })
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    })
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
 pub fn rust_qualified_reference_text(owner_module_filename: String, name: String) -> String {
     [
         "crate::",
@@ -7304,6 +7631,7 @@ pub fn build_emit_rust_context(
             ownership_index: ownership.ownership_index.clone(),
             moved_argument_index: ownership.moved_argument_index.clone(),
             movable: v1_rt::rc_empty_set::<String>(),
+            local_names: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             moved_argument_occurrences: v1_rt::rc_empty_set::<i64>(),
             owned_bindings: v1_rt::rc_empty_set::<String>(),
             read_only_params_index: ownership.read_only_params_index.clone(),
@@ -7474,6 +7802,15 @@ pub fn emit_rust_selected(
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: symbol_collisions.clone(),
+                emitted_edges: Rc::new(vec![]),
+                rust_crates: Rc::new(vec![]),
+            });
+        }
+        let local_name_collisions = local_name_collision_diagnostics(typed.clone());
+        if ((local_name_collisions.clone().len() as i64) > 0) {
+            return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+                files: Rc::new(vec![]),
+                diagnostics: local_name_collisions.clone(),
                 emitted_edges: Rc::new(vec![]),
                 rust_crates: Rc::new(vec![]),
             });
@@ -11865,7 +12202,11 @@ pub fn emit_module_full(
                     registry.clone(),
                     scope.clone(),
                     shared_types.clone(),
-                    emit_info.clone(),
+                    emit_info_with_local_names(
+                        emit_info.clone(),
+                        item.clone(),
+                        scope.type_env.source_indices.clone(),
+                    ),
                     wire.clone(),
                     scoped_data_items.clone(),
                     crate::v1_std_core::module_items(m.clone()),
@@ -17446,6 +17787,7 @@ pub fn emit_typed_item(
                         ownership_index: emit_info.ownership_index.clone(),
                         moved_argument_index: emit_info.moved_argument_index.clone(),
                         movable: fn_movable.clone(),
+                        local_names: emit_info.local_names.clone(),
                         moved_argument_occurrences: fn_moved_arguments.clone(),
                         owned_bindings: v1_rt::rc_empty_set::<String>(),
                         read_only_params_index: emit_info.read_only_params_index.clone(),
@@ -28495,6 +28837,7 @@ pub fn emit_value_ref_ident(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     emit_info: Rc<EmitGraphInfo>,
     owner_module: Option<String>,
+    authored: String,
 ) -> String {
     if v1_rt::string_contains(&name, ".".to_string()) {
         {
@@ -28554,7 +28897,11 @@ pub fn emit_value_ref_ident(
             Some(m) => rust_reference_name(
                 m.clone(),
                 crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust),
-                Rc::new(RustReferenceSpelling::ShortUntilPathsEverywhere),
+                rust_value_reference_spelling(
+                    authored,
+                    crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust),
+                    emit_info.clone(),
+                ),
             ),
             std::option::Option::None => {
                 crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)
@@ -28693,6 +29040,7 @@ pub fn emit_var_ref(
                                                 registry.clone(),
                                                 emit_info.clone(),
                                                 Some(info.module_name.clone()),
+                                                name.clone(),
                                             ))
                                             .as_str(),
                                             "()",
@@ -28710,6 +29058,7 @@ pub fn emit_var_ref(
                                                 registry.clone(),
                                                 emit_info.clone(),
                                                 Some(info.module_name.clone()),
+                                                name.clone(),
                                             );
                                             let ident_str = if is_function_value.clone() {
                                                 ident.clone()
@@ -28734,6 +29083,7 @@ pub fn emit_var_ref(
                                         registry.clone(),
                                         emit_info.clone(),
                                         std::option::Option::None,
+                                        name.clone(),
                                     );
                                     let ident_str = if moves_by_value.clone() {
                                         ident.clone()
@@ -28932,6 +29282,7 @@ pub fn emit_typed_expr_base(
                                     registry.clone(),
                                     emit_info.clone(),
                                     Some(info.module_name.clone()),
+                                    name.clone(),
                                 ))
                                 .as_str(),
                                 "()",
@@ -28944,6 +29295,7 @@ pub fn emit_typed_expr_base(
                                 registry.clone(),
                                 emit_info.clone(),
                                 Some(info.module_name.clone()),
+                                name.clone(),
                             )
                         }
                     }
@@ -28954,6 +29306,7 @@ pub fn emit_typed_expr_base(
                             registry.clone(),
                             emit_info.clone(),
                             std::option::Option::None,
+                            name.clone(),
                         )
                     }
                 },
@@ -32886,9 +33239,11 @@ pub fn emit_typed_call(
                 } => rust_reference_name(
                     owner.clone(),
                     crate::v1_compiler_emit::emit_ident(decl.clone(), RenderTarget::Rust),
-                    Rc::new(RustReferenceSpelling::PathWhenForeign {
-                        this_module: scope.module_name.clone(),
-                    }),
+                    rust_declaration_spelling(
+                        crate::v1_compiler_emit::emit_ident(decl.clone(), RenderTarget::Rust),
+                        scope.module_name.clone(),
+                        emit_info.clone(),
+                    ),
                 ),
                 crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: n, .. } => {
                     crate::v1_compiler_emit::emit_ident(n.clone(), RenderTarget::Rust)
@@ -32921,9 +33276,14 @@ pub fn emit_typed_call(
                                     declared.decl_name.clone(),
                                     RenderTarget::Rust,
                                 ),
-                                Rc::new(RustReferenceSpelling::PathWhenForeign {
-                                    this_module: scope.module_name.clone(),
-                                }),
+                                rust_declaration_spelling(
+                                    crate::v1_compiler_emit::emit_ident(
+                                        declared.decl_name.clone(),
+                                        RenderTarget::Rust,
+                                    ),
+                                    scope.module_name.clone(),
+                                    emit_info.clone(),
+                                ),
                             )
                         }
                     }
