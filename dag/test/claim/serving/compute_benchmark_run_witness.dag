@@ -371,12 +371,31 @@ fn same(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c {
 
 fn differs(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c { gunbc.instruments.compute_benchmark_run.Differs { reason: _ } => true, _ => false } }
 
-fn cooled_run(objections: std.types.List<String>) -> String {
-  let go = gunbc.instruments.compute_benchmark_run.if_cooled(objections: objections, run: b => gunbc.instruments.compute_benchmark_run.Stopped { step: "ran", reason: "" })
-  ending(o: go(card()))
+fn hot() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.with_refusal(b: card(), refused: ["too hot"]) }
+
+fn ran(b: gunbc.instruments.compute_benchmark_run.Bench) -> gunbc.instruments.compute_benchmark_run.Outcome { gunbc.instruments.compute_benchmark_run.Stopped { step: "ran", reason: "" } }
+
+test fn a_card_with_an_objection_is_not_touched() -> Bool {
+  ending(o: gunbc.instruments.compute_benchmark_run.if_cooled(b: hot(), run: b => ran(b: b))) == "the card may not serve"
+    && ending(o: gunbc.instruments.compute_benchmark_run.if_cooled(b: card(), run: b => ran(b: b))) == "ran"
 }
 
-test fn a_card_with_an_objection_is_not_touched() -> Bool { cooled_run(objections: ["too hot"]) == "the card may not serve" && cooled_run(objections: []) == "ran" }
+fn router_words(b: gunbc.instruments.compute_benchmark_run.Bench) -> std.types.List<String> { flat_map(gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in"), s => filter(s.argv, w => w == "in" || w == "hold" || w == "serving" || w == "resting")) }
+
+test fn a_card_refused_for_heat_is_never_put_back_in_the_router() -> Bool { router_words(b: card()) == ["in", "serving"] && router_words(b: hot()) == ["hold", "resting"] }
+
+fn breaking_at(word: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  step => if any(step.argv, w => w == word) { gunbc.instruments.compute_benchmark_run.Stopped { step: word, reason: "" } } else { gunbc.instruments.compute_benchmark_run.Done { output: "" } }
+}
+
+fn withdrawal(breaks: String) -> String { ending(o: gunbc.instruments.compute_benchmark_run.execute_all(act: breaking_at(word: breaks), steps: gunbc.instruments.compute_benchmark_run.out_of_service_steps(b: card()))) }
+
+test fn a_card_is_out_only_once_the_running_router_says_so() -> Bool { all(["hold", "-t", "reload", "resting"], w => withdrawal(breaks: w) == w) && withdrawal(breaks: "nothing") != "nothing" }
+
+test fn a_trial_that_changes_how_the_engine_drafts_is_not_run_in_service() -> Bool {
+  let tried = fn(n) { ending(o: gunbc.instruments.compute_benchmark_run.in_its_mode(b: card(), requests: n, run: b => ran(b: b))) }
+  tried(3) == "ran" && tried(1) == "that many requests changes how the engine drafts"
+}
 
 test fn an_engine_that_drafts_otherwise_than_its_setup_says_is_refused() -> Bool {
   let running = fn(drafting) { reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", "2", "int8", drafting], power: "40.00 W") }

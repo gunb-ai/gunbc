@@ -3,50 +3,71 @@ module gunbc.serving.card_heat
 
 data recorded_draws_path: std.types.NonEmptyStr = "artifacts/host-observations/working-draw-2026-12-31/draws.csv" as std.types.NonEmptyStr
 
-type RecordedDraw { setup: String, position: std.nat.Nat, draw: product.part_power_rule.WorkingDraw }
+type RecordedDraw {
+  position: std.nat.Nat
+  model: String
+  requests: std.nat.Nat
+  memory_clock: std.nat.Nat
+  draw: product.part_power_rule.WorkingDraw
+  configuration: String
+}
 
-type CardHeat { board: product.placement_supply.PhysicalAssetIdentity, needs: std.measure.Milliwatt?, standing: product.part_power_rule.HeatStanding }
+type CardHeat { board: product.placement_supply.PhysicalAssetIdentity, needs: std.measure.Milliwatt, standing: product.part_power_rule.HeatStanding }
 
-fn draw_line(setup: String, position: std.nat.Nat, draw: product.part_power_rule.WorkingDraw, run: String) -> String {
-  join([setup, to_string(position), to_string(std.measure.milliwatt_count(w: draw.work)), to_string(std.measure.permille_count(p: draw.busy)), to_string(std.measure.milliwatt_count(w: draw.rest)), run], ",")
+fn configuration_field(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String {
+  replace(s: replace(s: concat(concat(setup.key as String, "|"), gunbc.serving.compute_benchmark_records.saved_configuration(setup: setup, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1)), from: "\n", to: "|"), from: ",", to: ";")
+}
+
+fn draw_line(r: RecordedDraw, run: String) -> String {
+  join([to_string(r.position), r.model, to_string(r.requests), to_string(r.memory_clock), to_string(std.measure.milliwatt_count(w: r.draw.work)), to_string(std.measure.permille_count(p: r.draw.busy)), to_string(std.measure.milliwatt_count(w: r.draw.rest)), r.configuration, run], ",")
 }
 
 fn recorded_draw(line: String) -> std.types.List<RecordedDraw> {
   let f = split(line, separator: ",")
-  let n = fn(i) { gunbc.fleet.part_heat_recordings.number_at(fields: f, at: i) }
-  match n(1) { std.optional.Absent => []  std.optional.Present { value: p } => match n(2) { std.optional.Absent => []  std.optional.Present { value: w } => match n(3) { std.optional.Absent => []  std.optional.Present { value: b } => match n(4) {
-    std.optional.Absent => []
-    std.optional.Present { value: r } => [RecordedDraw { setup: gunbc.fleet.part_heat_recordings.field(fields: f, at: 0), position: p, draw: product.part_power_rule.WorkingDraw { work: std.measure.milliwatt(count: w), busy: std.measure.permille(count: b), rest: std.measure.milliwatt(count: r) } }]
-  } } } }
+  let word = fn(i) { gunbc.fleet.part_heat_recordings.field(fields: f, at: i) }
+  let numbers = flat_map([0, 2, 3, 4, 5, 6], i => match gunbc.fleet.part_heat_recordings.number_at(fields: f, at: i) { std.optional.Present { value: n } => [n], std.optional.Absent => [] })
+  let n = fn(i) { match get(xs: numbers, index: i) { std.optional.Present { value: v } => v, std.optional.Absent => 0 } }
+  if count(numbers) != 6 { [] } else { [RecordedDraw {
+    position: n(0), model: word(1), requests: n(1), memory_clock: n(2), configuration: word(7),
+    draw: product.part_power_rule.WorkingDraw { work: std.measure.milliwatt(count: n(3)), busy: std.measure.permille(count: n(4)), rest: std.measure.milliwatt(count: n(5)) },
+  }] }
 }
 
 fn recorded_draws_of(text: String) -> std.types.List<RecordedDraw> { flat_map(split(text, separator: "\n"), l => recorded_draw(line: l)) }
 
 fn recorded_draws() -> std.types.List<RecordedDraw> { recorded_draws_of(text: gunbc.fleet.part_heat_recordings.recorded_text(path: recorded_draws_path)) }
 
-fn needs_of(draws: std.types.List<RecordedDraw>, setup: String, position: std.nat.Nat) -> std.measure.Milliwatt? {
-  fold(filter(draws, d => d.setup == setup && d.position == position), init: std.optional.Absent, f: (most, d) => match most {
-    std.optional.Absent => std.optional.Present { value: product.part_power_rule.needed(draw: d.draw) }
-    std.optional.Present { value: m } => std.optional.Present { value: product.part_power_rule.larger(a: m, b: product.part_power_rule.needed(draw: d.draw)) }
+fn covers(r: RecordedDraw, d: gunbc.serving.serving_deployment.ServingDeployment, position: std.nat.Nat, model: std.types.NonEmptyStr) -> Bool {
+  r.position == position && r.model == (model as String) && r.configuration == configuration_field(setup: d.setup) && r.requests >= gunbc.serving.serving_deployment.requests_routed(d: d)
+    && gunbc.fleet.power_rule_parts.ran_at_working_clocks(model: model, highest_seen: r.memory_clock)
+}
+
+fn most_drawn(draws: std.types.List<RecordedDraw>) -> std.measure.Milliwatt? {
+  fold(draws, init: std.optional.Absent, f: (most, r) => match most {
+    std.optional.Absent => std.optional.Present { value: product.part_power_rule.needed(draw: r.draw) }
+    std.optional.Present { value: m } => std.optional.Present { value: product.part_power_rule.larger(a: m, b: product.part_power_rule.needed(draw: r.draw)) }
   })
 }
 
-fn card_heat(board: product.placement_supply.PhysicalAssetIdentity, needs: std.measure.Milliwatt?, parts: std.types.List<product.part_power_rule.Part>) -> CardHeat {
-  CardHeat { board: board, needs: needs, standing: match needs {
-    std.optional.Absent => product.part_power_rule.CoolingNotRead
-    std.optional.Present { value: n } => match filter(parts, p => p.name == (board as String)).first() {
-      std.optional.Absent => product.part_power_rule.CoolingNotRead
-      std.optional.Present { value: p } => product.part_power_rule.heat_standing(part: p, needs: n, recorded: parts, figures: gunbc.fleet.power_rule_figures.part_rule)
-    }
-  } }
+fn standing_of(card: gunbc.fleet.power_rule_parts.CardPart, read: std.measure.Milliwatt?, parts: std.types.List<product.part_power_rule.Part>) -> CardHeat {
+  let against = fn(needs) { product.part_power_rule.heat_standing(part: card.part, needs: needs, recorded: parts, figures: gunbc.fleet.power_rule_figures.part_rule) }
+  let at_its_limit = against(card.part.today)
+  match read {
+    std.optional.Present { value: n } => if at_its_limit == product.part_power_rule.HoldsItsMargin { CardHeat { board: card.board, needs: card.part.today, standing: at_its_limit } } else { CardHeat { board: card.board, needs: n, standing: against(n) } }
+    std.optional.Absent => CardHeat { board: card.board, needs: card.part.today, standing: if at_its_limit == product.part_power_rule.HoldsItsMargin { at_its_limit } else { product.part_power_rule.CoolingNotRead } }
+  }
 }
 
-fn heat_of(d: gunbc.serving.serving_deployment.ServingDeployment, draws: std.types.List<RecordedDraw>, parts: std.types.List<product.part_power_rule.Part>) -> std.types.List<CardHeat> {
-  fold(d.boards, init: [] as std.types.List<CardHeat>, f: (done, b) => concat(done, [card_heat(board: b, needs: needs_of(draws: draws, setup: d.setup.key as String, position: count(done)), parts: parts)]))
+fn heat_of(d: gunbc.serving.serving_deployment.ServingDeployment, draws: std.types.List<RecordedDraw>, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>) -> std.types.List<CardHeat> {
+  let parts = map(cards, c => c.part)
+  fold(d.boards, init: [] as std.types.List<CardHeat>, f: (done, b) => concat(done, [match filter(cards, c => c.board == b).first() {
+    std.optional.Absent => CardHeat { board: b, needs: std.measure.milliwatt(count: 0), standing: product.part_power_rule.CoolingNotRead }
+    std.optional.Present { value: c } => standing_of(card: c, read: most_drawn(draws: filter(draws, r => covers(r: r, d: d, position: count(done), model: c.model))), parts: parts)
+  }]))
 }
 
-fn card_parts() -> std.types.List<product.part_power_rule.Part> {
-  flat_map(gunbc.fleet.power_rule_parts.parts_of(hosts: map(gunbc.fleet.host_power_constraints.host_power_constraint_rows, c => c.host)), m => map(m.cards, c => c.part))
+fn installed_cards() -> std.types.List<gunbc.fleet.power_rule_parts.CardPart> {
+  flat_map(gunbc.fleet.power_rule_parts.parts_of(hosts: map(gunbc.fleet.host_power_constraints.host_power_constraint_rows, c => c.host)), m => m.cards)
 }
 
 fn watts_text(w: std.measure.Milliwatt) -> String { concat(to_string(std.measure.milliwatt_count(w: w) / 1000), " W") }
@@ -60,10 +81,19 @@ fn objection(h: CardHeat) -> std.types.List<String> {
   }
 }
 
-fn objections(d: gunbc.serving.serving_deployment.ServingDeployment, draws: std.types.List<RecordedDraw>, parts: std.types.List<product.part_power_rule.Part>) -> std.types.List<String> {
-  flat_map(heat_of(d: d, draws: draws, parts: parts), h => objection(h: h))
+fn objections(d: gunbc.serving.serving_deployment.ServingDeployment, draws: std.types.List<RecordedDraw>, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>) -> std.types.List<String> {
+  flat_map(heat_of(d: d, draws: draws, cards: cards), h => objection(h: h))
 }
 
-fn objections_today(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<String> {
-  objections(d: d, draws: recorded_draws(), parts: card_parts())
+fn objections_today(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<String> { objections(d: d, draws: recorded_draws(), cards: installed_cards()) }
+
+fn held_if_refused(d: gunbc.serving.serving_deployment.ServingDeployment, why: std.types.List<String>) -> gunbc.serving.serving_deployment.ServingDeployment {
+  if count(why) == 0 || !gunbc.serving.serving_deployment.takes_traffic(d: d) { d } else { gunbc.serving.serving_deployment.ServingDeployment {
+    machine: d.machine, card: d.card, boards: d.boards, setup: d.setup, port: d.port, install: d.install, keeps: d.keeps, retiring: d.retiring,
+    traffic: gunbc.serving.serving_deployment.TrafficHeld { since: concat("refused for heat: ", join(why, "; ")) as std.types.NonEmptyStr },
+  } }
+}
+
+fn admitted(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, draws: std.types.List<RecordedDraw>, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  map(roster, d => held_if_refused(d: d, why: objections(d: d, draws: draws, cards: cards)))
 }

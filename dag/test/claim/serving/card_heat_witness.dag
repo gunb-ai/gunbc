@@ -4,7 +4,7 @@ module test.claim.serving.card_heat_witness
 fn second(busy: String, watts: String, clock: String) -> String { join([" 20261231    11:22:22       0     ", watts, "     82      -    ", busy, "     66      0      0      0      0    ", clock, "    645      0      0  12803      5      0"], "") }
 
 fn needs(rows: std.types.List<String>) -> std.nat.Nat {
-  let read = flat_map(gunbc.serving.compute_benchmark_records.working_draws(dmon: join(rows, "\n")), d => match d { std.optional.Present { value: v } => [std.measure.milliwatt_count(w: product.part_power_rule.needed(draw: v)) / 1000], std.optional.Absent => [] })
+  let read = flat_map(gunbc.serving.compute_benchmark_records.working_draws(dmon: join(rows, "\n")), d => match d { std.optional.Present { value: v } => [std.measure.milliwatt_count(w: product.part_power_rule.needed(draw: v.draw)) / 1000], std.optional.Absent => [] })
   fold(read, init: 0, f: (sum, w) => sum + w)
 }
 
@@ -13,6 +13,8 @@ test fn a_slowed_card_is_counted_at_the_draw_of_its_working_clocks() -> Bool {
     && needs(rows: [second("100", "90", "6300"), second("0", "10", "405")]) == 50
     && needs(rows: [second("100", "140", "877"), second("100", "142", "877")]) == 141 && needs(rows: [second("0", "10", "405")]) == 0
 }
+
+test fn a_run_with_an_unread_figure_gives_no_draw() -> Bool { needs(rows: [second("100", "90", "6300"), second("100", "-", "6300")]) == 0 && needs(rows: [second("100", "90", "-")]) == 0 }
 
 fn t10_of_lionel(hottest: Int) -> product.part_power_rule.Part {
   product.part_power_rule.Part {
@@ -37,18 +39,48 @@ test fn the_recording_of_december_27_already_said_that_lionel_overheats() -> Boo
 
 fn deployed(name: String) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.deployment_name(d: d) == name) }
 
-fn standings(name: String) -> std.types.List<product.part_power_rule.HeatStanding> {
-  let draws = gunbc.serving.card_heat.recorded_draws()
-  let parts = gunbc.serving.card_heat.card_parts()
-  flat_map(deployed(name: name), d => map(gunbc.serving.card_heat.heat_of(d: d, draws: draws, parts: parts), h => h.standing))
+fn standings(name: String, draws: std.types.List<gunbc.serving.card_heat.RecordedDraw>) -> std.types.List<product.part_power_rule.HeatStanding> {
+  let cards = gunbc.serving.card_heat.installed_cards()
+  flat_map(deployed(name: name), d => map(gunbc.serving.card_heat.heat_of(d: d, draws: draws, cards: cards), h => h.standing))
 }
 
-test fn a_cool_card_holds_and_kens_busiest_uses_its_margin() -> Bool {
-  standings(name: "dan-0") == [product.part_power_rule.HoldsItsMargin]
-    && standings(name: "ken-0") == [product.part_power_rule.HoldsItsMargin, product.part_power_rule.UsesItsMargin, product.part_power_rule.HoldsItsMargin]
+data kens_answer: std.types.List<product.part_power_rule.HeatStanding> = [product.part_power_rule.HoldsItsMargin, product.part_power_rule.UsesItsMargin, product.part_power_rule.HoldsItsMargin]
+
+test fn kens_busiest_card_uses_its_margin() -> Bool { standings(name: "ken-0", draws: gunbc.serving.card_heat.recorded_draws()) == kens_answer }
+
+test fn cooling_that_carries_the_power_limit_needs_no_recorded_draw() -> Bool {
+  standings(name: "dan-0", draws: []) == [product.part_power_rule.HoldsItsMargin] && standings(name: "srv3-0", draws: []) == [product.part_power_rule.HoldsItsMargin]
+    && all(standings(name: "ken-0", draws: []), s => s == product.part_power_rule.CoolingNotRead)
 }
 
-test fn a_board_without_a_recorded_draw_is_not_read() -> Bool {
-  let parts = gunbc.serving.card_heat.card_parts()
-  count(deployed(name: "dan-0")) == 1 && all(deployed(name: "dan-0"), d => all(gunbc.serving.card_heat.heat_of(d: d, draws: [], parts: parts), h => h.standing == product.part_power_rule.CoolingNotRead))
+fn altered(r: gunbc.serving.card_heat.RecordedDraw, model: String, requests: std.nat.Nat, clock: std.nat.Nat, configuration: String) -> gunbc.serving.card_heat.RecordedDraw {
+  gunbc.serving.card_heat.RecordedDraw { position: r.position, model: model, requests: requests, memory_clock: clock, draw: r.draw, configuration: configuration }
+}
+
+fn ken_with(change: fn(gunbc.serving.card_heat.RecordedDraw) -> gunbc.serving.card_heat.RecordedDraw) -> std.types.List<product.part_power_rule.HeatStanding> { standings(name: "ken-0", draws: map(gunbc.serving.card_heat.recorded_draws(), change)) }
+
+fn unread(answers: std.types.List<product.part_power_rule.HeatStanding>) -> Bool { count(answers) == 3 && all(answers, s => s == product.part_power_rule.CoolingNotRead) }
+
+test fn a_draw_counts_only_for_what_it_was_read_on() -> Bool {
+  ken_with(change: r => altered(r: r, model: r.model, requests: r.requests, clock: r.memory_clock, configuration: r.configuration)) == kens_answer
+    && unread(answers: ken_with(change: r => altered(r: r, model: "Tesla V100", requests: r.requests, clock: r.memory_clock, configuration: r.configuration)))
+    && unread(answers: ken_with(change: r => altered(r: r, model: r.model, requests: 0, clock: r.memory_clock, configuration: r.configuration)))
+    && unread(answers: ken_with(change: r => altered(r: r, model: r.model, requests: r.requests, clock: 405, configuration: r.configuration)))
+    && unread(answers: ken_with(change: r => altered(r: r, model: r.model, requests: r.requests, clock: r.memory_clock, configuration: replace(s: r.configuration, from: "watts 100", to: "watts 90"))))
+}
+
+test fn a_recorded_line_is_read_back_as_it_was_written() -> Bool {
+  let read = gunbc.serving.card_heat.recorded_draws()
+  count(read) > 0 && flat_map(read, r => gunbc.serving.card_heat.recorded_draw(line: gunbc.serving.card_heat.draw_line(r: r, run: "run"))) == read
+}
+
+test fn the_router_holds_a_card_whose_draw_is_gone() -> Bool {
+  let cards = gunbc.serving.card_heat.installed_cards()
+  let in_service = fn(draws) { match gunbc.serving.router_dev_policy.router_dev_first_party_of(roster: gunbc.serving.card_heat.admitted(roster: gunbc.serving.serving_deployment.serving_deployments, draws: draws, cards: cards), facts: gunbc.serving.serving_layout.fleet_facts) {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => []
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => map(filter(rs, u => u.in_service), u => u.name)
+  } }
+  let today = in_service(gunbc.serving.card_heat.recorded_draws())
+  let without = in_service([])
+  any(today, n => n == "ken-0") && any(today, n => n == "john-0") && !any(without, n => n == "ken-0" || n == "john-0") && any(without, n => n == "srv3-0")
 }

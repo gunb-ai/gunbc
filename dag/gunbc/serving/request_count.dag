@@ -200,8 +200,10 @@ fn model_for(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>) -> S
 }
 
 fn in_the_measured_mode(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, c: RequestCount) -> RequestCount {
+  let measured = fn(p) { gunbc.serving.compute_benchmark_coverage.drafting_at(setup: setup, seats: p.requests) == setup.drafting }
   match c {
-    Calculated { best: b, sizings: _ } => if gunbc.serving.compute_benchmark_coverage.drafting_at(setup: setup, seats: b.requests) == setup.drafting { c } else { NeedsOneTest { requests: b.requests, sizings: [] } }
+    Calculated { best: b, sizings: s } => if measured(b) { Calculated { best: b, sizings: filter(s, p => measured(p)) } } else { NeedsOneTest { requests: b.requests, sizings: filter(s, p => measured(p)) } }
+    NeedsOneTest { requests: n, sizings: s } => NeedsOneTest { requests: n, sizings: filter(s, p => measured(p)) }
     _ => c
   }
 }

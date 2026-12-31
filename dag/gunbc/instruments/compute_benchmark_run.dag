@@ -19,6 +19,7 @@ type Bench {
   model: String
   sampler: Sampler
   as_owner: std.types.List<String>
+  refused: std.types.List<String>
 }
 
 type Sampler
@@ -75,6 +76,7 @@ fn deployment_bench(d: gunbc.serving.serving_deployment.ServingDeployment, facts
     setup: d.setup, login: login, router: row_of(d: d), serving_unit: unit, serving: engine,
     checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: concat(as_owner, ["test", "-r", engine.key_file])), command(login: login, argv: ["sudo", "-n", "true"])],
     start: start, bench_unit: unit, measured: engine, model: d.setup.serves.name as String, sampler: sampler_of(d: d, boards: d.boards, facts: facts), as_owner: as_owner,
+    refused: [],
   }
 }
 
@@ -107,6 +109,7 @@ fn one_card_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment
     bench_unit: concat("qwen4-g", to_string(card)),
     measured: local_engine(setup: setup, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join([server.launch, to_string(card), "-p", seats, "-c", context, ".json"], "")),
     model: server.answers_to, sampler: sampler_of(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), as_owner: usual.as_owner,
+    refused: [],
   }
 }
 
@@ -123,6 +126,7 @@ fn trial_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment, s
       engine_step(login: usual.login, as_owner: usual.as_owner, engine: trial, act: gunbc.serving.benchmark_engine.wait_ready),
     ],
     bench_unit: unit, measured: trial, model: setup.serves.name as String, sampler: usual.sampler, as_owner: usual.as_owner,
+    refused: [],
   }
 }
 
@@ -180,7 +184,13 @@ fn router_steps(b: Bench, state: String) -> std.types.List<Step> { router_change
 
 fn router_change(b: Bench, change: std.types.List<String>) -> std.types.List<Step> { router_edit(b: b, change: change, wanted: live_words(change: change)) }
 
+fn returns(change: std.types.List<String>) -> Bool { first(change) == std.optional.Present { value: "in" } }
+
 fn router_edit(b: Bench, change: std.types.List<String>, wanted: std.types.List<String>) -> std.types.List<Step> {
+  if count(b.refused) > 0 && returns(change: change) { router_written(b: b, change: concat(["hold"], change.skip(n: 1)), wanted: ["resting"]) } else { router_written(b: b, change: change, wanted: wanted) }
+}
+
+fn router_written(b: Bench, change: std.types.List<String>, wanted: std.types.List<String>) -> std.types.List<Step> {
   if b.router.row == "" { [] } else { [
     Step { login: b.router.login, argv: concat(["python3", "-", b.router.row], change), payload: router_set },
     command(login: b.router.login, argv: ["docker", "exec", "gunbc-router", "openresty", "-t"]),
@@ -583,7 +593,7 @@ fn for_setup(setup: String, run: fn(Bench) -> Outcome) -> std.process.ProcessExi
   let shared = gunbc.serving.compute_benchmark_records.sharing_a_name(setups: map(benches, b => b.setup))
   if any(shared, n => n == setup) { std.process.exit_failure(reason: concat("two different setups share this name; give one its own key: ", setup)) } else { match first(filter(benches, b => gunbc.serving.compute_benchmark_records.slug(setup: b.setup) == setup)) {
     std.optional.Absent => std.process.exit_failure(reason: join(concat(["no such setup; the setups are"], map(benches, b => gunbc.serving.compute_benchmark_records.slug(setup: b.setup))), "\n"))
-    std.optional.Present { value: b } => exit_of(o: run(b))
+    std.optional.Present { value: b } => exit_of(o: run(judged(b: b)))
   } }
 }
 
@@ -598,6 +608,7 @@ fn with_requests(b: Bench, requests: std.nat.Nat) -> Bench {
       configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: requests, kv_cache: c.kv_cache },
     },
     login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit, measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner,
+    refused: b.refused,
   }
 }
 
@@ -754,18 +765,25 @@ fn change_requests(act: fn(Step) -> Outcome, b: Bench, seats: Seats) -> Outcome 
   }
 }
 
-fn if_cooled(objections: std.types.List<String>, run: fn(Bench) -> Outcome) -> fn(Bench) -> Outcome {
-  if count(objections) == 0 { run } else { b => Stopped { step: "the card may not serve", reason: join(objections, "; ") } }
+fn if_cooled(b: Bench, run: fn(Bench) -> Outcome) -> Outcome {
+  if count(b.refused) == 0 { run(b) } else { Stopped { step: "the card may not serve", reason: join(b.refused, "; ") } }
 }
 
-fn for_cooled_deployment(deployment: String, run: fn(Bench) -> Outcome) -> std.process.ProcessExit {
-  for_deployment(deployment: deployment, run: if_cooled(objections: flat_map(filter(running_deployments, r => r.name == deployment), r => gunbc.serving.card_heat.objections_today(d: r.deployment)), run: run))
+fn judged(b: Bench) -> Bench { with_refusal(b: b, refused: flat_map(filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.deployment_name(d: d) == b.router.row), d => gunbc.serving.card_heat.objections_today(d: d))) }
+
+fn with_refusal(b: Bench, refused: std.types.List<String>) -> Bench {
+  Bench {
+    setup: b.setup, login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit,
+    measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner, refused: refused,
+  }
 }
+
+fn for_cooled_deployment(deployment: String, run: fn(Bench) -> Outcome) -> std.process.ProcessExit { for_deployment(deployment: deployment, run: b => if_cooled(b: b, run: run)) }
 
 fn for_deployment(deployment: String, run: fn(Bench) -> Outcome) -> std.process.ProcessExit {
   match first(filter(running_deployments, r => r.name == deployment)) {
     std.optional.Absent => std.process.exit_failure(reason: join(concat(["no such deployment; the deployments are"], map(running_deployments, r => r.name)), "\n"))
-    std.optional.Present { value: r } => exit_of(o: run(r.bench))
+    std.optional.Present { value: r } => exit_of(o: run(judged(b: r.bench)))
   }
 }
 
@@ -790,9 +808,14 @@ fn check_setup(setup: String) -> std.process.ProcessExit {
   }))
 }
 
-fn out_of_service_steps(b: Bench) -> std.types.List<Step> { concat(filter(router_steps(b: b, state: "out"), s => any(s.argv, w => w == "out")), [drain_step(b: b)]) }
+fn out_of_service_steps(b: Bench) -> std.types.List<Step> { concat(router_steps(b: b, state: "hold"), [drain_step(b: b)]) }
 
-fn take_out_of_service(deployment: String) -> std.process.ProcessExit { for_deployment(deployment: deployment, run: b => with_known_hosts(run: act => execute_all(act: act, steps: out_of_service_steps(b: b)))) }
+fn take_out_of_service(deployment: String) -> std.process.ProcessExit {
+  match first(filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d) && gunbc.serving.serving_deployment.deployment_name(d: d) == deployment)) {
+    std.optional.Absent => std.process.exit_failure(reason: "no card of that name has a router row")
+    std.optional.Present { value: d } => exit_of(o: with_known_hosts(run: act => execute_all(act: act, steps: out_of_service_steps(b: deployment_bench(d: d, facts: gunbc.serving.serving_layout.fleet_facts)))))
+  }
+}
 
 fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: act => restore(act: act, b: b))) }
 
@@ -838,8 +861,15 @@ fn trial_requests(act: fn(Step) -> Outcome, b: Bench, requests: Int, published: 
   if requests < published { Stopped { step: "fewer than the router sends", reason: to_string(published) } } else { change_requests(act: act, b: b, seats: Seats { engine: requests, router: published }) }
 }
 
+fn in_its_mode(b: Bench, requests: Int, run: fn(Bench) -> Outcome) -> Outcome {
+  match std.checked_arithmetic.checked_int_to_nat(n: requests) {
+    std.optional.Present { value: n } => if gunbc.serving.compute_benchmark_coverage.drafting_at(setup: b.setup, seats: n) == b.setup.drafting { run(b) } else { Stopped { step: "that many requests changes how the engine drafts", reason: "measure it as a setup of its own, out of the router" } }
+    std.optional.Absent => run(b)
+  }
+}
+
 fn try_requests(deployment: String, requests: Int) -> std.process.ProcessExit {
-  for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n)))
+  for_cooled_deployment(deployment: deployment, run: c => in_its_mode(b: c, requests: requests, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n))))
 }
 
 fn deployed_as_published(act: fn(Step) -> Outcome, b: Bench, published: std.nat.Nat) -> Outcome {
@@ -865,15 +895,26 @@ fn point_text(p: gunbc.serving.decode_policy.OperatingPoint?, setup: gunbc.servi
   }
 }
 
-fn working_draw_lines(run: String) -> std.types.List<String> {
-  let named = split(run, separator: "=")
-  let path = gunbc.fleet.part_heat_recordings.field(fields: named, at: 1)
-  let draws = gunbc.serving.compute_benchmark_records.working_draws(dmon: extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content)
-  let name = match last(split(path, separator: "/")) { std.optional.Present { value: n } => n, std.optional.Absent => path }
-  fold(draws, init: [] as std.types.List<String>, f: (done, d) => concat(done, [match d { std.optional.Present { value: w } => gunbc.serving.card_heat.draw_line(setup: gunbc.fleet.part_heat_recordings.field(fields: named, at: 0), position: count(done), draw: w, run: name), std.optional.Absent => concat("no work read in ", name) }]))
+fn model_at(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, position: std.nat.Nat, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>) -> String {
+  let boards = flat_map(filter(gunbc.serving.serving_deployment.serving_deployments, d => d.setup.key == setup.key).take(n: 1), d => d.boards.skip(n: position).take(n: 1))
+  join(flat_map(boards, b => map(filter(cards, c => c.board == b), c => c.model as String)), "")
 }
 
-fn working_draws(runs: String, path: String) -> std.process.ProcessExit { exit_of(o: save(path: path, content: concat(join(flat_map(split(runs, separator: ";"), r => working_draw_lines(run: r)), "\n"), "\n"))) }
+fn working_draw_lines(run: String, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>) -> std.types.List<String> {
+  let named = split(run, separator: "=")
+  let word = fn(i) { gunbc.fleet.part_heat_recordings.field(fields: named, at: i) }
+  let requests = match gunbc.fleet.part_heat_recordings.number_at(fields: named, at: 1) { std.optional.Present { value: n } => n, std.optional.Absent => 0 }
+  let draws = gunbc.serving.compute_benchmark_records.working_draws(dmon: extdeps.filesystem.filesystem_io.Filesystem.Read(path: word(2)).content)
+  let name = match last(split(word(2), separator: "/")) { std.optional.Present { value: n } => n, std.optional.Absent => word(2) }
+  flat_map(filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => (s.key as String) == word(0)), s => fold(draws, init: [] as std.types.List<String>, f: (done, d) => concat(done, [match d {
+    std.optional.Absent => concat("not read: ", name)
+    std.optional.Present { value: w } => gunbc.serving.card_heat.draw_line(r: gunbc.serving.card_heat.RecordedDraw {
+      position: count(done), model: model_at(setup: s, position: count(done), cards: cards), requests: requests, memory_clock: w.memory_clock, draw: w.draw, configuration: gunbc.serving.card_heat.configuration_field(setup: s),
+    }, run: name)
+  }])))
+}
+
+fn working_draws(runs: String, path: String) -> std.process.ProcessExit { exit_of(o: save(path: path, content: concat(join(flat_map(split(runs, separator: ";"), r => working_draw_lines(run: r, cards: gunbc.serving.card_heat.installed_cards())), "\n"), "\n"))) }
 
 fn request_counts() -> std.process.ProcessExit {
   let policy = gunbc.serving.decode_policy.fleet_policy

@@ -33,6 +33,21 @@ data card_models: std.types.List<CardModel> = [
 
 data memory_module_limit: std.measure.Celsius = std.measure.celsius(count: 85)
 
+type WorkingMemoryClock { model: std.types.NonEmptyStr, megahertz: std.nat.Nat }
+
+data working_memory_clocks_read_from: std.types.NonEmptyStr = "the highest memory clock of each card in the benchmark runs of 2026-12-30 and 2026-12-31; NVIDIA lists 6301 MHz as the T10's working clock and 405 MHz as its lower one" as std.types.NonEmptyStr
+
+data working_memory_clocks: std.types.List<WorkingMemoryClock> = [
+  WorkingMemoryClock { model: "Tesla T10" as std.types.NonEmptyStr, megahertz: 6300 },
+  WorkingMemoryClock { model: "Tesla V100" as std.types.NonEmptyStr, megahertz: 877 },
+  WorkingMemoryClock { model: "Tesla P100" as std.types.NonEmptyStr, megahertz: 715 },
+  WorkingMemoryClock { model: "Tesla PG500-216" as std.types.NonEmptyStr, megahertz: 1107 },
+]
+
+fn ran_at_working_clocks(model: std.types.NonEmptyStr, highest_seen: std.nat.Nat) -> Bool {
+  any(working_memory_clocks, c => c.model == model && highest_seen * 10 >= c.megahertz * 9)
+}
+
 type ClockDrop { host: product.host_identity.HostIdentity, model: std.types.NonEmptyStr, at: std.measure.Celsius, read_from: std.types.NonEmptyStr }
 
 data clock_drops: std.types.List<ClockDrop> = [

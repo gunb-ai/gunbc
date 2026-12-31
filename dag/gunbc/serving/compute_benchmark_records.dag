@@ -133,20 +133,26 @@ fn fallen_clock_percent(rows: std.types.List<std.types.List<String>>) -> std.nat
   if count(busy) == 0 { 0 } else { count(filter(busy, r => reading(cells: r, i: 12) * 2 < usual)) * 100 / count(busy) }
 }
 
+type RunDraw { draw: product.part_power_rule.WorkingDraw, memory_clock: std.nat.Nat }
+
 fn mean_milliwatts(rows: std.types.List<std.types.List<String>>) -> std.measure.Milliwatt {
   std.measure.milliwatt(count: gunbc.serving.compute_benchmark.total(xs: map(rows, r => reading(cells: r, i: 3))) * 1000 / std.nat.nat_max(a: 1, b: count(rows)))
 }
 
-fn working_draw(rows: std.types.List<std.types.List<String>>) -> product.part_power_rule.WorkingDraw? {
-  let usual = gunbc.serving.compute_benchmark.at_percent(values: map(rows, r => reading(cells: r, i: 12)), percent: 100)
-  let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
-  let working = filter(busy, r => reading(cells: r, i: 12) * 2 >= usual)
-  if count(working) == 0 { std.optional.Absent } else { std.optional.Present { value: product.part_power_rule.WorkingDraw {
-    work: mean_milliwatts(rows: working), busy: std.measure.permille(count: count(busy) * 1000 / count(rows)), rest: mean_milliwatts(rows: filter(rows, r => reading(cells: r, i: 6) < 50)),
-  } } }
+fn is_read(cells: std.types.List<String>, i: std.nat.Nat) -> Bool {
+  match gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: i) { std.optional.Present { value: _ } => true, std.optional.Absent => false }
 }
 
-fn working_draws(dmon: String) -> std.types.List<product.part_power_rule.WorkingDraw?> {
+fn working_draw(rows: std.types.List<std.types.List<String>>) -> RunDraw? {
+  let highest = gunbc.serving.compute_benchmark.at_percent(values: map(rows, r => reading(cells: r, i: 12)), percent: 100)
+  let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
+  let working = filter(busy, r => reading(cells: r, i: 12) * 2 >= highest)
+  if count(working) == 0 || !all(rows, r => all([3, 6, 12], i => is_read(cells: r, i: i))) { std.optional.Absent } else { std.optional.Present { value: RunDraw { memory_clock: highest, draw: product.part_power_rule.WorkingDraw {
+    work: mean_milliwatts(rows: working), busy: std.measure.permille(count: count(busy) * 1000 / count(rows)), rest: mean_milliwatts(rows: filter(rows, r => reading(cells: r, i: 6) < 50)),
+  } } } }
+}
+
+fn working_draws(dmon: String) -> std.types.List<RunDraw?> {
   let rows = dmon_rows(text: dmon)
   map(sort_by(gunbc.serving.compute_benchmark.distinct(xs: map(rows, r => reading(cells: r, i: 2))), c => c), c => working_draw(rows: filter(rows, r => reading(cells: r, i: 2) == c)))
 }
