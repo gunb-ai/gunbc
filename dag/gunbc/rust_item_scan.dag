@@ -9,13 +9,19 @@ fn raw_literal_of(terminator: String, opened_on_header: Bool) -> RawLiteral {
   if terminator == "" { NoRawLiteral } else { OpenRawLiteral { terminator: terminator, opened_on_header: opened_on_header } }
 }
 
+type ImplHeader
+  = ImplNeedsBody
+  | ImplNeedsFirstBound
+  | ImplHasBound
+  | ImplBodyOpened
+
 type RustScanScope
   = ModuleScope { module_name: String, start_line: Int }
   | UseScope { start_line: Int }
   | AttributeScope { start_line: Int }
   | MacroScope { macro_name: String, start_line: Int }
   | ThreadLocalScope { start_line: Int }
-  | ImplScope { impl_subject: String, start_line: Int }
+  | ImplScope { impl_subject: String, start_line: Int, header: ImplHeader }
   | ItemScope {
       kind: gunbc.rust_item_identity.RustItemKind,
       item_name: String,
@@ -770,7 +776,12 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
     if subject == "" {
       scan_state_refuse(state: state, text: text, detail: "impl header carries no subject")
     } else {
-      let scope = ImplScope { impl_subject: subject, start_line: start }
+      let code = std.algebra.trim(s: code_before_line_comment(text: text))
+      let opening =
+        if string_contains(s: code, pattern: "{") { ImplBodyOpened }
+        else if ends_with(s: code, suffix: " where") { ImplNeedsFirstBound }
+        else { ImplNeedsBody }
+      let scope = ImplScope { impl_subject: subject, start_line: start, header: opening }
       if self_closing {
         scan_state_of(
           state: state,
@@ -893,7 +904,7 @@ fn scan_top_scope_kind(scopes: std.types.List<RustScanScope>) -> String {
         MacroScope { macro_name: _, start_line: _ } => "macro"
         ThreadLocalScope { start_line: _ } => "thread_local"
         ModuleScope { module_name: _, start_line: _ } => "module"
-        ImplScope { impl_subject: _, start_line: _ } => "impl"
+        ImplScope { header: header } => if header == ImplBodyOpened { "impl" } else { "impl_header" }
         ItemScope {
           kind: _,
           item_name: _,
@@ -979,24 +990,75 @@ fn scan_top_item_is_expression_bodied(scopes: std.types.List<RustScanScope>) -> 
   )
 }
 
+fn impl_parameter_bound(code: String) -> Bool {
+  let name = leading_ident(s: code)
+  let tail = std.algebra.trim(s: drop_prefix_length(s: code, n: string_length(s: name)))
+  name != "" && !rust_keyword_is_item_form(word: name)
+    && starts_with(s: tail, prefix: ":") && !starts_with(s: tail, prefix: "::")
+    && ends_with(s: tail, suffix: ",")
+    && std.algebra.trim(s: trim_trailing_marker(s: drop_prefix_length(s: tail, n: 1), marker: ",")) != ""
+    && !string_contains(s: code, pattern: "{") && !string_contains(s: code, pattern: "}")
+    && !string_contains(s: code, pattern: ";")
+}
+
+fn scan_impl_header(state: RustScanState, text: String) -> RustScanState {
+  let code = std.algebra.trim(s: code_before_line_comment(text: text))
+  let indent = indent_width(s: text)
+  let expected = scan_expected_indent(state: state)
+  std.algebra.fold_list(
+    xs: list_last_scope(xs: state.scopes),
+    empty: state,
+    cons: fn(_acc, scope) {
+      match scope {
+        ImplScope { impl_subject: subject, start_line: start, header: header } => {
+          let clause = indent == expected - 4 && code == "where" && header == ImplNeedsBody
+          let bound = indent == expected && (header == ImplNeedsFirstBound || header == ImplHasBound)
+            && impl_parameter_bound(code: code)
+          let body = indent == expected - 4 && code == "{" && (header == ImplNeedsBody || header == ImplHasBound)
+          if code == "" {
+            state
+          } else if clause || bound || body {
+            let next = if clause { ImplNeedsFirstBound } else if bound { ImplHasBound } else { ImplBodyOpened }
+            scan_state_of(
+              state: state,
+              items: state.items,
+              scopes: std.algebra.list_snoc_item(
+                xs: list_drop_last(xs: state.scopes),
+                item: ImplScope { impl_subject: subject, start_line: start, header: next }
+              ),
+              attach_start: state.attach_start
+            )
+          } else {
+            scan_state_refuse(state: state, text: text, detail: "expected the impl body or a bound in its where clause")
+          }
+        }
+        _ => state
+      }
+    }
+  )
+}
+
 fn scan_step(state: RustScanState, text: String) -> RustScanState {
+  let top = scan_top_scope_kind(scopes: state.scopes)
   if scan_state_refused(state: state) {
     scan_state_advance(state: state)
   } else if line_is_blank(text: text) {
     scan_state_advance(state: scan_state_of(state: state, items: state.items, scopes: state.scopes, attach_start: 0))
-  } else if scan_top_scope_kind(scopes: state.scopes) == "use" {
+  } else if top == "impl_header" {
+    scan_state_advance(state: scan_impl_header(state: state, text: text))
+  } else if top == "use" {
     if ends_with(s: std.algebra.trim(s: text), suffix: ";") {
       scan_state_advance(state: scan_close_scope(state: state))
     } else {
       scan_state_advance(state: state)
     }
-  } else if scan_top_scope_kind(scopes: state.scopes) == "attribute" {
+  } else if top == "attribute" {
     if ends_with(s: std.algebra.trim(s: text), suffix: "]") {
       scan_state_advance(state: scan_close_attribute_scope(state: state))
     } else {
       scan_state_advance(state: state)
     }
-  } else if scan_top_scope_kind(scopes: state.scopes) == "macro" {
+  } else if top == "macro" {
     if indent_width(s: text) == scan_expected_indent(state: state) - 4
       && line_closes_item(text: text) {
       scan_state_advance(state: scan_close_scope(state: state))
@@ -1073,7 +1135,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
           )
         )
       }
-    } else if scan_top_scope_kind(scopes: state.scopes) == "thread_local"
+    } else if top == "thread_local"
       && !line_is_attribute_or_comment(text: text)
       && leading_ident(s: peeled_item_head(text: text)) != extdeps.rust.std_thread_local.thread_local_declared_item_keyword {
       scan_state_advance(

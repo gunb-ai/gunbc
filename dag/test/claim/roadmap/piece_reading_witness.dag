@@ -56,7 +56,7 @@ test fn the_question_carries_the_goal_the_change_and_the_tests() -> Bool {
 }
 
 fn compared(moved: std.types.List<String>, edits: gunbc.roadmap.piece_judgement.TestEdits, answer: gunbc.roadmap.piece_reading.Answer) -> String {
-  word(r: gunbc.roadmap.piece_judgement.tests_still_ask(moved: moved, edits: edits, ask: fn(_) { answer }, model: "m"))
+  word(r: gunbc.roadmap.piece_judgement.tests_still_ask(moved: map(moved, t => gunbc.roadmap.piece_judge.Moved { check: "a whole file", tests: [t] }), edits: edits, ask: fn(_) { answer }, model: "m"))
 }
 
 fn edited(text: String) -> gunbc.roadmap.piece_judgement.TestEdits {
@@ -110,4 +110,10 @@ test fn added_code_whose_users_are_unread_leaves_the_piece_unjudged() -> Bool {
     read_under(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: "" }, uses: unread),
     read_under(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: "gone" }, uses: island)]
     == ["reject x", "no_reading who uses the added code could not be read: no search", "accept", "no_reading gone"]
+}
+
+test fn changes_that_cannot_be_compared_are_reported_with_their_own_reason() -> Bool {
+  let edits = gunbc.roadmap.piece_judgement.edits_shown(entries: ["f"], text: "diff --git a/f b/f\nBinary files a/f and b/f differ")
+  gunbc.roadmap.piece_judgement.tests_still_ask(moved: [gunbc.roadmap.piece_judge.Moved { check: "a whole file", tests: ["t"] }], edits: edits, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "not asked" } }, model: "m")
+    == (gunbc.roadmap.piece_reading.CannotTell { missing: ["Its original test no longer passes, and its changes cannot be compared (git shows a changed file only as a binary difference): t"] })
 }

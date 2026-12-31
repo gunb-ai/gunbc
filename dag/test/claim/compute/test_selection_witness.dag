@@ -253,6 +253,10 @@ test fn quoted_or_commented_markers_are_not_declarations() -> Bool {
   gunbc.compute.test_selection.test_declaration_names(content: "data a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == ["real"]
 }
 
+test fn a_string_that_ends_in_the_word_test_names_no_test() -> Bool {
+  gunbc.compute.test_selection.names_in_text(content: "module m\nfn missing() -> List<String> \{ [\"a test\"] \}\n\nfn state() -> Bool \{ true \}\ntest\n  fn real(x: Int) -> Bool \{ true \}\n\ttest\tfn typed<T>() -> Bool \{ true \}\n") == ["real", "typed"]
+}
+
 test fn the_text_names_every_test_even_one_the_line_reader_misses() -> Bool {
   gunbc.compute.test_selection.names_in_text(content: "module m\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn second() -> Bool \{ false \}\ntest  data all : Bool = true\n") == ["second", "all"]
     && gunbc.compute.test_selection.names_in_text(content: "module m\ndata n: Int = 1test fn third() -> Bool \{ false \}\n") == ["third"]
