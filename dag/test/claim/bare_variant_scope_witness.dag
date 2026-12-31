@@ -69,18 +69,24 @@ test fn an_ancestors_arm_outranks_the_kernel_word_of_the_same_name() -> gunbc.in
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(arm_named_like_a_kernel_word(consumer: "module fx.provider.m"), "src/fx_provider_m.rs", ["Token::Absent"], [])
 }
 
+fn arm_named_like_a_written_function(use_of_value: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: join(["module test.fixture.arm_named_like_equality.probe\nimport v2.std.node { Node }\ntype Wrap { n: Node }\nfn takes_function(f: fn(Wrap, Wrap) -> Bool) -> Bool { true }\nfn read() -> Bool {\n let value = equality_derivedWrap\n ", use_of_value, "\n}\n"], "")))
+}
+
 test fn an_ancestors_arm_outranks_an_equality_function_the_compiler_writes_under_its_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-      modules: [
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/provider.dag", content: "module fx.provider\ntype Token = equality_derivedWrap | Here\nfn written(t: fx.provider.Token) -> Bool { match t { equality_derivedWrap => true Here => false } }\n"),
-        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/m.dag", content: "module fx.provider.m\ntype Wrap { n: v2.std.node.Node }\nfn read() -> Bool {\n let value = equality_derivedWrap\n fx.provider.written(t: value)\n}\n")
-      ],
-      entry: "fx/m.dag"
-    ),
-    "src/fx_provider_m.rs",
+    arm_named_like_a_written_function(use_of_value: "test.fixture.arm_named_like_equality.takes_arm(t: value)"),
+    "src/test_fixture_arm_named_like_equality_probe.rs",
     ["Token::equality_derivedWrap"],
     []
+  )
+}
+
+test fn an_equality_function_the_compiler_writes_is_not_a_value_under_an_ancestors_arm_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    arm_named_like_a_written_function(use_of_value: "takes_function(f: value)"),
+    "src/test_fixture_arm_named_like_equality_probe.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Token)")]
   )
 }
 
