@@ -40,8 +40,8 @@ fn finish_line_progress_markup_for_accepted(accepted_ids: List<gunbc.roadmap.roa
   ])
 }
 
-fn finish_line_progress_markup() -> std.markup.Fragment {
-  match gunbc.roadmap.roadmap_authority.frontier_sets_projection(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(), retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load()) {
+fn finish_line_progress_markup(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender) -> std.markup.Fragment {
+  match gunbc.roadmap.roadmap_authority.frontier_sets_projection(history: render.history, retired: render.retired) {
     gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: detail } =>
       gunbc.site.markup.el_class("section", "finish-line-progress", [
         gunbc.site.markup.el("h2", [ gunbc.site.markup.txt("v1 exit: four finish lines") ]),
@@ -1243,7 +1243,13 @@ fn issue_event_payload(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
     gunbc.roadmap.roadmap_event_log.ResultReturned { attempt, claim, outcome } =>
       join(["result of attempt ", attempt as String, " for claim ", claim as String, ": ", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome)], "")
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } =>
-      join(["accepted the closing check on ", receipt.accepted_on as String], "")
+      match receipt.red_control {
+        gunbc.roadmap.roadmap_status.OperatorAttested { note } => {
+          let session = gunbc.roadmap.session_attestation.session_of_label(label: receipt.accepted_by as String)
+          join([if session == "" { "accepted on the operator's word" } else { join(["accepted on the word of session ", session], "") }, ", not on a test, on ", receipt.accepted_on as String, ": ", note as String], "")
+        }
+        _ => join(["accepted the closing check on ", receipt.accepted_on as String], "")
+      }
     gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on, reason } =>
       join(["revoked the acceptance on ", revoked_on as String, " (",
         gunbc.roadmap.roadmap_event_log.roadmap_acceptance_revocation_disposition_word(d: disposition), "): ", reason as String], "")
@@ -1648,7 +1654,7 @@ fn issue_chain_breadcrumb_node(chain: gunbc.roadmap.roadmap_hierarchy_view.NodeC
   })
 }
 
-fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }) -> std.markup.Fragment {
+fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, shown: gunbc.roadmap.roadmap_status.TicketFields? = none) -> std.markup.Fragment {
   gunbc.site.markup.el_attrs("main", [
     std.markup.attr(name: "class", value: "issue-detail" ),
     std.markup.attr(name: "data-tab", value: "comments" ),
@@ -1667,7 +1673,7 @@ fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hiera
     ]),
     gunbc.site.markup.el_class("div", "issue-body", [
       gunbc.site.markup.el_class("div", "issue-panels", [
-        gunbc.site.markup.el_class("section", "panel-comments", issue_comments_tab_nodes(view: view, events: events, expected_revision: expected_revision, command_context: command_context)),
+        gunbc.site.markup.el_class("section", "panel-comments", issue_comments_tab_nodes(view: view, viewer: viewer, events: events, expected_revision: expected_revision, command_context: command_context, shown: shown)),
         gunbc.site.markup.el_class("section", "panel-dependencies", issue_dependencies_tab_nodes(view: view, hierarchy: hierarchy)),
         gunbc.site.markup.el_attrs("section", [std.markup.attr(name: "class", value: "panel-work"), std.markup.attr(name: "id", value: gunbc.roadmap.roadmap_issue_location.issue_work_tab_anchor)], issue_work_tab_nodes(view: view, attempts: attempts, events: events)),
         gunbc.site.markup.el_class("section", "panel-history", issue_history_tab_nodes(events: events, profiles: view.profiles)),
@@ -1677,13 +1683,13 @@ fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hiera
   ])
 }
 
-fn issue_comments_tab_nodes(view: gunbc.roadmap.roadmap_presentation.WorkRowView, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }) -> List<std.markup.Fragment> {
+fn issue_comments_tab_nodes(view: gunbc.roadmap.roadmap_presentation.WorkRowView, viewer: String, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, shown: gunbc.roadmap.roadmap_status.TicketFields? = none) -> List<std.markup.Fragment> {
   [gunbc.site.markup.el_class("div", "issue-reading-surface", concat(
     [issue_description_node(view: view)],
-    concat(disclosure_folded_nodes(d: view.disclosure, done: gunbc.roadmap.roadmap_presentation.work_lifecycle_key(l: view.lifecycle) == "done"), [
+    concat(concat(issue_return_form_nodes(viewer: viewer, node_id: view.node_id, events: events, expected_revision: expected_revision, command_context: command_context), disclosure_folded_nodes(d: view.disclosure, done: gunbc.roadmap.roadmap_presentation.work_lifecycle_key(l: view.lifecycle) == "done")), [
       issue_comments_stream_node(node_id: view.node_id, envs: events, profiles: view.profiles),
       issue_comment_composer_node(node_id: view.node_id, expected_revision: expected_revision, profiles: view.profiles, command_context: command_context),
-      issue_close_form_nodes(node_id: view.node_id, command_context: command_context),
+    ] + issue_attest_forms(admitted: gunbc.roadmap.operator_attestation.note_awaited(viewer: viewer, mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, events: events, shown: shown), node_id: view.node_id, expected_revision: expected_revision, command_context: command_context) + issue_close_forms(mode: gunbc.roadmap.piece_switch.mode, node_id: view.node_id, command_context: command_context) + [
       issue_retire_form_nodes(node_id: view.node_id, expected_revision: expected_revision, command_context: command_context),
     ])))]
 }
@@ -1831,9 +1837,9 @@ fn issue_modified_value(events: List<gunbc.roadmap.roadmap_event_log.RoadmapEven
   }
 }
 
-fn issue_detail_page_launch(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>) -> std.markup.Fragment {
+fn issue_detail_page_launch(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>, shown: gunbc.roadmap.roadmap_status.TicketFields? = none) -> std.markup.Fragment {
   gunbc.site.document.site_document(title: join(["gunbc — issue ", view.node_id], ""), heading: "issue", styles: gunbc.roadmap.roadmap_style.roadmap_styles(), content: [
-issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context),
+issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context, shown: shown),
 dispatch_client_script()
 ], navigation: gunbc.site.document.site_navigation())
 }
@@ -1894,6 +1900,7 @@ fn issue_detail_page_for(
         Present { value: rn } =>
           issue_detail_page_launch(
             view: observed_row_view(rn: rn, obs: obs),
+            shown: gunbc.roadmap.roadmap_status.line_ticket(item: rn.line),
             hierarchy: issue_detail_hierarchy_for(rn: rn, plan: nodes, declared: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), edges: edges, obs: obs, accepted: accepted, withheld: withheld),
             observation: observation,
             attempts: attempts,
@@ -2502,7 +2509,7 @@ fn roadmap_authority_refusal_markup(detail: String) -> std.markup.Fragment {
 }
 
 fn roadmap_page_for_authority() -> std.markup.Fragment {
-  roadmap_page_for_projection(proj: gunbc.roadmap.roadmap_authority.roadmap_authority_projection(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(), retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load()))
+  roadmap_page_for_projection(proj: gunbc.roadmap.roadmap_authority.roadmap_authority_projection(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()))
 }
 
 fn roadmap_page_for_projection(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> std.markup.Fragment {
@@ -2700,7 +2707,7 @@ fn daily_workspace_main_prefix(projection: DailyWorkspaceProjection) -> List<std
 }
 
 fn roadmap_daily_workspace_page_for_authority() -> std.markup.Fragment {
-  roadmap_daily_workspace_page_for_projection(proj: gunbc.roadmap.roadmap_authority.roadmap_authority_projection(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(), retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load()))
+  roadmap_daily_workspace_page_for_projection(proj: gunbc.roadmap.roadmap_authority.roadmap_authority_projection(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()))
 }
 
 fn roadmap_daily_workspace_page_for_projection(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> std.markup.Fragment {
@@ -2832,6 +2839,72 @@ fn issue_operator_text(name: String, label: String, value: String, placeholder: 
       std.markup.attr(name: "required", value: ""),
     ], []),
   ])
+}
+
+fn issue_return_button(choice: String, label: String) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("button", [
+    std.markup.attr(name: "class", value: "issue-operator-submit issue-action-text"),
+    std.markup.attr(name: "type", value: "submit"),
+    std.markup.attr(name: "name", value: "choice"),
+    std.markup.attr(name: "value", value: choice),
+  ], [ gunbc.site.markup.txt(label) ])
+}
+
+fn issue_return_form_nodes(viewer: String, node_id: String, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> List<std.markup.Fragment> {
+  let history = gunbc.roadmap.piece_history.history(events: events)
+  if history.state != "cannot_tell" || !gunbc.roadmap.operator_attestation.shown_to_operator(viewer: viewer) { [] }
+  else {
+    [ gunbc.site.markup.el_attrs("form", [
+      std.markup.attr(name: "class", value: "issue-operator-form issue-return-form"),
+      std.markup.attr(name: "method", value: "post"),
+      std.markup.attr(name: "enctype", value: "application/x-www-form-urlencoded"),
+      std.markup.attr(name: "action", value: gunbc.roadmap.roadmap_issue_location.issue_return_path(node_id: node_id)),
+    ], [
+      issue_operator_hidden(name: "key", value: concat(command_context.operation, "-return")),
+      issue_operator_hidden(name: "csrf", value: command_context.csrf),
+      issue_operator_hidden(name: "expected_revision", value: expected_revision),
+      gunbc.site.markup.el_class("p", "issue-operator-return-reason", [ gunbc.site.markup.txt(concat("Waiting on the operator: ", join(history.missing, "; "))) ]),
+      gunbc.site.markup.el_attrs("label", [std.markup.attr(name: "class", value: "issue-operator-field")], [
+        gunbc.site.markup.txt("What is missing (needed to send it back)"),
+        gunbc.site.markup.el_attrs("input", [ std.markup.attr(name: "name", value: "note"), std.markup.attr(name: "type", value: "text"), std.markup.attr(name: "value", value: "") ], []),
+      ]),
+      issue_return_button(choice: "back", label: "Send back to the worker"),
+      issue_return_button(choice: "again", label: "Check it again"),
+    ]) ]
+  }
+}
+
+fn issue_attest_forms(admitted: Bool, node_id: String, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> List<std.markup.Fragment> {
+  if admitted { [issue_attest_form_nodes(node_id: node_id, expected_revision: expected_revision, command_context: command_context)] } else { [] }
+}
+
+fn issue_attest_form_nodes(node_id: String, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("form", [
+    std.markup.attr(name: "class", value: "issue-operator-form issue-attest-form"),
+    std.markup.attr(name: "method", value: "post"),
+    std.markup.attr(name: "enctype", value: "application/x-www-form-urlencoded"),
+    std.markup.attr(name: "action", value: gunbc.roadmap.roadmap_issue_location.issue_close_path(node_id: node_id)),
+  ], [
+    issue_operator_hidden(name: "csrf", value: command_context.csrf),
+    issue_operator_hidden(name: "basis", value: "note"),
+    issue_operator_hidden(name: "expected_revision", value: expected_revision),
+    issue_operator_disclosure(
+      summary: "Operator: accept with a note",
+      cls: "issue-attest-acceptance",
+      body: [
+        issue_operator_text(name: "repo", label: "Repository (owner/name)", value: "gunb-ai/gunbc", placeholder: "gunb-ai/gunbc"),
+        issue_operator_text(name: "pr", label: "Merged pull request #", value: "", placeholder: "14189"),
+        issue_operator_text(name: "note", label: "What you checked", value: "", placeholder: "why this is done"),
+      ]),
+    gunbc.site.markup.el_attrs("button", [
+      std.markup.attr(name: "class", value: "issue-operator-submit issue-action-text"),
+      std.markup.attr(name: "type", value: "submit"),
+    ], [ gunbc.site.markup.txt("Accept with this note") ]),
+  ])
+}
+
+fn issue_close_forms(mode: gunbc.roadmap.piece_switch.Mode, node_id: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> List<std.markup.Fragment> {
+  if gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { [] } else { [issue_close_form_nodes(node_id: node_id, command_context: command_context)] }
 }
 
 fn issue_close_form_nodes(node_id: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> std.markup.Fragment {

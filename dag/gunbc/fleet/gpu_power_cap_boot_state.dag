@@ -318,7 +318,7 @@ data srv4_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanis
     decided_on: "2026-11-24 ~22:45 UTC",
   },
   runs_script: std.optional.Absent,
-  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); re-read at the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, which brought back the unit's exact bytes and its sha256sum" as std.types.NonEmptyStr,
+  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling.operator_hand_applied_srv3_srv4_power_caps_2026_11_24); re-read at the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, which brought back the unit's exact bytes and its sha256sum" as std.types.NonEmptyStr,
 }
 
 data srv3_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanism {
@@ -343,7 +343,7 @@ data srv3_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanis
     why: "the day moved under this file: 30 W (~09:34), 40 W (~19:24), 30 W (~22:02), and a same-evening version carrying a 210-1500 MHz lock like srv4's; the final-state read is 40 W with NO clock lock, so the lock the evening applied is not what stands. The nvidia-smi power.limit readings of ~06:10 UTC on 2026-11-25 saw 40 W on both cards, agreeing. Whether the lock returns is the operator's; the readings behind srv4's chosen level were taken on srv4's cards, not these." as std.types.NonEmptyStr,
   },
   runs_script: std.optional.Absent,
-  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); final digest and final wattage from the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, confirmed by the nvidia-smi power.limit re-read of the 2026-11-25 ~06:10 UTC pass" as std.types.NonEmptyStr,
+  read_on: "applied by the operator by hand on 2026-11-24 (their words: gunbc.design_ruling.operator_hand_applied_srv3_srv4_power_caps_2026_11_24); final digest and final wattage from the operator's final-state ssh pass of 2026-11-24 22:03-22:05 UTC, confirmed by the nvidia-smi power.limit re-read of the 2026-11-25 ~06:10 UTC pass" as std.types.NonEmptyStr,
 }
 
 data ken_t10_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMechanism {
@@ -382,6 +382,47 @@ data ken_t10_hand_applied_gpu_cap: HandAppliedCapMechanism = HandAppliedCapMecha
 data hand_applied_cap_mechanisms: std.types.List<HandAppliedCapMechanism> = [
   srv4_hand_applied_gpu_cap, srv3_hand_applied_gpu_cap, ken_t10_hand_applied_gpu_cap,
 ]
+
+type CapUnitKnownByName {
+  host: product.host_identity.HostIdentity
+  unit: std.types.NonEmptyStr
+  known_from: std.types.NonEmptyStr
+}
+
+data cap_units_known_by_name: std.types.List<CapUnitKnownByName> = [
+  CapUnitKnownByName {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    unit: "gpu-power-cap.service" as std.types.NonEmptyStr,
+    known_from: "john, 2026-12-27, reported by the coordinating session: the unit said active while the three cards stood at their default limits. Its text is not recorded" as std.types.NonEmptyStr,
+  },
+  CapUnitKnownByName {
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    unit: "r9700-power-cap.service" as std.types.NonEmptyStr,
+    known_from: "dan, read by the coordinating session at 2026-12-27T17:59:22Z: enabled, and successful at the start of 2026-12-22. It sets 210 W on every 1002:7551, expects two cards, reads each back and fails otherwise. The engine of the two cards requires it. Its text is not recorded" as std.types.NonEmptyStr,
+  },
+  CapUnitKnownByName {
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    unit: "t10-power-cap.service" as std.types.NonEmptyStr,
+    known_from: "dan, read by the coordinating session at 2026-12-27T17:59:22Z: enabled, and successful at the start of 2026-12-22. It sets 100 W on every Tesla T10, reads it back and fails otherwise. The engine of the card requires it. It stays active when the limit is lost later, so a new start of the engine does not set the limit again. Its text is not recorded" as std.types.NonEmptyStr,
+  },
+]
+
+fn unit_name_of_path(path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  fold(split(path as String, separator: "/"), init: path as String, f: fn(_, part) { part }) as std.types.NonEmptyStr
+}
+
+fn gpu_cap_units_on(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  concat(
+    map(filter(cap_units_known_by_name, u => product.host_identity.host_identity_eq(a: u.host, b: host)), u => u.unit),
+    concat(
+      map(filter(srv1_power_cap_boot_units, u => product.host_identity.host_identity_eq(a: u.host, b: host)), u => unit_name_of_path(path: u.unit_path)),
+      map(hand_applied_cap_mechanisms_on(host: host), m => match m.placement {
+        CapUnitOfItsOwn { unit_path: p } => unit_name_of_path(path: p)
+        CapDropInOnUnit { drop_in_path: _, modifies_unit: u, runs_before_the_units_own_start: _ } => u
+      }),
+    ),
+  )
+}
 
 fn cap_unit_digest_discharge_read(d: CapUnitContentDigest) -> std.types.NonEmptyStr? {
   match d {

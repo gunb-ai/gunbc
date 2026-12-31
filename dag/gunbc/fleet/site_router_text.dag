@@ -1,0 +1,99 @@
+module gunbc.fleet.site_router_text
+
+type SiteRouterObserveRefusal
+  = SiteRouterUnread { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
+  | EthernetFieldUnmodelled { interface: String, field: std.types.NonEmptyStr, wire: String }
+  | PlatformFieldUnmodelled { subject: String, field: std.types.NonEmptyStr, wire: String }
+
+fn site_router_observe_refusal_text(c: gunbc.fleet.site_router_text.SiteRouterObserveRefusal) -> String {
+  match c {
+    gunbc.fleet.site_router_text.SiteRouterUnread { operation: o, refusal: r } =>
+      join(["the read of ", o as String, " did not succeed: ", extdeps.transports.rest.rest_refusal_text(o: r)], "")
+    gunbc.fleet.site_router_text.EthernetFieldUnmodelled { interface: _, field: f, wire: _ } =>
+      concat("an ethernet interface carries an unmodelled field: ", f as String)
+    gunbc.fleet.site_router_text.PlatformFieldUnmodelled { subject: s, field: f, wire: _ } =>
+      join(["the platform reading of ", s, " carries an unmodelled field: ", f as String], "")
+  }
+}
+
+fn site_router_observation_line(subject: String, c: gunbc.fleet.site_router_text.SiteRouterObserveRefusal) -> String {
+  join(["router ", subject, " could not be observed: ", gunbc.fleet.site_router_text.site_router_observe_refusal_text(c: c)], "")
+}
+
+fn site_router_observe_refused_reason(c: gunbc.fleet.site_router_text.SiteRouterObserveRefusal) -> String {
+  concat("the router could not be observed: ", gunbc.fleet.site_router_text.site_router_observe_refusal_text(c: c))
+}
+
+fn site_router_deviations_summary(names: std.types.List<String>) -> String {
+  join(names, ", ")
+}
+
+fn site_router_awaiting_text(names: std.types.List<String>) -> String {
+  concat("awaiting: ", gunbc.fleet.site_router_text.site_router_deviations_summary(names: names))
+}
+
+fn site_router_plan_blocked_text(deviation: String) -> String {
+  concat("no modelled change remedies ", deviation)
+}
+
+fn site_router_converged_line(subject: String) -> String {
+  join(["router ", subject, " CONVERGED"], "")
+}
+
+fn site_router_diverged_line(subject: String, deviations: std.types.List<String>) -> String {
+  join([
+    "router ", subject, " DIVERGED (",
+    gunbc.fleet.site_router_text.site_router_deviations_summary(names: deviations), ")",
+  ], "")
+}
+
+fn site_router_apply_refused_line(head: std.types.NonEmptyStr, change: String, refusal: extdeps.transports.rest.RestRefusal, base: String, inspection: String) -> String {
+  join([
+    head as String, "; ", change, " was not confirmed; ",
+    extdeps.transports.rest.rest_refusal_text(o: refusal),
+    "; readback at ", base, ": ", inspection,
+  ], "")
+}
+
+fn site_router_upgrade_not_offered_line(head: std.types.NonEmptyStr, base: String, inspection: String) -> String {
+  join([
+    head as String,
+    "; the router did not name the wanted version as available",
+    "; readback at ", base, ": ", inspection,
+  ], "")
+}
+
+fn site_router_auth_key_not_in_custody_line(head: std.types.NonEmptyStr, base: String, inspection: String) -> String {
+  join([
+    head as String,
+    "; the auth key is not in custody, so the key was not sent",
+    "; readback at ", base, ": ", inspection,
+  ], "")
+}
+
+fn site_router_waits_for_a_person_line(head: String, base: String, inspection: String, next: String) -> String {
+  join([head, "; at ", base, ": ", inspection, "; WAITING FOR A PERSON AT THE ROUTER: ", next], "")
+}
+
+fn site_router_confirm_now_line(seconds: Int, until: String) -> String {
+  join(["container mode: CONFIRM AT THE ROUTER NOW; cut its power and restore it before ", until, " (", to_string(seconds), " seconds from now); after that time do not cut its power for this"], "")
+}
+
+data site_router_confirm_no_more_line: String = "container mode: THE TIME TO CONFIRM IS OVER; do not cut the router's power for this"
+
+data site_router_confirm_time_unread_line: String = "container mode: the time left to confirm can no longer be read, so the call is withdrawn; do not cut the router's power for this"
+
+fn site_router_other_request_text(said: Int, request: Int) -> String {
+  join(["request ", to_string(said), " was said to be over, but the latest request on record is ", to_string(request), ", so nothing was sent"], "")
+}
+
+fn site_router_earlier_request_text(request: Int) -> String {
+  join([
+    "an earlier request may still be waiting at the device, and a second one would cancel it; what the earlier one changes is not known, so do not confirm it at the device; once it is certainly over run enable_container_mode_with_earlier_request_over_named_site_router with request=",
+    to_string(request),
+  ], "")
+}
+
+fn site_router_container_mode_not_only_line(inspection: String) -> String {
+  concat("container mode not requested (it must be the only deviation): ", inspection)
+}

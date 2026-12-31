@@ -12,38 +12,6 @@ data verification_checkout_git_binding_frontier: std.roster_frontier.FrontierRow
   ),
 )
 
-type RelativeSourcePath sole_constructor {
-  text: std.types.NonEmptyStr
-}
-
-fn relative_source_path_text(path: RelativeSourcePath) -> std.types.NonEmptyStr {
-  path.text
-}
-
-type RelativePathAdmission
-  = RelativePathAdmitted { path: RelativeSourcePath }
-  | RelativePathRefused { text: String, cause: String }
-
-fn admit_relative_source_path(text: String) -> RelativePathAdmission {
-  if text == "" {
-    RelativePathRefused { text: text, cause: "the path is empty" }
-  } else if starts_with(s: text, prefix: "/") {
-    RelativePathRefused { text: text, cause: "the path is absolute" }
-  } else if ends_with(s: text, suffix: "/") {
-    RelativePathRefused { text: text, cause: "the path ends in a separator, so its last segment is empty" }
-  } else if string_contains(s: text, pattern: "//") {
-    RelativePathRefused { text: text, cause: "the path holds an empty segment" }
-  } else if text == ".." || starts_with(s: text, prefix: "../")
-    || string_contains(s: text, pattern: "/../") || ends_with(s: text, suffix: "/..") {
-    RelativePathRefused { text: text, cause: "the path holds a parent-directory segment and would leave the destination" }
-  } else if text == "." || starts_with(s: text, prefix: "./")
-    || string_contains(s: text, pattern: "/./") || ends_with(s: text, suffix: "/.") {
-    RelativePathRefused { text: text, cause: "the path holds a current-directory segment, so it is not canonical" }
-  } else {
-    RelativePathAdmitted { path: RelativeSourcePath { text: text as std.types.NonEmptyStr } }
-  }
-}
-
 type SourceComposition
   = PublicOnlyComposition { public_root: std.types.NonEmptyStr }
   | PublicAndPrivateComposition { public_root: std.types.NonEmptyStr, private_root: std.types.NonEmptyStr }
@@ -90,13 +58,13 @@ fn snapshot_root_boundary(root: std.types.NonEmptyStr) -> String {
   join([root as String, "/"], "")
 }
 
-fn snapshot_path_inside_composition(composition: SourceComposition, path: RelativeSourcePath) -> Bool {
+fn snapshot_path_inside_composition(composition: SourceComposition, path: std.checked_paths.CheckedRelativePath) -> Bool {
   any(
     source_composition_roots(composition: composition),
-    root => starts_with(s: relative_source_path_text(path: path) as String, prefix: snapshot_root_boundary(root: root)),
+    root => starts_with(s: std.checked_paths.checked_relative_path_text(path: path) as String, prefix: snapshot_root_boundary(root: root)),
   ) || match composition {
     DeclaredRootsComposition { directory_roots: _, file_paths: f } =>
-      any(f, file => (file as String) == (relative_source_path_text(path: path) as String))
+      any(f, file => (file as String) == (std.checked_paths.checked_relative_path_text(path: path) as String))
     PublicOnlyComposition { public_root: _ } => false
     PublicAndPrivateComposition { public_root: _, private_root: _ } => false
     CommitTreeComposition => true
@@ -238,13 +206,13 @@ fn snapshot_capture_step(
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match admit_relative_source_path(text: snapshot_inclusion_relative_path(inclusion: inclusion)) {
-        RelativePathRefused { text: t, cause: c } =>
+      match std.checked_paths.admit_checked_relative_path(text: snapshot_inclusion_relative_path(inclusion: inclusion)) {
+        std.checked_paths.CheckedPathRefused { text: t, cause: c } =>
           snapshot_capture_refuse(acc: acc, cause: SnapshotPathNotRelative { path: t, cause: c })
-        RelativePathAdmitted { path: relative } =>
+        std.checked_paths.CheckedPathAdmitted { path: relative } =>
       if !snapshot_path_inside_composition(composition: composition, path: relative) {
         snapshot_capture_refuse(acc: acc, cause: SnapshotPathOutsideComposition {
-          path: relative_source_path_text(path: relative) as String,
+          path: std.checked_paths.checked_relative_path_text(path: relative) as String,
           composition: source_composition_wire(composition: composition) as String,
         })
       } else {
@@ -359,10 +327,10 @@ fn snapshot_identity_step(composition: SourceComposition, acc: SnapshotIdentityA
     Present { value: _ } => acc
     Absent => {
       let path = snapshot_source_file_path(file: file)
-      match admit_relative_source_path(text: path) {
-        RelativePathRefused { text: t, cause: c } =>
+      match std.checked_paths.admit_checked_relative_path(text: path) {
+        std.checked_paths.CheckedPathRefused { text: t, cause: c } =>
           SnapshotIdentityAcc { admitted: acc.admitted, last: acc.last, refusal: Present { value: SnapshotIdentityPathRefused { cause: SnapshotPathNotRelative { path: t, cause: c } } } }
-        RelativePathAdmitted { path: relative } =>
+        std.checked_paths.CheckedPathAdmitted { path: relative } =>
           if !snapshot_path_inside_composition(composition: composition, path: relative) {
             SnapshotIdentityAcc { admitted: acc.admitted, last: acc.last, refusal: Present { value: SnapshotIdentityPathRefused { cause: SnapshotPathOutsideComposition {
               path: path,
@@ -752,13 +720,13 @@ fn snapshot_materialize_entry_content(
   name: std.types.NonEmptyStr,
   content: std.types.NonEmptyStr,
 ) -> SnapshotMaterializeAcc {
-  match admit_relative_source_path(text: join([directory as String, "/", name as String], "")) {
-    RelativePathRefused { text: t, cause: c } =>
+  match std.checked_paths.admit_checked_relative_path(text: join([directory as String, "/", name as String], "")) {
+    std.checked_paths.CheckedPathRefused { text: t, cause: c } =>
       snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryPathNotRelative { path: t, cause: c })
-    RelativePathAdmitted { path: relative } =>
+    std.checked_paths.CheckedPathAdmitted { path: relative } =>
       if !snapshot_path_inside_composition(composition: composition, path: relative) {
         snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryOutsideComposition {
-          path: relative_source_path_text(path: relative) as String,
+          path: std.checked_paths.checked_relative_path_text(path: relative) as String,
           composition: source_composition_wire(composition: composition) as String,
         })
       } else {

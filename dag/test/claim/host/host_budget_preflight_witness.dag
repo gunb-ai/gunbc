@@ -92,9 +92,10 @@ test fn witness_preflight_empty_probes_refuse_not_admit() -> Bool {
 data cgroup_mount: String = "/sys/fs/cgroup"
 data unit_dir: String = "/sys/fs/cgroup/system.slice/actions-runner@srv1.service"
 data leaf_dir: String = "/sys/fs/cgroup/system.slice/actions-runner@srv1.service/step"
+data slice_dir: String = "/sys/fs/cgroup/system.slice"
 
 test fn witness_ancestors_walk_leaf_to_root() -> Bool {
-  gunbc.host.host_budget_preflight.cgroup_ancestors(dir: leaf_dir, mount: cgroup_mount) == [leaf_dir, unit_dir, cgroup_mount] as std.types.List<String>
+  gunbc.host.host_budget_preflight.cgroup_ancestors(dir: test.claim.host.host_budget_preflight_witness.leaf_dir, mount: test.claim.host.host_budget_preflight_witness.cgroup_mount) == [test.claim.host.host_budget_preflight_witness.leaf_dir, test.claim.host.host_budget_preflight_witness.unit_dir, test.claim.host.host_budget_preflight_witness.slice_dir, test.claim.host.host_budget_preflight_witness.cgroup_mount] as std.types.List<String>
 }
 
 test fn witness_ancestors_at_mount_stop_at_mount() -> Bool {

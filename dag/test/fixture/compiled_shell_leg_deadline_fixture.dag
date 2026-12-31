@@ -86,31 +86,31 @@ service compiled.shell.leg.deadline.fixture {
 }
 
 test fn ceiling_overrun_kills_the_leg_and_reports_the_ceiling() -> Bool {
-  let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
+  let r = test.fixture.compiled_shell_leg_deadline_fixture.compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
     client_args: ["5"], wall_deadline: std.optional.Present { value: std.measure.second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }
 
 test fn no_ceiling_keeps_the_pre_field_behaviour() -> Bool {
-  let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
+  let r = test.fixture.compiled_shell_leg_deadline_fixture.compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
     client_args: ["0"], wall_deadline: std.optional.Absent)
   !r.overran && r.success && r.exit_code == 0
 }
 
 test fn backgrounded_pipe_holder_is_killed_at_the_ceiling() -> Bool {
-  let r = compiled.shell.leg.deadline.fixture.ExecBackgroundedPipe(
+  let r = test.fixture.compiled_shell_leg_deadline_fixture.compiled.shell.leg.deadline.fixture.ExecBackgroundedPipe(
     wall_deadline: std.optional.Present { value: std.measure.second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }
 
 test fn blocked_stdin_overrun_reports_overran_not_epipe() -> Bool {
-  let r = compiled.shell.leg.deadline.fixture.ExecBlockedStdin(
+  let r = test.fixture.compiled_shell_leg_deadline_fixture.compiled.shell.leg.deadline.fixture.ExecBlockedStdin(
     stdin_payload: "x", wall_deadline: std.optional.Present { value: std.measure.second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }
 
 test fn held_stdin_holder_is_killed_at_the_ceiling() -> Bool {
-  let r = compiled.shell.leg.deadline.fixture.ExecHeldStdin(
+  let r = test.fixture.compiled_shell_leg_deadline_fixture.compiled.shell.leg.deadline.fixture.ExecHeldStdin(
     stdin_payload: std.render_repeat_string_bootstrap.repeat_string("x", 100000), wall_deadline: std.optional.Present { value: std.measure.second(count: 1) })
   r.overran && r.exit_code == -1 && !r.success
 }

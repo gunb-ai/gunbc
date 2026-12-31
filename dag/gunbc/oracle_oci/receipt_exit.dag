@@ -1,0 +1,17 @@
+module gunbc.oracle_oci.receipt_exit
+
+
+fn oci_receipt_exit(receipt_written: Bool, held: Bool, outcome_text: String) -> std.process.ProcessExit {
+  if !receipt_written {
+    std.process.exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", outcome_text))
+  } else if held {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: outcome_text)
+  }
+}
+
+fn oci_write_receipt_and_exit(path: String, outcome_text: String, held: Bool) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: outcome_text)
+  gunbc.oracle_oci.receipt_exit.oci_receipt_exit(receipt_written: written.success, held: held, outcome_text: outcome_text)
+}

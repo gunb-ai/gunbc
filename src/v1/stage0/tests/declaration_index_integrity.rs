@@ -51,7 +51,7 @@ fn author(dir: &Path, basename: &str, source: &str) {
 /// a fixture that does not parse is testing the parser rather than the index.
 fn findings_over(dir: &Path) -> Vec<(DeclarationIntegrityKind, String)> {
     match run_dag_parse_sweep(dir, &["probe_root"]) {
-        Ok(sweep) => index_findings(&sweep.index)
+        Ok(sweep) => index_findings(&sweep.index, &[])
             .into_iter()
             .map(|f| (f.kind, f.message))
             .collect(),
@@ -201,7 +201,7 @@ fn kernel_named_import_member_is_admitted_but_counted() {
     // PRECONDITION: the claim reached the decision rather than being skipped as target-absent.
     plant_import_target_resolves(&sweep.index, "probe.claimant", "std.types");
     assert_eq!(
-        index_findings(&sweep.index)
+        index_findings(&sweep.index, &[])
             .into_iter()
             .map(|f| (f.kind, f.message))
             .collect::<Vec<_>>(),
@@ -238,7 +238,7 @@ fn kernel_named_import_member_outside_std_types_is_refused() {
     );
     let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
     plant_import_target_resolves(&sweep.index, "probe.claimant", "std.logic");
-    let found = index_findings(&sweep.index)
+    let found = index_findings(&sweep.index, &[])
         .into_iter()
         .map(|f| (f.kind, f.message))
         .collect::<Vec<_>>();
@@ -311,7 +311,7 @@ fn kernel_named_counter_splits_declared_from_undeclared() {
     plant_declares(&sweep.index, "std.types", "Unit");
     plant_import_target_resolves(&sweep.index, "probe.claimant", "std.types");
     assert_eq!(
-        index_findings(&sweep.index)
+        index_findings(&sweep.index, &[])
             .into_iter()
             .map(|f| (f.kind, f.message))
             .collect::<Vec<_>>(),
@@ -789,7 +789,7 @@ fn the_debt_arm_is_corpus_scoped_not_index_scoped() {
     author(&dir, "authority.dag", AUTHORITY);
     let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
     assert_eq!(
-        index_findings(&sweep.index),
+        index_findings(&sweep.index, &[]),
         Vec::new(),
         "the production debt roster must not reach a fixture tree through index_findings"
     );
@@ -832,7 +832,7 @@ fn the_production_roster_does_not_reach_an_arbitrary_tree() {
         "module probe.absent\n\ndata other: Bool = true\n",
     );
     let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let found = index_findings(&sweep.index);
+    let found = index_findings(&sweep.index, &[]);
     assert_eq!(
         found.len(),
         1,
@@ -898,7 +898,7 @@ fn corpus_findings_is_wired_to_the_production_suppression_roster() {
          refuse and nothing to suppress"
     );
 
-    let unenrolled: Vec<_> = index_findings(&sweep.index)
+    let unenrolled: Vec<_> = index_findings(&sweep.index, &[])
         .into_iter()
         .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
         .collect();
@@ -1032,7 +1032,7 @@ fn corpus_findings_suppresses_outside_modeled_guarantee_trigger_citation_site() 
         "PLANT MALFORMED: confirm_judge_should_ground must stay absent or there is nothing to refuse"
     );
 
-    let unenrolled: Vec<_> = index_findings(&sweep.index)
+    let unenrolled: Vec<_> = index_findings(&sweep.index, &[])
         .into_iter()
         .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
         .collect();

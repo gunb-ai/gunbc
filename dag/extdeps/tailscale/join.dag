@@ -14,7 +14,7 @@ data extdeps_cli_source_citation: extdeps.external_authority.ExternalAuthority =
 }
 
 data extdeps_ping_source_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
-  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/ping.go" }
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/v1.106.7/cmd/tailscale/cli/ping.go" }
 }
 
 data extdeps_status_source_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
@@ -96,60 +96,6 @@ fn tailscale_auth_key_policy_admit(policy: TailscaleAuthKeyPolicy) -> TailscaleA
     }
   } else {
     AuthKeyPolicyAccepted
-  }
-}
-
-type TailscaleAuthKeyExpiryVerdict =
-    AuthKeyExpiredOn { on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
-  | AuthKeyStillValid
-  | AuthKeyExpiryUnverifiable { detail: String }
-
-fn tailscale_auth_key_expiry_verdict(
-  expires_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
-  today: extdeps.units.iso8601_calendar.Iso8601CivilDate,
-) -> TailscaleAuthKeyExpiryVerdict {
-  let parts_ok = extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(
-    year: expires_on.year,
-    month: expires_on.month,
-    day: expires_on.day,
-    hour: 0,
-    minute: 0,
-    second: 0,
-  ) && extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(
-    year: today.year,
-    month: today.month,
-    day: today.day,
-    hour: 0,
-    minute: 0,
-    second: 0,
-  )
-  let expires_days = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: expires_on.year, m: expires_on.month, d: expires_on.day)
-  let today_days = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: today.year, m: today.month, d: today.day)
-  if parts_ok == false {
-    AuthKeyExpiryUnverifiable {
-      detail: join(
-        [
-          "expires_on=",
-          to_string(expires_on.year),
-          "/",
-          to_string(expires_on.month),
-          "/",
-          to_string(expires_on.day),
-          " today=",
-          to_string(today.year),
-          "/",
-          to_string(today.month),
-          "/",
-          to_string(today.day),
-          " is outside the calendar; no checked constructor would have produced it",
-        ],
-        "",
-      )
-    }
-  } else if today_days > expires_days {
-    AuthKeyExpiredOn { on: expires_on }
-  } else {
-    AuthKeyStillValid
   }
 }
 
@@ -255,12 +201,15 @@ fn tailscale_tag_list_wire(tags: std.types.List<std.types.NonEmptyStr>) -> Strin
   }
 }
 
-data tailscale_backend_state_running: String = "Running"
-
 type TailscaleJoinState
   = JoinStateJoinedWithRequiredTag { self_tags: std.types.List<String> }
   | JoinStateJoinedWithoutRequiredTag { self_tags: std.types.List<String> }
-  | JoinStateNotJoined { state: String }
+  | JoinStateNeedsLogin
+  | JoinStateNeedsMachineAuth
+  | JoinStateStopped
+  | JoinStateStarting
+  | JoinStateNoState
+  | JoinStateInUseOtherUser
   | JoinStateUnreadable { cause: String }
 
 type TailscaleSelfTagReading
@@ -292,24 +241,36 @@ fn tailscale_up_join_state_of(status_json: String, required_tag: std.types.NonEm
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: extdeps.languages.json.parse.JsonDocumentTrailingContentAt { at: at } } =>
       JoinStateUnreadable { cause: concat("status JSON has trailing content at offset ", to_string(at)) }
     extdeps.languages.json.parse.JsonDocumentParsed { value: document } =>
-      match extdeps.languages.json.parse.json_field_string(obj: document, key: "BackendState") {
-        extdeps.languages.json.parse.FieldRead { value: value } =>
-          if value == tailscale_backend_state_running {
-            match tailscale_status_self_tags_of(document: document) {
-              SelfTagsUnreadable { cause: cause } => JoinStateUnreadable { cause: cause }
-              SelfTagsCarried { tags: tags } =>
-                if tailscale_self_tags_include(tags: tags, tag: required_tag) {
-                  JoinStateJoinedWithRequiredTag { self_tags: tags }
-                } else {
-                  JoinStateJoinedWithoutRequiredTag { self_tags: tags }
-                }
-            }
-          } else {
-            JoinStateNotJoined { state: value }
-          }
-        extdeps.languages.json.parse.FieldAbsent => JoinStateUnreadable { cause: "status JSON carries no BackendState member" }
-        extdeps.languages.json.parse.FieldMalformed { cause: cause } => JoinStateUnreadable { cause: cause }
+      match extdeps.tailscale.status_node.tailscale_backend_state_of(document: document) {
+        extdeps.tailscale.status_node.BackendStateRead { state: state } =>
+          extdeps.tailscale.join.tailscale_join_state_in(state: state, document: document, required_tag: required_tag)
+        extdeps.tailscale.status_node.BackendStateUnreadable { cause: cause } => JoinStateUnreadable { cause: cause }
       }
+  }
+}
+
+fn tailscale_join_state_in(
+  state: extdeps.tailscale.status_node.TailscaleBackendState,
+  document: extdeps.languages.json.emit.JsonValue,
+  required_tag: std.types.NonEmptyStr,
+) -> TailscaleJoinState {
+  match state {
+    extdeps.tailscale.status_node.BackendRunning =>
+      match tailscale_status_self_tags_of(document: document) {
+        SelfTagsUnreadable { cause: cause } => JoinStateUnreadable { cause: cause }
+        SelfTagsCarried { tags: tags } =>
+          if tailscale_self_tags_include(tags: tags, tag: required_tag) {
+            JoinStateJoinedWithRequiredTag { self_tags: tags }
+          } else {
+            JoinStateJoinedWithoutRequiredTag { self_tags: tags }
+          }
+      }
+    extdeps.tailscale.status_node.BackendNeedsLogin => JoinStateNeedsLogin
+    extdeps.tailscale.status_node.BackendNeedsMachineAuth => JoinStateNeedsMachineAuth
+    extdeps.tailscale.status_node.BackendStopped => JoinStateStopped
+    extdeps.tailscale.status_node.BackendStarting => JoinStateStarting
+    extdeps.tailscale.status_node.BackendNoState => JoinStateNoState
+    extdeps.tailscale.status_node.BackendInUseOtherUser => JoinStateInUseOtherUser
   }
 }
 
@@ -317,7 +278,12 @@ fn tailscale_up_join_state_is_joined(state: TailscaleJoinState) -> Bool {
   match state {
     JoinStateJoinedWithRequiredTag { self_tags: _ } => true
     JoinStateJoinedWithoutRequiredTag { self_tags: _ } => true
-    JoinStateNotJoined { state: _ } => false
+    JoinStateNeedsLogin => false
+    JoinStateNeedsMachineAuth => false
+    JoinStateStopped => false
+    JoinStateStarting => false
+    JoinStateNoState => false
+    JoinStateInUseOtherUser => false
     JoinStateUnreadable { cause: _ } => false
   }
 }
@@ -330,17 +296,20 @@ type TailscalePingSpec sole_constructor {
   destination: std.types.NonEmptyStr,
   count: Int,
   timeout: std.measure.Second,
+  until_direct: Bool,
 }
 
 fn tailscale_ping_spec_of(
   destination: std.types.NonEmptyStr,
   count: Int,
   timeout: std.measure.Second,
+  until_direct: Bool,
 ) -> TailscalePingSpec {
   TailscalePingSpec {
     destination: destination,
     count: count,
     timeout: timeout,
+    until_direct: until_direct,
   }
 }
 
@@ -361,6 +330,7 @@ fn tailscale_ping_argv(spec: TailscalePingSpec) -> TailscalePingArgv {
         "ping",
         concat("-c=", to_string(spec.count)),
         concat("--timeout=", to_string(std.measure.second_count(spec.timeout)), "s"),
+        concat("--until-direct=", if spec.until_direct { "true" } else { "false" }),
         spec.destination as String,
       ]
     }
@@ -379,81 +349,96 @@ fn tailscale_ping_command(spec: TailscalePingSpec) -> TailscalePingCommand {
   }
 }
 
+type TailscalePingPath
+  = PingPathDirect
+  | PingPathRelayed
+
+type TailscalePong {
+  node_name: String
+  address: String
+  path: TailscalePingPath
+}
+
 type TailscalePingVerdict
-  = PingAnswered { node_name: String, line: String }
-  | PingNoAnswer { detail: String }
+  = PingAnswered { node_name: String, address: String, path: TailscalePingPath }
+  | PingNoAnswer { exit_code: Int }
   | PingUnreadable { cause: String }
 
-fn tailscale_ping_verdict(exit_code: Int, stdout: String, stderr: String) -> TailscalePingVerdict {
-  if exit_code == 0 && string_contains(s: stdout, pattern: tailscale_ping_pong_prefix) {
-    match tailscale_ping_answer_name(stdout: stdout) {
-      std.optional.Present { value: pair } => PingAnswered { node_name: pair, line: tailscale_first_line(text: stdout) }
-      std.optional.Absent =>
-        PingUnreadable { cause: concat("pong line carries no node name: ", tailscale_first_line(text: stdout)) }
-    }
-  } else if exit_code == 0 {
-    PingUnreadable { cause: concat("ping exited 0 without a pong line; stdout: ", stdout) }
+fn tailscale_ping_verdict(exit_code: Int, stdout: String) -> extdeps.tailscale.join.TailscalePingVerdict {
+  let lines = filter(split(s: stdout, delimiter: "\n"), l => starts_with(s: l, prefix: tailscale_ping_pong_prefix))
+  let pongs = flat_map(lines, l => match tailscale_pong_of(line: l) {
+    std.optional.Present { value: pong } => [pong]
+    std.optional.Absent => []
+  })
+  if exit_code != 0 {
+    extdeps.tailscale.join.PingNoAnswer { exit_code: exit_code }
+  } else if count(lines) != count(pongs) {
+    extdeps.tailscale.join.PingUnreadable { cause: "a pong line does not carry a node name, an address and a path" }
   } else {
-    PingNoAnswer { detail: tailscale_detail_of(exit_code: exit_code, stdout: stdout, stderr: stderr) }
-  }
-}
-
-fn tailscale_ping_answer_name(stdout: String) -> std.optional.Optional<String> {
-  let line = tailscale_first_line(text: stdout)
-  let prefix = tailscale_ping_pong_prefix
-  let line_length = string_length(s: line)
-  let prefix_length = string_length(s: prefix)
-  if line_length <= prefix_length || !starts_with(s: line, prefix: prefix) {
-    std.optional.Absent
-  } else {
-    let rest = substring(s: line, start: prefix_length, end: line_length)
-    let space = tailscale_index_of(s: rest, marker: " ")
-    match space {
-      std.optional.Present { value: index } =>
-        if index == 0 {
-          std.optional.Absent
+    match pongs.first() {
+      std.optional.Absent => extdeps.tailscale.join.PingUnreadable { cause: "ping exited 0 without a pong line" }
+      std.optional.Present { value: pong } =>
+        if any(pongs, p => p.node_name != pong.node_name || p.address != pong.address) {
+          extdeps.tailscale.join.PingUnreadable { cause: "the pong lines do not all come from one node at one address" }
         } else {
-          std.optional.Present { value: substring(s: rest, start: 0, end: index) }
+          PingAnswered {
+            node_name: pong.node_name,
+            address: pong.address,
+            path: if any(pongs, p => p.path == PingPathDirect) { PingPathDirect } else { PingPathRelayed },
+          }
         }
-      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
-fn tailscale_first_line(text: String) -> String {
-  match tailscale_index_of(s: text, marker: "\n") {
-    std.optional.Present { value: index } => substring(s: text, start: 0, end: index)
+fn tailscale_pong_of(line: String) -> std.optional.Optional<TailscalePong> {
+  match tailscale_text_after(text: line, marker: " (") {
+    std.optional.Present { value: rest } =>
+      match tailscale_text_after(text: rest, marker: ") via ") {
+        std.optional.Present { value: route } => {
+          let from = tailscale_text_before(text: line, marker: " (")
+          tailscale_pong_from(
+            node_name: substring(s: from, start: string_length(s: tailscale_ping_pong_prefix), end: string_length(s: from)),
+            address: tailscale_text_before(text: tailscale_text_before(text: rest, marker: ") via "), marker: ","),
+            path: tailscale_ping_path_of(via: tailscale_text_before(text: route, marker: " in ")),
+          )
+        }
+        std.optional.Absent => std.optional.Absent
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn tailscale_pong_from(node_name: String, address: String, path: std.optional.Optional<TailscalePingPath>) -> std.optional.Optional<TailscalePong> {
+  match path {
+    std.optional.Present { value: p } =>
+      if std.types.string_non_empty(value: node_name) && std.types.string_non_empty(value: address) {
+        std.optional.Present { value: TailscalePong { node_name: node_name, address: address, path: p } }
+      } else {
+        std.optional.Absent
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn tailscale_ping_path_of(via: String) -> std.optional.Optional<TailscalePingPath> {
+  if starts_with(s: via, prefix: "DERP(") || starts_with(s: via, prefix: "peer-relay(") {
+    std.optional.Present { value: PingPathRelayed }
+  } else if string_contains(s: via, pattern: ":") {
+    std.optional.Present { value: PingPathDirect }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn tailscale_text_before(text: String, marker: String) -> String {
+  match split(s: text, delimiter: marker).first() {
+    std.optional.Present { value: head } => head
     std.optional.Absent => text
   }
 }
 
-fn tailscale_detail_of(exit_code: Int, stdout: String, stderr: String) -> String {
-  let head = concat("exit ", to_string(exit_code))
-  if 0 < string_length(s: stderr) {
-    concat(concat(head, ": "), stderr)
-  } else if 0 < string_length(s: stdout) {
-    concat(concat(head, ": "), stdout)
-  } else {
-    head
-  }
-}
-
-fn tailscale_index_of(s: String, marker: String) -> std.optional.Optional<Int> {
-  let marker_length = string_length(s: marker)
-  if marker_length == 0 {
-    std.optional.Present { value: 0 }
-  } else {
-    tailscale_index_of_from(s: s, marker: marker, marker_length: marker_length, index: 0)
-  }
-}
-
-fn tailscale_index_of_from(s: String, marker: String, marker_length: Int, index: Int) -> std.optional.Optional<Int> {
-  let length = string_length(s: s)
-  if length - index < marker_length {
-    std.optional.Absent
-  } else if starts_with(s: substring(s: s, start: index, end: length), prefix: marker) {
-    std.optional.Present { value: index }
-  } else {
-    tailscale_index_of_from(s: s, marker: marker, marker_length: marker_length, index: index + 1)
-  }
+fn tailscale_text_after(text: String, marker: String) -> std.optional.Optional<String> {
+  let parts = split(s: text, delimiter: marker)
+  if count(parts) == 2 { parts |> skip(n: 1) |> first } else { std.optional.Absent }
 }

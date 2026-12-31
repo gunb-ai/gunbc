@@ -6,6 +6,7 @@ use self::CalleeEdgeDedup::*;
 use self::EffectIncompleteness::*;
 use self::ServiceEffectAnalysis::*;
 use self::ServiceEndpointSupply::*;
+pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_types::SourceSpan;
@@ -263,15 +264,16 @@ pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
     match (*edge.clone()).clone() {
         crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
-                key: v1_rt::concat(
-                    "d:".to_string(),
-                    crate::v1_std_core::callable_identity(identity.clone()),
-                ),
+                key: [
+                    "d:",
+                    (crate::v1_std_core::callable_identity(identity.clone())).as_str(),
+                ]
+                .concat(),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { spelling, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
-                key: v1_rt::concat("u:".to_string(), spelling.clone()),
+                key: ["u:", (spelling).as_str()].concat(),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee {
@@ -281,7 +283,7 @@ pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
         }),
         crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { name: n, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
-                key: v1_rt::concat("l:".to_string(), n.clone()),
+                key: ["l:", (n).as_str()].concat(),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => {
@@ -727,13 +729,12 @@ pub fn check_service_field_access_node(
         && ((base_type.children.clone().len() as i64) == 0))
     {
         {
-            let path = v1_rt::concat(
-                v1_rt::concat(
-                    crate::v1_std_core::authored_name_at(source_indices, base_type.clone()),
-                    ".".to_string(),
-                ),
-                field.clone(),
-            );
+            let path = [
+                (crate::v1_std_core::authored_name_at(source_indices, base_type.clone())).as_str(),
+                ".",
+                (field).as_str(),
+            ]
+            .concat();
             match v1_rt::map_get(&service_registry, path.clone()) {
                 Some(_) => Some(crate::v1_compiler_infer_types::nominal_type_ref(
                     path.clone(),
@@ -857,18 +858,71 @@ pub fn check_service_method_call_node(
     }
 }
 
+pub fn rest_http_method_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("extdeps.ietf.http_semantics".to_string(), "HttpMethod".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_tls_posture_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("extdeps.transports.rest".to_string(), "TlsPosture".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_wire_format_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.serialization".to_string(), "WireFormat".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_auth_scheme_declaration() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.types".to_string(), "AuthScheme".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn service_operation_rest_transport(
+    op: Rc<Node>,
+    service: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<Node>> {
+    {
+        let transport = match op.transport.clone() {
+            Some(_) => op.transport.clone(),
+            std::option::Option::None => service.transport.clone(),
+        };
+        match transport.clone() {
+            Some(t) => {
+                if crate::v1_std_core::is_rest_transport(t.clone(), source_indices) {
+                    transport.clone()
+                } else {
+                    std::option::Option::None
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
+        }
+    }
+}
+
 pub fn service_operation_is_rest(
     op: Rc<Node>,
     service: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match op.transport.clone() {
-        Some(t) => crate::v1_std_core::is_rest_transport(t.clone(), source_indices.clone()),
-        std::option::Option::None => match service.transport.clone() {
-            Some(t) => crate::v1_std_core::is_rest_transport(t.clone(), source_indices.clone()),
-            std::option::Option::None => false,
-        },
-    }
+    (service_operation_rest_transport(op, service, source_indices) != std::option::Option::None)
 }
 
 pub fn service_operation_items(service: Rc<Node>) -> Rc<Vec<Rc<Node>>> {

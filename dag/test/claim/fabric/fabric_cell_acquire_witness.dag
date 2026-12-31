@@ -336,23 +336,23 @@ fn boundary_values_with_quota_raw(raw: String) -> gunbc.fabric.fabric_cell_acqui
 }
 
 test fn witness_acquire_empty_property_output_refuses_rather_than_reading() -> Bool {
-  property_is_refused(o: fabric_cell_boundary_property_observation(success: true, output: "", property: extdeps.systemd.MemoryMax))
-    && property_is_refused(o: fabric_cell_boundary_property_observation(success: true, output: "   ", property: extdeps.systemd.MemoryMax))
-    && property_is_refused(o: fabric_cell_boundary_property_observation(success: false, output: "4096", property: extdeps.systemd.TasksMax))
-    && property_is_read_as(o: fabric_cell_boundary_property_observation(success: true, output: "0", property: extdeps.systemd.MemoryMax), value: "0")
-    && property_is_read_as(o: fabric_cell_boundary_property_observation(success: true, output: "infinity", property: extdeps.systemd.MemoryMax), value: "infinity")
-    && property_is_read_as(o: fabric_cell_boundary_property_observation(success: true, output: " 4096\n", property: extdeps.systemd.TasksMax), value: "4096")
+  property_is_refused(o: gunbc.fabric.fabric_cell_acquire.fabric_cell_boundary_property_observation(success: true, output: "", property: extdeps.systemd.MemoryMax))
+    && property_is_refused(o: gunbc.fabric.fabric_cell_acquire.fabric_cell_boundary_property_observation(success: true, output: "   ", property: extdeps.systemd.MemoryMax))
+    && property_is_refused(o: gunbc.fabric.fabric_cell_acquire.fabric_cell_boundary_property_observation(success: false, output: "4096", property: extdeps.systemd.TasksMax))
+    && property_is_read_as(o: gunbc.fabric.fabric_cell_acquire.fabric_cell_boundary_property_observation(success: true, output: "0", property: extdeps.systemd.MemoryMax), value: "0")
+    && property_is_read_as(o: gunbc.fabric.fabric_cell_acquire.fabric_cell_boundary_property_observation(success: true, output: "infinity", property: extdeps.systemd.MemoryMax), value: "infinity")
+    && property_is_read_as(o: gunbc.fabric.fabric_cell_acquire.fabric_cell_boundary_property_observation(success: true, output: " 4096\n", property: extdeps.systemd.TasksMax), value: "4096")
 }
 
 test fn witness_acquire_one_acquisition_projects_consistently() -> Bool {
-  let listed = FabricCellSlotAcquisition {
+  let listed = gunbc.fabric.fabric_cell_acquire.FabricCellSlotAcquisition {
     slot: witness_slot(),
     cell_root: gunbc.fabric.fabric_cell_acquire.DirectoryListed { entries: ["attempts"] },
     attempt_root: gunbc.fabric.fabric_cell_acquire.DirectoryListed { entries: [] },
     boundary: [],
     boundary_reading: gunbc.fabric.fabric_cell_acquire.BoundaryReadRefused { cause: "cell boundary slice is absent" },
   }
-  let absent = FabricCellSlotAcquisition {
+  let absent = gunbc.fabric.fabric_cell_acquire.FabricCellSlotAcquisition {
     slot: witness_slot(),
     cell_root: gunbc.fabric.fabric_cell_acquire.DirectoryNotPresent,
     attempt_root: gunbc.fabric.fabric_cell_acquire.DirectoryNotPresent,
@@ -361,20 +361,20 @@ test fn witness_acquire_one_acquisition_projects_consistently() -> Bool {
       cause: "the cell root is not present, so its slice carries no boundary to read",
     },
   }
-  probe_is_enumerated_as(p: fabric_cell_acquisition_namespace_entry(acquisition: listed).probe, entries: ["attempts"])
-    && std.algebra.length(xs: fabric_cell_acquisition_address_entries(acquisition: listed)) == 2
-    && probe_is_observed_absent(p: fabric_cell_acquisition_namespace_entry(acquisition: absent).probe)
-    && std.algebra.length(xs: fabric_cell_acquisition_address_entries(acquisition: absent)) == 0
+  probe_is_enumerated_as(p: gunbc.fabric.fabric_cell_acquire.fabric_cell_acquisition_namespace_entry(acquisition: listed).probe, entries: ["attempts"])
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_acquire.fabric_cell_acquisition_address_entries(acquisition: listed)) == 2
+    && probe_is_observed_absent(p: gunbc.fabric.fabric_cell_acquire.fabric_cell_acquisition_namespace_entry(acquisition: absent).probe)
+    && std.algebra.length(xs: gunbc.fabric.fabric_cell_acquire.fabric_cell_acquisition_address_entries(acquisition: absent)) == 0
 }
 
-fn property_is_refused(o: FabricCellPropertyObservation) -> Bool {
+fn property_is_refused(o: gunbc.fabric.fabric_cell_acquire.FabricCellPropertyObservation) -> Bool {
   match o {
     PropertyReadRefused { cause: _ } => true
     PropertyRead { value: _ } => false
   }
 }
 
-fn property_is_read_as(o: FabricCellPropertyObservation, value: String) -> Bool {
+fn property_is_read_as(o: gunbc.fabric.fabric_cell_acquire.FabricCellPropertyObservation, value: String) -> Bool {
   match o {
     PropertyRead { value: v } => (v as String) == value
     PropertyReadRefused { cause: _ } => false

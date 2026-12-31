@@ -1,0 +1,185 @@
+module gunbc.fleet.one_cable_guide
+
+
+type OneCableJacks
+  = OneCableJacksNamed { candidate: extdeps.boards.types.RearConnectorPosition, dedicated: extdeps.boards.types.RearConnectorPosition, shared: extdeps.boards.types.OnboardEthernetPortRow }
+  | OneCableJacksUnknown { cause: std.types.NonEmptyStr }
+
+fn port_shares_the_bmc(p: extdeps.boards.types.OnboardEthernetPortRow) -> Bool {
+  match p.bmc_sharing {
+    extdeps.boards.types.BmcSharingStated => true
+    extdeps.boards.types.BmcSharingStatedForVendorFamily { citation: _ } => true
+    extdeps.boards.types.BmcSharingNotStated => false
+  }
+}
+
+fn sole_position(positions: std.types.List<extdeps.boards.types.RearConnectorPosition>, keep: fn(extdeps.boards.types.RearConnector) -> Bool) -> extdeps.boards.types.RearConnectorPosition? {
+  match std.list.sole_where(xs: positions, keep: p => keep(p.connector)) {
+    std.list.SoleMatchOne { value: p } => std.optional.Present { value: p }
+    std.list.SoleMatchNone => std.optional.Absent
+    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
+  }
+}
+
+fn one_cable_jacks(ports: extdeps.boards.types.OnboardEthernetPortRows, panel: extdeps.boards.types.RearPanel) -> OneCableJacks {
+  match panel {
+    extdeps.boards.types.RearPanelNotRead { obligation } => OneCableJacksUnknown { cause: obligation }
+    extdeps.boards.types.RearPanelRead { left_to_right, citation: _ } =>
+      match ports {
+        extdeps.boards.types.PortRowsNotRead { obligation } => OneCableJacksUnknown { cause: obligation }
+        extdeps.boards.types.PortRowsStated { rows } =>
+          match std.list.sole_where(xs: rows, keep: r => port_shares_the_bmc(p: r)) {
+            std.list.SoleMatchNone => OneCableJacksUnknown { cause: "no host port is stated to be shared with the BMC" }
+            std.list.SoleMatchRepeated { occurrences: _ } => OneCableJacksUnknown { cause: "more than one host port is stated to be shared with the BMC" }
+            std.list.SoleMatchOne { value: shared } => one_cable_jacks_on(positions: extdeps.boards.types.rear_positions(columns: left_to_right), shared: shared)
+          }
+      }
+  }
+}
+
+fn one_cable_jacks_on(positions: std.types.List<extdeps.boards.types.RearConnectorPosition>, shared: extdeps.boards.types.OnboardEthernetPortRow) -> OneCableJacks {
+  match sole_position(positions: positions, keep: c => extdeps.boards.types.rear_connector_is_host_lan(c: c, designator: shared.designator)) {
+    std.optional.Absent => OneCableJacksUnknown { cause: "the rear panel does not show the shared port exactly once" }
+    std.optional.Present { value: keep } =>
+      match sole_position(positions: positions, keep: c => extdeps.boards.types.rear_connector_is_bmc_lan(c: c)) {
+        std.optional.Absent => OneCableJacksUnknown { cause: "the rear panel does not show the dedicated BMC port exactly once" }
+        std.optional.Present { value: empty } => OneCableJacksNamed { candidate: keep, dedicated: empty, shared: shared }
+      }
+  }
+}
+
+fn machine_one_cable_jacks(board: gunbc.fleet.machine_board.MachineBoardStanding) -> OneCableJacks {
+  match board {
+    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
+      match catalog.onboard_ethernet_ports {
+        extdeps.boards.types.PortRowsNotRead { obligation } => OneCableJacksUnknown { cause: obligation }
+        extdeps.boards.types.PortRowsStated { rows: _ } =>
+          if extdeps.boards.types.catalog_ports_mapped(catalog: catalog) {
+            one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: extdeps.boards.types.layout_rear_panel(layout: catalog.layout))
+          } else { OneCableJacksUnknown { cause: "reconcile the controller instance, BMC connection and rear port with the board map" } }
+      }
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board: _, rear_panel, obligation } => one_cable_jacks(ports: extdeps.boards.types.PortRowsNotRead { obligation: obligation }, panel: rear_panel)
+    gunbc.fleet.machine_board.MachineBoardProviderOwned { provider } => OneCableJacksUnknown { cause: provider }
+  }
+}
+
+fn connector_text(c: extdeps.boards.types.RearConnector) -> String {
+  match c {
+    extdeps.boards.types.RearHostLan { designator } => designator as String
+    extdeps.boards.types.RearBmcLan { label } => label as String
+    extdeps.boards.types.RearVga => "VGA"
+    extdeps.boards.types.RearSerial => "serial"
+    extdeps.boards.types.RearUsb => "USB"
+    extdeps.boards.types.RearIndicator { label } => concat(label as String, " indicator")
+    extdeps.boards.types.RearDebug => "debug"
+    extdeps.boards.types.RearPs2 => "PS/2"
+    extdeps.boards.types.RearButton { label } => concat(label as String, " button")
+  }
+}
+
+fn position_text(p: extdeps.boards.types.RearConnectorPosition) -> String {
+  let across = join([connector_text(c: p.connector), ": column ", to_string(p.column), " of ", to_string(p.columns), " from the left"], "")
+  if p.rows == 1 { across } else { join([across, ", ", to_string(p.row), " of ", to_string(p.rows), " from the top"], "") }
+}
+
+fn one_cable_text(jacks: OneCableJacks) -> String {
+  match jacks {
+    OneCableJacksNamed { candidate: keep, dedicated: empty, shared: _ } => join(["candidate ", position_text(p: keep), "; dedicated BMC jack ", position_text(p: empty)], "")
+    OneCableJacksUnknown { cause } => concat("not known: ", cause as String)
+  }
+}
+
+type CableStanding
+  = OneCableObserved { observed_at: std.types.NonEmptyStr }
+  | HostAndBmcOnDifferentJacks { host: std.types.NonEmptyStr, bmc: std.types.NonEmptyStr }
+  | BmcOnItsOwnJack
+  | CablingNotEstablished
+
+fn carrying_ports(reading: gunbc.host.host_primary_network_observed.BoardCarrierReading, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> std.types.List<extdeps.boards.types.OnboardEthernetPortRow> {
+  if length(reading.unread) > 0 || any(reading.carrying, m => length(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings)) != 1) { [] }
+  else { flat_map(reading.carrying, m => map(gunbc.fleet.board_function_admission.nic_port_bindings(nic: m, bindings: bindings), b => b.port)) }
+}
+
+fn shared_cable_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, reading: gunbc.host.host_primary_network_observed.BoardCarrierReading, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> CableStanding {
+  match std.list.sole_where(xs: carrying_ports(reading: reading, bindings: bindings), keep: _ => true) {
+    std.list.SoleMatchOne { value: host } => if host == bmc { OneCableObserved { observed_at: reading.observed_at } } else { HostAndBmcOnDifferentJacks { host: host.designator, bmc: bmc.designator } }
+    std.list.SoleMatchNone => CablingNotEstablished
+    std.list.SoleMatchRepeated { occurrences: _ } => CablingNotEstablished
+  }
+}
+
+fn cable_standing_of(attachment: gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment?, readings: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> CableStanding {
+  match attachment {
+    std.optional.Absent => CablingNotEstablished
+    std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnDedicatedPort { grounds: _ } } => BmcOnItsOwnJack
+    std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: bmc, grounds: _ } } =>
+      match std.list.sole_where(xs: readings, keep: _ => true) {
+        std.list.SoleMatchOne { value: reading } => shared_cable_standing(bmc: bmc, reading: reading, bindings: bindings)
+        std.list.SoleMatchNone => CablingNotEstablished
+        std.list.SoleMatchRepeated { occurrences: _ } => CablingNotEstablished
+      }
+  }
+}
+
+fn cable_standing(host: product.host_identity.HostIdentity) -> CableStanding {
+  cable_standing_of(
+    attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: host),
+    readings: filter(gunbc.host.host_primary_network_observed.board_carrier_readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)),
+    bindings: filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host)),
+  )
+}
+
+fn cable_standing_text(s: CableStanding) -> String {
+  match s {
+    OneCableObserved { observed_at } => concat("one cable in use, read ", observed_at as String)
+    HostAndBmcOnDifferentJacks { host, bmc } => join(["host on ", host as String, " and BMC on ", bmc as String], "")
+    BmcOnItsOwnJack => "BMC on its own jack"
+    CablingNotEstablished => "cabling not established"
+  }
+}
+
+fn link_outcome_text(hold: extdeps.network.management_link.ManagementLinkHold, event: extdeps.network.management_link.ManagementLinkEvent) -> String {
+  match extdeps.network.management_link.management_link_across(hold: hold, event: event) {
+    extdeps.network.management_link.LinkHeldWhileHoldIsSet => join(["keeps the BMC's link only while ", hold.register as String, " is set and ", hold.enabled_by as String, " is on"], "")
+    extdeps.network.management_link.LinkMayDrop => "may drop the BMC's link"
+    extdeps.network.management_link.LinkOutcomeNotStated => "has no stated effect on the BMC's link"
+  }
+}
+
+fn port_interruptions(port: extdeps.boards.types.OnboardEthernetPortRow) -> String {
+  match port.management_hold {
+    std.optional.Absent => ""
+    std.optional.Present { value: h } => join([
+      "; on ", port.designator as String, " a host PCIe reset ", link_outcome_text(hold: h, event: extdeps.network.management_link.HostPcieReset),
+      ", and a host power-off ", link_outcome_text(hold: h, event: extdeps.network.management_link.MainPowerLoss),
+    ], "")
+  }
+}
+
+fn selected_interruptions(jacks: OneCableJacks) -> String {
+  match jacks {
+    OneCableJacksUnknown { cause: _ } => ""
+    OneCableJacksNamed { candidate: _, dedicated: _, shared } => port_interruptions(port: shared)
+  }
+}
+
+fn machine_line(r: gunbc.fleet.machine_board.MachineBoardRow) -> String {
+  let jacks = machine_one_cable_jacks(board: r.board)
+  join([machine_name_text(host: r.host), ": ", cable_standing_text(s: cable_standing(host: r.host)), "; ",
+    one_cable_text(jacks: jacks), selected_interruptions(jacks: jacks)], "")
+}
+
+fn machine_name_text(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+    std.optional.Present { value: name } => name as String
+    std.optional.Absent => host as String
+  }
+}
+
+fn one_cable_guide() -> String {
+  join(map(gunbc.fleet.machine_board.machine_board_rows, r => machine_line(r: r)), "\n")
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: concat(one_cable_guide(), "\n"), exit: std.process.ExitSuccess }
+}

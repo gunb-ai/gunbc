@@ -66,6 +66,10 @@ fn integration_concern_identity(r: gunbc.integration_concern.IntegrationConcern)
   r.identity as String
 }
 
+fn design_ruling_identity(r: gunbc.design_ruling.DesignRuling) -> String {
+  r.reference.decl_name as String
+}
+
 test fn the_native_rung_drop_roster_agrees_with_the_seeds() -> Bool {
   agrees_with_seed(
     name: "gunbc.rung_drop.roster",
@@ -100,6 +104,38 @@ test fn the_native_integration_concern_roster_agrees_with_the_seeds() -> Bool {
     directory: "dag/gunbc/integration_concern",
     seed_identities: std.algebra.list_map(xs: gunbc.integration_concern.roster.integration_concern_roster, f: integration_concern_identity)
   )
+}
+
+fn design_ruling_member_of(identity: String) -> String {
+  concat("gunbc.design_ruling.", identity, ".", identity)
+}
+
+fn design_ruling_seed_identities() -> std.types.List<String> {
+  std.algebra.list_map(xs: gunbc.design_ruling.roster.design_ruling_roster, f: design_ruling_identity)
+}
+
+fn design_ruling_mismatches(members: std.types.List<String>, seed_identities: std.types.List<String>) -> std.types.List<String> {
+  filter(
+    std.algebra.zip_map(a: members, b: seed_identities, f: fn(member, identity) { if member == design_ruling_member_of(identity: identity) { "" } else { member } }),
+    m => m != ""
+  )
+}
+
+test fn the_native_design_ruling_roster_agrees_with_the_seeds() -> Bool {
+  let members = native_members(name: "gunbc.design_ruling.roster")
+  let seed = design_ruling_seed_identities()
+  native_declares(name: "gunbc.design_ruling.roster", declaration: "design_ruling_roster")
+    && std.algebra.length(xs: members) > 0
+    && std.algebra.length(xs: members) == std.algebra.length(xs: seed)
+    && std.algebra.length(xs: design_ruling_mismatches(members: members, seed_identities: seed)) == 0
+}
+
+test fn a_supplied_design_ruling_mismatch_names_the_mismatching_ruling() -> Bool {
+  let members = native_members(name: "gunbc.design_ruling.roster")
+  let seed = std.algebra.list_map(xs: design_ruling_seed_identities(), f: fn(identity) { if identity == "text_crossings_go_through_the_unfold" { "not_a_ruling" } else { identity } })
+  let reported = design_ruling_mismatches(members: members, seed_identities: seed)
+  std.algebra.length(xs: reported) == 1
+    && std.algebra.for_all(xs: reported, predicate: fn(m) { m == "gunbc.design_ruling.text_crossings_go_through_the_unfold.text_crossings_go_through_the_unfold" })
 }
 
 test fn the_native_guarantee_stall_roster_agrees_with_the_seeds() -> Bool {

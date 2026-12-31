@@ -52,14 +52,10 @@ data srv3_unreadable_lease_observation: DhcpLeaseTableObservation = LeaseTableUn
 
 data srv3_os_install_to_host_identity_transition: std.types.NonEmptyStr = "os-install-actuated-to-host-identity-converge" as std.types.NonEmptyStr
 
-fn hang_budget_millisecond(ms: std.types.Milliseconds) -> std.measure.Millisecond {
-  std.measure.millisecond(count: ms)
-}
-
 fn srv3_os_install_to_host_identity_budget(elapsed: std.measure.Millisecond) -> std.temporal_effect.EffectStallBudget {
   std.temporal_effect.EffectStallBudget {
     step_id: srv3_os_install_to_host_identity_transition,
-    limit_ms: hang_budget_millisecond(ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms),
+    limit_ms: gunbc.srv3.srv3_os_install_diagnostic.srv3_install_hang_no_router_lease_ms,
     elapsed_ms: elapsed,
   }
 }

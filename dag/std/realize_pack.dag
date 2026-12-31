@@ -21,16 +21,23 @@ type RealizeVerdict
   | MaturationReserve { width: std.measure.HardwareThreadCount }
   | BudgetRefused
 
-fn realize_pack_width(bound: DerivedBound, budget: HostBudget, independence_width: Int) -> RealizeVerdict {
+fn realize_pack_width(bound: DerivedBound, budget: HostBudget, independence_width: std.nat.Nat) -> RealizeVerdict {
   match budget {
     BudgetUnreadable => BudgetRefused
     BudgetReadable { bytes: budget_bytes } =>
-      match bound {
-        BoundUnknown => MaturationReserve { width: std.measure.hardware_thread_count(count: 1) }
-        BoundDerived { bytes: bound_bytes } =>
-          let mem_width = std.realization_width.memory_bounded_shard_count(memory_budget: budget_bytes, per_shard_peak: bound_bytes)
-          let packed = std.realization_width.int_min(a: independence_width, b: mem_width)
-          PackedWidth { width: std.measure.hardware_thread_count(count: packed) }
+      if independence_width == 0 {
+        PackedWidth { width: std.measure.hardware_thread_count(count: 0) }
+      } else {
+        match bound {
+          BoundUnknown => MaturationReserve { width: std.measure.hardware_thread_count(count: 1) }
+          BoundDerived { bytes: bound_bytes } =>
+            let fit = std.realization_width.memory_bounded_fit_count(budget: budget_bytes, unit_peak: bound_bytes, reserved: std.measure.byte_size(0))
+            if fit == 0 {
+              BudgetRefused
+            } else {
+              PackedWidth { width: std.measure.hardware_thread_count(count: std.nat.nat_min(a: independence_width, b: fit)) }
+            }
+        }
       }
   }
 }

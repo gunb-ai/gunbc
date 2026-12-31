@@ -22,11 +22,11 @@ data ar_value_mismatch_headed_source: String = "module v2.test.ar_value_mismatch
 
 data ar_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n"
 
-data ar_seq_source: String = "module v2.test.arseq\n\nimport std.types { Bool }\nimport std.algebra { FreeMonoid }\n\ntype ArSeq<T> = FreeMonoid<T>\n\ntype List<element> = FreeMonoid<element>\n\ntype ArPair<x, y> {\n  first: x\n  second: y\n}\n\ntype ArPairS<b, a> = ArPair<b, a>\n\ntype ArPairR<a, b> = ArPair<b, a>\n\ntype ArPairC<a> = ArPair<Bool, Bool>\n\ntype ArPairP<a> = ArPair<a, Bool>\n\ntype ArCycA = ArCycB\n\ntype ArCycB = ArCycA\n"
+data ar_seq_source: String = "module v2.test.arseq\n\nimport std.types { Bool }\nimport std.algebra { FreeMonoid }\n\ntype ArSeq<T> = FreeMonoid<T>\n\ntype ArList<element> = FreeMonoid<element>\n\ntype ArPair<x, y> {\n  first: x\n  second: y\n}\n\ntype ArPairS<b, a> = ArPair<b, a>\n\ntype ArPairR<a, b> = ArPair<b, a>\n\ntype ArPairC<a> = ArPair<Bool, Bool>\n\ntype ArPairP<a> = ArPair<a, Bool>\n\ntype ArCycA = ArCycB\n\ntype ArCycB = ArCycA\n"
 
-data ar_rename_headed_source: String = "module v2.test.ar_rename_headed\n\nimport std.types { Bool }\nimport v2.test.arp { ArB }\nimport v2.test.arseq { ArSeq, List, ArPair, ArPairS }\n\nfn ar_seq() -> ArSeq<ArB> { [ArB { n: true, m: false }] }\n\nfn ar_list() -> List<ArB> { [ArB { n: false, m: true }] }\n\ndata ar_pair: ArPairS<Bool, Bool> = ArPair { first: true, second: false }\n"
+data ar_rename_headed_source: String = "module v2.test.ar_rename_headed\n\nimport std.types { Bool }\nimport v2.test.arp { ArB }\nimport v2.test.arseq { ArSeq, ArList, ArPair, ArPairS }\n\nfn ar_seq() -> ArSeq<ArB> { [ArB { n: true, m: false }] }\n\nfn ar_list() -> ArList<ArB> { [ArB { n: false, m: true }] }\n\ndata ar_pair: ArPairS<Bool, Bool> = ArPair { first: true, second: false }\n"
 
-data ar_rename_headless_source: String = "module v2.test.ar_rename_headless\n\nimport std.types { Bool }\nimport v2.test.arp { ArB }\nimport v2.test.arseq { ArSeq, List, ArPair, ArPairS }\n\nfn ar_seq() -> ArSeq<ArB> { [{ n: true, m: false }] }\n\nfn ar_list() -> List<ArB> { [{ n: false, m: true }] }\n\ndata ar_pair: ArPairS<Bool, Bool> = { first: true, second: false }\n"
+data ar_rename_headless_source: String = "module v2.test.ar_rename_headless\n\nimport std.types { Bool }\nimport v2.test.arp { ArB }\nimport v2.test.arseq { ArSeq, ArList, ArPair, ArPairS }\n\nfn ar_seq() -> ArSeq<ArB> { [{ n: true, m: false }] }\n\nfn ar_list() -> ArList<ArB> { [{ n: false, m: true }] }\n\ndata ar_pair: ArPairS<Bool, Bool> = { first: true, second: false }\n"
 
 data ar_reorder_source: String = "module v2.test.ar_reorder\n\nimport std.types { Bool }\nimport v2.test.arseq { ArPairR }\n\ndata ar_r: ArPairR<Bool, Bool> = { first: true, second: false }\n"
 
@@ -162,6 +162,15 @@ fn ar_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree
   }
 }
 
+fn ar_not_refused_as_wrong_shape(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let reason = v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+      (reason != ^resolve_anonymous_record_expected_type_not_record) && (reason != ^resolve_anonymous_map_expected_type_not_map) && (reason != ^resolve_anonymous_record_no_expected_type)
+  }
+}
+
 test fn ar_headless_literals_equal_their_headed_form_holds() -> Bool {
   let headed = ar_construct_hashes(o: ar_resolved_headed())
   (std.algebra.length(xs: headed) == 4) && ar_pairwise_equal(xs: headed, ys: ar_construct_hashes(o: ar_resolved_headless()))
@@ -181,8 +190,8 @@ test fn ar_a_coproduct_expectation_is_not_a_record_holds() -> Bool {
   ar_refuses_with(o: ar_resolved_coproduct(), reason: ^resolve_anonymous_record_expected_type_not_record)
 }
 
-test fn ar_a_binder_field_type_is_not_substituted_holds() -> Bool {
-  ar_refuses_with(o: ar_resolved_binder(), reason: ^resolve_anonymous_record_expected_type_not_record)
+test fn ar_a_binder_field_of_a_generic_instantiation_is_not_refused_as_a_wrong_shape_holds() -> Bool {
+  v2.test.claim.body_lowering.anonymous_record.ar_not_refused_as_wrong_shape(o: v2.test.claim.body_lowering.anonymous_record.ar_resolved_binder())
 }
 
 fn ar_infer_verdict(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> String {

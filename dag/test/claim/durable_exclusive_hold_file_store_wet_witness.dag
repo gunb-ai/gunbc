@@ -6,7 +6,7 @@ fn wh_owner(text: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
 }
 
 fn wh_arrival_owner(host: String, run: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
-  std.host_text.concat_separated(fields: ["arrival/", host, "/", run], separator: "") as std.durable_exclusive_hold.DurableHoldOwnerRef
+  std.host_text.concat_separated(fields: ["arrival/", gunbc.fleet.installed_machine_key.installed_machine_key(host: host), "/", run], separator: "") as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
 fn wh_reader_unseen(_run: String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness { std.durable_exclusive_hold.HolderObservedLive { evidence: "unseen" as std.types.NonEmptyStr } }
@@ -293,7 +293,7 @@ test fn a_release_committed_after_the_slot_moved_is_lost_not_successful_by_real_
 test fn w_after_acquire_invokes_the_real_slot_release() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as std.types.NonEmptyStr
-  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)) {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
       match gunbc.machine_intake.arrival_interlock.arrival_after_acquire(
         outcome: gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
@@ -364,7 +364,7 @@ test fn w_refused_acquire_body_writes_a_marker_when_called_directly() -> Bool {
 test fn w_self_holder_is_refused_not_recovered() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as std.types.NonEmptyStr
-  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)) {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
       match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "self-holder-run"), self_run_id: "self-holder-run", live_reader: wh_reader_unseen,
@@ -389,7 +389,7 @@ test fn w_self_holder_is_refused_not_recovered() -> Bool {
 test fn w_unshaped_holder_refuses_before_the_read() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as std.types.NonEmptyStr
-  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)) {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
       match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_owner("not-an-arrival-holder"), self_run_id: "some-run", live_reader: wh_reader_unseen,
@@ -414,7 +414,7 @@ test fn w_unshaped_holder_refuses_before_the_read() -> Bool {
 test fn w_dead_holder_is_recovered_and_reacquired() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as std.types.NonEmptyStr
-  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)) {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
       match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "dead-run"), self_run_id: "acquirer-a", live_reader: wh_reader_unseen,
@@ -435,7 +435,7 @@ test fn w_dead_holder_is_recovered_and_reacquired() -> Bool {
 test fn w_live_holder_is_not_recovered() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as std.types.NonEmptyStr
-  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)) {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
       match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "live-run"), self_run_id: "acquirer-a", live_reader: wh_reader_unseen,
@@ -445,7 +445,7 @@ test fn w_live_holder_is_not_recovered() -> Bool {
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: wh_reader_live,
           ) {
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              std.algebra.string_contains(s: c as String, pattern: "the holder is live")
+              std.algebra.string_contains(s: c as String, pattern: "injected-live")
                 && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
                 && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
@@ -459,7 +459,7 @@ test fn w_live_holder_is_not_recovered() -> Bool {
 test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
   let root_path = wh_fresh_root()
   let root = root_path as std.types.NonEmptyStr
-  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)) {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
       match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "prod-run"), self_run_id: "acquirer-a", live_reader: wh_reader_unseen,
@@ -469,7 +469,7 @@ test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: gunbc.machine_intake.arrival_interlock.arrival_holder_run_liveness,
           ) {
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              std.algebra.string_contains(s: c as String, pattern: "cannot be observed as dead")
+              std.algebra.string_contains(s: c as String, pattern: "no status could be observed for holder run prod-run")
                 && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
                 && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
             gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false

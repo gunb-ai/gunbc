@@ -42,7 +42,7 @@ test fn srv3_live_population_refuses_with_a_located_part_difference() -> Bool {
     observation: gunbc.fleet.fleet_physical_inventory.srv3_dimm_observation,
   ) {
     product.installed_bom_reconcile.DimmPopulationRefused { host: _, discrepancies, count } => {
-      let one = discrepancies.length() == 1
+      let one = discrepancies.length() == 8
       let counted = match count {
         product.installed_bom_reconcile.DimmCountMatches { count: n } => n == 8
         product.installed_bom_reconcile.DimmCountDiffers { expected: _, observed: _ } => false
@@ -56,8 +56,8 @@ test fn srv3_live_population_refuses_with_a_located_part_difference() -> Bool {
               product.installed_bom_reconcile.ObservedDimmUncataloged { part_number: _ } => false
             }
             && match d.location {
-              product.installed_bom_reconcile.AtPopulationGrain => true
-              product.installed_bom_reconcile.AtSlot { locator: _ } => false
+              product.installed_bom_reconcile.AtPopulationGrain => false
+              product.installed_bom_reconcile.AtSlot { locator: l } => (l as String) == "A1"
             }
       }
       one && counted && located
@@ -193,8 +193,19 @@ test fn constructed_unobserved_host_reaches_neither_confirmed_nor_refused() -> B
   }
 }
 
-test fn the_fleet_report_is_empty_while_every_expectation_matches() -> Bool {
-  product.installed_bom_reconcile.dimm_discrepancy_report(verdicts: gunbc.fleet.fleet_physical_inventory.fleet_dimm_verdicts).length() == 0
+test fn the_fleet_report_names_srv2s_slot_h1_and_nothing_else() -> Bool {
+  let report = product.installed_bom_reconcile.dimm_discrepancy_report(verdicts: gunbc.fleet.fleet_physical_inventory.fleet_dimm_verdicts)
+  report.length() == 1
+    && report.all(d => product.host_identity.host_identity_eq(a: d.host, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+      && (d.expected_part as String) == (extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog.part_number as String)
+      && (match d.location {
+        product.installed_bom_reconcile.AtSlot { locator: l } => (l as String) == "H1"
+        product.installed_bom_reconcile.AtPopulationGrain => false
+      })
+      && (match d.observed {
+        product.installed_bom_reconcile.ObservedDimmCataloged { catalog: c } => (c.part_number as String) == (extdeps.memory.sk_hynix.hma82gr7afr8n_vk_catalog.part_number as String)
+        product.installed_bom_reconcile.ObservedDimmUncataloged { part_number: _ } => false
+      }))
 }
 
 test fn every_fold_produced_verdict_is_grounded() -> Bool {

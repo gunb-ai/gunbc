@@ -1,48 +1,48 @@
 module v2.test.claim.parse.test_marker_channel
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn test_marker_parsed(src: String, file: Symbol) -> Outcome<ParseArtifact> {
-  let lm = dag_language_model()
-  match tokenize_prepared(text: src, file: file, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: ts, diagnostics: _ } => parse_module(tokens: ts, grammar: lm.grammar)
+fn test_marker_parsed(src: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } => v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar)
   }
 }
 
-fn test_marker_capture_of(src: String, file: Symbol) -> Outcome<TestMarkerChannel> {
+fn test_marker_capture_of(src: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.declaration_marker.TestMarkerChannel> {
   match test_marker_parsed(src: src, file: file) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: artifact, diagnostics: _ } => test_marker_capture(tree: artifact.tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => v2.compiler.test_marker_capture.test_marker_capture(tree: artifact.tree)
   }
 }
 
-fn test_marker_marks_only(src: String, file: Symbol, name: Symbol) -> Bool {
+fn test_marker_marks_only(src: String, file: v2.std.node.Symbol, name: v2.std.node.Symbol) -> Bool {
   match test_marker_capture_of(src: src, file: file) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: channel, diagnostics: _ } =>
-      (test_marker_channel_count(channel: channel) == 1)
-        && test_marker_channel_marks(channel: channel, name: name)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } =>
+      (v2.std.declaration_marker.test_marker_channel_count(channel: channel) == 1)
+        && v2.std.declaration_marker.test_marker_channel_marks(channel: channel, name: name)
   }
 }
 
-fn test_marker_refusal_reason(src: String, file: Symbol) -> String {
+fn test_marker_refusal_reason(src: String, file: v2.std.node.Symbol) -> String {
   match test_marker_capture_of(src: src, file: file) {
-    Accepted { value: _, diagnostics: _ } => "ACCEPTED"
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal(d: d).reason)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal(d: d).reason)
   }
 }
 
-fn test_marker_find_emitted(n: Node, emitted: Symbol) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: n) {
+fn test_marker_find_emitted(n: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
     Present { value: e } =>
-      if e == emitted { optional_present(value: n) } else { test_marker_find_emitted_under(n: n, emitted: emitted) }
+      if e == emitted { std.optional.optional_present(value: n) } else { test_marker_find_emitted_under(n: n, emitted: emitted) }
     Absent => test_marker_find_emitted_under(n: n, emitted: emitted)
   }
 }
 
-fn test_marker_find_emitted_under(n: Node, emitted: Symbol) -> Optional<Node> {
-  fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn test_marker_find_emitted_under(n: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match acc {
       Present { value: _ } => acc
       Absent => test_marker_find_emitted(n: e.target, emitted: emitted)
@@ -50,49 +50,49 @@ fn test_marker_find_emitted_under(n: Node, emitted: Symbol) -> Optional<Node> {
   })
 }
 
-fn test_marker_lowered_hash(n: Node) -> Optional<Hash> {
-  match normalize_node(n: n) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: lowered, diagnostics: d } =>
-      match admit_retention_free(tree: lowered, diagnostics: d) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: root, diagnostics: _ } => optional_present(value: content_hash(n: root))
+fn test_marker_lowered_hash(n: v2.std.node.Node) -> Optional<v2.std.node.Hash> {
+  match v2.compiler.normalize.normalize_node(n: n) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: lowered, diagnostics: d } =>
+      match v2.compiler.normalized_tree.admit_retention_free(tree: lowered, diagnostics: d) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: root, diagnostics: _ } => std.optional.optional_present(value: v2.std.node.content_hash(n: root))
       }
   }
 }
 
-fn test_marker_lowered_pair_agrees(left: Node, right: Node) -> Optional<Bool> {
+fn test_marker_lowered_pair_agrees(left: v2.std.node.Node, right: v2.std.node.Node) -> Optional<Bool> {
   match test_marker_lowered_hash(n: left) {
-    Absent => optional_absent()
+    Absent => std.optional.optional_absent()
     Present { value: l } =>
       match test_marker_lowered_hash(n: right) {
-        Absent => optional_absent()
-        Present { value: r } => optional_present(value: l == r)
+        Absent => std.optional.optional_absent()
+        Present { value: r } => std.optional.optional_present(value: l == r)
       }
   }
 }
 
-fn test_marker_inner_declaration(shell: Node) -> Optional<Node> {
-  match parse_production_captured_child_optional(node: shell) {
-    Absent => optional_absent()
+fn test_marker_inner_declaration(shell: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: shell) {
+    Absent => std.optional.optional_absent()
     Present { value: captured } =>
-      match named_child_lookup(root: captured, name: ^grammar_sequence_right_node_projection) {
-        NamedChildFound { target: t } => optional_present(value: t)
-        NamedChildMissing => optional_absent()
-        NamedChildAmbiguous => optional_absent()
+      match v2.std.node_query.named_child_lookup(root: captured, name: ^grammar_sequence_right_node_projection) {
+        NamedChildFound { target: t } => std.optional.optional_present(value: t)
+        NamedChildMissing => std.optional.optional_absent()
+        NamedChildAmbiguous => std.optional.optional_absent()
       }
   }
 }
 
 fn test_marker_shell_agrees_with_its_declaration() -> Optional<Bool> {
   match test_marker_projection_parsed() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       match test_marker_find_emitted(n: artifact.tree, emitted: ^dag_surface_test_fn_decl) {
-        Absent => optional_absent()
+        Absent => std.optional.optional_absent()
         Present { value: shell } =>
           match test_marker_inner_declaration(shell: shell) {
-            Absent => optional_absent()
+            Absent => std.optional.optional_absent()
             Present { value: inner } => test_marker_lowered_pair_agrees(left: shell, right: inner)
           }
       }
@@ -100,20 +100,20 @@ fn test_marker_shell_agrees_with_its_declaration() -> Optional<Bool> {
 }
 
 type TestMarkerDeclarationPair {
-  first: Optional<Node>
-  second: Optional<Node>
+  first: Optional<v2.std.node.Node>
+  second: Optional<v2.std.node.Node>
 }
 
-fn test_marker_gather_data_decls(n: Node, acc: TestMarkerDeclarationPair) -> TestMarkerDeclarationPair {
+fn test_marker_gather_data_decls(n: v2.std.node.Node, acc: TestMarkerDeclarationPair) -> TestMarkerDeclarationPair {
   match acc.second {
     Present { value: _ } => acc
     Absent =>
-      match parse_production_emitted_identity_optional(node: n) {
+      match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
         Present { value: id } =>
           if id == ^dag_surface_data_decl {
             match acc.first {
-              Absent => TestMarkerDeclarationPair { first: optional_present(value: n), second: optional_absent() }
-              Present { value: _ } => TestMarkerDeclarationPair { first: acc.first, second: optional_present(value: n) }
+              Absent => TestMarkerDeclarationPair { first: std.optional.optional_present(value: n), second: std.optional.optional_absent() }
+              Present { value: _ } => TestMarkerDeclarationPair { first: acc.first, second: std.optional.optional_present(value: n) }
             }
           } else {
             fold(n.children, init: acc, f: fn(a, e) { test_marker_gather_data_decls(n: e.target, acc: a) })
@@ -123,23 +123,23 @@ fn test_marker_gather_data_decls(n: Node, acc: TestMarkerDeclarationPair) -> Tes
   }
 }
 
-fn test_marker_projection_parsed() -> Outcome<ParseArtifact> {
+fn test_marker_projection_parsed() -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
   test_marker_parsed(src: projection_source, file: ^test_marker_projection_subject)
 }
 
 fn test_marker_distinct_declarations_agree() -> Optional<Bool> {
   match test_marker_projection_parsed() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       let pair = test_marker_gather_data_decls(
         n: artifact.tree,
-        acc: TestMarkerDeclarationPair { first: optional_absent(), second: optional_absent() }
+        acc: TestMarkerDeclarationPair { first: std.optional.optional_absent(), second: std.optional.optional_absent() }
       )
       match pair.first {
-        Absent => optional_absent()
+        Absent => std.optional.optional_absent()
         Present { value: first } =>
           match pair.second {
-            Absent => optional_absent()
+            Absent => std.optional.optional_absent()
             Present { value: second } => test_marker_lowered_pair_agrees(left: first, right: second)
           }
       }
@@ -173,8 +173,8 @@ test fn only_the_marked_declaration_is_captured_holds() -> Bool {
 
 test fn plain_fn_is_not_captured_holds() -> Bool {
   match test_marker_capture_of(src: plain_fn_source, file: ^test_marker_plain_subject) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: channel, diagnostics: _ } => test_marker_channel_count(channel: channel) == 0
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: channel, diagnostics: _ } => v2.std.declaration_marker.test_marker_channel_count(channel: channel) == 0
   }
 }
 
@@ -189,9 +189,9 @@ test fn a_test_marker_over_an_unparseable_body_is_not_reported_as_a_wrong_marker
 
 test fn that_refusal_is_located_at_the_body_token_holds() -> Bool {
   match test_marker_parsed(src: broken_test_body_source, file: ^test_marker_broken_body_subject) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      match diagnostics_fatal(d: d).at {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      match v2.std.diagnostic.diagnostics_fatal(d: d).at {
         SourcePortLocus { anchor: _, file: _, extent: ByteRange { start: s, end: _ } } => s == 48
         _ => false
       }

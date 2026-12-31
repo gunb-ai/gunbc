@@ -233,7 +233,7 @@ fn read_mtjade1_recorded_manager_identity() -> RecordedManagerIdentityObservatio
       )
   }
   RecordedManagerIdentityObservation {
-    subject: "mtjade1",
+    subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
     endpoint: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network,
     resource: "/redfish/v1/Managers/Self",
     capture_path: mtjade1_redfish_manager_capture_path,
@@ -331,7 +331,7 @@ fn read_mtjade1_current_manager_read() -> CurrentManagerRead uses fs: std.resour
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
     extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       manager_capture_read_unread(
-        subject: "mtjade1",
+        subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
         endpoint: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_reconfigured_network,
         resource: mtjade1_redfish_manager_resource,
         capture_path: mtjade1_current_manager_capture_path,
@@ -342,7 +342,7 @@ fn read_mtjade1_current_manager_read() -> CurrentManagerRead uses fs: std.resour
       current_manager_read_of(
         content: text,
         expected_sha256: mtjade1_current_manager_capture_sha256,
-        subject: "mtjade1",
+        subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
         resource: mtjade1_redfish_manager_resource,
         endpoint: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_reconfigured_network,
         binding: BoundToObservedWireLink { link: observed_bmc_link(network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network) },
@@ -489,7 +489,7 @@ fn read_mtjade1_fru() -> FruRead uses fs: std.resources.Filesystem {
         FruDecoded { fields: f } =>
           FruObserved {
             observation: RecordedFruObservation {
-              subject: "mtjade1",
+              subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
               source: FruFromCommittedCapture {
                 capture_path: mtjade1_fru_capture_path,
                 capture_sha256: mtjade1_fru_capture_sha256,
@@ -765,7 +765,7 @@ fn read_mtjade1_smbios_type2() -> SmbiosRead uses fs: std.resources.Filesystem {
         SmbiosBaseBoardSerial { serial: sn } =>
           SmbiosObserved {
             observation: RecordedSmbiosObservation {
-              subject: "mtjade1",
+              subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
               source: SmbiosFromCommittedCapture {
                 capture_path: mtjade1_smbios_type2_capture_path,
                 capture_sha256: mtjade1_smbios_type2_capture_sha256,
@@ -841,11 +841,12 @@ type RmediaGeneralResidue {
 }
 
 type RmediaGeneralResidueGap
-  = ResidueCaptureUnreadable { error: String }
+  = ResidueCaptureUnreadable { kind: String }
   | ResidueDigestMismatch { expected: std.types.NonEmptyStr, observed: String }
   | ResidueJsonUnreadable { gap: String }
-  | ResidueShareIncomplete { role: std.types.NonEmptyStr, share: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare }
-  | ResidueCaptureHttpNotSuccess { trailer: String }
+  | ResidueTrailerUnread
+  | ResidueShareIncomplete { role: std.types.NonEmptyStr }
+  | ResidueCaptureHttpNotSuccess
   | ResidueManagerUnread { cause: String }
   | ResiduePutEchoOrPersistMismatch { cause: String }
 
@@ -930,11 +931,11 @@ fn observed_share_of_capture(content: String, expected_sha256: std.types.NonEmpt
     std.optional.Present { value: g } => ObservedShareRefused { gap: g }
     std.optional.Absent =>
       match media_general_capture_body(content: content) {
-        MediaGeneralCaptureTrailerUnread { trailer: t } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: concat("unread media/general trailer: ", t) } }
-        MediaGeneralCaptureHttpFailed { trailer: t } => ObservedShareRefused { gap: ResidueCaptureHttpNotSuccess { trailer: t } }
+        gunbc.machine_intake.mtjade1_access_observation.MediaGeneralCaptureTrailerUnread { trailer: _ } => gunbc.machine_intake.mtjade1_access_observation.ObservedShareRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread }
+        gunbc.machine_intake.mtjade1_access_observation.MediaGeneralCaptureHttpFailed { trailer: _ } => gunbc.machine_intake.mtjade1_access_observation.ObservedShareRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess }
         MediaGeneralJsonBody { json: json } =>
           match gunbc.machine_intake.megarac_media_attach.observe_media_general_share(body: json) {
-            gunbc.machine_intake.megarac_media_attach.MediaGeneralShareUnreadable { detail: d } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: d } }
+            gunbc.machine_intake.megarac_media_attach.MediaGeneralShareUnreadable { gap: g } => gunbc.machine_intake.mtjade1_access_observation.ObservedShareRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: g) } }
             gunbc.machine_intake.megarac_media_attach.MediaGeneralShareObserved { observed: s } => ObservedShareHeld { share: s }
           }
       }
@@ -962,12 +963,12 @@ fn decode_rmedia_general_residue(
             ObservedShareRefused { gap: g } => RmediaGeneralResidueRefused { gap: g }
             ObservedShareHeld { share: get } =>
               if !share_is_completely_empty(s: before) {
-                RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "before" as std.types.NonEmptyStr, share: before } }
+                gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: "before" as std.types.NonEmptyStr } }
               } else {
                 if share_is_completely_empty(s: get) {
                   RmediaGeneralResidueObserved {
                     residue: RmediaGeneralResidue {
-                      subject: "mtjade1",
+                      subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
                       origin: FactoryEmpty { before_path: before_path, before_sha256: before_sha256 },
                       share: get,
                       get_capture_path: get_path,
@@ -978,7 +979,7 @@ fn decode_rmedia_general_residue(
                   if share_is_complete_occupied(s: get) {
                     RmediaGeneralResidueObserved {
                       residue: RmediaGeneralResidue {
-                        subject: "mtjade1",
+                        subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
                         origin: StickyAfterEmptyBefore {
                           before_path: before_path,
                           before_sha256: before_sha256,
@@ -991,7 +992,7 @@ fn decode_rmedia_general_residue(
                       },
                     }
                   } else {
-                    RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "after" as std.types.NonEmptyStr, share: get } }
+                    gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: "after" as std.types.NonEmptyStr } }
                   }
                 }
               }
@@ -1003,15 +1004,15 @@ fn decode_rmedia_general_residue(
 fn read_mtjade1_rmedia_general_residue() -> RmediaGeneralResidueStanding uses fs: std.resources.Filesystem {
   let before_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_before_general_path as String)
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: before_read.content, success: before_read.success, error: before_read.error) {
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: before_read.error_kind) } }
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: before_text } => {
       let get_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
       match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: get_read.content, success: get_read.success, error: get_read.error) {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: get_read.error_kind) } }
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: get_text } => {
           let seq_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_media_incident_receipt_path as String)
           match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: seq_read.content, success: seq_read.success, error: seq_read.error) {
-            extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+            extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: seq_read.error_kind) } }
             extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: seq_text } =>
               decode_rmedia_general_residue(
                 before_content: before_text,
@@ -1096,21 +1097,21 @@ fn read_mtjade1_media_general_put_standing() -> MediaGeneralPutApplyStanding use
     std.optional.Present { value: fw } => {
       let req = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_put_request_path as String)
       match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: req.content, success: req.success, error: req.error) {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: req.error_kind) } }
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: req_text } =>
           match observed_share_of_capture(content: req_text, expected_sha256: mtjade1_j3_restore_put_request_sha256) {
             ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
             ObservedShareHeld { share: requested } => {
               let resp = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_put_response_path as String)
               match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: resp.content, success: resp.success, error: resp.error) {
-                extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+                extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: resp.error_kind) } }
                 extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: resp_text } =>
                   match observed_share_of_capture(content: resp_text, expected_sha256: mtjade1_j3_restore_put_response_sha256) {
                     ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
                     ObservedShareHeld { share: echoed } => {
                       let get = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
                       match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: get.content, success: get.success, error: get.error) {
-                        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+                        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: get.error_kind) } }
                         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: get_text } =>
                           match observed_share_of_capture(content: get_text, expected_sha256: mtjade1_j3_restore_get_sha256) {
                             ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }

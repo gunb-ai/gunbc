@@ -8,8 +8,9 @@ test fn witness_marginal_rate_sums_only_the_volumetric_components() -> Bool {
     && std.measure.money_per_kilowatt_hour_micros(q: extdeps.energy.con_edison.el1_marginal_volumetric_rate()) == 376270
 }
 
-test fn witness_site_rate_is_the_eia_pennsylvania_residential_average() -> Bool {
-  std.measure.money_per_kilowatt_hour_micros(q: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate) == 222000
+test fn witness_site_rate_is_the_bill_and_within_a_tenth_of_the_state_average() -> Bool {
+  std.measure.money_per_kilowatt_hour_micros(q: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate) == 216000
+    && std.measure.money_per_kilowatt_hour_micros(q: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate) * 10 > std.measure.money_per_kilowatt_hour_micros(q: extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.price) * 9
     && std.measure.money_per_kilowatt_hour_micros(q: extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.price) == 222000
     && std.measure.money_per_kilowatt_hour_micros(q: extdeps.eia.electric_power_monthly.pennsylvania_residential_2025_09.price) == 204300
     && (match extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.sector { extdeps.eia.electric_power_monthly.Residential => true  _ => false })
@@ -22,16 +23,24 @@ test fn witness_fixed_and_proportional_components_are_not_marginal() -> Bool {
     && count(extdeps.energy.con_edison.el1_components) == 7
 }
 
+fn srv3_priced_on_the_parts_of_its_reading(seconds: std.nat.Nat) -> gunbc.fleet.fleet_work_energy_cost.WorkEnergyCostOutcome {
+  gunbc.fleet.fleet_work_energy_cost.work_energy_cost_on(
+    profile: gunbc.fleet.fleet_host_power.srv3_power,
+    installed: gunbc.fleet.fleet_host_power.srv3_power.applies_to,
+    duration: std.measure.second(count: seconds),
+  )
+}
+
 test fn witness_unchanged_assembly_prices_as_today() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
+  match srv3_priced_on_the_parts_of_its_reading(seconds: 600) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } =>
-      gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 3478 && std.measure.watt_count(w: cost.draw) == 94
+      gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 3384 && std.measure.watt_count(w: cost.draw) == 94
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
 }
 
 test fn witness_short_work_truncates_downward() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 1)) {
+  match srv3_priced_on_the_parts_of_its_reading(seconds: 1) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } => gunbc.fleet.fleet_work_energy_cost.cost_micros(c: cost) == 5
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
@@ -45,7 +54,7 @@ test fn witness_unknown_host_refuses_rather_than_averaging() -> Bool {
 }
 
 test fn witness_inferred_applicable_host_derives_but_is_flagged_unmeasured() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
+  match srv3_priced_on_the_parts_of_its_reading(seconds: 600) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost } => !gunbc.fleet.fleet_work_energy_cost.cost_rests_on_measured_power(c: cost)
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
@@ -59,10 +68,10 @@ test fn witness_roster_reports_one_measured_and_three_inferred() -> Bool {
 }
 
 test fn witness_changed_assembly_refuses_the_stale_measured_reading() -> Bool {
-  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv1", duration: std.measure.second(count: 600)) {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr, duration: std.measure.second(count: 600)) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: cause } => match cause {
       gunbc.fleet.fleet_work_energy_cost.ReadingAppliesToSupersededAssembly { host: refused_host, provenance: prov, measure_against: current } =>
-        (refused_host as String) == "srv1"
+        (refused_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
           && match prov {
                gunbc.fleet.fleet_host_power.MeasuredOnHost { sample_count: _, sensor: _, observed_on: observed } => (observed as String) == "2026-09-05"
                gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host: _, basis_reason: _ } => false
@@ -72,6 +81,34 @@ test fn witness_changed_assembly_refuses_the_stale_measured_reading() -> Bool {
           && std.list.list_member(xs: current, x: gunbc.fleet.fleet_host_assembly.psu_srv1_b, eq: product.placement_supply.physical_asset_identity_eq)
           && !std.list.list_member(xs: current, x: gunbc.fleet.fleet_host_assembly.psu_srv1, eq: product.placement_supply.physical_asset_identity_eq)
       NoPowerProfileDeclared { host: _ } => false
+    }
+    gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: _ } => false
+  }
+}
+
+test fn witness_srv2s_inherited_draw_is_refused_because_its_cooler_is_not_in_it() -> Bool {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr, duration: std.measure.second(count: 600)) {
+    gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: cause } => match cause {
+      gunbc.fleet.fleet_work_energy_cost.ReadingAppliesToSupersededAssembly { host: h, provenance: _, measure_against: current } =>
+        ((h as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String))
+          && [gunbc.fleet.fleet_host_assembly.cooler_srv2].all(part =>
+            std.list.list_member(xs: current, x: part, eq: product.placement_supply.physical_asset_identity_eq)
+              && !std.list.list_member(xs: gunbc.fleet.fleet_host_power.srv2_power.applies_to, x: part, eq: product.placement_supply.physical_asset_identity_eq))
+      gunbc.fleet.fleet_work_energy_cost.NoPowerProfileDeclared { host: _ } => false
+    }
+    gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: _ } => false
+  }
+}
+
+test fn witness_srv3s_inherited_draw_is_refused_because_its_two_cards_are_not_in_it() -> Bool {
+  match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr, duration: std.measure.second(count: 600)) {
+    gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: cause } => match cause {
+      gunbc.fleet.fleet_work_energy_cost.ReadingAppliesToSupersededAssembly { host: h, provenance: _, measure_against: current } =>
+        ((h as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String))
+          && [gunbc.fleet.fleet_asset_identity.gpu_board_17, gunbc.fleet.fleet_asset_identity.gpu_board_18].all(card =>
+            std.list.list_member(xs: current, x: card, eq: product.placement_supply.physical_asset_identity_eq)
+              && !std.list.list_member(xs: gunbc.fleet.fleet_host_power.srv3_power.applies_to, x: card, eq: product.placement_supply.physical_asset_identity_eq))
+      gunbc.fleet.fleet_work_energy_cost.NoPowerProfileDeclared { host: _ } => false
     }
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: _ } => false
   }
@@ -96,16 +133,16 @@ test fn witness_current_assembly_reflects_installed_gpu_and_psu() -> Bool {
 }
 
 test fn witness_cooled_inferred_host_prices_but_accelerated_inferred_host_refuses() -> Bool {
-  let srv3_ok = match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv3", duration: std.measure.second(count: 600)) {
+  let srv3_ok = match srv3_priced_on_the_parts_of_its_reading(seconds: 600) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: _ } => true
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => false
   }
-  let srv4_refuses = match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv4", duration: std.measure.second(count: 600)) {
+  let srv4_refuses = match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as std.types.NonEmptyStr, duration: std.measure.second(count: 600)) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: cause } => match cause {
       gunbc.fleet.fleet_work_energy_cost.ReadingAppliesToSupersededAssembly { host: refused_host, provenance: prov, measure_against: current } =>
-        (refused_host as String) == "srv4"
+        (refused_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
           && match prov {
-               gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host: basis, basis_reason: _ } => (basis as String) == "srv1"
+               gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host: basis, basis_reason: _ } => (basis as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
                gunbc.fleet.fleet_host_power.MeasuredOnHost { sample_count: _, sensor: _, observed_on: _ } => false
              }
           && std.list.list_member(xs: current, x: gunbc.fleet.fleet_asset_identity.gpu_board_05, eq: product.placement_supply.physical_asset_identity_eq)
@@ -129,18 +166,14 @@ test fn witness_confounded_cap_readings_leave_their_hosts_inferred() -> Bool {
           std.optional.Present { value: p } =>
             std.measure.watt_count(w: p.draw) == 94
               && match p.provenance {
-                gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host, basis_reason: _ } => (basis_host as String) == "srv1"
+                gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host, basis_reason: _ } => (basis_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
                 gunbc.fleet.fleet_host_power.MeasuredOnHost { sample_count: _, sensor: _, observed_on: _ } => false
               }
         })
 }
 
 test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() -> Bool {
-  let srv3_attribution = match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv3", duration: std.measure.second(count: 600)) {
-    gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: c } => std.optional.Present { value: c.power_state_attribution }
-    gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => std.optional.Absent
-  }
-  let srv2_attribution = match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: "srv2", duration: std.measure.second(count: 600)) {
+  let srv3_attribution = match srv3_priced_on_the_parts_of_its_reading(seconds: 600) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostDerived { cost: c } => std.optional.Present { value: c.power_state_attribution }
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: _ } => std.optional.Absent
   }
@@ -149,7 +182,7 @@ test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() 
     std.optional.Present { value: a } => match a {
       gunbc.fleet.fleet_work_energy_cost.DrawAttributableToHostPowerState { host: _ } => false
       gunbc.fleet.fleet_work_energy_cost.DrawNotAttributableToHostPowerState { host: h, gaps } =>
-        (h as String) == "srv3"
+        (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
           && gaps.length() == 1
           && !gaps.any(g => match g {
             gunbc.fleet.fleet_work_energy_cost.CpuCeilingNotReadHolding {
@@ -166,18 +199,15 @@ test fn witness_capped_hosts_price_while_their_power_state_stays_unattributed() 
             gunbc.fleet.fleet_work_energy_cost.HostFigureStillInferredWhilePowerStateMoved {
               host: gh, basis_host, observed_on, confound,
             } =>
-              (gh as String) == "srv3"
-                && (basis_host as String) == "srv1"
+              (gh as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
+                && (basis_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
                 && std.algebra.string_contains(s: observed_on as String, pattern: "2026-11-24")
                 && std.algebra.string_contains(s: confound as String, pattern: "load")
           })
     }
   }
-    && match srv2_attribution {
-      std.optional.Absent => false
-      std.optional.Present { value: a } => match a {
-        gunbc.fleet.fleet_work_energy_cost.DrawAttributableToHostPowerState { host: h } => (h as String) == "srv2"
-        gunbc.fleet.fleet_work_energy_cost.DrawNotAttributableToHostPowerState { host: _, gaps: _ } => false
-      }
+    && match gunbc.fleet.fleet_work_energy_cost.host_draw_power_state_attribution(profile: gunbc.fleet.fleet_host_power.srv2_power) {
+      gunbc.fleet.fleet_work_energy_cost.DrawAttributableToHostPowerState { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+      gunbc.fleet.fleet_work_energy_cost.DrawNotAttributableToHostPowerState { host: _, gaps: _ } => false
     }
 }

@@ -2,7 +2,7 @@ module gunbc.fabric.fabric_storage_state_auth_io
 
 
 fn fabric_state_keyring() -> gunbc.auth.mac_keyring.ApprovalKeyringRead {
-  match extdeps.shell.shell.Env.Get(name: "GUNBC_FABRIC_STATE_KEY_FILE").value {
+  match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_FABRIC_STATE_KEY_FILE") {
     Absent => gunbc.auth.mac_keyring.read_mac_keyring(path: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_path, key_id: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_id)
     Present { value: path } => if !starts_with(s: path, prefix: "/") {
       gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyFileUnreadable { path: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_path, error: "configured state credential path must be absolute" } }

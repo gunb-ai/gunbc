@@ -1,0 +1,243 @@
+module test.claim.roadmap.piece_inventory_windows_witness
+
+fn day(text: String) -> Int {
+  match gunbc.roadmap.piece_store.inventory_date_to_days(text: text) {
+    std.optional.Present { value: days } => days
+    std.optional.Absent => 0 - 1
+  }
+}
+
+fn pull(number: Int, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 1, at: "2026-12-09T09:00:00Z", commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
+}
+
+fn open_pull(number: Int, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 0, at: "", commit: "", exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
+}
+
+fn windows(since: String, today: String) -> std.types.List<gunbc.roadmap.piece_store.InventoryWindow> {
+  match gunbc.roadmap.piece_store.inventory_windows(since: since, today: today) {
+    gunbc.roadmap.piece_store.Planned { windows: rows } => rows
+    gunbc.roadmap.piece_store.Refused { reason: _ } => []
+  }
+}
+
+type WindowPair { previous_to: std.types.NonEmptyStr, next_from: std.types.NonEmptyStr }
+
+fn pair_windows(rows: std.types.List<gunbc.roadmap.piece_store.InventoryWindow>) -> std.types.List<test.claim.roadmap.piece_inventory_windows_witness.WindowPair> {
+  if count(rows) < 2 { [] }
+  else { match rows.first() {
+    std.optional.Absent => []
+    std.optional.Present { value: head } => match rows.skip(n: 1).first() {
+      std.optional.Absent => []
+      std.optional.Present { value: next } => concat([test.claim.roadmap.piece_inventory_windows_witness.WindowPair { previous_to: head.to, next_from: next.from }], test.claim.roadmap.piece_inventory_windows_witness.pair_windows(rows: rows.skip(n: 1)))
+    }
+  } }
+}
+
+fn row_doc(number: Int, url: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "number", value: extdeps.languages.json.emit.json_int(n: number)),
+    extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.JsonString { value: url }),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.JsonString { value: "MERGED" }),
+    extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.JsonString { value: "Piece: witness" }),
+    extdeps.languages.json.emit.json_kv(key: "headRefOid", value: extdeps.languages.json.emit.JsonString { value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+    extdeps.languages.json.emit.json_kv(key: "mergedAt", value: extdeps.languages.json.emit.JsonString { value: "2026-12-09T09:00:00Z" })
+  ] }
+}
+
+fn row_list(count: Int, acc: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
+  if count <= 0 { acc }
+  else { test.claim.roadmap.piece_inventory_windows_witness.row_list(count: count - 1, acc: concat([test.claim.roadmap.piece_inventory_windows_witness.row_doc(number: count, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: count)))], acc)) }
+}
+
+fn empty_baseline() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.JsonObject { members: [] }
+}
+
+fn page_full_text() -> String {
+  gunbc.roadmap.piece_store.inventory_window_refusal(window: gunbc.roadmap.piece_store.InventoryWindow { from: "2026-12-01" as std.types.NonEmptyStr, to: "2026-12-07" as std.types.NonEmptyStr })
+}
+
+fn decide(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.roadmap.piece_store.Inventory {
+  gunbc.roadmap.piece_store.inventory_page_decision(elements: elements, baseline: test.claim.roadmap.piece_inventory_windows_witness.empty_baseline(), full: test.claim.roadmap.piece_inventory_windows_witness.page_full_text())
+}
+
+
+fn many_pulls() -> std.types.List<gunbc.roadmap.piece_snapshot.Pull> {
+  map([100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111], n => test.claim.roadmap.piece_inventory_windows_witness.pull(number: n, body: "Piece: listed"))
+}
+
+test fn windows_cover_the_span_with_no_gap_and_no_overlap() -> Bool {
+  let rows = test.claim.roadmap.piece_inventory_windows_witness.windows(since: "2026-12-01", today: "2026-12-20")
+  count(rows) == 3
+    && all(rows, w => test.claim.roadmap.piece_inventory_windows_witness.day(w.from as String) <= test.claim.roadmap.piece_inventory_windows_witness.day(w.to as String))
+    && all(test.claim.roadmap.piece_inventory_windows_witness.pair_windows(rows: rows), pair => test.claim.roadmap.piece_inventory_windows_witness.day(pair.next_from as String) == test.claim.roadmap.piece_inventory_windows_witness.day(pair.previous_to as String) + 1)
+    && match rows.first() {
+      std.optional.Present { value: first } => first.from == "2026-12-01"
+      std.optional.Absent => false
+    }
+    && match rows.skip(n: 2).first() {
+      std.optional.Present { value: last } => last.to == "2026-12-21"
+      std.optional.Absent => false
+    }
+}
+
+test fn the_first_day_and_the_last_day_fall_inside_a_window() -> Bool {
+  let rows = test.claim.roadmap.piece_inventory_windows_witness.windows(since: "2026-12-01", today: "2026-12-20")
+  count(rows) == 3
+    && any(rows, w => w.from == "2026-12-01" && w.to == "2026-12-07")
+    && any(rows, w => w.from == "2026-12-08" && w.to == "2026-12-14")
+    && any(rows, w => w.from == "2026-12-15" && w.to == "2026-12-21")
+}
+
+test fn the_last_window_takes_in_tomorrow() -> Bool {
+  let rows = test.claim.roadmap.piece_inventory_windows_witness.windows(since: "2026-12-01", today: "2026-12-09")
+  count(rows) == 2 && any(rows, w => w.from == "2026-12-08" && w.to == "2026-12-10")
+}
+
+test fn since_equal_to_today_gives_one_window_from_today_to_tomorrow() -> Bool {
+  let rows = test.claim.roadmap.piece_inventory_windows_witness.windows(since: "2026-12-09", today: "2026-12-09")
+  count(rows) == 1 && any(rows, w => w.from == "2026-12-09" && w.to == "2026-12-10")
+}
+
+test fn since_after_today_refuses_naming_both_days() -> Bool {
+  match gunbc.roadmap.piece_store.inventory_windows(since: "2026-12-10", today: "2026-12-09") {
+    gunbc.roadmap.piece_store.Refused { reason } => reason == "cutover since 2026-12-10 falls after today 2026-12-09"
+    gunbc.roadmap.piece_store.Planned { windows: _ } => false
+  }
+}
+
+test fn a_date_that_cannot_be_read_refuses() -> Bool {
+  let bad_since = match gunbc.roadmap.piece_store.inventory_windows(since: "2026-12-1", today: "2026-12-09") {
+    gunbc.roadmap.piece_store.Refused { reason } => std.algebra.string_contains(s: reason, pattern: "cutover since is not a UTC day")
+    gunbc.roadmap.piece_store.Planned { windows: _ } => false
+  }
+  let bad_today = match gunbc.roadmap.piece_store.inventory_windows(since: "2026-12-01", today: "not-a-day") {
+    gunbc.roadmap.piece_store.Refused { reason } => std.algebra.string_contains(s: reason, pattern: "today is not a UTC day")
+    gunbc.roadmap.piece_store.Planned { windows: _ } => false
+  }
+  bad_since && bad_today
+}
+
+test fn a_padded_date_refuses_as_malformed() -> Bool {
+  match gunbc.roadmap.piece_store.inventory_windows(since: " 2026-12-01", today: "2026-12-09") {
+    gunbc.roadmap.piece_store.Refused { reason } => std.algebra.string_contains(s: reason, pattern: "cutover since is not a UTC day")
+    gunbc.roadmap.piece_store.Planned { windows: _ } => false
+  }
+}
+
+test fn a_page_of_one_thousand_refuses_with_both_dates() -> Bool {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 1000, acc: [])) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == test.claim.roadmap.piece_inventory_windows_witness.page_full_text()
+      && std.algebra.string_contains(s: reason, pattern: "2026-12-01") && std.algebra.string_contains(s: reason, pattern: "2026-12-07")
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn a_page_of_nine_hundred_ninety_nine_is_listed() -> Bool {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 999, acc: [])) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 999
+  }
+}
+
+test fn a_malformed_row_refuses_with_the_other_reason() -> Bool {
+  let elements = concat(test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 2, acc: []), [test.claim.roadmap.piece_inventory_windows_witness.row_doc(number: 3, url: "")])
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == gunbc.roadmap.piece_store.inventory_malformed_refusal()
+      && reason != test.claim.roadmap.piece_inventory_windows_witness.page_full_text()
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn a_window_sends_the_arguments_production_sends() -> Bool {
+  let window = gunbc.roadmap.piece_store.InventoryWindow { from: "2026-12-01" as std.types.NonEmptyStr, to: "2026-12-07" as std.types.NonEmptyStr }
+  gunbc.roadmap.piece_store.inventory_merged_window_arguments(window: window)
+    == ["pr", "list", "--repo", "gunb-ai/gunbc", "--base", "main", "--state", "merged", "--limit", "1000", "--json", "number,headRefOid,body,url,mergedAt,mergeCommit,state", "--search", "merged:2026-12-01..2026-12-07"]
+}
+
+test fn two_pages_join() -> Bool {
+  match gunbc.roadmap.piece_store.inventory_fold_step(
+    merged: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one"), test.claim.roadmap.piece_inventory_windows_witness.pull(number: 102, body: "Piece: two")] },
+    page: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 103, body: "Piece: three")] }) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, p => p.number) == [101, 102, 103]
+  }
+}
+
+test fn a_second_page_that_fails_refuses_the_whole() -> Bool {
+  match gunbc.roadmap.piece_store.inventory_fold_step(
+    merged: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] },
+    page: gunbc.roadmap.piece_store.ListingFailed { reason: "the second window alone reached the page limit" }) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "the second window alone reached the page limit"
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn two_windows_join_without_loss() -> Bool {
+  let older_page = gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] }
+  let newer_page = gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 102, body: "Piece: two")] }
+  let merged = match gunbc.roadmap.piece_store.inventory_fold_step(merged: newer_page, page: older_page) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => []
+    gunbc.roadmap.piece_store.Listed { pulls } => pulls
+  }
+  match gunbc.roadmap.piece_store.inventory_join(opened: [test.claim.roadmap.piece_inventory_windows_witness.open_pull(number: 100, body: "open one")], merged: merged) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, p => p.number) == [100, 102, 101]
+  }
+}
+
+test fn the_newer_window_stands_first() -> Bool {
+  let rows = test.claim.roadmap.piece_inventory_windows_witness.windows(since: "2026-12-01", today: "2026-12-09")
+  let ordered = gunbc.roadmap.piece_store.inventory_fold_order(windows: rows)
+  count(ordered) == 2
+    && match ordered.first() {
+      std.optional.Present { value: head } => match ordered.skip(n: 1).first() {
+        std.optional.Present { value: second } => head.from == "2026-12-08" && head.to == "2026-12-10" && second.from == "2026-12-01" && second.to == "2026-12-07"
+        std.optional.Absent => false
+      }
+      std.optional.Absent => false
+    }
+}
+
+test fn a_number_listed_twice_refuses() -> Bool {
+  match gunbc.roadmap.piece_store.inventory_join(opened: [test.claim.roadmap.piece_inventory_windows_witness.open_pull(number: 101, body: "open one")], merged: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")]) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "PR changed during inventory"
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn a_number_listed_twice_in_two_merged_windows_refuses() -> Bool {
+  let merged = match gunbc.roadmap.piece_store.inventory_fold_step(
+    merged: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] },
+    page: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] }) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => []
+    gunbc.roadmap.piece_store.Listed { pulls } => pulls
+  }
+  match gunbc.roadmap.piece_store.inventory_join(opened: [], merged: merged) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "PR changed during inventory"
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn a_duplicate_as_the_last_of_many_refuses() -> Bool {
+  let many = test.claim.roadmap.piece_inventory_windows_witness.many_pulls()
+  let with_copy = concat(many, [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 100, body: "Piece: listed")])
+  match gunbc.roadmap.piece_store.inventory_join(opened: [], merged: with_copy) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "PR changed during inventory"
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn the_same_pulls_without_the_copy_are_listed_in_the_order_they_came() -> Bool {
+  let many = test.claim.roadmap.piece_inventory_windows_witness.many_pulls()
+  match gunbc.roadmap.piece_store.inventory_join(opened: [], merged: many) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, pr => pr.number) == [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111]
+  }
+}

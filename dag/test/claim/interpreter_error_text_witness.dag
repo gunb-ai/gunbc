@@ -1,0 +1,77 @@
+module test.claim.interpreter_error_text_witness
+
+type Parcel {
+  label: String
+}
+
+type Crate
+  = CrateFull { parcel: test.claim.interpreter_error_text_witness.Parcel }
+  | CrateEmpty
+
+fn payload_marker() -> String { "PAYLOADMARKER" }
+
+fn refusal_text(subject: fn(Bool) -> String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: []),
+    subject: subject
+  ) {
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic)
+    v2.std.witness_evaluation.WitnessReturned { value } => concat("returned: ", value)
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "interrupted"
+  }
+}
+
+fn parcel_reading(parcel: test.claim.interpreter_error_text_witness.Parcel) -> String {
+  match parcel {
+    test.claim.interpreter_error_text_witness.Parcel { label: "expected" } => "matched"
+  }
+}
+
+fn crate_reading(crate: test.claim.interpreter_error_text_witness.Crate) -> String {
+  match crate {
+    test.claim.interpreter_error_text_witness.CrateFull { parcel: test.claim.interpreter_error_text_witness.Parcel { label: "expected" } } => "matched"
+    test.claim.interpreter_error_text_witness.CrateEmpty => "empty"
+  }
+}
+
+fn unmatched_record_text() -> String {
+  test.claim.interpreter_error_text_witness.refusal_text(subject: fn(_scope) {
+    test.claim.interpreter_error_text_witness.parcel_reading(parcel: test.claim.interpreter_error_text_witness.Parcel { label: test.claim.interpreter_error_text_witness.payload_marker() })
+  })
+}
+
+fn unmatched_unnamed_record_text() -> String {
+  test.claim.interpreter_error_text_witness.refusal_text(subject: fn(_scope) {
+    test.claim.interpreter_error_text_witness.parcel_reading(parcel: { label: test.claim.interpreter_error_text_witness.payload_marker() })
+  })
+}
+
+fn unmatched_variant_text() -> String {
+  test.claim.interpreter_error_text_witness.refusal_text(subject: fn(_scope) {
+    test.claim.interpreter_error_text_witness.crate_reading(crate: test.claim.interpreter_error_text_witness.CrateFull {
+      parcel: test.claim.interpreter_error_text_witness.Parcel { label: test.claim.interpreter_error_text_witness.payload_marker() }
+    })
+  })
+}
+
+fn matched_record_text() -> String {
+  test.claim.interpreter_error_text_witness.refusal_text(subject: fn(_scope) {
+    test.claim.interpreter_error_text_witness.parcel_reading(parcel: test.claim.interpreter_error_text_witness.Parcel { label: "expected" })
+  })
+}
+
+test fn an_unmatched_record_is_named_by_its_type() -> Bool {
+  test.claim.interpreter_error_text_witness.unmatched_record_text() == "no arm of the match fits a value of type test.claim.interpreter_error_text_witness.Parcel"
+}
+
+test fn an_unmatched_record_without_a_written_name_is_called_a_record() -> Bool {
+  test.claim.interpreter_error_text_witness.unmatched_unnamed_record_text() == "no arm of the match fits a value of type Record"
+}
+
+test fn an_unmatched_variant_is_named_by_its_type_and_arm() -> Bool {
+  test.claim.interpreter_error_text_witness.unmatched_variant_text() == "no arm of the match fits a value of type Crate.CrateFull"
+}
+
+test fn a_matching_record_returns_the_arm_value() -> Bool {
+  test.claim.interpreter_error_text_witness.matched_record_text() == "returned: matched"
+}

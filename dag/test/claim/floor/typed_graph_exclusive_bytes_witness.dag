@@ -71,3 +71,45 @@ test fn a_reading_of_no_members_refuses() -> Bool {
     _ => false
   }
 }
+
+test fn each_class_reports_its_own_graph_total_in_reading_order() -> Bool {
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_wire(label: "sample", readings: [
+    reading(class: "type_env", all: 1000, after: 970, end: 900),
+    set_reading(class: "type_env+items", members: 2, all: 1004, after: 934, end: 902),
+  ]) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } => std.process.exit_ok(e: exit) && bytes == concat(
+      "sample class=type_env exclusive=30 graph_total=100 modules=3 ancestry_entries=7 own_entries=2\n",
+      "sample class=type_env+items exclusive=70 graph_total=102 modules=3 ancestry_entries=7 own_entries=2\n",
+      "sample graph_total=100 sum_of_exclusives=30 shared_or_unlisted=70 ",
+      "(gunbc.floor.typed_graph_exclusive_bytes; graph_total from the first run, every class from its own fresh resolve)",
+    )
+    _ => false
+  }
+}
+
+test fn an_inconsistent_residual_cannot_print_as_zero() -> Bool {
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_wire(label: "sample", readings: [
+    reading(class: "type_env", all: 1000, after: 930, end: 900),
+    reading(class: "items", all: 1000, after: 960, end: 900),
+  ]) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } => std.process.exit_ok(e: exit)
+      && std.algebra.string_contains(s: bytes, pattern: "sum_of_exclusives=110 shared_or_unlisted=MeasureSubtrahendExceedsMinuend")
+    _ => false
+  }
+}
+
+fn wire_refuses(readings: std.types.List<gunbc.floor.typed_graph_exclusive_bytes.TypedGraphClassReading>, expected: String) -> Bool {
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_wire(label: "sample", readings: readings) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit: std.process.ExitFailure { code, reason } } =>
+      bytes == "" && code == 2 && starts_with(s: reason, prefix: expected)
+    _ => false
+  }
+}
+
+test fn an_empty_or_torn_reading_refuses_without_a_partial_table() -> Bool {
+  wire_refuses(readings: [], expected: "sample: ExclusiveReadingEmpty")
+    && wire_refuses(readings: [
+      reading(class: "type_env", all: 1000, after: 970, end: 900),
+      reading(class: "items", all: 1000, after: 1010, end: 900),
+    ], expected: "sample: ExclusiveReadingTorn { class: items, cause: live bytes ROSE")
+}

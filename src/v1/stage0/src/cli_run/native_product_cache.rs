@@ -257,10 +257,14 @@ pub(super) struct EntryInputs {
     emission: Vec<u8>,
 }
 
-/// Only the three Rust emission products consumed by the ordinary crate writer.
+/// Entry ownership and the three Rust emission products consumed by the ordinary crate writer.
 /// Paths and file bytes are realized anew by that writer, including the lockfile.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct NativeEmission {
+    // Covered by the local emission digest and validated source read set.
+    // Older snapshots cannot authorize an early CLI launch.
+    #[serde(default)]
+    pub native_cli: bool,
     pub files: std::rc::Rc<im::Vector<std::rc::Rc<crate::v1_std_core::TextFile>>>,
     pub edges: std::rc::Rc<im::Vector<std::rc::Rc<crate::gunbc_rust_emitted_edge::EmittedEdge>>>,
     pub crates:
@@ -270,6 +274,7 @@ pub(super) struct NativeEmission {
 pub(super) fn capture_entry_emission(
     mut inputs: EntryInputs,
     run: &super::CompileRun,
+    native_cli: bool,
 ) -> Option<EntryInputs> {
     let rust = &run
         .emissions
@@ -277,6 +282,7 @@ pub(super) fn capture_entry_emission(
         .find(|e| e.target_name == "rust")?
         .result;
     let snapshot = NativeEmission {
+        native_cli,
         files: rust.files.clone(),
         edges: rust.emitted_edges.clone(),
         crates: rust.rust_crates.clone(),
@@ -300,13 +306,9 @@ fn entry_scope(
 ) -> Option<super::resolved_program_store::ProgramScope> {
     // Admission still applies before a hit, even when a previously available
     // search root has disappeared without supplying any source files.
-    // The file checked and the spelling keyed on come from one derivation, and a spelling the load
-    // itself would refuse is no cache hit: the cold route answers it.
-    let anchored = match super::anchored_entry_path(entry, workspace) {
-        Ok(anchored) => anchored,
-        Err(_) => return None,
-    };
-    if super::repo_relative_path(&anchored.read).is_err()
+    let file = workspace.join(entry);
+    if !file.is_file()
+        || super::repo_relative_path(&file).is_err()
         || roots.iter().any(|r| super::admit_source_root(r).is_err())
     {
         return None;
@@ -317,7 +319,7 @@ fn entry_scope(
         workspace,
         roots,
         "native-entry-first-root-wins-v1",
-        &anchored.identity,
+        entry,
         &[],
     )
     .ok()
@@ -368,12 +370,13 @@ pub(super) fn capture_entry_inputs(
     root: &Path,
     workspace: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AnchoredEntry,
     key: &ProductKey,
     prepared: &super::emission::PreparedEmission<'_>,
     reads: &super::demand_acquire::AcquiredReads,
 ) -> Option<EntryInputs> {
     use super::resolved_program_store::{manifest_text, observe_read_set};
+    let entry = entry.identity.as_str();
     let scope = entry_scope(root, workspace, roots, entry).or_else(|| {
         eprintln!("v2-native-route: entry reuse unavailable for {entry}: scope not admitted");
         None
@@ -471,8 +474,9 @@ pub(super) fn probe_entry(
     workspace: &Path,
     build_location: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AnchoredEntry,
 ) -> Option<EntryProbe> {
+    let entry = entry.identity.as_str();
     let scope = entry_scope(root, workspace, roots, entry)?;
     // Only a local writer leaves the inputs of the crate writer. A transferred
     // product still requires this run to acquire and emit its own subject.
@@ -820,7 +824,7 @@ pub(super) fn commit(
 /// What a serving run must observe before it admits a stored product: this host's rustc must be the
 /// identity the manifest records. A mismatch is a refusal naming the axis; a product is never served
 /// under an identity the serving run cannot verify. The builder seed is NOT an admission axis
-/// (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01): the key axes bind
+/// (gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01): the key axes bind
 /// compatibility, and the recorded seed rides on the hit receipt as provenance.
 pub(super) fn serve_identity_verification(
     manifest: &Manifest,
@@ -856,6 +860,9 @@ pub(super) fn serve_workspace_verification(
 
 #[cfg(test)]
 mod tests {
+    fn admit(entry: &str, workspace: &std::path::Path) -> super::super::AnchoredEntry {
+        super::super::anchored_entry_path(entry, workspace).expect("the spelling admits")
+    }
     use super::*;
 
     fn serve_manifest(closure: &str) -> Manifest {
@@ -1002,11 +1009,14 @@ mod tests {
         };
         let before = key(&first.sources);
         let store = scratch("provider-reads");
-        let scope = entry_scope(&store, &workspace, &roots, entry).unwrap();
+        let admitted = admit(entry, &workspace);
+        let scope = entry_scope(&store, &workspace, &roots, admitted.identity.as_str()).unwrap();
         let mut manifest = manifest_for(&before, b"product");
         manifest.inputs = Some(
-            capture_entry_inputs(&store, &workspace, &roots, entry, &before, &first, &reads)
-                .expect("the generated provider is part of discovery"),
+            capture_entry_inputs(
+                &store, &workspace, &roots, &admitted, &before, &first, &reads,
+            )
+            .expect("the generated provider is part of discovery"),
         );
         assert!(validate_entry_inputs(
             &workspace,
@@ -1978,13 +1988,14 @@ mod tests {
             &build_at("probe-build"),
         )
         .unwrap();
+        let admitted = admit(entry, &workspace);
         let mut manifest = manifest_for(&k, b"exe");
         manifest.inputs = Some(
-            capture_entry_inputs(&store, &workspace, &roots, entry, &k, &prepared, &reads)
+            capture_entry_inputs(&store, &workspace, &roots, &admitted, &k, &prepared, &reads)
                 .expect("the entry and its dependency must be observed"),
         );
         let run = prepared.emit();
-        manifest.inputs = capture_entry_emission(manifest.inputs.take().unwrap(), &run);
+        manifest.inputs = capture_entry_emission(manifest.inputs.take().unwrap(), &run, false);
         let product = entry_dir(&store, &k);
         let exe = store.join("product");
         std::fs::write(&exe, b"exe").unwrap();
@@ -1992,7 +2003,15 @@ mod tests {
         let write = |m: &Manifest| {
             std::fs::write(product.join(MANIFEST), serde_json::to_vec(m).unwrap()).unwrap()
         };
-        let probe = || probe_entry(&store, &workspace, &build_at("probe-build"), &roots, entry);
+        let probe = || {
+            probe_entry(
+                &store,
+                &workspace,
+                &build_at("probe-build"),
+                &roots,
+                &admitted,
+            )
+        };
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
         assert_eq!(hit.reads.facts, reads.facts);
@@ -2023,20 +2042,33 @@ mod tests {
             );
         }
         let saved = std::fs::read(product.join(LOCAL_EMISSION)).unwrap();
+        assert!(!hit.emission.native_cli);
+        let mut snapshot: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        snapshot.as_object_mut().unwrap().remove("native_cli");
+        let old: NativeEmission = serde_json::from_value(snapshot.clone()).unwrap();
+        assert!(
+            !old.native_cli,
+            "an older snapshot cannot establish CLI ownership"
+        );
+        snapshot["native_cli"] = true.into();
+        std::fs::write(
+            product.join(LOCAL_EMISSION),
+            serde_json::to_vec(&snapshot).unwrap(),
+        )
+        .unwrap();
+        assert!(probe().is_none(), "the digest must cover the CLI marker");
         std::fs::remove_file(product.join(LOCAL_EMISSION)).unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
-        assert!(probe_entry(
-            &store,
-            &workspace,
-            &build_at("probe-build"),
-            &roots,
-            "another.dag"
-        )
-        .is_none());
-        assert!(probe_entry(&store, &workspace, &build_at("probe-build"), &[], entry).is_none());
+        assert!(
+            super::super::anchored_entry_path("another.dag", &workspace).is_err(),
+            "an entry the reader cannot reach admits nothing, so it brings no product"
+        );
+        assert!(
+            probe_entry(&store, &workspace, &build_at("probe-build"), &[], &admitted).is_none()
+        );
         std::fs::write(fixture.join("unrelated.txt"), "still current").unwrap();
         assert!(probe().is_some());
         std::fs::write(&provider, definition.replace("42", "43")).unwrap();
@@ -2051,78 +2083,6 @@ mod tests {
         assert!(probe().is_none());
         std::fs::remove_file(new_member).unwrap();
         assert!(probe().is_some());
-        // A committed product answers a spelling only where the load itself admits it. Each spelling
-        // below is one the load refuses, so it brings no hit; the plain spelling answers again right
-        // after, which makes the refusal, not the store, the cause. The scope axis of an admitted
-        // spelling is compared, so a refusal is never mistaken for a different scope.
-        let backslash = entry.replace("/src/", "/src\\");
-        assert!(entry_scope(&store, &workspace, &roots, &backslash).is_none());
-        assert!(probe_entry(
-            &store,
-            &workspace,
-            &build_at("probe-build"),
-            &roots,
-            &backslash
-        )
-        .is_none());
-        let escape = format!("../{entry}");
-        assert!(entry_scope(&store, &workspace, &roots, &escape).is_none());
-        assert!(probe_entry(
-            &store,
-            &workspace,
-            &build_at("probe-build"),
-            &roots,
-            &escape
-        )
-        .is_none());
-        #[cfg(unix)]
-        {
-            // Two files under one spelling: `..` folds lexically while a link is followed to its target,
-            // so the fold's file and the followed file differ. With one file of that spelling the scope
-            // is admitted and is the committed one; with the second file the same spelling is refused.
-            // `..` after a followed link names the parent of the link's TARGET, so the second file
-            // stands there: `src/twinlink` leads to `nested/deep`, and `src/twinlink/../entry.dag`
-            // reaches `nested/entry.dag` while the fold's own file is `src/entry.dag`.
-            let nested = fixture.join("nested");
-            let deep = nested.join("deep");
-            std::fs::create_dir_all(&deep).unwrap();
-            let twin_link = sources.join("twinlink");
-            std::os::unix::fs::symlink(&deep, &twin_link).unwrap();
-            let twin_spelling = entry.replace("/src/entry.dag", "/src/twinlink/../entry.dag");
-            let twin_file = nested.join("entry.dag");
-            let twin_scope = entry_scope(&store, &workspace, &roots, &twin_spelling)
-                .expect("one file of that spelling admits a scope");
-            assert_eq!(
-                twin_scope.scope,
-                entry_scope(&store, &workspace, &roots, entry)
-                    .expect("the plain spelling admits a scope")
-                    .scope,
-                "the spelling with a followed link keys the same file as the plain one"
-            );
-            std::fs::write(&twin_file, "module fixture.entry\nfn get() -> Int { 41 }\n").unwrap();
-            assert!(
-                entry_scope(&store, &workspace, &roots, &twin_spelling).is_none(),
-                "a second file of that spelling admits no scope"
-            );
-            assert!(
-                probe_entry(
-                    &store,
-                    &workspace,
-                    &build_at("probe-build"),
-                    &roots,
-                    &twin_spelling
-                )
-                .is_none(),
-                "a refused spelling brings no committed product"
-            );
-            std::fs::remove_file(&twin_file).unwrap();
-            let _ = std::fs::remove_file(&twin_link);
-            let _ = std::fs::remove_dir_all(&nested);
-        }
-        assert!(
-            probe().is_some(),
-            "the committed product still answers its spelling"
-        );
         manifest.discriminating_red_held = false;
         write(&manifest);
         assert!(probe().is_none());

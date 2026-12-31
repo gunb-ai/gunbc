@@ -1,0 +1,147 @@
+module test.claim.provider_expansion_single_acquisition_witness
+
+
+data provider_source: String = "fixture.dag"
+
+data coercion_module: std.types.NonEmptyStr = "std.coercion"
+data algebra_module: std.types.NonEmptyStr = "std.algebra"
+
+data unfold_name: std.types.NonEmptyStr = "unicode_scalar_unfold"
+data fold_name: std.types.NonEmptyStr = "unicode_scalar_fold"
+data cons_name: std.types.NonEmptyStr = "Cons"
+
+fn site(start: Int) -> std.generated_provider.GeneratedProviderSite {
+  std.generated_provider.GeneratedProviderSite {
+    cause: std.generated_provider.GeneratedConversionRoute,
+    at: std.types.SourceSpan { file: test.claim.provider_expansion_single_acquisition_witness.provider_source, start: start, end: start + 1 },
+    occurrence: std.optional.Absent
+  }
+}
+
+fn in_coercion(decl: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: decl) }
+
+fn in_algebra(decl: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: decl) }
+
+fn available(declaration: std.decl_ref.DeclarationRef, at: Int) -> std.generated_provider.ObservedProviderDemand {
+  std.generated_provider.ObservedProviderDemand {
+    demand: std.generated_provider.generated_provider_demand(declaration: declaration, site: test.claim.provider_expansion_single_acquisition_witness.site(start: at)),
+    observation: std.generated_provider.ProviderModuleAvailable
+  }
+}
+
+fn available_grouped(demand: std.generated_provider.GeneratedProviderDemand) -> std.generated_provider.ObservedProviderDemand {
+  std.generated_provider.ObservedProviderDemand { demand: demand, observation: std.generated_provider.ProviderModuleAvailable }
+}
+
+fn satisfied_by(demand: std.generated_provider.GeneratedProviderDemand, declarations: std.types.List<std.types.NonEmptyStr>) -> std.generated_provider.ObservedProviderDemand {
+  std.generated_provider.observe_provider_demand(demand: demand, fact: std.generated_provider.ModuleInClosure { declarations: declarations, refused: [] })
+}
+
+fn acquired(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.List<std.types.NonEmptyStr> {
+  match step {
+    std.generated_provider.AcquireModules { modules: ms } => [ms.head] |> concat(ms.tail)
+    std.generated_provider.AcquisitionComplete => []
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => []
+  }
+}
+
+fn refused_demands_of(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.List<std.generated_provider.UnavailableProviderDemand> {
+  match step {
+    std.generated_provider.ProviderAcquisitionRefused { refusals: rs } => [rs.head] |> concat(rs.tail)
+    std.generated_provider.AcquisitionComplete => []
+    std.generated_provider.AcquireModules { modules: _ } => []
+  }
+}
+
+fn is_complete(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.Bool {
+  match step {
+    std.generated_provider.AcquisitionComplete => true
+    std.generated_provider.AcquireModules { modules: _ } => false
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => false
+  }
+}
+
+fn one_group_site_starts(demand: std.generated_provider.GeneratedProviderDemand) -> std.types.List<Int> {
+  [demand.sites.head.at.start] |> concat(demand.sites.tail |> map(s => s.at.start))
+}
+
+fn kept_site_starts(groups: std.types.List<std.generated_provider.GeneratedProviderDemand>) -> std.types.List<Int> {
+  match groups |> first {
+    std.optional.Present { value: g } => test.claim.provider_expansion_single_acquisition_witness.one_group_site_starts(demand: g)
+    std.optional.Absent => []
+  }
+}
+
+test fn five_demands_over_two_files_acquire_each_file_once() -> std.types.Bool {
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), at: 1),
+    test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_fold"), at: 2),
+    test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_trim"), at: 3),
+    test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_algebra(decl: "Cons"), at: 4),
+    test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_algebra(decl: "Nil"), at: 5)
+  ], closure_modules: [])
+  test.claim.provider_expansion_single_acquisition_witness.acquired(step: step) == [test.claim.provider_expansion_single_acquisition_witness.coercion_module, test.claim.provider_expansion_single_acquisition_witness.algebra_module]
+}
+
+test fn three_sites_of_one_declaration_acquire_the_file_once_and_keep_their_sites() -> std.types.Bool {
+  let first = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 1))
+  let second = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 2))
+  let third = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 3))
+  let grouped = std.generated_provider.group_provider_demands(demands: [first, second, third])
+  let step = std.generated_provider.provider_acquisition_step(
+    observed: grouped |> map(g => test.claim.provider_expansion_single_acquisition_witness.available_grouped(demand: g)),
+    closure_modules: []
+  )
+  test.claim.provider_expansion_single_acquisition_witness.acquired(step: step) == [test.claim.provider_expansion_single_acquisition_witness.coercion_module]
+    && (grouped |> count) == 1
+    && test.claim.provider_expansion_single_acquisition_witness.kept_site_starts(groups: grouped) == [1, 2, 3]
+}
+
+test fn a_demand_on_a_module_already_in_the_closure_is_the_only_no_progress_refusal() -> std.types.Bool {
+  let coercion_demand = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 1))
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+      std.generated_provider.ObservedProviderDemand { demand: coercion_demand, observation: std.generated_provider.ProviderModuleAvailable },
+      test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_algebra(decl: "Cons"), at: 2)
+    ], closure_modules: [test.claim.provider_expansion_single_acquisition_witness.coercion_module])
+  let refusals = test.claim.provider_expansion_single_acquisition_witness.refused_demands_of(step: step)
+  (refusals |> count) == 1
+    && match refusals |> first {
+         std.optional.Present { value: r } =>
+           r.demand.declaration.module_path == test.claim.provider_expansion_single_acquisition_witness.coercion_module
+             && r.demand.declaration.decl_name == test.claim.provider_expansion_single_acquisition_witness.unfold_name
+             && r.cause == std.generated_provider.AcquisitionMadeNoProgress
+         std.optional.Absent => false
+       }
+}
+
+test fn one_acquisition_of_a_file_serves_every_demand_on_it_and_the_step_then_completes() -> std.types.Bool {
+  let first = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 1))
+  let second = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_fold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 2))
+  let third = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_algebra(decl: "Cons"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 3))
+  let coercion_declarations = [test.claim.provider_expansion_single_acquisition_witness.unfold_name, test.claim.provider_expansion_single_acquisition_witness.fold_name]
+  let algebra_declarations = [test.claim.provider_expansion_single_acquisition_witness.cons_name]
+  let grown = std.generated_provider.provider_acquisition_step(observed: [
+      test.claim.provider_expansion_single_acquisition_witness.satisfied_by(demand: first, declarations: coercion_declarations),
+      test.claim.provider_expansion_single_acquisition_witness.satisfied_by(demand: second, declarations: coercion_declarations),
+      test.claim.provider_expansion_single_acquisition_witness.available(declaration: test.claim.provider_expansion_single_acquisition_witness.in_algebra(decl: "Cons"), at: 3)
+    ], closure_modules: [test.claim.provider_expansion_single_acquisition_witness.coercion_module])
+  let done = std.generated_provider.provider_acquisition_step(observed: [
+      test.claim.provider_expansion_single_acquisition_witness.satisfied_by(demand: first, declarations: coercion_declarations),
+      test.claim.provider_expansion_single_acquisition_witness.satisfied_by(demand: second, declarations: coercion_declarations),
+      test.claim.provider_expansion_single_acquisition_witness.satisfied_by(demand: third, declarations: algebra_declarations)
+    ], closure_modules: [test.claim.provider_expansion_single_acquisition_witness.coercion_module, test.claim.provider_expansion_single_acquisition_witness.algebra_module])
+  test.claim.provider_expansion_single_acquisition_witness.acquired(step: grown) == [test.claim.provider_expansion_single_acquisition_witness.algebra_module]
+    && test.claim.provider_expansion_single_acquisition_witness.is_complete(step: done)
+}
+
+test fn acquisition_keys_on_the_module_path_not_on_the_declaration_name() -> std.types.Bool {
+  let coercion_unfold = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 1))
+  let algebra_unfold = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_algebra(decl: "unicode_scalar_unfold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 2))
+  let coercion_fold = std.generated_provider.generated_provider_demand(declaration: test.claim.provider_expansion_single_acquisition_witness.in_coercion(decl: "unicode_scalar_fold"), site: test.claim.provider_expansion_single_acquisition_witness.site(start: 3))
+  let grouped = std.generated_provider.group_provider_demands(demands: [coercion_unfold, algebra_unfold, coercion_fold])
+  let step = std.generated_provider.provider_acquisition_step(
+    observed: grouped |> map(g => test.claim.provider_expansion_single_acquisition_witness.available_grouped(demand: g)),
+    closure_modules: []
+  )
+  test.claim.provider_expansion_single_acquisition_witness.acquired(step: step) == [test.claim.provider_expansion_single_acquisition_witness.coercion_module, test.claim.provider_expansion_single_acquisition_witness.algebra_module]
+}

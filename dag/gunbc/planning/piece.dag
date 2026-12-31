@@ -73,6 +73,7 @@ type PlanRefusal
   | OwedTestsHaveNoProducer { piece: PieceId, module_path: std.types.NonEmptyStr }
   | NeedsCycle { piece: PieceId }
   | IdentityUsedTwice { piece: PieceId, identity: MintedIdentity }
+  | DuplicateCheck { piece: gunbc.planning.piece.PieceId, check: std.types.NonEmptyStr }
 
 data piece_name_limit: Int = 80
 
@@ -175,6 +176,27 @@ fn name_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
   })
 }
 
+fn check_text(check: gunbc.planning.piece.Check) -> String {
+  match check {
+    gunbc.planning.piece.Approval { principal } => concat("approval ", std.decl_ref.declaration_ref_display_key(ref: principal))
+    gunbc.planning.piece.Tests { route, subject } => join([
+      match route { gunbc.planning.piece.SeedClaims => "seed "  gunbc.planning.piece.NativeTyped => "native " },
+      match subject {
+        gunbc.planning.piece.TestsThatExist { anchor } => std.decl_ref.declaration_ref_display_key(ref: anchor)
+        gunbc.planning.piece.TestsOwed { module_path } => concat("owed ", module_path as String)
+      },
+    ], "")
+  }
+}
+
+fn duplicate_check_refusals(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.planning.piece.PlanRefusal> {
+  let repeated = gunbc.planning.piece.repeated_keys(keys: map(p.checks, c => gunbc.planning.piece.check_text(check: c)))
+  fold(p.checks, init: [], f: (acc, c) => {
+    let text = gunbc.planning.piece.check_text(check: c)
+    if set_contains(repeated, text) { concat(acc, [gunbc.planning.piece.DuplicateCheck { piece: p.id, check: text as std.types.NonEmptyStr }]) } else { acc }
+  })
+}
+
 fn check_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
   let made = created_modules(plan: plan)
   fold(plan.pieces, init: [], f: (acc, p) => {
@@ -184,7 +206,7 @@ fn check_refusals(plan: Plan) -> std.types.List<PlanRefusal> {
       Tests { route: _, subject: TestsThatExist { anchor: _ } } => inner
       Tests { route: _, subject: TestsOwed { module_path } } => if set_contains(made, module_path as String) { inner } else { concat(inner, [OwedTestsHaveNoProducer { piece: p.id, module_path: module_path }]) }
     })
-    concat(acc, concat(missing, unowed))
+    concat(acc, concat(missing, concat(unowed, gunbc.planning.piece.duplicate_check_refusals(p: p))))
   })
 }
 

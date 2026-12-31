@@ -1,0 +1,73 @@
+module gunbc.host_placement
+
+
+fn cli_runs_here_by_environment(workspace_root: String, github_actions: String) -> Bool {
+  std.algebra.trim(s: workspace_root) != "" || github_actions == "true"
+}
+
+fn without_initial_empty(parts: std.types.List<String>) -> std.types.List<String> {
+  parts |> fold(init: [], f: (kept, part) =>
+    if count(kept) == 0 && part == "" { kept } else { kept |> list_push(part) })
+}
+
+fn normalized_route_root(root: String) -> String {
+  let relative = join(without_initial_empty(parts: split(s: root, delimiter: "./")), "./")
+  let components = reverse(split(s: relative, delimiter: "/"))
+  join(reverse(without_initial_empty(parts: components)), "/")
+}
+
+fn unserved_route_roots(source_roots: std.types.List<String>, governed_roots: std.types.List<String>) -> std.types.List<String> {
+  source_roots
+    |> map(root => normalized_route_root(root: root))
+    |> filter(root => !(governed_roots |> any(governed => governed == root)))
+}
+
+type CliCompilePlacement
+  = CliCompileHere
+  | CliCompileRemote { entry: String }
+  | CliCompileRefused { reason: String }
+
+data remote_compile_target: String = "dag"
+data remote_compile_pool: String = "strict"
+
+fn cli_compile_placement(
+  writes_output: Bool,
+  local: Bool,
+  dry_run: Bool,
+  entry: String?,
+  source_roots: std.types.List<String>,
+  governed_roots: std.types.List<String>,
+  target: String?,
+  dependency_pool_index: String,
+  repository: Bool,
+  measured_root_demands: Bool,
+  host: String?,
+  workspace_root: String,
+  github_actions: String
+) -> CliCompilePlacement {
+  if writes_output || local || cli_runs_here_by_environment(workspace_root: workspace_root, github_actions: github_actions) {
+    match host {
+      std.optional.Present { value: pin } => CliCompileRefused { reason: concat("--host ", pin, " pins a remote-build host, and this compile runs here (--output-dir writes its emission on this host, --local, CI or a served unit); drop --host, or drop --output-dir to check remotely") }
+      std.optional.Absent => CliCompileHere
+    }
+  } else {
+    match entry {
+      std.optional.Absent => CliCompileRefused { reason: "a remote compile check compiles one --entry under dag/, and this request names none (a whole-root compile); name --entry, or pass --local to check here" }
+      std.optional.Present { value: path } =>
+        let unserved = unserved_route_roots(source_roots: source_roots, governed_roots: governed_roots)
+        let requested = match target {
+          std.optional.Present { value: name } => name
+          std.optional.Absent => remote_compile_target
+        }
+        if count(unserved) > 0 {
+          CliCompileRefused { reason: concat("a remote compile check reads --source-root dag --source-root src/v2 only, and this request names ", join(unserved, ", "), "; drop it, or pass --local to check here") }
+        } else if requested != remote_compile_target {
+          CliCompileRefused { reason: concat("a remote compile check emits --target ", remote_compile_target, " (gunbc.compute.restricted_compile_units restricted_compile_entry_command), and this request names --target ", requested, "; drop --target, or pass --local to check it here, or --output-dir to emit it here") }
+        } else if dependency_pool_index != remote_compile_pool || repository || measured_root_demands {
+          CliCompileRefused { reason: "a remote compile check runs the served unit's argv, which names no --dependency-pool-index, --repository or --measured-root-demands; drop them, or pass --local to check here" }
+        } else if dry_run {
+          CliCompileRefused { reason: "--dry-run mocks all service calls, and a remote compile check is itself one (ssh, bundle, host walk); pass --local to check here, or drop --dry-run" }
+        } else { CliCompileRemote { entry: path } }
+    }
+  }
+}

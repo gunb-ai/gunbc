@@ -1,0 +1,262 @@
+module test.claim.fleet.bmc_address_observation_witness
+
+
+fn srv3_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 72, octet2: 33, octet3: 11, octet4: 129, octet5: 197, octet6: 20)
+}
+
+fn zero_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0)
+}
+
+fn mac_a() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 2, octet2: 1, octet3: 0, octet4: 0, octet5: 0, octet6: 1)
+}
+
+fn mac_b() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 2, octet2: 1, octet3: 0, octet4: 0, octet5: 0, octet6: 2)
+}
+
+fn addr_a2() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 0, octet3: 2, octet4: 2)
+}
+
+fn addr_a3() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 0, octet3: 2, octet4: 3)
+}
+
+fn base_instant() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300000000)
+}
+
+fn future_instant() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300060000)
+}
+
+fn now_far_instant() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300200000)
+}
+
+fn straddling_capture_at() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_band(low: 1793300000000, high: 1793300040000)
+}
+
+fn now_70s() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300070000)
+}
+
+fn row(mac: extdeps.network.mac.Eui48Address, addr: extdeps.network.ipv4.Ipv4Address, lease: extdeps.dhcp.v4.DhcpLeaseObservation) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseRow {
+  gunbc.fleet.site_network_lease.SiteNetworkLeaseRow { mac_address: mac, ipv4_address: addr, lease: lease }
+}
+
+fn dynamic_row_minutes(mac: extdeps.network.mac.Eui48Address, addr: extdeps.network.ipv4.Ipv4Address, minutes: std.nat.Nat, status: extdeps.dhcp.v4.DhcpLeaseStatus) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseRow {
+  row(mac: mac, addr: addr, lease: extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: std.optional.Absent, lease_time_remaining: extdeps.dhcp.v4.dhcp_lease_remaining_from_cited_minutes(minutes: minutes), status: status })
+}
+
+fn dynamic_row(mac: extdeps.network.mac.Eui48Address, addr: extdeps.network.ipv4.Ipv4Address, status: extdeps.dhcp.v4.DhcpLeaseStatus) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseRow {
+  dynamic_row_minutes(mac: mac, addr: addr, minutes: 120, status: status)
+}
+
+fn reservation_row(mac: extdeps.network.mac.Eui48Address, addr: extdeps.network.ipv4.Ipv4Address, status: extdeps.dhcp.v4.DhcpLeaseStatus) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseRow {
+  row(mac: mac, addr: addr, lease: extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: "bmc", status: status })
+}
+
+fn capture(rows: std.types.List<gunbc.fleet.site_network_lease.SiteNetworkLeaseRow>) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseCapture {
+  gunbc.fleet.site_network_lease.SiteNetworkLeaseCapture { captured_at: base_instant(), rows: rows }
+}
+
+fn capture_at(rows: std.types.List<gunbc.fleet.site_network_lease.SiteNetworkLeaseRow>, at: extdeps.clock.CapturedInstant) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseCapture {
+  gunbc.fleet.site_network_lease.SiteNetworkLeaseCapture { captured_at: at, rows: rows }
+}
+
+fn straddling_capture(rows: std.types.List<gunbc.fleet.site_network_lease.SiteNetworkLeaseRow>) -> gunbc.fleet.site_network_lease.SiteNetworkLeaseCapture {
+  capture_at(rows: rows, at: straddling_capture_at())
+}
+
+test fn w_the_committed_srv3_reservation_resolves_its_controller_address() -> Bool {
+  let rows = gunbc.fleet.site_network_lease.site_network_lease_rows_from_cr1000a(gunbc.network_identity_subsumption.srv3_post_install_lease_table_fixture)
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture(rows: rows), mac: srv3_mac(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { mac: m, address: a, assigned: s, captured_at: ca } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: srv3_mac()) && extdeps.network.ipv4.ipv4_address_eq(a: a, b: gunbc.network_identity_subsumption.srv3_bmc_static_lease_row.ipv4_address) && (match s { extdeps.dhcp.v4.StaticReservation => true extdeps.dhcp.v4.DynamicLease => false }) && (match extdeps.clock.captured_instant_band(instant: ca) { std.optional.Present { value: cb } => cb.low == 1793300000000 && cb.high == 1793300000000 std.optional.Absent => false })
+    _ => false
+  }
+}
+
+test fn w_the_committed_null_mac_of_the_table_is_refused_by_name() -> Bool {
+  let rows = gunbc.fleet.site_network_lease.site_network_lease_rows_from_cr1000a(gunbc.network_identity_subsumption.srv3_post_install_lease_table_fixture)
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture(rows: rows), mac: zero_mac(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.NullMacQuery { mac: m, captured_at: _, now: _ } => extdeps.network.mac.mac_address_is_null(addr: m)
+    _ => false
+  }
+}
+
+test fn w_a_null_mac_row_is_not_a_second_owner() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active), dynamic_row(mac: zero_mac(), addr: addr_a2(), status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { address: a, mac: _, assigned: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_current_dynamic_lease_resolves_to_its_address() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { mac: m, address: a, assigned: s, captured_at: _ } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2()) && (match s { extdeps.dhcp.v4.DynamicLease => true extdeps.dhcp.v4.StaticReservation => false })
+    _ => false
+  }
+}
+
+test fn w_a_mac_with_no_row_is_absent() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_b(), addr: addr_a3(), status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.ReadingAbsent { mac: m } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a())
+    _ => false
+  }
+}
+
+test fn w_an_inactive_lease_with_time_left_is_stale() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Inactive)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.ReadingStale { mac: m, status: s, expiry: e, captured_at: _ } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && (match s { extdeps.dhcp.v4.Inactive => true extdeps.dhcp.v4.Active => false extdeps.dhcp.v4.Expired => false }) && (match e { std.optional.Present { value: _ } => true std.optional.Absent => false })
+    _ => false
+  }
+}
+
+test fn w_an_active_lease_whose_time_has_run_out_is_stale() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 1, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: extdeps.clock.captured_point(at: 1793300060001))
+  match standing {
+    gunbc.fleet.site_network_lease.ReadingStale { mac: m, status: s, expiry: e, captured_at: _ } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && (match s { extdeps.dhcp.v4.Active => true extdeps.dhcp.v4.Inactive => false extdeps.dhcp.v4.Expired => false }) && (match e { std.optional.Present { value: v } => v == 1793300060000 std.optional.Absent => false })
+    _ => false
+  }
+}
+
+test fn w_a_lease_at_the_exact_moment_of_expiry_is_stale() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 1, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: extdeps.clock.captured_point(at: 1793300060000))
+  match standing {
+    gunbc.fleet.site_network_lease.ReadingStale { mac: _, status: _, expiry: _, captured_at: _ } => true
+    _ => false
+  }
+}
+
+test fn w_a_lease_one_millisecond_before_expiry_still_resolves() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 1, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: extdeps.clock.captured_point(at: 1793300059999))
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { mac: _, address: a, assigned: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_reservation_row_that_is_not_active_is_stale_with_no_expiry() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([reservation_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Inactive)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.ReadingStale { mac: _, status: s, expiry: e, captured_at: _ } => (match s { extdeps.dhcp.v4.Inactive => true extdeps.dhcp.v4.Active => false extdeps.dhcp.v4.Expired => false }) && (match e { std.optional.Absent => true std.optional.Present { value: _ } => false })
+    _ => false
+  }
+}
+
+test fn w_two_current_rows_of_one_mac_with_the_same_address_resolve() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active), reservation_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { address: a, assigned: s, mac: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2()) && (match s { extdeps.dhcp.v4.DynamicLease => true extdeps.dhcp.v4.StaticReservation => false })
+    _ => false
+  }
+}
+
+test fn w_one_mac_with_two_current_addresses_is_refused() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active), dynamic_row(mac: mac_a(), addr: addr_a3(), status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.OneMacTwoAddresses { mac: m, first: f, second: s } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && extdeps.network.ipv4.ipv4_address_eq(a: f, b: addr_a2()) && extdeps.network.ipv4.ipv4_address_eq(a: s, b: addr_a3())
+    _ => false
+  }
+}
+
+test fn w_one_address_with_two_current_macs_is_refused() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active), dynamic_row(mac: mac_b(), addr: addr_a2(), status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.OneAddressTwoMacs { address: a, first: f, second: s } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2()) && extdeps.network.mac.mac_addresses_are_equal(left: f, right: mac_a()) && extdeps.network.mac.mac_addresses_are_equal(left: s, right: mac_b())
+    _ => false
+  }
+}
+
+test fn w_an_expired_row_of_another_mac_on_the_same_address_is_no_conflict() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active), dynamic_row(mac: mac_b(), addr: addr_a2(), status: extdeps.dhcp.v4.Expired)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { address: a, mac: _, assigned: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_current_row_wins_over_a_stale_row_of_the_same_mac() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active), dynamic_row(mac: mac_a(), addr: addr_a3(), status: extdeps.dhcp.v4.Expired)]), mac: mac_a(), now: future_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { address: a, mac: _, assigned: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_two_stale_rows_of_one_mac_name_the_later_one() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 1, status: extdeps.dhcp.v4.Active), dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 2, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: now_far_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.ReadingStale { mac: _, status: s, expiry: e, captured_at: _ } => (match s { extdeps.dhcp.v4.Active => true extdeps.dhcp.v4.Inactive => false extdeps.dhcp.v4.Expired => false }) && (match e { std.optional.Present { value: v } => v == 1793300120000 std.optional.Absent => false })
+    _ => false
+  }
+}
+
+test fn w_a_competing_lease_of_unknown_expiry_refuses_the_address() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: straddling_capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 2, status: extdeps.dhcp.v4.Active), dynamic_row_minutes(mac: mac_b(), addr: addr_a2(), minutes: 1, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: now_70s())
+  match standing {
+    gunbc.fleet.site_network_lease.LeaseExpiryIndeterminate { mac: m, address: a, captured_at: _, now: _ } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_competing_lease_surely_over_still_resolves() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: straddling_capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 2, status: extdeps.dhcp.v4.Active), dynamic_row_minutes(mac: mac_b(), addr: addr_a2(), minutes: 0, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: now_70s())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { address: a, mac: _, assigned: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_second_address_of_unknown_expiry_refuses_the_address() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: straddling_capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 2, status: extdeps.dhcp.v4.Active), dynamic_row_minutes(mac: mac_a(), addr: addr_a3(), minutes: 1, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: now_70s())
+  match standing {
+    gunbc.fleet.site_network_lease.LeaseExpiryIndeterminate { mac: m, address: a, captured_at: _, now: _ } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_second_address_surely_over_still_resolves() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: straddling_capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 2, status: extdeps.dhcp.v4.Active), dynamic_row_minutes(mac: mac_a(), addr: addr_a3(), minutes: 0, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: now_70s())
+  match standing {
+    gunbc.fleet.site_network_lease.AddressResolved { address: a, mac: _, assigned: _, captured_at: _ } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_query_lease_of_unknown_expiry_refuses() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: straddling_capture([dynamic_row_minutes(mac: mac_a(), addr: addr_a2(), minutes: 1, status: extdeps.dhcp.v4.Active)]), mac: mac_a(), now: now_70s())
+  match standing {
+    gunbc.fleet.site_network_lease.LeaseExpiryIndeterminate { mac: m, address: a, captured_at: _, now: _ } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: mac_a()) && extdeps.network.ipv4.ipv4_address_eq(a: a, b: addr_a2())
+    _ => false
+  }
+}
+
+test fn w_a_capture_after_now_is_refused() -> Bool {
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: capture_at([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active)], at: extdeps.clock.captured_point(at: 1793300120000)), mac: mac_a(), now: base_instant())
+  match standing {
+    gunbc.fleet.site_network_lease.CaptureAfterNow { captured_at: _, now: _ } => true
+    _ => false
+  }
+}
+
+test fn w_bands_that_overlap_are_indeterminate() -> Bool {
+  let band_capture = capture_at([dynamic_row(mac: mac_a(), addr: addr_a2(), status: extdeps.dhcp.v4.Active)], at: extdeps.clock.captured_band(low: 1793300300000, high: 1793300900000))
+  let overlapping_now = extdeps.clock.captured_band(low: 1793300600000, high: 1793301200000)
+  let standing = gunbc.fleet.site_network_lease.bmc_address_from_site_lease(capture: band_capture, mac: mac_a(), now: overlapping_now)
+  match standing {
+    gunbc.fleet.site_network_lease.CaptureOrderingIndeterminate { captured_at: _, now: _ } => true
+    _ => false
+  }
+}

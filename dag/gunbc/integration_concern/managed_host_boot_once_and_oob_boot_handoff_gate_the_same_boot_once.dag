@@ -7,46 +7,63 @@ data managed_host_boot_once_and_oob_boot_handoff_gate_the_same_boot_once: gunbc.
     authorities: gunbc.integration_concern.managed_host_boot_once_and_oob_boot_handoff_gate_the_same_boot_once_authorities,
   },
   affected: std.algebra.FreeSemigroup {
-    head: std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "plan_boot_once_on_standing"),
+    head: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict"),
     tail: [
-      std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back"),
-      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict"),
       std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_power_action_after_confirmed_selection"),
       std.decl_ref.decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "install_boot_drive_handoff"),
+      std.decl_ref.decl_ref(module_path: "gunbc.provisioning.nbd_boot_readback", decl_name: "nbd_boot_system_readback"),
     ],
   },
-  question: "Which judgment admits a one-shot boot's power action: settle_boot_once_read_back over an observed Redfish BootObject, or boot_readback_verdict over the observed `chassis bootparam get 5` stdout -- and what does the other one become? Both enforce one property (set the override, read the controller's own answer back, and reset only if the answer still says one-shot for the device you asked for), and only one of them has an executing transport: the oob route runs live in the arrival-door and managed-host boot closures, while the managed-host boot-once plans and settles with no route of its own. A lane that used both would gate the same write twice with two models of the same controller, which is how a gate comes to disagree with the device.",
+  question: "DECIDED by boot-once-one-judgment: there is one judgment. The intent of a one-shot boot is held by the IpmiBootSelection sole_constructor, which makes only UEFI, once, at Pxe or Cdrom constructible, so legacy, persistent and other targets are unwritable on the live route rather than merely refused. The outcome is held by each surface's own readback of the controller: boot_readback_verdict over the observed `chassis bootparam get 5` stdout gates the IPMI power action, and nbd_boot_system_readback over boot_once_setting_matches gates the Redfish answer. They read different wires, so they are not merged. The managed-host planner and settle (lane A's second statement of the property) are removed; what survives of the module is bound_controller_of, boot_once_setting_matches, boot_once_intended_setting and boot_once_read_back_sleep. The follow-up closes the row: the deletion landed at c8b57025123a13ab1fe5ba57b823e0ddafe8ac7c and IntegrationEvidence.integrated_at names that landing.",
   sightings: std.algebra.FreeSemigroup {
     head: gunbc.integration_concern.ConcernSighting {
       revision: gunbc.integration_concern.pxe_2c_base_revision,
       evidence: std.algebra.FreeSemigroup {
-        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "install_boot_drive_handoff") },
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict") },
         tail: [
-          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_boot_handoff") },
-          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "managed_host_boot_once_consumer_frontier") },
-          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_boot_verdict") },
+          gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back" } },
+          gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "plan_boot_once_on_standing" } },
+          gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_plan_for_managed_host" } },
+          gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_target_is_allowed" } },
         ],
       },
-      account: "SAUGHT AT PXE 2c, BY THE CONSUMER BOTH SIDES NAMED. 2c's module was written to consume 2b's planner and settle; on reaching for the transport it found the live route already did set-and-read-back-and-gate, and manager ruled (msg_51c06c2f) that the route's own verdict is the SOLE gate on the power action and that a second settle over the same bytes would not be accepted. So 2c drives the route and maps its outcome arms into an install receipt, and 2b's frontier row (managed_host_boot_once_consumer_frontier) was rewritten to say its named consumer consumed the live route instead -- it stays undissolved. WHAT IS STILL OWED: the delete-or-fold decision. Folding means one gate expressed over both controller surfaces (Redfish BootObject and IPMI boot parameter 5) with one model per surface and a single admitting entry per actuation; deleting either side today would remove the only gate that lane's own witnesses pin. 2c deliberately left both standing and added no code path that runs them over one actuation.",
+      account: "Both lanes enforced one property (set the override, read the controller's own answer back, and reset only if the answer still says one-shot for the requested device), and only the oob route had an executing transport. The boot-once-one-judgment piece removed lane A's planner and settle (superseded at d2b6c81cbeb2e226635b0e99ac31dc826e7cd046, the four CitesHistorical above) and pinned the intent at the sole_constructor, leaving one verdict per surface over its own readback. The piece's own commit cannot be integrated_at: no landing will contain it, which is gunbc.recurring_failure_mode.a_revision_citation_that_no_landing_contains.",
     },
     tail: [],
   },
-  disposition: gunbc.integration_concern.Triaged {
-    home: gunbc.integration_concern.HomeUnresolved {
-      question: "does the boot-once gate belong to the transport (each controller surface's own read-back verdict, with the planner reduced to stating intent) or to the host lane (one settle that every transport must pass through, with the route calling it before it powers)?",
+  disposition: gunbc.integration_concern.Integrated { evidence: gunbc.integration_concern.IntegrationEvidence {
+    integrated_at: "c8b57025123a13ab1fe5ba57b823e0ddafe8ac7c" as std.types.CommitSha,
+    superseded: [gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back" }, gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "plan_boot_once_on_standing" }, gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_plan_for_managed_host" }, gunbc.integration_concern.HistoricalDeclaration { at: "d2b6c81cbeb2e226635b0e99ac31dc826e7cd046" as std.types.CommitSha, module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_target_is_allowed" }],
+    replacement: std.algebra.FreeSemigroup {
+      head: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict"),
+      tail: [
+        std.decl_ref.decl_ref(module_path: "gunbc.provisioning.nbd_boot_readback", decl_name: "nbd_boot_system_readback"),
+        std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmi_boot_selection", decl_name: "uefi_once_boot_selection"),
+      ],
     },
-    preserve: [
-      gunbc.integration_concern.PreservedObligation {
-        holder: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_power_action_after_confirmed_selection"),
-        control: std.optional.Absent,
-        statement: "whatever the gate becomes, the power action stays unreachable on any reading that is not the controller's own, and a caller cannot supply the read-back for itself",
+    executions: std.algebra.FreeSemigroup {
+      head: gunbc.integration_concern.RetainedExecutionResult {
+        control: std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "w_a_legacy_boot_once_is_refused"),
+        run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/host/managed_host_boot_once_witness:all",
+        conclusion: "9 of 9 held, this claim over the verdict: a one-shot boot outside the UEFI targets is refused by the sole_constructor with its cause, and the uefi_once fixture is accepted beside it. It opens no transport, so the two matrix claims below are what counts the power calls.",
       },
-      gunbc.integration_concern.PreservedObligation {
-        holder: std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back"),
-        control: std.optional.Absent,
-        statement: "the Redfish-field judgment (same target, still one-shot, still UEFI) and the witnesses that pin a mismatch resetting nothing survive whichever lane ends up owning the gate",
-      },
-    ],
-    next: gunbc.guarantee_stall.climbs_when(capability: "one admitting entry admits a one-shot boot over either controller surface, and the other gate is deleted or becomes a stated model of the surface it reads -- TRIGGER AND OWNER: 'boot-once consolidation, smart-crane-730', who is dispatching the decision"),
-  },
+      tail: [
+        gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.mtcollins1_boot_acceptance_matrix", decl_name: "a_permanent_parameter_five_read_sets_no_power"),
+          run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/machine_intake/mtcollins1_boot_acceptance_matrix:all",
+          conclusion: "Held: with the controller answering parameter 5 as a continuous override, the attempt ends BootSelectionNotOneShot, ChassisBootDevWithOptions is dispatched once and ChassisPowerControl not at all.",
+        },
+        gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.mtcollins1_boot_acceptance_matrix", decl_name: "a_matching_parameter_five_read_issues_power_once"),
+          run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/machine_intake/mtcollins1_boot_acceptance_matrix:all",
+          conclusion: "Held as the control beside it: the matching one-shot answer dispatches ChassisBootDevWithOptions once and ChassisPowerControl once.",
+        },
+        gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "w_a_mismatched_read_back_resets_nothing"),
+          run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/host/managed_host_boot_once_witness:all",
+          conclusion: "Held: on the Redfish wire a continuous override resets nothing, the control for the surface that reads that answer.",
+        },
+      ],
+    },
+  } },
 }

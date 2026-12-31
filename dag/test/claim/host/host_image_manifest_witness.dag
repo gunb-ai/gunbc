@@ -1,0 +1,707 @@
+module test.claim.host.host_image_manifest_witness
+
+data john_architecture: extdeps.toolchain.types.Architecture = extdeps.toolchain.types.X86_64
+
+data mtcollins1_architecture: extdeps.toolchain.types.Architecture = extdeps.toolchain.types.Aarch64
+
+data unplanned_architecture: extdeps.toolchain.types.Architecture = extdeps.toolchain.types.Riscv64
+
+data fixture_digest: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+data manifest_live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
+  early_commands: [],
+}
+
+fn john_console_arg() -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0,115200" }
+}
+
+fn mtcollins1_console_arg() -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
+  gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg
+}
+
+fn manifest_of(architecture: extdeps.toolchain.types.Architecture, image_stem: std.types.NonEmptyStr, console_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg, seed_artifacts: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact>) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: architecture,
+    image_stem: image_stem,
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: manifest_live_commands,
+    console_kernel_arg: console_arg,
+    seed_files: [],
+    seed_artifacts: seed_artifacts,
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+fn john_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
+  manifest_of(architecture: john_architecture, image_stem: "gunbc-host-ubuntu-24.04.3-x86_64", console_arg: john_console_arg(), seed_artifacts: [])
+}
+
+fn gpu_driver_seed_artifact() -> extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact {
+  extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact {
+    name: "nvidia-driver",
+    source: extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactCopiedFrom { path: "/opt/nvidia/nvidia.ko" },
+    digest: extdeps.crypto.hash.sha256_digest(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.NonEmptyStr),
+  }
+}
+
+fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
+    path: "/srv/bmc/gunbc-host.iso",
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+  }
+}
+
+fn manifest_with_early_commands(commands: std.types.List<std.types.NonEmptyStr>) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: john_architecture,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: commands },
+    console_kernel_arg: john_console_arg(),
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+test fn the_rendered_user_data_keeps_every_section_interactive_and_carries_no_storage() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_early_commands(commands: ["echo witness" as std.types.NonEmptyStr])) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      contains(s: input.user_data_body as String, pattern: "#cloud-config")
+        && contains(s: input.user_data_body as String, pattern: "autoinstall:")
+        && contains(s: input.user_data_body as String, pattern: "version:")
+        && contains(s: input.user_data_body as String, pattern: "interactive-sections")
+        && contains(s: input.user_data_body as String, pattern: "*")
+        && contains(s: input.user_data_body as String, pattern: "echo witness")
+        && !contains(s: input.user_data_body as String, pattern: "storage")
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn an_early_command_with_a_refused_character_is_refused_and_not_rendered() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_early_commands(commands: ["\u{7F}disk-write" as std.types.NonEmptyStr])) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "U+007F")
+  }
+}
+
+test fn an_autoinstall_console_argument_is_refused_by_name() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_console(console: extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "autoinstall", value: "http://invalid/autoinstall.yaml" })) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "must set console")
+  }
+}
+
+test fn x86_64_manifest_derives_an_amd64_image() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      gunbc.host.host_image_manifest.host_image_arch_of_input(input: input) == john_architecture
+        && input.stock_artifact.architecture == extdeps.provisioning.ubuntu_install_media.Amd64
+        && std.algebra.string_contains(s: input.image_stem as String, pattern: "x86_64")
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn arm64_manifest_derives_an_arm64_image() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_of(architecture: mtcollins1_architecture, image_stem: "gunbc-runner-host-ubuntu-24.04.3-arm64", console_arg: mtcollins1_console_arg(), seed_artifacts: [])) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      gunbc.host.host_image_manifest.host_image_arch_of_input(input: input) == mtcollins1_architecture
+        && input.stock_artifact.architecture == extdeps.provisioning.ubuntu_install_media.Aarch64
+        && std.algebra.string_contains(s: input.image_stem as String, pattern: "arm64")
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn an_unplanned_architecture_has_no_base_media_row() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_of(architecture: unplanned_architecture, image_stem: "gunbc-host-ubuntu-24.04.3-riscv64", console_arg: john_console_arg(), seed_artifacts: [])) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: architecture } => architecture == unplanned_architecture
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_names_the_measured_digest_and_never_a_location() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: holding_publication(input: input)) {
+        std.optional.Present { value: receipt } => {
+          let rendered = gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: receipt) as String
+          receipt.digest.hex == fixture_digest
+            && std.algebra.string_contains(s: rendered, pattern: concat("digest=", fixture_digest as String))
+            && std.algebra.string_contains(s: rendered, pattern: "build_key=")
+            && std.algebra.string_contains(s: rendered, pattern: "architecture=X86_64")
+            && !std.algebra.string_contains(s: rendered, pattern: "/")
+            && !std.algebra.string_contains(s: rendered, pattern: "http")
+            && !std.algebra.string_contains(s: rendered, pattern: ".iso")
+        }
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_publication_that_did_not_hold_yields_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let build = gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the build was refused", work: gunbc.host_command_binding.CreationNotRequested }) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_publication_of_a_different_image_yields_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let build = gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }
+      let other = gunbc.host.host_image_manifest.host_image_build(manifest: manifest_of(architecture: john_architecture, image_stem: "gunbc-host-ubuntu-24.04.3-x86_64b", console_arg: john_console_arg(), seed_artifacts: []))
+      match other {
+        gunbc.host.host_image_manifest.HostImageBuildDerived { input: other_input } => match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: holding_publication(input: other_input)) {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        }
+        gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+        gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_manifest_takes_a_driver_row() -> Bool {
+  let bare = gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest())
+  let with_rows = gunbc.host.host_image_manifest.host_image_build(manifest: manifest_of(architecture: john_architecture, image_stem: "gunbc-host-ubuntu-24.04.3-x86_64", console_arg: john_console_arg(), seed_artifacts: [gpu_driver_seed_artifact()]))
+  match bare {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: bare_input } => match with_rows {
+      gunbc.host.host_image_manifest.HostImageBuildDerived { input: rowed_input } =>
+        extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: bare_input) != extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: rowed_input)
+          && any(rowed_input.seed_artifacts, a => (a.name as String) == "nvidia-driver")
+      gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+      gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_line_names_the_digest_for_a_holding_publication() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let held = holding_publication(input: i)
+      let line = gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: held, receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: held))
+      std.algebra.string_contains(s: line, pattern: concat("digest=", fixture_digest as String))
+        && std.algebra.string_contains(s: line, pattern: "host_image_build_receipt")
+        && !std.algebra.string_contains(s: line, pattern: "host_image_receipt=absent")
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_line_is_empty_for_a_refused_publication() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let refused = gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the build was refused", work: gunbc.host_command_binding.CreationNotRequested }
+      gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: refused, receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: refused)) == ""
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_line_names_absence_when_the_publication_holds_without_a_matching_build() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_of(architecture: john_architecture, image_stem: "gunbc-host-ubuntu-24.04.3-x86_64b", console_arg: john_console_arg(), seed_artifacts: [])) {
+      gunbc.host.host_image_manifest.HostImageBuildDerived { input: other } => {
+        let held = holding_publication(input: other)
+        gunbc.host.host_image_manifest.render_host_image_receipt_line(publication: held, receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: held)) == "host_image_receipt=absent\n"
+      }
+      gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+      gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_failed_sha256sum_gives_no_digest_and_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match test.fixture.measured_image_digest_fixture.measured_image_digest_line_result(path: "/srv/bmc/gunbc-host.iso", success: false, line: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /srv/bmc/gunbc-host.iso") {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "digest could not be measured", work: gunbc.host_command_binding.CreationNotRequested }) == std.optional.Absent
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_malformed_sha256sum_line_gives_no_digest_and_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match test.fixture.measured_image_digest_fixture.measured_image_digest_line_result(path: "/srv/bmc/gunbc-host.iso", success: true, line: "notadigest  /srv/bmc/gunbc-host.iso") {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "digest could not be measured", work: gunbc.host_command_binding.CreationNotRequested }) == std.optional.Absent
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_sha256sum_line_for_another_path_gives_no_digest_and_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match test.fixture.measured_image_digest_fixture.measured_image_digest_line_result(path: "/srv/bmc/gunbc-host.iso", success: true, line: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /srv/bmc/some-other.iso") {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "digest could not be measured", work: gunbc.host_command_binding.CreationNotRequested }) == std.optional.Absent
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_x86_64_input_has_a_grub_cfg_row() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_grub_cfg_for(artifact: i.stock_artifact) {
+        std.optional.Present { value: row } => (row.artifact_sha256 as String) == (i.stock_artifact.content_sha256 as String)
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_x86_64_edited_grub_cmdline_takes_the_console_argument() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_grub_cfg_for(artifact: i.stock_artifact) {
+        std.optional.Present { value: row } => {
+          let rendered = extdeps.bootloader.grub.grub_cmdline_render(args: i.grub_kernel_cmdline) as std.types.NonEmptyStr
+          let edited = extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_grub_cfg_with_cmdline(grub_cfg: row.content, cmdline: rendered)
+          match get(xs: split(s: edited, delimiter: "menuentry"), index: 1) {
+            std.optional.Absent => false
+            std.optional.Present { value: default_entry } =>
+              match get(xs: filter(split(s: default_entry, delimiter: "\n"), l => std.algebra.string_contains(s: l, pattern: "linux")), index: 0) {
+                std.optional.Absent => false
+                std.optional.Present { value: default_line } =>
+                  std.algebra.string_contains(s: default_line, pattern: "console=ttyS0,115200")
+              }
+          }
+        }
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn an_artifact_with_no_grub_cfg_row_is_refused() -> Bool {
+  match extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_grub_cfg_for(artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+test fn publish_refuses_a_digest_measured_at_a_third_path() -> Bool {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/third.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso") == false
+}
+
+test fn publish_accepts_a_digest_measured_at_the_staged_or_published_file() -> Bool {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/staged.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso")
+    && gunbc.provisioning.seeded_install_media_publish.seeded_image_digest_path_matches_build(digest_path: "/srv/bmc/published.iso", staged_path: "/srv/bmc/staged.iso", published_path: "/srv/bmc/published.iso")
+}
+
+fn publication_with_digest_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest_path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: digest_path)),
+    path: "/srv/bmc/gunbc-host.iso",
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+  }
+}
+
+test fn a_digest_measured_at_another_file_gives_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/elsewhere.iso")) == std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_digest_measured_at_the_published_file_gives_a_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/gunbc-host.iso")) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_digest_measured_at_the_staged_file_gives_a_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/srv/bmc", input: i)
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: staged)) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_staged_digest_outside_the_publication_directory_gives_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let other_dir_staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/var/tmp/gunbc-image-staging", input: i)
+      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: other_dir_staged)) == std.optional.Absent
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+fn manifest_with_nocloud_dir(dir: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: john_architecture,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: dir,
+    live_commands: manifest_live_commands,
+    console_kernel_arg: john_console_arg(),
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+test fn a_seed_directory_with_a_semicolon_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_nocloud_dir(dir: "gunbc;host" as std.types.NonEmptyStr)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "is not a plain relative path")
+  }
+}
+
+test fn an_absolute_seed_directory_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_nocloud_dir(dir: "/etc" as std.types.NonEmptyStr)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "is not a plain relative path")
+  }
+}
+
+fn manifest_with_console(console: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: john_architecture,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: manifest_live_commands,
+    console_kernel_arg: console,
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+test fn the_manifest_keeps_a_console_argument() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_console(console: john_console_arg())) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => true
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_console_flag_without_a_value_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_console(console: extdeps.firmware.kernel_cmdline.KernelFlag { name: "console" })) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "must set console")
+  }
+}
+
+test fn a_console_value_with_a_space_is_not_plain() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_console(console: extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0 115200" })) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "is not a plain kernel argument")
+  }
+}
+
+test fn a_console_value_with_a_forbidden_character_is_not_plain() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_console(console: extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0;115200" })) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "is not a plain kernel argument")
+  }
+}
+
+test fn a_seed_directory_without_the_gunbc_prefix_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_nocloud_dir(dir: "casper" as std.types.NonEmptyStr)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "is not a plain relative path")
+  }
+}
+
+test fn a_multi_component_seed_directory_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_nocloud_dir(dir: "gunbc-nocloud/gunbc-host" as std.types.NonEmptyStr)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "is not a plain relative path")
+  }
+}
+
+fn manifest_with_image_stem(stem: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: john_architecture,
+    image_stem: stem,
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: manifest_live_commands,
+    console_kernel_arg: john_console_arg(),
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+test fn an_image_stem_with_a_path_separator_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest_with_image_stem(stem: "./runner" as std.types.NonEmptyStr)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: reason } => contains(s: reason, pattern: "image stem ./runner is not a single path component")
+  }
+}
+
+fn john_manifest_seed_named(name: std.types.NonEmptyStr, content: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: john_architecture,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: manifest_live_commands,
+    console_kernel_arg: john_console_arg(),
+    seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: name, content: content }],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+fn john_manifest_with_seed(content: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: john_architecture,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: manifest_live_commands,
+    console_kernel_arg: john_console_arg(),
+    seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "config" as std.types.NonEmptyStr, content: content }],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+test fn one_seed_byte_changes_the_marker_and_the_same_manifest_is_stable() -> Bool {
+  let a = gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest_with_seed(content: "abc" as std.types.NonEmptyStr))
+  let b = gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest_with_seed(content: "abd" as std.types.NonEmptyStr))
+  let a2 = gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest_with_seed(content: "abc" as std.types.NonEmptyStr))
+  match a {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: ia } => match b {
+      gunbc.host.host_image_manifest.HostImageBuildDerived { input: ib } => match a2 {
+        gunbc.host.host_image_manifest.HostImageBuildDerived { input: ia2 } =>
+          gunbc.host.host_image_manifest.host_image_marker_of_input(input: ia) != gunbc.host.host_image_manifest.host_image_marker_of_input(input: ib)
+            && gunbc.host.host_image_manifest.host_image_marker_of_input(input: ia) == gunbc.host.host_image_manifest.host_image_marker_of_input(input: ia2)
+        gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+        gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+      }
+      gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+      gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_marker_file_names_the_identity_of_the_input_without_itself() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      match gunbc.host.host_image_manifest.host_image_marker_of_input(input: input) {
+        std.optional.Absent => false
+        std.optional.Present { value: marker } =>
+          marker == gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: input))
+            && gunbc.host.host_image_manifest.host_image_identity_of_input(input: input) != extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input)
+            && starts_with(s: marker as String, prefix: concat(gunbc.host.host_image_manifest.host_image_marker_tag as String, " "))
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_names_the_marker_file_carried_in_the_image_input() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: holding_publication(input: input)) {
+        std.optional.Present { value: receipt } =>
+          match gunbc.host.host_image_manifest.host_image_marker_of_input(input: input) {
+            std.optional.Absent => false
+            std.optional.Present { value: file_marker } =>
+              (receipt.marker as String) == (file_marker as String)
+                && any(input.seed_files, f => (f.name as String) == (gunbc.host.host_image_manifest.host_image_marker_seed_file_name as String) && (f.content as String) == (receipt.marker as String))
+          }
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_marker_copy_command_stands_first_and_names_no_identity() -> Bool {
+  let manifest = manifest_with_early_commands(commands: ["sh /cdrom/gunbc-host/block" as std.types.NonEmptyStr])
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let lc = gunbc.host.host_image_manifest.host_image_live_commands(manifest: manifest)
+      let copy = gunbc.host.host_image_manifest.host_image_marker_copy_command(nocloud_dir: manifest.nocloud_dir_on_iso)
+      let identity = gunbc.host.host_image_manifest.host_image_identity_of_input(input: input)
+      count(lc.early_commands) == 1 + count(manifest.live_commands.early_commands)
+        && match get(xs: lc.early_commands, index: 0) {
+          std.optional.Present { value: h } => (h as String) == (copy as String)
+          std.optional.Absent => false
+        }
+        && contains(s: copy as String, pattern: "cp /cdrom/gunbc-host/gunbc-image-marker")
+        && std.algebra.string_contains(s: copy as String, pattern: gunbc.host.host_image_manifest.host_image_marker_path as String)
+        && !std.algebra.string_contains(s: copy as String, pattern: identity as String)
+        && std.algebra.string_contains(s: input.user_data_body as String, pattern: copy as String)
+        && std.algebra.string_contains(s: input.user_data_body as String, pattern: " || true")
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_manifest_supplying_the_marker_seed_file_name_is_refused() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest_seed_named(name: gunbc.host.host_image_manifest.host_image_marker_seed_file_name, content: "wrong" as std.types.NonEmptyStr)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: _ } => false
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: r } =>
+      std.algebra.string_contains(s: r, pattern: gunbc.host.host_image_manifest.host_image_marker_seed_file_name as String)
+  }
+}
+
+test fn the_receipt_is_refused_for_a_wrong_marker() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let corrupted = extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+        stock_artifact: input.stock_artifact,
+        nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+        user_data_body: input.user_data_body,
+        seed_files: map(input.seed_files, f => if (f.name as String) == (gunbc.host.host_image_manifest.host_image_marker_seed_file_name as String) {
+          extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: f.name, content: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr }
+        } else {
+          extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: f.name, content: f.content }
+        }),
+        seed_artifacts: input.seed_artifacts,
+        grub_kernel_cmdline: input.grub_kernel_cmdline,
+        volume_id: input.volume_id,
+        pinned_dates: input.pinned_dates,
+        image_stem: input.image_stem,
+        builder_revision: input.builder_revision,
+      }
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: corrupted }, publication: holding_publication(input: corrupted)) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+fn rendered_copy_stands_before(body: std.types.NonEmptyStr, copy: std.types.NonEmptyStr, later: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(s: body as String, pattern: later as String)
+    && match std.host_text.string_split_on(s: body as String, delimiter: later as String) {
+      std.algebra.Cons { head: before, tail: _ } => std.algebra.string_contains(s: before, pattern: copy as String)
+      std.algebra.Empty => false
+    }
+}
+
+test fn the_copy_command_stands_first_in_the_rendered_document() -> Bool {
+  let manifest = manifest_with_early_commands(commands: ["sh /cdrom/gunbc-host/block" as std.types.NonEmptyStr])
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let copy = gunbc.host.host_image_manifest.host_image_marker_copy_command(nocloud_dir: manifest.nocloud_dir_on_iso)
+      rendered_copy_stands_before(body: input.user_data_body, copy: copy, later: "sh /cdrom/gunbc-host/block" as std.types.NonEmptyStr)
+        && std.algebra.string_contains(s: input.user_data_body as String, pattern: " || true")
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_is_refused_for_two_marker_files() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let marker = gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: input))
+      let doubled = extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+        stock_artifact: input.stock_artifact,
+        nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+        user_data_body: input.user_data_body,
+        seed_files: append(items: input.seed_files, items: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: gunbc.host.host_image_manifest.host_image_marker_seed_file_name, content: marker }]),
+        seed_artifacts: input.seed_artifacts,
+        grub_kernel_cmdline: input.grub_kernel_cmdline,
+        volume_id: input.volume_id,
+        pinned_dates: input.pinned_dates,
+        image_stem: input.image_stem,
+        builder_revision: input.builder_revision,
+      }
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: doubled }, publication: holding_publication(input: doubled)) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_marker_digest_is_sixteen_lowercase_hex() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let id = gunbc.host.host_image_manifest.host_image_identity_of_input(input: input)
+      std.content_hash.content_hash_validate_lower_hex_length(text: id as String, expected_hex_digits: 16)
+        && std.content_hash.content_hash_validate_lower_hex_syntax(text: id as String)
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}

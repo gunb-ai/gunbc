@@ -5,6 +5,7 @@ type RearAssemblyReading = RearAssemblyGeometry {parts:std.types.List<product.pr
 data rear_pin_clearance_um:std.measure.Micrometer=std.measure.micrometer(count: 4400)
 data rear_cradle_foot_x_um:std.measure.Micrometer=std.measure.micrometer(count: 60000)
 data rear_cradle_foot_z_um:std.measure.Micrometer=std.measure.micrometer(count: 20000)
+data rear_guard_thickness_um:std.measure.Micrometer=std.measure.micrometer(count:3000)
 data rear_guard_spacing_um:std.measure.Micrometer=std.measure.micrometer(count: 6000)
 data rear_guard_bar_um:std.measure.Micrometer=std.measure.micrometer(count: 3000)
 data rear_guard_pitch_um:std.measure.Micrometer=std.measure.micrometer(count: 10000)
@@ -38,7 +39,7 @@ fn cradle(bank:product.printed_chassis.rear_cooling.RearFanBank,cuts:std.types.L
 fn guard(bank:product.printed_chassis.rear_cooling.RearFanBank) -> product.printed_chassis.assembly_geometry.AssemblyPart {
  let edge=std.measure.micrometer_count(m: bank.plate_edge_um) as Int
  let off=std.measure.micrometer_count(m:bank.fan.pattern.hole_pitch)/2
- let t=3000
+ let t=std.measure.micrometer_count(m:rear_guard_thickness_um) as Int
  let bar=std.measure.micrometer_count(m: rear_guard_bar_um) as Int
  let pitch=std.measure.micrometer_count(m: rear_guard_pitch_um) as Int
  let spacing=std.measure.micrometer_count(m: rear_guard_spacing_um) as Int
@@ -47,11 +48,11 @@ fn guard(bank:product.printed_chassis.rear_cooling.RearFanBank) -> product.print
   product.printed_chassis.assembly_geometry.block(w:8000,h:edge,d:t,x:s*(edge/2-4000),y:0,z:0),
  ])
  let bars=map([-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6],i=>product.printed_chassis.assembly_geometry.block(w:edge-12000,h:bar,d:t,x:0,y:i*pitch,z:0))
- let spacers=flat_map([-1,1],x=>map([-1,1],y=>product.printed_chassis.assembly_geometry.round(diameter:10000,length:spacing+1500+t/2,axis:std.euclidean_geometry.Axis3Z,x:x*off,y:y*off,z:(spacing+1500-t/2)/2)))
- let pins=map([-1,1],s=>product.printed_chassis.assembly_geometry.round(diameter:3800,length:6000,axis:std.euclidean_geometry.Axis3Z,x:s*off,y:0-s*off,z:spacing+4500))
+ let spacers=flat_map([-1,1],x=>map([-1,1],y=>product.printed_chassis.assembly_geometry.round(diameter:10000,length:spacing+t,axis:std.euclidean_geometry.Axis3Z,x:x*off,y:y*off,z:(spacing)/2)))
+ let pins=map([-1,1],s=>product.printed_chassis.assembly_geometry.round(diameter:3800,length:6000,axis:std.euclidean_geometry.Axis3Z,x:s*off,y:0-s*off,z:spacing+t/2+3000))
  let cuts=map([-1,1],s=>product.printed_chassis.assembly_geometry.round(diameter:std.measure.micrometer_count(m:bank.fan.pattern.hole_clearance_diameter),length:60000,axis:std.euclidean_geometry.Axis3Z,x:s*off,y:s*off,z:0))
  product.printed_chassis.assembly_geometry.part(id:"G140",name:"Rear guard with integral spacers",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,adds:concat(rim,concat(bars,concat(spacers,pins))),cuts:cuts,
- x:0,y:20000+edge/2,z:product.printed_chassis.cassette.rear_plate_z-2000-std.measure.micrometer_count(m:extdeps.fans.arctic.arctic_p14_frame_depth) as Int-spacing-1500,ex:0,ey:0,ez: -155000,plane:product.printed_chassis.assembly_geometry.LayOnXY,
+ x:0,y:20000+edge/2,z:product.printed_chassis.cassette.rear_plate_z-2000-std.measure.micrometer_count(m:extdeps.fans.arctic.arctic_p14_frame_depth) as Int-spacing-t/2,ex:0,ey:0,ez: -155000,plane:product.printed_chassis.assembly_geometry.LayOnXY,
  notes:"3 mm bars on 10 mm pitch: nominal 7 mm gaps. Integral 6 mm spacers separate grille from fan rear frame; opposite locating pins register the guard. Two diagonal through-bolts join cradle, fan and guard. Blade clearance, deflection and finger protection are unqualified.")
 }
 fn fan_body(bank:product.printed_chassis.rear_cooling.RearFanBank) -> product.printed_chassis.assembly_geometry.AssemblyPart {

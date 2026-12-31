@@ -127,17 +127,17 @@ test fn the_entity_tag_is_read_from_the_second_line_or_is_absent() -> Bool {
 
 test fn a_412_is_classified_by_the_precondition_that_was_sent() -> Bool {
   let p412 = gunbc.cloudflare.r2_staged_transfer.S3Answered { status: 412, tag: none }
-  (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutIfAbsent, answer: p412, stderr: "") { std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent, running: _ } => true  other => false })
-    && (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: (extdeps.object_storage.PutIfMatch { tag: (extdeps.object_storage.ObjectEntityTag { value: "\"abc\"" }) }), answer: p412, stderr: "") { std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectTagMoved, running: _ } => true  other => false })
-    && (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutUnconditional, answer: p412, stderr: "") { std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: _ }, running: _ } => true  other => false })
-    && (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: (extdeps.object_storage.PutIfMatch { tag: (extdeps.object_storage.ObjectEntityTag { value: "\"abc\"" }) }), answer: (gunbc.cloudflare.r2_staged_transfer.S3Answered { status: 200, tag: (std.optional.Present { value: (extdeps.object_storage.ObjectEntityTag { value: "\"def\"" }) }) }), stderr: "") {
+  (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutIfAbsent, answer: p412) { std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent, running: _ } => true  other => false })
+    && (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: (extdeps.object_storage.PutIfMatch { tag: (extdeps.object_storage.ObjectEntityTag { value: "\"abc\"" }) }), answer: p412) { std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectTagMoved, running: _ } => true  other => false })
+    && (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutUnconditional, answer: p412) { std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: _ }, running: _ } => true  other => false })
+    && (match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: (extdeps.object_storage.PutIfMatch { tag: (extdeps.object_storage.ObjectEntityTag { value: "\"abc\"" }) }), answer: (gunbc.cloudflare.r2_staged_transfer.S3Answered { status: 200, tag: (std.optional.Present { value: (extdeps.object_storage.ObjectEntityTag { value: "\"def\"" }) }) })) {
           std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: std.optional.Present { value: t } }, running: _ } => (t.value as String) == "\"def\""
           other => false
         })
 }
 
 test fn a_commit_ambiguous_answer_is_carried_and_is_never_a_resend_licence() -> Bool {
-  let carried = gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutUnconditional, answer: gunbc.cloudflare.r2_staged_transfer.S3Answered { status: 502, tag: none }, stderr: "bad gateway")
+  let carried = gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutUnconditional, answer: gunbc.cloudflare.r2_staged_transfer.S3Answered { status: 502, tag: none })
   match carried {
     std.delivery.Uncertain { cause: _ } => std.delivery.is_open(d: carried) && !std.delivery.may_resend_non_idempotent(d: carried)
     _ => false
@@ -186,7 +186,7 @@ test fn s3_transfer_status_is_read_from_stdout_and_000_is_not_an_answer() -> Boo
 }
 
 fn put_of(answer: gunbc.cloudflare.r2_staged_transfer.S3TransferAnswer) -> std.delivery.Delivery<gunbc.cloudflare.r2_origin_object.OriginPutAnswer, gunbc.cloudflare.r2_origin_object.OriginPutUnanswered> {
-  gunbc.cloudflare.r2_origin_object.classify_origin_put(key: "k", answer: answer, stderr: "")
+  gunbc.cloudflare.r2_origin_object.classify_origin_put(key: "k", answer: answer)
 }
 
 test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
@@ -236,7 +236,7 @@ test fn an_unallocated_origin_target_is_a_precondition_not_a_delivery() -> Bool 
 }
 
 fn fetch_of(answer: gunbc.cloudflare.r2_staged_transfer.S3TransferAnswer) -> gunbc.cloudflare.r2_origin_object.OriginFetchVerdict {
-  gunbc.cloudflare.r2_origin_object.classify_origin_fetch(answer: answer, staged_path: "/staged/object", stderr: "")
+  gunbc.cloudflare.r2_origin_object.classify_origin_fetch(answer: answer, staged_path: "/staged/object")
 }
 
 test fn origin_fetch_classifies_staged_absent_and_refused() -> Bool {
@@ -400,6 +400,7 @@ test fn a_staging_residue_is_carried_out_of_the_fetch_on_both_staged_arms() -> B
           gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => (p as String) == "/tmp/stage.X"
           gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => false
           gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => false
+          gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: _ } => false
         })
         && (match unreadable.outcome {
           gunbc.fabric.fabric_m0_origin_readback.OriginFetchUnavailable { key: _, cause: c } => (c as String) == "unreadable"
@@ -410,6 +411,7 @@ test fn a_staging_residue_is_carried_out_of_the_fetch_on_both_staged_arms() -> B
           gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => (p as String) == "/tmp/stage.X"
           gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => false
           gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => false
+          gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: _ } => false
         })
     }
   }
@@ -420,5 +422,51 @@ test fn a_released_staging_directory_is_carried_out_as_removed() -> Bool {
     gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => true
     gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: _ } => false
     gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => false
+    gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: _ } => false
+  }
+}
+
+test fn an_answered_502_put_reads_as_not_known_to_be_committed_without_any_transport_text() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutUnconditional, answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 0, stdout: "502\nMARKER-tag-line-not-carried", stderr: "MARKER-stderr-not-carried" })) {
+    std.delivery.Uncertain { cause: c } => (c as String) == "the store answered 502, which does not establish that the PUT did not commit"
+    _ => false
+  }
+}
+
+test fn an_answered_403_put_names_the_status_alone() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutIfAbsent, answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 0, stdout: "403\nMARKER-tag-line-not-carried", stderr: "MARKER-stderr-not-carried" })) {
+    std.delivery.Answered { answer: a, running: _ } => match a {
+      gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: c } => (c as String) == "the store refused the PUT with 403"
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn a_status_outside_http_range_keeps_no_digit_of_the_printed_code() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 0, stdout: "999", stderr: "MARKER-stderr-not-carried" }) {
+    gunbc.cloudflare.r2_staged_transfer.S3NotAnswered { cause: c } => (c as String) == "the transport printed a status outside HTTP's range"
+    _ => false
+  }
+}
+
+test fn a_missing_status_names_the_curl_exit_and_nothing_else() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 28, stdout: "000", stderr: "MARKER-stderr-not-carried" }) {
+    gunbc.cloudflare.r2_staged_transfer.S3NotAnswered { cause: c } => (c as String) == concat("no HTTP status was received from the store: ", extdeps.tools.curl.curl_exit_outcome_name(outcome: extdeps.tools.curl.curl_exit_outcome(code: 28)))
+    _ => false
+  }
+}
+
+test fn a_non_numeric_status_line_ends_at_the_exit_code() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 0, stdout: "MARKER-not-a-code", stderr: "MARKER-stderr-not-carried" }) {
+    gunbc.cloudflare.r2_staged_transfer.S3NotAnswered { cause: c } => (c as String) == "the transport printed no HTTP status (exit 0)"
+    _ => false
+  }
+}
+
+test fn a_refused_get_names_the_status_and_no_exit() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 0, stdout: "403\n", stderr: "MARKER-stderr-not-carried" }), staged_path: "/tmp/staged" as std.types.NonEmptyStr) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: c } => (c as String) == "the store refused the GET with 403"
+    _ => false
   }
 }

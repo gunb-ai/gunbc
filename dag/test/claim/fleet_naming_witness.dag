@@ -40,7 +40,7 @@ test fn witness_roster_holds_the_five_claimed_rows_and_each_named_host_once() ->
   p2_drawn_slots.all(slot => count_matching(rows: gunbc.hostname_allocation.fleet_machine_registry, slot: slot) == 1)
     && gunbc.hostname_allocation.fleet_machine_registry.all(row => count_matching(rows: gunbc.hostname_allocation.fleet_machine_registry, slot: row.fleet_slot) == 1)
     && p2_drawn_slots.all(slot => gunbc.fleet.fleet_naming.fleet_slot_is_allocated(slot: slot, roster: gunbc.hostname_allocation.fleet_machine_registry))
-    && (match row_for(slot: operator_host_183527) {
+    && (match row_for(slot: gunbc.fleet.fleet_host_identity.operator_host_183527) {
       std.optional.Absent => false
       std.optional.Present { value: unmanaged } =>
         gunbc.fleet.fleet_naming.fleet_slot_is_allocated(slot: unmanaged.fleet_slot, roster: gunbc.hostname_allocation.fleet_machine_registry)
@@ -252,7 +252,7 @@ test fn witness_administrative_intents_are_distinguishable() -> Bool {
     && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: ReachService)
     && gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.AdministerMember)
     && gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: gunbc.fleet.fleet_endpoint.AdministerMember })
-    && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: ReachService })
+    && !gunbc.fleet.fleet_endpoint.reach_intent_is_administrative(intent: gunbc.fleet.fleet_endpoint.GrantToAnother { intent: gunbc.fleet.fleet_endpoint.ReachService })
 }
 
 test fn witness_reach_demand_is_provider_neutral() -> Bool {
@@ -567,7 +567,7 @@ fn preexisting_member() -> gunbc.fleet.owned_host_incarnation.IncarnationOrigin 
   gunbc.fleet.owned_host_incarnation.PreexistingFleetMember
 }
 
-fn absent_receipt() -> std.optional.Optional<PriorLifeBoundaryEstablished> {
+fn absent_receipt() -> std.optional.Optional<gunbc.machine_intake.prior_life_boundary.PriorLifeBoundaryEstablished> {
   std.optional.Absent
 }
 
@@ -954,7 +954,7 @@ fn naming_homes() -> std.types.List<String> {
     if any(acc, known => (known as String) == (reference.module_path as String)) {
       acc
     } else {
-      Cons { head: reference.module_path as String, tail: acc }
+      concat([reference.module_path as String], acc)
     }
   })
 }
@@ -962,7 +962,7 @@ fn naming_homes() -> std.types.List<String> {
 fn naming_trigger_names_for_home(home: String) -> std.types.List<String> {
   fold(naming_trigger_refs(rows: naming_rows()), init: [], f: fn(acc, trigger) {
     if (trigger.module_path as String) == (home as String) {
-      Cons { head: trigger.decl_name as String, tail: acc }
+      concat([trigger.decl_name as String], acc)
     } else {
       acc
     }
@@ -979,7 +979,7 @@ type NamingHomeObservation {
 
 fn naming_declaration_names(declarations: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
-    Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
+    std.algebra.Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
@@ -1042,7 +1042,7 @@ fn naming_pool_observations(
   lex: v2.compiler.tokenize.PreparedLexRules
 ) -> std.types.List<NamingHomeObservation> {
   fold(homes, init: [], f: fn(acc, home) {
-    Cons { head: naming_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+    std.algebra.Cons { head: naming_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 

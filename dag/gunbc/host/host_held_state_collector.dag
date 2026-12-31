@@ -104,6 +104,7 @@ fn host_held_state_class_wire(class: gunbc.persistent_instance_roots.HostHeldSta
     gunbc.persistent_instance_roots.ExitSpoolDoneStage => "exit-spool-done-stage"
     gunbc.persistent_instance_roots.FailedAttemptUnit => "failed-attempt-unit"
     RoadmapEventSnapshotWorktree => "roadmap-event-snapshot-worktree"
+    gunbc.persistent_instance_roots.PairPreviousReceiptSlot => "pair-previous-receipt-slot"
   }
 }
 
@@ -153,7 +154,7 @@ fn host_held_state_compute_seat_reason(identity: String) -> String {
 }
 
 fn host_held_state_screen(class: gunbc.persistent_instance_roots.HostHeldStateClass, root_dir: String, name: String) -> HostHeldStateScreen {
-  if class == RoadmapEventSnapshotWorktree {
+  if class == gunbc.persistent_instance_roots.RoadmapEventSnapshotWorktree {
     if gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_path_is_private(path: join([root_dir, "/", name], "")) {
       HostHeldStateCandidate { name: name, path: host_held_state_entry_path(root_dir: root_dir, name: name) }
     } else {
@@ -314,6 +315,7 @@ fn host_held_state_unit_review(class: gunbc.persistent_instance_roots.HostHeldSt
   match class {
     gunbc.persistent_instance_roots.ExitSpoolDoneStage => actions
     RoadmapEventSnapshotWorktree => actions
+    gunbc.persistent_instance_roots.PairPreviousReceiptSlot => actions
     gunbc.persistent_instance_roots.FailedAttemptUnit => map(actions, a => match a {
       HostStateReleaseAction { entry, age_seconds, effect } =>
         match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
@@ -342,7 +344,7 @@ fn host_held_state_done_store(instance_root: String) -> gunbc.spool_queue.SpoolS
 
 fn host_held_state_entry_time(entry_path: String, name: String, label: String) -> HostHeldStateEntryReading {
   let cmd = extdeps.tools.stat.stat_mtime_epoch_command(path: entry_path)
-  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program, cause } =>
       HostHeldStateEntryUnreadable {
@@ -378,7 +380,7 @@ fn host_held_state_entry_time(entry_path: String, name: String, label: String) -
 
 fn host_held_state_remove_entry(entry_path: String) -> HostStateEffect {
   let cmd = extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: entry_path)
-  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program, cause } =>
       HostStateEffectRefused { cause: join([program as String, " could not be spawned: ", cause as String], "") }
@@ -568,6 +570,7 @@ fn label_of(class: gunbc.persistent_instance_roots.HostHeldStateClass) -> String
     gunbc.persistent_instance_roots.ExitSpoolDoneStage => "done entry"
     gunbc.persistent_instance_roots.FailedAttemptUnit => "exit record"
     RoadmapEventSnapshotWorktree => "event-snapshot worktree"
+    gunbc.persistent_instance_roots.PairPreviousReceiptSlot => "previous-receipt slot entry"
   }
 }
 
@@ -618,6 +621,9 @@ fn host_held_state_effect(
             match class {
               gunbc.persistent_instance_roots.ExitSpoolDoneStage => host_held_state_remove_entry(entry_path: entry_path)
               RoadmapEventSnapshotWorktree => host_held_state_remove_entry(entry_path: entry_path)
+              gunbc.persistent_instance_roots.PairPreviousReceiptSlot => HostStateEffectRefused {
+                cause: "the previous-receipt slot belongs to the install that holds the receipt; this collector neither owns its retention nor drains it, so nothing here is removed",
+              }
               gunbc.persistent_instance_roots.FailedAttemptUnit =>
                 match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
                   gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason } => HostStateEffectRefused {
@@ -685,7 +691,7 @@ data host_held_state_dry_run_heading: String =
   "host-held-state DRY RUN: no entry was removed and no unit's failed standing was reset by this run"
 
 data host_held_state_figures_are_ruled: String =
-  "retention figures applied (RULED by gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13 -- operator decision msg_b86d6a46 of 2026-12-13):"
+  "retention figures applied (RULED by gunbc.design_ruling.host_held_state_retention_figures_and_scratch_enrolment_2026_12_13 -- operator decision msg_b86d6a46 of 2026-12-13):"
 
 data host_held_state_dry_run_report_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
   owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
@@ -709,7 +715,7 @@ type HostHeldStateUnitListing
   | HostHeldStateUnitsUnreadable { reason: String }
 
 fn host_held_state_user_unit_listing() -> HostHeldStateUnitListing {
-  let read = shell.Exec.RunArgvOutcome(
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String,
     arguments: extdeps.systemd.systemctl.systemctl_list_all_user_service_units_argv(),
   )
@@ -737,6 +743,7 @@ fn host_held_state_failed_unit_pass(run: HostHeldStateRun) -> HostHeldStatePass?
       HostHeldStatePassRan { class: gunbc.persistent_instance_roots.FailedAttemptUnit, mode: _, actions: _ } => true
       HostHeldStatePassRan { class: gunbc.persistent_instance_roots.ExitSpoolDoneStage, mode: _, actions: _ } => false
       HostHeldStatePassRan { class: RoadmapEventSnapshotWorktree, mode: _, actions: _ } => false
+      HostHeldStatePassRan { class: gunbc.persistent_instance_roots.PairPreviousReceiptSlot, mode: _, actions: _ } => false
       HostHeldStatePassRefused { class: gunbc.persistent_instance_roots.FailedAttemptUnit, detail: _ } => true
       HostHeldStatePassRefused { class: _, detail: _ } => false
     }).first()
@@ -786,7 +793,7 @@ type HostHeldStatePrincipal
 
 fn host_held_state_running_principal() -> HostHeldStatePrincipal {
   let cmd = extdeps.tools.gnu_coreutils.whoami_command()
-  let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
+  let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
     extdeps.transports.shell.ShellSpawnRefused { program, cause } => HostHeldStatePrincipalUnreadable {
       reason: join([program as String, " could not be spawned (", cause as String, ")"], ""),
@@ -898,7 +905,7 @@ fn host_held_state_snapshot_figure_qualification() -> String {
       " deadline at all). So the serve-path bound (dashboard_serve_wall_limit) says nothing about how long a CLI-opened snapshot",
       " stays in use, and nothing here OBSERVES a snapshot being read: the figure rests on the retention premise alone -- that a",
       " snapshot older than the figure is no longer in use. The operator adopted the figure WITH this qualification on",
-      " the record (gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13); it was",
+      " the record (gunbc.design_ruling.host_held_state_retention_figures_and_scratch_enrolment_2026_12_13); it was",
       " never adopted as a bound on a snapshot still being read, because nothing here could state such a bound.",
     ],
     "",

@@ -11,9 +11,9 @@ data cron_schedule: extdeps.cron.schedule_model.CronSchedule = extdeps.cron.sche
   month: extdeps.cron.schedule_model.Wildcard,
   day_of_week: extdeps.cron.schedule_model.Wildcard
 }
-data review_messages: List<AnthropicChatMessage> = [
-  UserMessage {
-    content: [UserTextBlock { text: "Review the PR described in the system prompt." }]
+data review_messages: List<extdeps.llm.anthropic_messages_api.AnthropicChatMessage> = [
+  extdeps.llm.anthropic_messages_api.UserMessage {
+    content: [extdeps.llm.anthropic_messages_api.UserTextBlock { text: "Review the PR described in the system prompt." }]
   }
 ]
 
@@ -25,7 +25,7 @@ type ReviewContextRead =
     ReviewContextReady { design: String, algebra_ref: String }
   | ReviewContextRefused { reason: String }
 
-fn has_review_at_sha(reviews: List<extdeps.github.pulls.PullReview>, sha: CommitSha) -> Bool {
+fn has_review_at_sha(reviews: List<extdeps.github.pulls.PullReview>, sha: std.types.CommitSha) -> Bool {
   any(reviews, r => r.commit_id == sha && r.body.contains("Review"))
 }
 
@@ -192,11 +192,11 @@ type ReviewAgentCycle
   | ReviewAgentCycleCronInstallFailed {}
 
 fn review_cycle(
-  owner: String = gunbc_repository.owner,
-  repo: String = gunbc_repository.name
+  owner: String = gunbc.repository.gunbc_repository.owner,
+  repo: String = gunbc.repository.gunbc_repository.name
 ) -> ReviewAgentCycle {
 
-  match upsert_tagged_cron_tab(
+  match gunbc.tools.cron_tag.upsert_tagged_cron_tab(
     tag: "review-agent",
     schedule: cron_schedule,
     command: "/Users/briansrls/gunbc/target/review-codegen/review-agent review-cycle",

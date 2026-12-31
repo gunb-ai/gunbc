@@ -86,7 +86,11 @@ pub fn uri_scheme_wire(s: UriScheme) -> String {
 }
 
 pub fn uri_wire(uri: Rc<Uri>) -> String {
-    v1_rt::concat(uri_scheme_wire(uri.scheme.clone()), uri.locator.clone())
+    [
+        (uri_scheme_wire(uri.scheme.clone())).as_str(),
+        (uri.locator.clone()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn uri_from_wire(url: String) -> Option<Rc<Uri>> {

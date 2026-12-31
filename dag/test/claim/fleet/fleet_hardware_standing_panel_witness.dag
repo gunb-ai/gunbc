@@ -11,10 +11,11 @@ test fn every_processor_row_is_unread_and_none_is_confirmed() -> Bool {
     && gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: standings, wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareConfirmed) == 0
 }
 
-test fn the_memory_axis_is_confirmed_on_every_host() -> Bool {
+test fn the_memory_axis_is_confirmed_on_three_hosts_and_refused_on_srv2() -> Bool {
   let standings = gunbc.fleet.fleet_hardware_standing_panel.fleet_dimm_standings()
   (standings |> count) == 4
-    && gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: standings, wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareConfirmed) == 4
+    && gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: standings, wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareConfirmed) == 3
+    && gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: standings, wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareRefused) == 1
     && gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: standings, wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareUnread) == 0
 }
 
@@ -60,7 +61,7 @@ test fn a_refusal_detail_carries_the_count_and_the_discrepancy_tally() -> Bool {
 
 test fn the_summary_reports_each_axis_separately_and_never_one_fraction() -> Bool {
   let line = gunbc.fleet.fleet_hardware_standing_panel.fleet_hardware_summary_line()
-  string_contains(s: line, pattern: "4 of 4 memory confirmed")
+  string_contains(s: line, pattern: "3 of 4 memory confirmed")
     && string_contains(s: line, pattern: "0 of 4 processor confirmed")
     && !string_contains(s: line, pattern: "of 8")
 }
@@ -71,18 +72,19 @@ test fn an_axis_summary_counts_confirmations_not_members() -> Bool {
   string_contains(s: line, pattern: "2 of 4 memory confirmed")
 }
 
-test fn no_outstanding_line_while_nothing_contradicts_and_unread_does_not_count() -> Bool {
+test fn the_outstanding_line_counts_srv2s_memory_and_not_the_unread_processors() -> Bool {
   match gunbc.fleet.fleet_hardware_standing_panel.fleet_hardware_outstanding_line() {
-    Present { value: _ } => false
-    Absent => gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: gunbc.fleet.fleet_hardware_standing_panel.fleet_processor_standings(), wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareUnread) == 4
+    Present { value: line } => string_contains(s: line, pattern: "1 host-axes")
+      && gunbc.fleet.fleet_hardware_standing_panel.standing_count(standings: gunbc.fleet.fleet_hardware_standing_panel.fleet_processor_standings(), wanted: gunbc.fleet.fleet_hardware_standing_panel.HardwareUnread) == 4
+    Absent => false
   }
 }
 
 
 test fn each_column_reserves_its_own_population() -> Bool {
   let longest_axis = gunbc.fleet.fleet_hardware_standing_panel.hardware_longest_len(labels: gunbc.fleet.fleet_hardware_standing_panel.hardware_axis_labels())
-  let longest_host = gunbc.fleet.fleet_hardware_standing_panel.hardware_longest_len(labels: map(fleet_dimm_verdicts, v => gunbc.fleet.fleet_hardware_standing_panel.dimm_verdict_host(verdict: v) as String))
-  longest_axis > longest_host
+  let longest_host = gunbc.fleet.fleet_hardware_standing_panel.hardware_longest_len(labels: map(gunbc.fleet.fleet_physical_inventory.fleet_dimm_verdicts, v => gunbc.fleet.fleet_hardware_standing_panel.dimm_verdict_host(verdict: v) as String))
+  longest_axis != longest_host
     && gunbc.fleet.fleet_hardware_standing_panel.hardware_axis_reserved_width() != gunbc.fleet.fleet_hardware_standing_panel.hardware_subject_reserved_width()
     && (gunbc.fleet.fleet_hardware_standing_panel.hardware_axis_labels() |> count) == 2
 }

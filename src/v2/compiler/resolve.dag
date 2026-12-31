@@ -153,7 +153,7 @@ fn resolved_tree_unavailable_provider(tree: ResolvedTree, path: v2.std.qualified
 }
 
 fn resolved_declarations_of(root: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
-  v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: root, record_declarations: std.algebra.Empty, resource_declarations: std.algebra.Empty)
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: root, record_declarations: std.algebra.Empty, resource_declarations: std.algebra.Empty, fn_declarations: std.algebra.Empty)
 }
 
 fn resolved_tree_constructing_module_of(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
@@ -177,7 +177,7 @@ fn resolved_tree_of(
   ResolvedTree {
     root: root,
     symbol_index: symbol_index,
-    resolved_declarations: resolved_declarations_over(closure: closure_declarations, subject: root),
+    resolved_declarations: resolved_declarations_over(closure: closure_declarations, subject: root, fn_declarations: subject_fn_declarations_of(member_kinds: member_kinds, subject: root)),
     occurrence_resolutions: fold(bindings, init: std.algebra.empty_map(), f: fn(m, e) { std.algebra.map_insert(m, e.reference, e.record) }),
     duplicate_binding_records: occurrence_resolution_duplicates(entries: bindings),
     module_outcomes: module_outcomes,
@@ -381,13 +381,25 @@ fn occurrence_resolution_duplicates(entries: std.types.List<OccurrenceResolution
   scan.duplicates
 }
 
-fn resolved_declarations_over(closure: v2.std.symbol_index.SymbolIndex, subject: v2.std.node.Node) -> v2.std.symbol_index.SymbolIndex {
+fn resolved_declarations_over(closure: v2.std.symbol_index.SymbolIndex, subject: v2.std.node.Node, fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> v2.std.symbol_index.SymbolIndex {
   v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(
     index: closure,
     root: subject,
     record_declarations: std.algebra.Empty,
-    resource_declarations: std.algebra.Empty
+    resource_declarations: std.algebra.Empty,
+    fn_declarations: fn_declarations
   )
+}
+
+fn subject_fn_declarations_of(member_kinds: v2.std.member_declaration_kind.MemberKindChannel, subject: v2.std.node.Node) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match member_kinds {
+    v2.std.member_declaration_kind.MemberKindsUnavailable => std.algebra.Empty
+    v2.std.member_declaration_kind.MemberKindsCaptured { members: members } =>
+      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: subject) {
+        v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } => v2.std.member_declaration_kind.qualified_member_fn_names_for_module(members: members, module: module_qn)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+      }
+  }
 }
 
 type Namespace {
@@ -768,7 +780,7 @@ fn build_program_namespace(tree: v2.compiler.normalized_tree.NormalizedTree, lm:
   Namespace {
     bindings: bindings,
     canonical_symbols: lm.canonical_symbols,
-    symbol_index: v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: tree.root, record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree), resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: tree)),
+    symbol_index: v2.compiler.symbol_index_fill.symbol_index_fill_module_declarations(index: v2.std.symbol_index.empty_symbol_index(), root: tree.root, record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree), resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: tree), fn_declarations: v2.compiler.normalized_tree.normalized_tree_fn_declarations(t: tree)),
     module_qn: declared_in,
     test_code: v2.std.declaration_marker.test_code_index_add_module(
       index: v2.std.declaration_marker.test_code_index_empty(),
@@ -2007,13 +2019,10 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: v2.std.node.Node, ide
 
 fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.DeclarationRef) -> Bool {
   let path = declaration_ref_path(r: row)
-  match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
-    std.optional.Absent => false
-    std.optional.Present { value: leaf } =>
-      match std.algebra.map_lookup(m: ctx.namespace.imported_origins, key: leaf) {
-        std.optional.Present { value: origin } => v2.std.qualified_name.qualified_name_snoc(qn: origin, segment: leaf) == path
-        std.optional.Absent => ctx.namespace.declared_in == v2.std.qualified_name.qualified_name_init(qn: path)
-      }
+  match v2.std.symbol_index.symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: path) {
+    v2.std.symbol_index.MentionDeclaringUnique { declaring: declaring } =>
+      declaring == path && v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: ctx.namespace.symbol_index, qualified_path: path)
+    _ => false
   }
 }
 
@@ -2162,27 +2171,31 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: v2.std.node.Node, ident
         diagnostics: pending
       }
     std.optional.Absent =>
-      match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: identity) {
-        std.optional.Present { value: r } =>
-          if collection_roster_template_visible(ctx: ctx, row: r.row) {
-            resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
-          } else {
+      if ctx.reference_category == std.occurrence_identity.LexicalValueOccurrence {
+        match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: identity) {
+          std.optional.Present { value: r } =>
+            if collection_roster_template_visible(ctx: ctx, row: r.row) {
+              resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
+            } else {
+              resolve_atom_with_primitive_authority(
+                ctx: ctx,
+                n: n,
+                identity: identity,
+                pending: pending,
+                no_row: fn() { resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
+              )
+            }
+          std.optional.Absent =>
             resolve_atom_with_primitive_authority(
               ctx: ctx,
               n: n,
               identity: identity,
               pending: pending,
-              no_row: fn() { resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
+              no_row: fn() { resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
             )
-          }
-        std.optional.Absent =>
-          resolve_atom_with_primitive_authority(
-            ctx: ctx,
-            n: n,
-            identity: identity,
-            pending: pending,
-            no_row: fn() { resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
-          )
+        }
+      } else {
+        resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
       }
   }
 }
@@ -2198,9 +2211,10 @@ fn resolve_atom_category_mismatch(n: v2.std.node.Node, pending: v2.std.diagnosti
 fn resolve_surface_operator_atom(
   ctx: ResolveContext,
   n: v2.std.node.Node,
-  identity: v2.std.node.Symbol
+  identity: v2.std.node.Symbol,
+  position: v2.extdeps.languages.dag.SurfaceOperatorPosition
 ) -> v2.std.diagnostic.Outcome<ResolvedAtom> {
-  match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_lookup(lm: ctx.lm, surface_token: identity) {
+  match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_lookup(lm: ctx.lm, surface_token: identity, position: position) {
     v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: pending } => {
       let wire = v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: canonical_op)
       resolved_atom_plain(o: v2.std.diagnostic.Accepted {
@@ -2213,7 +2227,13 @@ fn resolve_surface_operator_atom(
       })
     }
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
-      resolve_atom_answer(ctx: ctx, n: n, identity: identity)
+      if v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: identity) {
+        v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.extdeps.languages.dag.dag_surface_operator_canonicalization_miss_diagnostic(surface_token: identity))
+        }
+      } else {
+        v2.compiler.resolve.resolve_atom_answer(ctx: ctx, n: n, identity: identity)
+      }
   }
 }
 
@@ -2422,11 +2442,12 @@ fn child_walk_node(w: ChildWalk, n: v2.std.node.Node) -> ResolveNodeWalk {
 
 fn resolve_transform_operator_child(
   ctx: ResolveContext,
-  n: v2.std.node.Node
+  n: v2.std.node.Node,
+  position: v2.extdeps.languages.dag.SurfaceOperatorPosition
 ) -> ResolveNodeWalk {
   match n.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-      resolve_walk_of_atom(o: resolve_surface_operator_atom(ctx: ctx, n: n, identity: id))
+      v2.compiler.resolve.resolve_walk_of_atom(o: v2.compiler.resolve.resolve_surface_operator_atom(ctx: ctx, n: n, identity: id, position: position))
     v2.std.node.TypeNode { connective: v2.std.node.Conj } => resolve_node_walk(ctx: ctx, n: n)
     v2.std.node.TypeNode { connective: v2.std.node.Disj } => resolve_node_walk(ctx: ctx, n: n)
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } => resolve_node_walk(ctx: ctx, n: n)
@@ -2451,7 +2472,11 @@ fn resolve_transform_children(
       r: match e.label {
         v2.std.node.Positional =>
           if acc.ordinal == 0 {
-            resolve_transform_operator_child(ctx: ctx, n: e.target)
+            v2.compiler.resolve.resolve_transform_operator_child(
+              ctx: ctx,
+              n: e.target,
+              position: v2.extdeps.languages.dag.dag_surface_operator_position_of_child_count(child_count: std.algebra.length(xs: v2.std.node.positional_child_target_nodes(node: n)))
+            )
           } else {
             resolve_node_walk(ctx: ctx, n: e.target)
           }
@@ -2714,14 +2739,28 @@ fn resolve_anonymous_record_refused(n: v2.std.node.Node, reason: v2.std.node.Sym
   }))
 }
 
+fn resolve_expected_head_spine_optional(t: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match t.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      if v2.std.qualified_name.qualified_name_spine_shape_present(root: t) {
+        std.optional.optional_present(value: t)
+      } else {
+        std.optional.optional_absent()
+      }
+    _ => std.optional.optional_absent()
+  }
+}
+
 fn resolve_expected_head_node_optional(t: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match t.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.optional_present(value: t)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => v2.compiler.resolve.resolve_expected_head_spine_optional(t: t)
     v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
       match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: t), index: 0) {
         std.optional.Present { value: head } =>
           match head.kind {
             v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.optional_present(value: head)
+            v2.std.node.TypeNode { connective: v2.std.node.Conj } => v2.compiler.resolve.resolve_expected_head_spine_optional(t: head)
             _ => std.optional.optional_absent()
           }
         std.optional.Absent => std.optional.optional_absent()
@@ -2733,31 +2772,156 @@ fn resolve_expected_head_node_optional(t: v2.std.node.Node) -> std.optional.Opti
 type ExpectedHead
   = ExpectedHeadAt { path: v2.std.qualified_name.QualifiedName }
   | ExpectedHeadAbsent
+  | ExpectedHeadNotFound
   | ExpectedHeadAliasCycle
 
+type SpelledHead
+  = SpelledAt { path: v2.std.qualified_name.QualifiedName }
+  | SpelledUnbound
+  | SpelledSeveral
+
+fn resolve_spelled_head_at(
+  index: v2.std.symbol_index.SymbolIndex,
+  position: v2.std.qualified_name.QualifiedName,
+  spelled: v2.std.qualified_name.QualifiedName
+) -> v2.compiler.resolve.SpelledHead {
+  if std.algebra.length(xs: spelled) > 1 {
+    let eligible = v2.std.symbol_index.symbol_index_lexical_eligible(
+      index: index,
+      required: std.occurrence_identity.TypeOccurrence,
+      candidates: v2.std.symbol_index.symbol_index_absolute_candidates(index: index, qualified_path: spelled)
+    )
+    match eligible {
+      std.algebra.Empty => v2.compiler.resolve.SpelledUnbound
+      std.algebra.Cons { head: candidate, tail: rest } =>
+        if std.algebra.is_empty(xs: rest) {
+          v2.compiler.resolve.SpelledAt { path: candidate.path }
+        } else {
+          v2.compiler.resolve.SpelledSeveral
+        }
+    }
+  } else {
+    match std.algebra.list_at_optional(xs: spelled, index: 0) {
+      std.optional.Absent => v2.compiler.resolve.SpelledUnbound
+      std.optional.Present { value: name } =>
+        match v2.std.symbol_index.symbol_index_lexical_lookup_for(
+          index: index,
+          position: position,
+          name: name,
+          required: std.occurrence_identity.TypeOccurrence
+        ) {
+          v2.std.symbol_index.LexicalHit { node: _, path: path } => v2.compiler.resolve.SpelledAt { path: path }
+          v2.std.symbol_index.LexicalAmbiguous { candidates: _ } => v2.compiler.resolve.SpelledSeveral
+          v2.std.symbol_index.LexicalUnbound => v2.compiler.resolve.SpelledUnbound
+        }
+    }
+  }
+}
+
+fn resolve_spelled_head(
+  index: v2.std.symbol_index.SymbolIndex,
+  position: v2.std.qualified_name.QualifiedName,
+  id: v2.std.node.Symbol
+) -> v2.compiler.resolve.SpelledHead {
+  v2.compiler.resolve.resolve_spelled_head_at(
+    index: index,
+    position: position,
+    spelled: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: v2.std.node.symbol_lexeme(sym: id))
+  )
+}
+
+fn resolve_spelled_head_node(
+  index: v2.std.symbol_index.SymbolIndex,
+  position: v2.std.qualified_name.QualifiedName,
+  head: v2.std.node.Node
+) -> v2.compiler.resolve.SpelledHead {
+  match head.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      v2.compiler.resolve.resolve_spelled_head(index: index, position: position, id: id)
+    _ =>
+      match v2.std.qualified_name.qualified_name_from_node(root: head) {
+        v2.std.diagnostic.Accepted { value: spelled, diagnostics: _ } =>
+          v2.compiler.resolve.resolve_spelled_head_at(index: index, position: position, spelled: spelled)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.resolve.SpelledUnbound
+      }
+  }
+}
+
 fn resolve_expected_head_path(ctx: ResolveContext, x: ResolveExpectation) -> ExpectedHead {
-  match resolve_expected_head_path_as_written(ctx: ctx, x: x) {
-    std.optional.Absent => ExpectedHeadAbsent
-    std.optional.Present { value: path } => resolve_expected_rename_chain(ctx: ctx, path: path, visited: [])
+  match v2.compiler.resolve.resolve_expected_head_path_as_written(ctx: ctx, x: x) {
+    std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
+    std.optional.Present { value: v2.compiler.resolve.SpelledAt { path: path } } =>
+      v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: path, visited: [])
+    std.optional.Present { value: v2.compiler.resolve.SpelledUnbound } => v2.compiler.resolve.ExpectedHeadNotFound
+    std.optional.Present { value: v2.compiler.resolve.SpelledSeveral } => v2.compiler.resolve.ExpectedHeadAbsent
+  }
+}
+
+fn resolve_alias_dotted_target_head_optional(binders: v2.std.node.Node, aliased: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match aliased.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.type_binder.binder_conj_names(conj: binders) {
+        std.algebra.Empty => v2.compiler.resolve.resolve_expected_head_spine_optional(t: aliased)
+        _ => std.optional.optional_absent()
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      let scan = v2.std.type_binder.type_binder_instantiation_scan(n: aliased)
+      if scan.args_are_atoms && (scan.arg_ids == v2.std.type_binder.binder_conj_names(conj: binders)) {
+        match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: aliased), index: 0) {
+          std.optional.Present { value: head } => v2.compiler.resolve.resolve_expected_head_spine_optional(t: head)
+          std.optional.Absent => std.optional.optional_absent()
+        }
+      } else {
+        std.optional.optional_absent()
+      }
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn resolve_dotted_alias_target_head_optional(ctx: v2.compiler.resolve.ResolveContext, path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.map_lookup(m: ctx.namespace.symbol_index.entries, key: path) {
+    std.optional.Present { value: decl } =>
+      match v2.std.type_binder.type_decl_view(target: decl) {
+        v2.std.type_binder.TypeAlias { binders: binders, aliased: aliased } =>
+          v2.compiler.resolve.resolve_alias_dotted_target_head_optional(binders: binders, aliased: aliased)
+        _ => std.optional.optional_absent()
+      }
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 fn resolve_expected_rename_chain(ctx: ResolveContext, path: v2.std.qualified_name.QualifiedName, visited: std.types.List<v2.std.qualified_name.QualifiedName>) -> ExpectedHead {
   if any(xs: visited, predicate: fn(v) { v == path }) {
-    ExpectedHeadAliasCycle
+    v2.compiler.resolve.ExpectedHeadAliasCycle
   } else {
     match v2.std.symbol_index.symbol_index_renaming_alias_at(index: ctx.namespace.symbol_index, qualified_path: path) {
-      std.optional.Absent => ExpectedHeadAt { path: path }
+      std.optional.Absent =>
+        match v2.compiler.resolve.resolve_dotted_alias_target_head_optional(ctx: ctx, path: path) {
+          std.optional.Present { value: head } =>
+            match v2.compiler.resolve.resolve_spelled_head_node(index: ctx.namespace.symbol_index, position: path, head: head) {
+              v2.compiler.resolve.SpelledAt { path: renamed } =>
+                v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
+              v2.compiler.resolve.SpelledUnbound => v2.compiler.resolve.ExpectedHeadNotFound
+              v2.compiler.resolve.SpelledSeveral =>
+                match head.kind {
+                  v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: hid } } =>
+                    match v2.compiler.resolve.resolve_several_spelled_answer(id: hid, spelled: v2.compiler.resolve.resolve_spelled_head_node(index: ctx.namespace.symbol_index, position: path, head: head)) {
+                      std.optional.Present { value: v2.compiler.resolve.SpelledAt { path: renamed } } =>
+                        v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
+                      std.optional.Present { value: _ } => v2.compiler.resolve.ExpectedHeadNotFound
+                      std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
+                    }
+                  _ => v2.compiler.resolve.ExpectedHeadAbsent
+                }
+            }
+          std.optional.Absent => v2.compiler.resolve.ExpectedHeadAt { path: path }
+        }
       std.optional.Present { value: head } =>
-        match v2.std.symbol_index.symbol_index_lexical_lookup_for(
-          index: ctx.namespace.symbol_index,
-          position: path,
-          name: head,
-          required: std.occurrence_identity.TypeOccurrence
-        ) {
-          v2.std.symbol_index.LexicalHit { node: _, path: renamed } =>
-            resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
-          _ => ExpectedHeadAbsent
+        match v2.compiler.resolve.resolve_several_spelled_answer(id: head, spelled: v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: path, id: head)) {
+          std.optional.Present { value: v2.compiler.resolve.SpelledAt { path: renamed } } =>
+            v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
+          std.optional.Present { value: _ } => v2.compiler.resolve.ExpectedHeadNotFound
+          std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
         }
     }
   }
@@ -2775,23 +2939,41 @@ fn resolve_kernel_root_head_path_optional(id: v2.std.node.Symbol) -> std.optiona
   }
 }
 
+fn resolve_several_spelled_answer(
+  id: v2.std.node.Symbol,
+  spelled: v2.compiler.resolve.SpelledHead
+) -> std.optional.Optional<v2.compiler.resolve.SpelledHead> {
+  match spelled {
+    v2.compiler.resolve.SpelledSeveral =>
+      match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: id) {
+        std.optional.Present { value: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
+        std.optional.Absent => std.optional.optional_absent()
+      }
+    _ => std.optional.optional_present(value: spelled)
+  }
+}
+
 fn resolve_head_path_lexical_or_kernel_optional(
   ctx: ResolveContext,
   x: ResolveExpectation,
   id: v2.std.node.Symbol
-) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
-  match v2.std.symbol_index.symbol_index_lexical_lookup_for(
-    index: ctx.namespace.symbol_index,
-    position: x.position,
-    name: id,
-    required: std.occurrence_identity.TypeOccurrence
-  ) {
-    v2.std.symbol_index.LexicalHit { node: _, path: path } => std.optional.optional_present(value: path)
-    _ => resolve_kernel_root_head_path_optional(id: id)
+) -> std.optional.Optional<v2.compiler.resolve.SpelledHead> {
+  let answer = v2.compiler.resolve.resolve_several_spelled_answer(
+    id: id,
+    spelled: v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: x.position, id: id)
+  )
+  match answer {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: v2.compiler.resolve.SpelledUnbound } =>
+      match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: id) {
+        std.optional.Present { value: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
+        std.optional.Absent => std.optional.optional_present(value: v2.compiler.resolve.SpelledUnbound)
+      }
+    _ => answer
   }
 }
 
-fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectation) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+fn resolve_expected_head_path_as_written(ctx: v2.compiler.resolve.ResolveContext, x: v2.compiler.resolve.ResolveExpectation) -> std.optional.Optional<v2.compiler.resolve.SpelledHead> {
   match resolve_expected_head_node_optional(t: x.expected) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: head } =>
@@ -2805,14 +2987,20 @@ fn resolve_expected_head_path_as_written(ctx: ResolveContext, x: ResolveExpectat
             ) {
               v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
                 match v2.std.qualified_name.declaration_reference_path_optional(node: resolved) {
-                  std.optional.Present { value: path } => std.optional.optional_present(value: path)
-                  std.optional.Absent => resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+                  std.optional.Present { value: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
+                  std.optional.Absent => v2.compiler.resolve.resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
                 }
               v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+                v2.compiler.resolve.resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
             }
           } else {
-            resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+            v2.compiler.resolve.resolve_head_path_lexical_or_kernel_optional(ctx: ctx, x: x, id: id)
+          }
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+          match v2.compiler.resolve.resolve_spelled_head_node(index: ctx.namespace.symbol_index, position: x.position, head: head) {
+            v2.compiler.resolve.SpelledSeveral => std.optional.optional_absent()
+            v2.compiler.resolve.SpelledAt { path: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
+            v2.compiler.resolve.SpelledUnbound => std.optional.optional_present(value: v2.compiler.resolve.SpelledUnbound)
           }
         _ => std.optional.optional_absent()
       }
@@ -2846,6 +3034,7 @@ fn resolve_elided_construct_walk(ctx: ResolveContext, n: v2.std.node.Node, x: Re
         resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_expected_type_not_record)
       }
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
+    v2.compiler.resolve.ExpectedHeadNotFound => v2.compiler.resolve.resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_expected_head_not_found)
     ExpectedHeadAt { path: path } =>
       if v2.std.map_introduction.map_introduction_expected_head_is_map(path: path) {
         resolve_map_literal_walk(ctx: ctx, n: n, x: x)
@@ -3103,6 +3292,7 @@ fn resolve_list_literal_expected(ctx: ResolveContext, n: v2.std.node.Node, x: Re
   match resolve_expected_head_path(ctx: ctx, x: x) {
     ExpectedHeadAliasCycle => resolve_anonymous_record_refused(n: n, reason: ^resolve_anonymous_record_alias_cycle)
     ExpectedHeadAbsent => resolve_node_walk(ctx: ctx, n: n)
+    v2.compiler.resolve.ExpectedHeadNotFound => v2.compiler.resolve.resolve_node_walk(ctx: ctx, n: n)
     ExpectedHeadAt { path: path } =>
       if path == v2.std.list_introduction.list_introduction_head_path() {
         resolve_list_elements_expected(ctx: ctx, n: n, x: x, element_type: std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: x.expected), index: 1))
@@ -3152,7 +3342,12 @@ fn resolve_construct_tag_from_payload_lookup(
           class: AmbiguousOnLexicalChain { candidates: candidates }
         )
       }
-    v2.std.symbol_index.LexicalUnbound => resolve_atom_unbound(ctx: ctx, n: reference, identity: identity, pending: v2.std.diagnostic.None)
+    v2.std.symbol_index.LexicalUnbound => v2.compiler.resolve.resolve_construct_tag_unbound_answer(
+      ctx: ctx,
+      reference: reference,
+      identity: identity,
+      answer: v2.compiler.resolve.resolve_atom_unbound(ctx: ctx, n: reference, identity: identity, pending: v2.std.diagnostic.None)
+    )
   }
 }
 
@@ -3236,7 +3431,7 @@ fn resolve_construct_tag_declared_payload_path(
     index: ctx.namespace.symbol_index,
     candidates: v2.std.symbol_index.symbol_index_absolute_candidates(index: ctx.namespace.symbol_index, qualified_path: path)
   ) {
-    std.algebra.Empty => resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
+    std.algebra.Empty => v2.compiler.resolve.resolve_construct_tag_dotted_miss(ctx: ctx, reference: reference, path: path, pending: pending)
     std.algebra.Cons { head: candidate, tail: rest } =>
       resolve_declared_path_candidates(ctx: ctx, n: reference, candidate: candidate, rest: rest, pending: pending)
   }
@@ -3267,13 +3462,180 @@ fn resolve_construct_tag_names_constructor(ctx: ResolveContext, reference: v2.st
   }
 }
 
+fn resolve_construct_tag_not_a_constructor_diagnostics(reference: v2.std.node.Node) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
+    reason: ^resolve_reason_construct_tag_not_a_constructor,
+    at: v2.std.diagnostic.node_locus(node: reference),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+  })
+}
+
 fn resolve_construct_tag_not_a_constructor(reference: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.Rejected {
-    diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
-      reason: ^resolve_reason_construct_tag_not_a_constructor,
-      at: v2.std.diagnostic.node_locus(node: reference),
-      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
-    })
+    diagnostics: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+  }
+}
+
+fn resolve_construct_tag_unbound_answer(
+  ctx: v2.compiler.resolve.ResolveContext,
+  reference: v2.std.node.Node,
+  identity: v2.std.node.Symbol,
+  answer: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom>
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  match answer {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => answer
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_declarer_refused {
+        match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: origin } } =>
+            match v2.std.symbol_index.symbol_index_lexical_collect(index: ctx.namespace.symbol_index, position: v2.compiler.resolve.symbol_index_lookup_position(ctx: ctx), name: identity, acc: std.algebra.Empty) {
+              std.algebra.Cons { head: only, tail: rest } =>
+                if std.algebra.is_empty(xs: rest) {
+                  match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: only.path) {
+                    std.optional.Present { value: provider } =>
+                      if provider.module == origin {
+                        answer
+                      } else {
+                        v2.std.diagnostic.Rejected {
+                          diagnostics: v2.compiler.resolve.resolve_construct_tag_append_declaring_cause(
+                            reference: reference,
+                            chain: d,
+                            provider: provider
+                          )
+                        }
+                      }
+                    std.optional.Absent => answer
+                  }
+                } else {
+                  answer
+                }
+              std.algebra.Empty => answer
+            }
+          v2.std.diagnostic.Suggested { node: _ } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.RequestedModuleMissing } => answer
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled } => answer
+        }
+      } else if v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^resolve_reason_unbound_symbol {
+        answer
+      } else {
+        match v2.std.symbol_index.symbol_index_lexical_collect(index: ctx.namespace.symbol_index, position: v2.compiler.resolve.symbol_index_lookup_position(ctx: ctx), name: identity, acc: std.algebra.Empty) {
+          std.algebra.Empty => answer
+          std.algebra.Cons { head: only, tail: rest } =>
+            if std.algebra.is_empty(xs: rest) {
+              match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: only.path) {
+                std.optional.Present { value: provider } => v2.std.diagnostic.Rejected {
+                  diagnostics: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: provider)
+                }
+                std.optional.Absent => v2.std.diagnostic.Rejected {
+                  diagnostics: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+                }
+              }
+            } else {
+              v2.std.diagnostic.Rejected {
+                diagnostics: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+              }
+            }
+        }
+      }
+  }
+}
+
+fn resolve_construct_tag_dotted_miss(
+  ctx: v2.compiler.resolve.ResolveContext,
+  reference: v2.std.node.Node,
+  path: v2.std.qualified_name.QualifiedName,
+  pending: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  match v2.std.symbol_index.symbol_index_absolute_candidates(index: ctx.namespace.symbol_index, qualified_path: path) {
+    std.algebra.Empty => v2.compiler.resolve.resolve_reference_path_miss(ctx: ctx, n: reference, path: path, pending: pending)
+    std.algebra.Cons { head: candidate, tail: rest } =>
+      if std.algebra.is_empty(xs: rest) {
+        v2.compiler.resolve.resolve_construct_tag_written_declaring_answer(
+          ctx: ctx,
+          reference: reference,
+          path: path,
+          declaring: v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: candidate.path),
+          pending: pending
+        )
+      } else {
+        v2.compiler.resolve.resolve_construct_tag_written_declaring_answer(
+          ctx: ctx,
+          reference: reference,
+          path: path,
+          declaring: std.optional.optional_absent(),
+          pending: pending
+        )
+      }
+  }
+}
+
+fn resolve_construct_tag_append_declaring_cause(
+  reference: v2.std.node.Node,
+  chain: v2.std.diagnostic.NonEmptyDiagnostics,
+  provider: v2.compiler.resolve.ClosureProviderRefusal
+) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.non_empty_diagnostics_append(
+    a: chain,
+    b: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: provider)
+  )
+}
+
+fn resolve_construct_tag_written_declaring_answer(
+  ctx: v2.compiler.resolve.ResolveContext,
+  reference: v2.std.node.Node,
+  path: v2.std.qualified_name.QualifiedName,
+  declaring: std.optional.Optional<v2.compiler.resolve.ClosureProviderRefusal>,
+  pending: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  match v2.compiler.resolve.unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: path) {
+    std.optional.Present { value: written } =>
+      match declaring {
+        std.optional.Present { value: declarer } =>
+          if written.module == declarer.module {
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
+                pending: pending,
+                rejected: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: declarer)
+              )
+            }
+          } else {
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
+                pending: pending,
+                rejected: v2.compiler.resolve.resolve_construct_tag_append_declaring_cause(
+                  reference: reference,
+                  chain: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: written),
+                  provider: declarer
+                )
+              )
+            }
+          }
+        std.optional.Absent => v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.rejected_with_pending(
+            pending: pending,
+            rejected: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: written)
+          )
+        }
+      }
+    std.optional.Absent =>
+      match declaring {
+        std.optional.Present { value: declarer } => v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.rejected_with_pending(
+            pending: pending,
+            rejected: v2.compiler.resolve.declarer_refused_diagnostics(n: reference, provider: declarer)
+          )
+        }
+        std.optional.Absent => v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.rejected_with_pending(
+            pending: pending,
+            rejected: v2.compiler.resolve.resolve_construct_tag_not_a_constructor_diagnostics(reference: reference)
+          )
+        }
+      }
   }
 }
 
@@ -4152,15 +4514,27 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
     } else {
       ctx
     }
-    let walk_ctx = match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
-      v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
-        resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-      v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
-    }
-    resolve_node_walk(
-      ctx: resolve_ctx_with_declaring(ctx: walk_ctx, declaring: resolve_declaring_across_named_edge(declaring: ctx.declaring, e: e)),
-      n: e.target
+    let declaring_edge = resolve_declaring_across_named_edge(declaring: ctx.declaring, e: e)
+    let type_ctx = resolve_ctx_with_declaring(
+      ctx: match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
+        v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
+          resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
+        v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
+      },
+      declaring: declaring_edge
     )
+    match v2.std.node_query.binder_node_parts(n: e.target) {
+      std.optional.Absent => resolve_node_walk(ctx: type_ctx, n: e.target)
+      std.optional.Present { value: _ } =>
+        resolve_arrow_domain_member(
+          type_ctx: type_ctx,
+          default_ctx: resolve_ctx_with_declaring(
+            ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence),
+            declaring: declaring_edge
+          ),
+          member: e.target
+        )
+    }
   }
 }
 
@@ -4282,7 +4656,7 @@ fn type_param_shadows_visible_name_diagnostic(binder: v2.std.node.Node) -> v2.st
 fn resolve_type_param_binder(ctx: ResolveContext, binder: v2.std.node.Node) -> ResolveNodeWalk {
   match v2.std.grammar.node_atom_identity_optional(node: binder) {
     std.optional.Present { value: id } =>
-      match resolve_atom(ctx: ctx, n: binder, identity: id) {
+      match resolve_atom(ctx: resolve_ctx_with_reference_category(ctx: ctx, category: std.occurrence_identity.TypeOccurrence), n: binder, identity: id) {
         v2.std.diagnostic.Rejected { diagnostics: d } =>
           if v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol {
             resolve_type_param_binder_kind(ctx: ctx, binder: binder, identity: id)
@@ -4301,7 +4675,10 @@ fn resolve_type_param_binder_kind(ctx: ResolveContext, binder: v2.std.node.Node,
     std.optional.Absent =>
       ResolveWalkAccepted { value: canonical_atom(identity: identity, occurrence_id: binder.occurrence_id), diagnostics: v2.std.diagnostic.None, bindings: [], dependencies: [] }
     std.optional.Present { value: kind } =>
-      match resolve_node_walk(ctx: ctx, n: kind) {
+      match resolve_node_walk(
+        ctx: resolve_ctx_with_reference_category(ctx: ctx, category: std.occurrence_identity.TypeOccurrence),
+        n: kind
+      ) {
         ResolveWalkAccepted { value: resolved_kind, diagnostics: d, bindings: l, dependencies: dl } =>
           ResolveWalkAccepted {
             value: v2.std.node.node_with_occurrence_id(

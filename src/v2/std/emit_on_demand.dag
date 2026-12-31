@@ -5,16 +5,22 @@ fn witness_family_realize_width(
   bound_bytes: std.measure.ByteSize,
   budget: std.realize_pack.HostBudget,
   witness_root: v2.std.node.Node,
-  independence_override: Int
+  independence_override: std.nat.Nat
 ) -> std.realize_pack.RealizeVerdict {
-  let independence = if independence_override > 0 {
-    independence_override
+  if independence_override > 0 {
+    std.realize_pack.realize_pack_width(
+      bound: std.realize_pack.BoundDerived { bytes: bound_bytes },
+      budget: budget,
+      independence_width: independence_override
+    )
   } else {
-    v2.std.spine.spine_receipt(root: witness_root).independence_width
+    match std.checked_arithmetic.checked_int_to_nat(n: v2.std.spine.spine_receipt(root: witness_root).independence_width) {
+      std.optional.Present { value: n } => std.realize_pack.realize_pack_width(
+        bound: std.realize_pack.BoundDerived { bytes: bound_bytes },
+        budget: budget,
+        independence_width: n
+      )
+      std.optional.Absent => std.realize_pack.BudgetRefused
+    }
   }
-  std.realize_pack.realize_pack_width(
-    bound: std.realize_pack.BoundDerived { bytes: bound_bytes },
-    budget: budget,
-    independence_width: independence
-  )
 }

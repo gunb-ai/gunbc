@@ -7,6 +7,7 @@ data pin_revision: String = test.fixture.recorded_v2_bootstrap_receipts.recorded
 data attempt: std.types.NonEmptyStr = "mtcollins1-qual-1" as std.types.NonEmptyStr
 data run_a: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }
 data run_b: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }
+data subject_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
 
 fn pin() -> gunbc.runner.runner_throughput_qualification.FloorWorkloadPin {
   gunbc.runner.runner_throughput_qualification.FloorWorkloadPin {
@@ -110,7 +111,7 @@ fn inputs_with(sampling: gunbc.runner.runner_throughput_qualification.SamplingPo
 fn inputs_offered(offer: product.fabric.supply.SupplierOffer<product.host_identity.HostIdentity>, sampling: gunbc.runner.runner_throughput_qualification.SamplingPolicy, plan: gunbc.fleet.fleet_host_budget.FleetHostPlan, allocation: gunbc.fleet.fleet_host_budget.HostAllocationVerdict) -> gunbc.runner.runner_throughput_selection.RunnerQualificationInputs<product.host_identity.HostIdentity> {
   gunbc.runner.runner_throughput_selection.select_runner_qualification(
     offer: offer,
-    host: "mtcollins1",
+    host: test.claim.runner.runner_throughput_qualification_witness.subject_host,
     executor_sanction: control_plane_sanction(),
     requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
     workload: pin(),
@@ -246,7 +247,7 @@ fn good_run(id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> gunbc.runne
 }
 
 fn varied_run(id: extdeps.github.workflow_runs.GitHubWorkflowRunId, subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>) -> gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun {
-  run_with(id: id, host: "mtcollins1", effective: effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: subjects)
+  test.claim.runner.runner_throughput_qualification_witness.run_with(id: id, host: test.claim.runner.runner_throughput_qualification_witness.subject_host, effective: test.claim.runner.runner_throughput_qualification_witness.effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: subjects)
 }
 
 fn first_join_axis(refusals: std.types.List<gunbc.runner.runner_throughput_qualification.ThroughputRefusal>) -> String {
@@ -403,7 +404,7 @@ test fn an_offer_stating_no_architecture_refuses_the_architecture_join() -> Bool
 
 test fn a_unit_whose_effective_high_is_not_the_selected_high_is_refused() -> Bool {
   let other = std.measure.byte_size(count: std.measure.byte_size_count(b: slot_high()) + 1073741824)
-  let r = run_with(id: run_a, host: "mtcollins1", effective: effective_with_high(high: other), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: subject_readings())
+  let r = test.claim.runner.runner_throughput_qualification_witness.run_with(id: test.claim.runner.runner_throughput_qualification_witness.run_a, host: test.claim.runner.runner_throughput_qualification_witness.subject_host, effective: test.claim.runner.runner_throughput_qualification_witness.effective_with_high(high: other), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: test.claim.runner.runner_throughput_qualification_witness.subject_readings())
   refused_on(selection: selection(), run: r, axis: "effective MemoryHigh")
 }
 
@@ -418,7 +419,7 @@ test fn a_receipt_under_another_high_or_no_receipt_is_refused_on_the_bound_axis(
 }
 
 test fn a_workspace_read_off_the_subject_is_refused_on_the_workspace_axis() -> Bool {
-  let r = run_with(id: run_a, host: "mtcollins1", effective: effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectUncharged, subjects: subject_readings())
+  let r = test.claim.runner.runner_throughput_qualification_witness.run_with(id: test.claim.runner.runner_throughput_qualification_witness.run_a, host: test.claim.runner.runner_throughput_qualification_witness.subject_host, effective: test.claim.runner.runner_throughput_qualification_witness.effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectUncharged, subjects: test.claim.runner.runner_throughput_qualification_witness.subject_readings())
   refused_on(selection: selection(), run: r, axis: "workspace locus")
     && (match gunbc.runner.runner_throughput_qualification.workspace_bytes_locus(backing: (gunbc.runner.runner_throughput_qualification.PeerScratchExport { peer: "srv2" })) { gunbc.runner.runner_throughput_qualification.OffSubject { peer: p } => (p as String) == "srv2" _ => false })
 }
@@ -510,10 +511,10 @@ test fn a_subject_wall_over_the_baseline_allowance_refuses_and_at_the_bound_hold
 }
 
 test fn a_baseline_on_the_subject_host_at_another_revision_or_missing_a_subject_refuses() -> Bool {
-  let on_subject = assess_against(baseline: baseline_at(host: "mtcollins1", revision: pin_revision, subjects: baseline_readings()), runs: [good_run(id: run_a)])
+  let on_subject = test.claim.runner.runner_throughput_qualification_witness.assess_against(baseline: test.claim.runner.runner_throughput_qualification_witness.baseline_at(host: test.claim.runner.runner_throughput_qualification_witness.subject_host, revision: test.claim.runner.runner_throughput_qualification_witness.pin_revision, subjects: test.claim.runner.runner_throughput_qualification_witness.baseline_readings()), runs: [test.claim.runner.runner_throughput_qualification_witness.good_run(id: test.claim.runner.runner_throughput_qualification_witness.run_a)])
   let other_rev = assess_against(baseline: baseline_at(host: "srv3", revision: "43643bad4f0000000000000000000000000000ab", subjects: baseline_readings()), runs: [good_run(id: run_a)])
   let partial = assess_against(baseline: baseline_at(host: "srv3", revision: pin_revision, subjects: baseline_readings() |> filter(r => label_of(r: r) != first_label())), runs: [good_run(id: run_a)])
-  (match on_subject.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineOnTheSubjectHost { host: h } => (h as String) == "mtcollins1" _ => false })
+  (match on_subject.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineOnTheSubjectHost { host: h } => (h as String) == (test.claim.runner.runner_throughput_qualification_witness.subject_host as String) _ => false })
     && (match other_rev.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineAtAnotherRevision { selected: _, baseline: _ } => true _ => false })
     && (match partial.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineRosterDidNotHold { standing: gunbc.runner.runner_throughput_qualification.SubjectMissing { subject: s } } => (s as String) == first_label() _ => false })
     && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: on_subject) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: other_rev) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: partial)

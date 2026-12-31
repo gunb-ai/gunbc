@@ -1,9 +1,17 @@
 module test.claim.live_deploy.dashboard_release_programs_witness
 
 
-fn release_words(placement: gunbc.live_deploy.dashboard_release_programs.DashboardProgramPlacement) -> std.types.List<std.types.List<String>> {
+fn entries_over(pair: gunbc.live_deploy.spec.PairDelivery, fabric: Bool, placement: gunbc.live_deploy.dashboard_release_programs.DashboardProgramPlacement) -> std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry> {
+  gunbc.live_deploy.dashboard_release_programs.dashboard_release_program_entries_over(pair_delivery: pair, fabric_storage: fabric, placement: placement)
+}
+
+fn admitted_pair() -> gunbc.live_deploy.spec.PairDelivery {
+  gunbc.live_deploy.spec.OperatorAdmittedPair { base_root: "/r" as std.types.NonEmptyStr }
+}
+
+fn release_words(entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>) -> std.types.List<std.types.List<String>> {
   let commands = gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(
-    binary: "/r/bin/gunbc.new" as std.types.NonEmptyStr, source: "/r/source", placement: placement,
+    binary: "/r/bin/gunbc.new" as std.types.NonEmptyStr, source: "/r/source", entries: entries,
   )
   [extdeps.exec.command.argv_words(command: commands.gate), extdeps.exec.command.argv_words(command: commands.prepare)]
 }
@@ -19,22 +27,60 @@ fn gate_words() -> std.types.List<String> {
   ])
 }
 
-fn prepare_serve_words() -> std.types.List<String> {
-  in_candidate(arguments: [
-    "stage0", "prepare-programs", "--source-root", "dag", "--source-root", "src/v2",
-    "dag/gunbc/roadmap/roadmap_ingress.dag", "roadmap_ingress",
-  ])
+fn prepare_words(operands: std.types.List<String>) -> std.types.List<String> {
+  in_candidate(arguments: concat(["stage0", "prepare-programs", "--source-root", "dag", "--source-root", "src/v2"], operands))
 }
 
-test fn the_lab_gates_once_then_prepares_the_two_unit_invocations() -> Bool {
-  release_words(placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary) == [
+test fn a_fixed_install_prepares_its_serve_and_standings_entries() -> Bool {
+  release_words(entries: entries_over(pair: gunbc.live_deploy.spec.NotPairDelivered, fabric: false, placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary)) == [
     gate_words(),
-    concat(prepare_serve_words(), ["dag/gunbc/roadmap/roadmap_belt_tick_cli.dag", "belt_observe_once_cli"]),
+    prepare_words(operands: ["dag/gunbc/roadmap/roadmap_ingress.dag", "roadmap_ingress", "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag", "belt_observe_once_cli"]),
   ]
 }
 
-test fn the_selected_pair_prepares_only_what_runs_from_its_own_checkout() -> Bool {
-  release_words(placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary) == [gate_words(), prepare_serve_words()]
+test fn a_pair_fixed_binary_prepares_the_launch_admission_instead_of_the_serve_entry() -> Bool {
+  release_words(entries: entries_over(pair: admitted_pair(), fabric: false, placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary)) == [
+    gate_words(),
+    prepare_words(operands: ["dag/gunbc/live_deploy/release_pair_deliver_cli.dag", "release_pair_launch_admit_cli", "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag", "belt_observe_once_cli"]),
+  ]
+}
+
+test fn the_selected_pair_prepares_its_serve_entry_and_the_move_itself() -> Bool {
+  release_words(entries: entries_over(pair: admitted_pair(), fabric: false, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary)) == [
+    gate_words(),
+    prepare_words(operands: ["dag/gunbc/roadmap/roadmap_ingress.dag", "roadmap_ingress", "dag/gunbc/live_deploy/instance_release_move.dag", "instance_release_move_cli"]),
+  ]
+}
+
+test fn a_release_bound_fabric_endpoint_adds_its_own_entry() -> Bool {
+  release_words(entries: entries_over(pair: admitted_pair(), fabric: true, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary)) == [
+    gate_words(),
+    prepare_words(operands: [
+      "dag/gunbc/roadmap/roadmap_ingress.dag", "roadmap_ingress", "dag/gunbc/live_deploy/instance_release_move.dag", "instance_release_move_cli",
+      "dag/gunbc/fabric/fabric_storage_ingress.dag", "fabric_storage_ingress",
+    ]),
+  ]
+}
+
+test fn the_lab_row_derives_the_runbook_entries() -> Bool {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  map(gunbc.live_deploy.dashboard_release_programs.dashboard_release_program_entries(spec: spec, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary), e => e.function)
+    == ["roadmap_ingress", "instance_release_move_cli"]
+}
+
+fn ready(entry: String, function: String) -> String {
+  join(["prepare-programs: ready ", entry, " ", function, " key=ab12"], "")
+}
+
+test fn every_entry_needs_its_own_ready_line() -> Bool {
+  let entries = entries_over(pair: admitted_pair(), fabric: false, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary)
+  let both = join([ready(entry: "dag/gunbc/roadmap/roadmap_ingress.dag", function: "roadmap_ingress"), ready(entry: "dag/gunbc/live_deploy/instance_release_move.dag", function: "instance_release_move_cli")], "\n")
+  let one = ready(entry: "dag/gunbc/roadmap/roadmap_ingress.dag", function: "roadmap_ingress")
+  let keyless = "prepare-programs: ready dag/gunbc/live_deploy/instance_release_move.dag instance_release_move_cli key="
+  count(gunbc.live_deploy.dashboard_release_programs.dashboard_programs_unready(entries: entries, stderr: both)) == 0
+    && map(gunbc.live_deploy.dashboard_release_programs.dashboard_programs_unready(entries: entries, stderr: one), e => e.function) == ["instance_release_move_cli"]
+    && map(gunbc.live_deploy.dashboard_release_programs.dashboard_programs_unready(entries: entries, stderr: join([one, keyless], "\n")), e => e.function) == ["instance_release_move_cli"]
+    && count(gunbc.live_deploy.dashboard_release_programs.dashboard_programs_unready(entries: entries, stderr: "")) == 2
 }
 
 test fn only_the_in_place_lab_provisions_a_private_service_store() -> Bool {
@@ -56,6 +102,20 @@ test fn only_the_in_place_lab_provisions_a_private_service_store() -> Bool {
     && count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_program_store_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())) == 0
 }
 
+fn program_stores(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  let root = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: row.instance.serve_binary) as String
+  flat_map(gunbc.live_deploy.desired.selected_deployment_spec(row: row).directories, d => match d {
+    gunbc.owned_directory.OwnedDirectoryDeclared { member: _, path, owner: _, mode: _, group_adoption: _ } => if starts_with(s: path as String, prefix: root) { [path as String] } else { [] }
+    _ => []
+  })
+}
+
+test fn an_instance_moved_by_the_release_route_declares_the_store_its_fixed_program_needs() -> Bool {
+  let live = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  program_stores(row: live) == ["/opt/gunbc/bin/resolved-programs", "/opt/gunbc/bin/resolved-programs/service"]
+    && all(gunbc.live_deploy.desired.desired_deployment_roster(), row => count(program_stores(row: row)) == match gunbc.live_deploy.spec.deployment_pair_root(mode: row.pair_delivery) { std.optional.Present { value: _ } => 2  std.optional.Absent => 0 })
+}
+
 test fn an_in_place_build_checks_out_the_admitted_revision_first() -> Bool {
   let order = flat_map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()), op => match op {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo: _, anchor_ref: _ } => ["checkout"]
@@ -63,41 +123,4 @@ test fn an_in_place_build_checks_out_the_admitted_revision_first() -> Bool {
     _ => []
   })
   order == ["checkout", "install"]
-}
-
-test fn the_idle_probe_lists_transitional_work_without_matching_the_serve_unit() -> Bool {
-  (gunbc.live_deploy.dashboard_release_programs.dashboard_lab_serve_unit() as String) == "gunbc-srv1-lab-codex-feedback-v0.service"
-    && extdeps.exec.command.argv_words(command: gunbc.live_deploy.dashboard_release_programs.dashboard_lab_busy_command()) == [
-      "/usr/bin/systemctl", "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
-      "--plain", "--no-legend", "--no-pager", "--full",
-      "gunbc-attempt-*.service", "gunbc-srv1-lab-codex-feedback-v0-*.service", "gunbc-lab-*.service",
-    ]
-}
-
-fn can_switch(placement: gunbc.live_deploy.dashboard_release_programs.DashboardProgramPlacement, success: Bool, rows: String) -> Bool {
-  match gunbc.live_deploy.dashboard_release_programs.dashboard_lab_idle_refusal(placement: placement, success: success, stdout: rows) {
-    std.optional.Present { value: _ } => false
-    std.optional.Absent => true
-  }
-}
-
-test fn a_busy_or_unobservable_lab_defers_both_routes() -> Bool {
-  let attempt = "gunbc-attempt-x.service loaded active running Worker"
-  let belt = "gunbc-srv1-lab-codex-feedback-v0-belt.service loaded activating start Belt"
-  let refresh = "gunbc-srv1-lab-codex-feedback-v0-belt-standings-refresh.service loaded deactivating stop Refresh"
-  all([gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary, gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary], route =>
-    can_switch(placement: route, success: true, rows: "")
-    && !can_switch(placement: route, success: false, rows: "")
-    && !can_switch(placement: route, success: true, rows: attempt)
-    && !can_switch(placement: route, success: true, rows: belt)
-    && !can_switch(placement: route, success: true, rows: refresh))
-}
-
-test fn only_pair_delivery_can_ignore_its_own_oneshot() -> Bool {
-  let delivery = "  gunbc-srv1-lab-codex-feedback-v0-pair-delivery.service loaded activating start Delivery\n"
-  let other = "gunbc-attempt-w.service loaded active running Worker\n"
-  can_switch(placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary, success: true, rows: delivery)
-    && !can_switch(placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary, success: true, rows: delivery)
-    && !can_switch(placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary, success: true, rows: concat(delivery, other))
-    && !can_switch(placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary, success: true, rows: concat("gunbc-lab-also-", delivery))
 }

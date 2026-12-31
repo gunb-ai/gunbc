@@ -19,7 +19,7 @@ data store_leaf: String = "resolved-programs"
 
 data subject_entry: String = "dag/test/claim/claim_run_loads_through_the_run_route_fixture.dag"
 
-data subject_run_function: String = "run_probe_entry"
+data subject_run_function: String = "test.claim.claim_run_loads_through_the_run_route_fixture.claim_subject_holds"
 
 data subject_claim_label: String =
   "//test/claim/claim_run_loads_through_the_run_route_fixture:claim_subject_holds"
@@ -125,6 +125,10 @@ fn names_the_store_leaf(path: String) -> Bool {
     }
 }
 
+fn reported_claim_value(code: Int, stderr: String) -> Bool {
+  code == 2 && std.algebra.string_contains(s: stderr, pattern: concat("function `", subject_run_function, "` returned `true`, not `ProcessExit`"))
+}
+
 test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
   let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
   let subject_run = extdeps.gunbc.gunbc.WitnessBin.Run(
@@ -183,7 +187,7 @@ test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
   let control_claim_rows = population_rows(text: control_claim.stderr)
   let subject_selected = selected_row(rows: subject_claim_rows)
   let control_selected = selected_row(rows: control_claim_rows)
-  subject_run.exit_code == 0 &&
+  reported_claim_value(code: subject_run.exit_code, stderr: subject_run.stderr) &&
     subject_claim.exit_code == 0 &&
     control_run.exit_code == 0 &&
     control_claim.exit_code == 0 &&
@@ -245,7 +249,7 @@ test fn both_verbs_derive_the_same_store_beside_the_same_binary() -> Bool {
   let run_rows = population_rows(text: run_verb.stderr)
   let test_rows = population_rows(text: test_verb.stderr)
   let test_selected = selected_row(rows: test_rows)
-  run_verb.exit_code == 0 &&
+  reported_claim_value(code: run_verb.exit_code, stderr: run_verb.stderr) &&
     test_verb.exit_code == 0 &&
     std.algebra.length(xs: run_rows) == 1 &&
     std.algebra.length(xs: test_rows) == 2 &&
@@ -276,7 +280,7 @@ test fn run_verb_reports_its_store_beside_the_binary() -> Bool {
     args: [
       "run",
       "--entry", subject_entry,
-      "--function", subject_run_function,
+      "--function", "run_probe_entry",
       "--source-root", "dag",
       "--source-root", "src/v2"
     ],

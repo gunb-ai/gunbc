@@ -4,11 +4,7 @@ module gunbc.fleet.fleet_health
 data fleet_health_samples: std.nat.Nat = 5
 data fleet_health_minimum_rotating: Int = 3
 
-data altrad8ud_temperature_sensors: std.types.List<std.types.NonEmptyStr> = [
-  "TEMP_CARD_SIDE", "TEMP_Core_VRD", "TEMP_DIMM_A1", "TEMP_DIMM_B1", "TEMP_DIMM_C1", "TEMP_DIMM_D1",
-  "TEMP_DIMM_E1", "TEMP_DIMM_F1", "TEMP_DIMM_G1", "TEMP_DIMM_H1", "TEMP_DIMM_VRD", "TEMP_M2_1",
-  "TEMP_M2_2", "TEMP_MB", "TEMP_RCA_VR", "TEMP_SOC", "TEMP_SOC_VRD", "TEMP_TR1", "TEMP_VR", "TEMP_X550",
-]
+data altrad8ud_temperature_sensors: std.types.List<std.types.NonEmptyStr> = extdeps.boards.asrock_rack.altrad8ud_temperature_sensors
 
 fn host_telemetry_profile(host: gunbc.fleet.fleet_intent.ComputeHost) -> std.goal_assessment.ObservationAttempt<gunbc.fleet.fleet_health_observe.BmcTelemetryProfile, std.types.NonEmptyStr> {
   match host.baseboard {
@@ -119,9 +115,9 @@ fn realization_line() -> String {
 data fleet_health_receipt_env: std.types.NonEmptyStr = "GUNBC_FLEET_HEALTH_RECEIPT"
 
 fn write_receipt(rendered: String) -> Bool {
-  match extdeps.shell.shell.Env.Get(name: fleet_health_receipt_env).value {
-    Absent => true
-    Present { value: path } => if std.algebra.trim(s: path) == "" { true } else { extdeps.filesystem.filesystem_io.Filesystem.Write(path: std.algebra.trim(s: path), content: concat(rendered, "\n")).success }
+  match gunbc.environment_value.environment_value_trimmed(name: fleet_health_receipt_env) {
+    std.optional.Absent => true
+    std.optional.Present { value: path } => extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: concat(rendered, "\n")).success
   }
 }
 

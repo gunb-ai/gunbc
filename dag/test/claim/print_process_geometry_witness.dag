@@ -13,9 +13,18 @@ test fn inverted_unqualified_part_is_refused() -> Bool {
  !product.printed_chassis.print_preparation.placement_admitted(p:product.printed_chassis.print_preparation.PlatePlacement {id:"any-part",rx:180,ry:0,rz:0,x_um:std.measure.micrometer(count: 10000),y_um:std.measure.micrometer(count: 10000)})
 }
 test fn every_declared_plane_derives_its_print_pose() -> Bool {
- all([product.printed_chassis.assembly_geometry.LayOnXY,product.printed_chassis.assembly_geometry.LayOnXZ,product.printed_chassis.assembly_geometry.LayOnYZ],plane=>match product.printed_chassis.assembly_geometry.print_pose(plane:plane) {std.orthogonal_geometry.OrthogonalReady {value:_}=>true std.orthogonal_geometry.OrthogonalRefused {cause:_}=>false})
+ all([product.printed_chassis.assembly_geometry.LayOnXY,product.printed_chassis.assembly_geometry.LayOnXZ,product.printed_chassis.assembly_geometry.LayOnYZ,product.printed_chassis.assembly_geometry.TopOnXZ],plane=>match product.printed_chassis.assembly_geometry.print_pose(plane:plane) {std.orthogonal_geometry.OrthogonalReady {value:_}=>true std.orthogonal_geometry.OrthogonalRefused {cause:_}=>false})
   && match product.printed_chassis.assembly_geometry.print_pose(plane:product.printed_chassis.assembly_geometry.LayOnXZ) {
    std.orthogonal_geometry.OrthogonalReady {value:r}=>product.printed_chassis.assembly_geometry.print_pose_rows(r:r)==[[1,0,0],[0,0,0-1],[0,1,0]] && match std.orthogonal_geometry.rotation_y_image(r:r) {std.euclidean_geometry.PositiveZ=>true _=>false}
    std.orthogonal_geometry.OrthogonalRefused {cause:_}=>false
   }
+}
+
+test fn only_single_part_plates_keep_the_checked_position() -> Bool {
+ let a=product.printed_chassis.print_preparation.PlatePlacement {id:"left",rx:0,ry:0,rz:0,x_um:std.measure.micrometer(count:10000),y_um:std.measure.micrometer(count:10000)}
+ let b=product.printed_chassis.print_preparation.PlatePlacement {id:"right",rx:0,ry:0,rz:90,x_um:std.measure.micrometer(count:90000),y_um:a.y_um}
+ let one=product.printed_chassis.print_preparation.PlatePreparation {placements:[a],support_free:[]}
+ let two=product.printed_chassis.print_preparation.PlatePreparation {placements:[a,b],support_free:[]}
+ extdeps.printing.orca_slicer.arrangement_argument(mode:product.printed_chassis.print_preparation.plate_arrangement(plan:one))=="0"
+ && extdeps.printing.orca_slicer.arrangement_argument(mode:product.printed_chassis.print_preparation.plate_arrangement(plan:two))=="1"
 }

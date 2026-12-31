@@ -66,7 +66,7 @@ fn approvals(p: gunbc.planning.piece.Piece) -> std.types.List<String> {
 fn tests(p: gunbc.planning.piece.Piece) -> std.types.List<String> {
   fold(p.checks, init: [], f: (acc, check) => match check {
     gunbc.planning.piece.Approval { principal: _ } => acc
-    gunbc.planning.piece.Tests { route: _, subject: _ } => concat(acc, [gunbc.roadmap.roadmap_status.ticket_check(check: check)])
+    gunbc.planning.piece.Tests { route: _, subject: _ } => concat(acc, [gunbc.planning.piece.check_text(check: check)])
   })
 }
 
@@ -88,6 +88,10 @@ fn freeze(p: gunbc.planning.piece.Piece, main: String, backlog: Bool) -> extdeps
   ]))
 }
 
+fn needs_the_operator(p: gunbc.planning.piece.Piece) -> Bool {
+  count(approvals(p: p)) != 0
+}
+
 type History {
   state: String
   saved: extdeps.languages.json.emit.JsonValue
@@ -102,26 +106,38 @@ fn empty(state: String) -> History {
   History { state: state, saved: extdeps.languages.json.emit.JsonNull, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull, verdict: "", missing: [], after_merge: 0 }
 }
 
+fn unheld(h: History, state: String) -> History {
+  History { state: state, saved: extdeps.languages.json.emit.JsonNull, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull, verdict: h.verdict, missing: h.missing, after_merge: h.after_merge }
+}
+
+fn judged_through(h: History) -> Int {
+  let last = number(doc: h.finish, key: "last_merge")
+  if last > h.after_merge { last } else { h.after_merge }
+}
+
 fn transition(h: History, action: String, body: extdeps.languages.json.emit.JsonValue) -> History {
   if action == "piece_started" || action == "piece_backlog" {
-    History { state: "started", saved: body, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull, verdict: h.verdict, missing: h.missing, after_merge: h.after_merge }
+    History { state: "started", saved: body, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull, verdict: h.verdict, missing: h.missing, after_merge: if h.state == "cannot_tell" { judged_through(h: h) } else { h.after_merge } }
   } else if action == "piece_finished" {
     History { state: "finished", saved: h.saved, finish: body, lease: extdeps.languages.json.emit.JsonNull, verdict: h.verdict, missing: [], after_merge: h.after_merge }
   } else if action == "piece_judging" {
     History { state: "judging", saved: h.saved, finish: h.finish, lease: body, verdict: h.verdict, missing: [], after_merge: h.after_merge }
-  } else if action == "piece_rejected" || action == "piece_cannot_tell" || action == "revoked" {
-    let waiting = action == "piece_cannot_tell"
-    History { state: if waiting { "cannot_tell" } else { "started" }, saved: h.saved, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull,
-      verdict: if waiting { "cannot_tell" } else if action == "revoked" { "revoked" } else { "reject" },
-      missing: strings(doc: body, key: "missing"), after_merge: if number(doc: h.finish, key: "last_merge") > h.after_merge { number(doc: h.finish, key: "last_merge") } else { h.after_merge } }
-  } else if action == "piece_spawn_failed" { empty(state: "open") }
+  } else if action == "piece_cannot_tell" {
+    History { state: "cannot_tell", saved: h.saved, finish: h.finish, lease: extdeps.languages.json.emit.JsonNull, verdict: "cannot_tell", missing: strings(doc: body, key: "missing"), after_merge: h.after_merge }
+  } else if action == "piece_recheck" {
+    History { state: "finished", saved: h.saved, finish: h.finish, lease: extdeps.languages.json.emit.JsonNull, verdict: "", missing: [], after_merge: h.after_merge }
+  } else if action == "piece_rejected" || action == "revoked" {
+    History { state: "started", saved: h.saved, finish: extdeps.languages.json.emit.JsonNull, lease: extdeps.languages.json.emit.JsonNull,
+      verdict: if action == "revoked" { "revoked" } else { "reject" },
+      missing: strings(doc: body, key: "missing"), after_merge: judged_through(h: h) }
+  } else if action == "piece_spawn_failed" { unheld(h: h, state: "open") }
   else { h }
 }
 
 fn step(h: History, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> History {
   match kind {
-    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => if h.state == "open" { empty(state: "started") } else { h }
-    gunbc.roadmap.roadmap_event_log.Released => empty(state: "open")
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => if h.state == "open" { unheld(h: h, state: "started") } else { h }
+    gunbc.roadmap.roadmap_event_log.Released => if h.state == "finished" || h.state == "judging" || h.state == "cannot_tell" { h } else { unheld(h: h, state: "open") }
     gunbc.roadmap.roadmap_event_log.Retired { reason: _ } => empty(state: "retired")
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } =>
       History { state: "accepted", saved: h.saved, finish: h.finish, lease: extdeps.languages.json.emit.JsonNull, verdict: "accept", missing: [], after_merge: h.after_merge }
@@ -144,6 +160,7 @@ fn history(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEn
       if standing == "accepted" || standing == "retired" { if standing == h.state { h } else { empty(state: standing) } }
       else if h.state == "accepted" { empty(state: "unreadable") }
       else if h.state == "open" && standing != "open" { empty(state: "started") }
+      else if h.state == "started" && text(doc: h.saved, key: "main") != "" && worker(events: events) == "" { unheld(h: h, state: "open") }
       else { h }
     }
   }

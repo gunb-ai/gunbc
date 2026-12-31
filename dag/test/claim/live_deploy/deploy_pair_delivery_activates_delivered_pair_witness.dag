@@ -192,6 +192,15 @@ fn receipt_matching_under_wrong_expectation() -> gunbc.live_deploy.release_pair_
   )
 }
 
+fn receipt_matching_wrong_revision() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: receipt_text(head_a_hex(), digest_b_hex()) },
+    expected_head: head_a(),
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
+  )
+}
+
 fn member_verified_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
   gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: present(selection_b().executable),
@@ -1033,6 +1042,34 @@ test fn witness_resume_consumes_the_expected_digest() -> Bool {
   )
 }
 
+test fn witness_resume_matching_receipt_naming_another_revision_refuses() -> Bool {
+  let refused = gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_matching_wrong_revision(),
+    member: member_verified_obs()
+  )
+  is_refused_containing(refused, "the matching receipt names revision ")
+    && is_refused_containing(refused, head_a_hex())
+    && is_refused_containing(refused, ", not the incoming ")
+    && is_refused_containing(refused, head_b_hex())
+    && match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
+        base_root: lab_base_root(),
+        incoming: head_b(),
+        expected_digest: digest_b_hex() as std.types.NonEmptyStr,
+        reading: sel_names(selection_b().locus),
+        staging: staging_established_absent(),
+        receipt: receipt_present_obs(),
+        member: member_verified_obs()
+      ) {
+        ResumeRestartOnly { locus: l } => l == selection_b().locus
+        _ => false
+      }
+}
+
 test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
   match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
@@ -1385,3 +1422,35 @@ test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_candidate_r
       receipt_read: receipt_trailing_tab()
     ))
 }
+
+fn launcher_verdict(exe: String, digest: String, launcher: std.optional.Optional<String>) -> gunbc.live_deploy.release_pair_activation.PairActivationVerdict? {
+  match observing("service-start-77", 77, exe, selection_b().source_root, (std.optional.Present { value: digest as std.types.NonEmptyStr }), std.optional.Absent) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      std.optional.Present { value: gunbc.live_deploy.release_pair_activation.instance_activation_verdict_over_launcher(expected: gunbc.live_deploy.release_pair_activation.pair_activation_target(selection: selection_b()), observed: o, launcher: launcher) }
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn verdict_launching(v: gunbc.live_deploy.release_pair_activation.PairActivationVerdict?) -> Bool {
+  match v {
+    std.optional.Present { value: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: _ } } => true
+    _ => false
+  }
+}
+
+fn verdict_refused(v: gunbc.live_deploy.release_pair_activation.PairActivationVerdict?) -> Bool {
+  match v {
+    std.optional.Present { value: gunbc.live_deploy.release_pair_activation.Refused { cause: _ } } => true
+    _ => false
+  }
+}
+
+test fn the_launcher_image_is_a_launching_unit_and_any_other_image_or_digest_still_refuses() -> Bool {
+  let dash = std.optional.Present { value: "/usr/bin/dash" }
+  verdict_launching(v: launcher_verdict(exe: "/usr/bin/dash", digest: digest_c_hex(), launcher: dash))
+    && verdict_refused(v: launcher_verdict(exe: "/usr/bin/dash", digest: digest_c_hex(), launcher: std.optional.Absent))
+    && verdict_refused(v: launcher_verdict(exe: "/usr/bin/python3", digest: digest_c_hex(), launcher: dash))
+    && verdict_refused(v: launcher_verdict(exe: selection_b().executable, digest: digest_c_hex(), launcher: std.optional.Present { value: selection_b().executable }))
+    && !verdict_refused(v: launcher_verdict(exe: selection_b().executable, digest: digest_b_hex(), launcher: dash))
+}
+

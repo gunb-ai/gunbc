@@ -1,0 +1,12 @@
+module test.claim.rest_property_reach_witness
+
+test fn a_short_response_format_reaches_the_serialization_file() -> Bool {
+  let operation = std.operation_argv.OperationRef {
+    path: "dag/test/fixture/demanded_scope/short_rest_properties.dag"
+    service: "ReadText"
+    operation: "Read"
+  }
+  let paths = v2.lens.module_graph.running_program_source_closure()
+  any(paths, path => path == operation.path)
+    && any(paths, path => path == "dag/std/serialization.dag")
+}

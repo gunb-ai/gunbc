@@ -51,6 +51,7 @@ type HeldManualRevision {
 }
 
 type BaseboardCatalogRow {
+  layout: BoardLayout
   model: extdeps.board_authority.BoardAuthorityRef
   model_label: std.types.NonEmptyStr
   vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
@@ -144,7 +145,10 @@ type BoardFunction
   | PcieErrorFirmwareFirstHandling
   | OnboardEthernetPort { port: OnboardEthernetPortRow }
 
-type OnboardEthernetBmcSharing = BmcSharingStated | BmcSharingNotStated
+type OnboardEthernetBmcSharing
+  = BmcSharingStated
+  | BmcSharingStatedForVendorFamily { citation: std.types.NonEmptyStr }
+  | BmcSharingNotStated
 
 type OnboardEthernetPortRow {
   designator: std.types.NonEmptyStr
@@ -152,11 +156,73 @@ type OnboardEthernetPortRow {
   bmc_sharing: OnboardEthernetBmcSharing
   switch: BoardFunctionSwitch
   citation: std.types.NonEmptyStr
+  management_hold: extdeps.network.management_link.ManagementLinkHold?
 }
 
 type OnboardEthernetPortRows
   = PortRowsStated { rows: std.types.List<OnboardEthernetPortRow> }
   | PortRowsNotRead { obligation: std.types.NonEmptyStr }
+
+type RearConnector
+  = RearHostLan { designator: std.types.NonEmptyStr }
+  | RearBmcLan { label: std.types.NonEmptyStr }
+  | RearVga
+  | RearSerial
+  | RearUsb
+  | RearPs2
+  | RearIndicator { label: std.types.NonEmptyStr }
+  | RearDebug
+  | RearButton { label: std.types.NonEmptyStr }
+
+type RearConnectorColumn {
+  top_to_bottom: std.types.List<RearConnector>
+}
+
+type RearPanel
+  = RearPanelRead { left_to_right: std.types.List<RearConnectorColumn>, citation: std.types.NonEmptyStr }
+  | RearPanelNotRead { obligation: std.types.NonEmptyStr }
+
+type RearConnectorPosition {
+  connector: RearConnector
+  column: Int
+  columns: Int
+  row: Int
+  rows: Int
+}
+
+type RearRowScan { row: Int, positions: std.types.List<RearConnectorPosition> }
+
+type RearColumnScan { column: Int, positions: std.types.List<RearConnectorPosition> }
+
+fn rear_column_positions(c: RearConnectorColumn, column: Int, columns: Int) -> std.types.List<RearConnectorPosition> {
+  let rows = length(c.top_to_bottom)
+  fold(c.top_to_bottom, init: RearRowScan { row: 1, positions: [] }, f: (acc, k) => RearRowScan {
+    row: acc.row + 1,
+    positions: concat(acc.positions, [RearConnectorPosition { connector: k, column: column, columns: columns, row: acc.row, rows: rows }]),
+  }).positions
+}
+
+fn rear_positions(columns: std.types.List<RearConnectorColumn>) -> std.types.List<RearConnectorPosition> {
+  let total = length(columns)
+  fold(columns, init: RearColumnScan { column: 1, positions: [] }, f: (acc, c) => RearColumnScan {
+    column: acc.column + 1,
+    positions: concat(acc.positions, rear_column_positions(c: c, column: acc.column, columns: total)),
+  }).positions
+}
+
+fn rear_connector_is_bmc_lan(c: RearConnector) -> Bool {
+  match c {
+    RearBmcLan { label: _ } => true
+    _ => false
+  }
+}
+
+fn rear_connector_is_host_lan(c: RearConnector, designator: std.types.NonEmptyStr) -> Bool {
+  match c {
+    RearHostLan { designator: d } => (d as String) == (designator as String)
+    _ => false
+  }
+}
 
 type BoardFunctionSwitch
   = JumperSwitch { designator: std.types.NonEmptyStr, off_position: std.types.NonEmptyStr, citation: std.types.NonEmptyStr }
@@ -219,4 +285,374 @@ fn board_standard_location_roster(
   } else {
     std.optional.Absent
   }
+}
+
+type BoardPartKind
+  = LayoutChip | LayoutFan | LayoutHeader | LayoutManager | LayoutMemory | LayoutNic
+  | LayoutStorage | LayoutPower | LayoutJumper | LayoutIndicator | LayoutIndicatorHeader
+  | LayoutPassive | LayoutPhy | LayoutSensor | LayoutSlot | LayoutSocket
+  | LayoutRear { outlets: std.types.List<RearConnector> }
+  | LayoutJack { below: std.types.List<RearConnector>, stacked_over_next: Bool }
+  | LayoutUnorderedRear
+
+type RearOrder
+  = RearOrderStated { citation: std.types.NonEmptyStr }
+  | RearOrderConflicting { citation: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | RearOrderUnread { read_obligation: std.types.NonEmptyStr }
+
+type BoardConnection
+  = PathRequired
+  | ConnectionUnread { read_obligation: std.types.NonEmptyStr }
+
+type BoardFace = ComponentFace | ReverseFace
+
+type BoardPlace
+  = CadBoardOrigin { u: std.measure.Micrometer, depth: std.measure.Micrometer, face: BoardFace, locator: std.types.NonEmptyStr }
+  | EstimatedBoardCentre { u: std.measure.Micrometer, depth: std.measure.Micrometer }
+  | RearDesignAxis { u: std.measure.Micrometer, locator: std.types.NonEmptyStr }
+  | EstimatedRearAxis { u: std.measure.Micrometer, locator: std.types.NonEmptyStr }
+  | DiagramPosition { across_permille: std.nat.Nat, inward_permille: std.nat.Nat }
+  | BoardPlaceUnread { read_obligation: std.types.NonEmptyStr }
+
+type BoardPart {
+  key: std.types.NonEmptyStr
+  kind: BoardPartKind
+  label: std.types.NonEmptyStr
+  place: BoardPlace
+  connection: BoardConnection
+}
+
+type BoardSignal
+  = PathBridge | PathCcix | PathControl | PathCopper | PathDdr | PathHyperTransport | PathI2c
+  | PathManagement | PathMonitor | PathPciExpress | PathPwm | PathSerial | PathSideband
+  | PathSpi | PathStorage | PathSupply | PathTach | PathUsb | PathVideo
+
+type BoardPathStanding = DiagramStated | FamilyOnly | CandidatePath | NamedDesignNet
+  | BmcFunctionStated | FirmwareChannelObserved
+
+type BoardPath {
+  origin: std.types.NonEmptyStr
+  target: std.types.NonEmptyStr
+  signal: BoardSignal
+  standing: BoardPathStanding
+  basis: std.types.NonEmptyStr
+}
+
+type PartInventory
+  = PartsListed
+  | PartsNamed { keys: std.types.List<std.types.NonEmptyStr> }
+  | PartsAbsent { citation: std.types.NonEmptyStr }
+  | PartsUnread { read_obligation: std.types.NonEmptyStr }
+
+type BoardCoverage {
+  network_controllers: PartInventory
+  bmc: PartInventory
+  storage: PartInventory
+  memory: PartInventory
+  slots: PartInventory
+  power: PartInventory
+  fan_headers: PartInventory
+  sensors: PartInventory
+  jumpers_and_switches: PartInventory
+  rear_ports: PartInventory
+  indicators: PartInventory
+  service_headers: PartInventory
+}
+
+type BoardLayout {
+  coverage: BoardCoverage
+  subject: std.types.NonEmptyStr
+  source: std.types.NonEmptyStr
+  frame: std.types.NonEmptyStr
+  rear_order: RearOrder
+  parts: std.types.List<BoardPart>
+  paths: std.types.List<BoardPath>
+  read_obligation: std.types.NonEmptyStr
+}
+
+fn layout_host_jack(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutJack { below: _, stacked_over_next: _ } => true
+    _ => false
+  }
+}
+
+type RearAssemblyScan {
+  columns: std.types.List<RearConnectorColumn>
+  pending: std.types.List<RearConnector>
+  valid: Bool
+}
+
+fn non_host_outlets(outlets: std.types.List<RearConnector>) -> Bool {
+  all(outlets, c => match c { RearHostLan { designator: _ } => false  _ => true })
+}
+
+fn scan_rear_part(scan: RearAssemblyScan, part: BoardPart) -> RearAssemblyScan {
+  match part.kind {
+    LayoutJack { below, stacked_over_next } => {
+      let outlets = concat(scan.pending, concat([RearHostLan { designator: part.key }], below))
+      RearAssemblyScan {
+        columns: if stacked_over_next { scan.columns } else { concat(scan.columns, [RearConnectorColumn { top_to_bottom: outlets }]) },
+        pending: if stacked_over_next { outlets } else { [] },
+        valid: scan.valid && non_host_outlets(outlets: below),
+      }
+    }
+    LayoutRear { outlets } => RearAssemblyScan {
+      columns: concat(scan.columns, [RearConnectorColumn { top_to_bottom: outlets }]),
+      pending: [],
+      valid: scan.valid && length(scan.pending) == 0 && length(outlets) > 0 && non_host_outlets(outlets: outlets),
+    }
+    LayoutUnorderedRear => RearAssemblyScan { columns: scan.columns, pending: [], valid: false }
+    _ => scan
+  }
+}
+
+fn layout_rear_panel(layout: BoardLayout) -> RearPanel {
+  match layout.rear_order {
+    RearOrderConflicting { citation, read_obligation } => RearPanelNotRead {
+      obligation: join([citation as String, " ", read_obligation as String], "") as std.types.NonEmptyStr,
+    }
+    RearOrderUnread { read_obligation } => RearPanelNotRead { obligation: read_obligation }
+    RearOrderStated { citation } => {
+      let scan = fold(layout.parts, init: RearAssemblyScan { columns: [], pending: [], valid: true },
+        f: (acc, p) => scan_rear_part(scan: acc, part: p))
+      if scan.valid && length(scan.pending) == 0 && length(scan.columns) > 0 {
+        RearPanelRead { left_to_right: scan.columns, citation: citation }
+      } else { RearPanelNotRead { obligation: "Reconcile rear assemblies in left-to-right order and close each stack. Only a jack may name a host port." } }
+    }
+  }
+}
+
+fn layout_rear_consistent(layout: BoardLayout) -> Bool {
+  match layout.rear_order {
+    RearOrderConflicting { citation: _, read_obligation: _ } => {
+      let scan = fold(layout.parts, init: RearAssemblyScan { columns: [], pending: [], valid: true },
+        f: (acc, p) => scan_rear_part(scan: acc, part: p))
+      scan.valid && length(scan.pending) == 0 && length(scan.columns) > 0
+    }
+    RearOrderUnread { read_obligation: _ } => !any(layout.parts, p => match p.kind {
+      LayoutRear { outlets: _ } => true
+      _ => layout_host_jack(kind: p.kind)
+    })
+    RearOrderStated { citation: _ } => match layout_rear_panel(layout: layout) {
+      RearPanelRead { left_to_right: _, citation: _ } => true
+      RearPanelNotRead { obligation: _ } => false
+    }
+  }
+}
+
+type BoardTemperatureSubject
+  = ProcessorDie
+  | MemorySlot { slot: std.types.NonEmptyStr }
+  | PowerRegulator
+  | NetworkControllerChip
+  | StorageDrive
+  | AirAtTheBoard
+  | ExternalProbeHeader
+
+type BoardTemperatureReader = ReadThroughTheProcessor | ReadFromAChipOnTheBoard | ReadFromTheDrive
+
+type BoardTemperatureSensor {
+  name: std.types.NonEmptyStr
+  measures: BoardTemperatureSubject
+  reader: BoardTemperatureReader
+}
+
+fn bmc_temperature_parts(names: std.types.List<std.types.NonEmptyStr>) -> std.types.List<BoardPart> {
+  map(names, name => BoardPart {
+    key: name, kind: LayoutSensor, label: name, connection: PathRequired,
+    place: BoardPlaceUnread { read_obligation: "Resolve this firmware channel to a fitted sensor, bus and physical location using the revision schematic and population. Verify any zone separately." },
+  })
+}
+
+fn bmc_temperature_paths(names: std.types.List<std.types.NonEmptyStr>, manager: std.types.NonEmptyStr, basis: std.types.NonEmptyStr) -> std.types.List<BoardPath> {
+  map(names, name => BoardPath { origin: name, target: manager, signal: PathMonitor, standing: FirmwareChannelObserved, basis: basis })
+}
+
+fn bmc_fan_paths(headers: std.types.List<BoardPart>, manager: std.types.NonEmptyStr, pwm: std.types.NonEmptyStr, tach: std.types.NonEmptyStr) -> std.types.List<BoardPath> {
+  flat_map(headers, p => [
+    BoardPath { origin: manager, target: p.key, signal: PathPwm, standing: BmcFunctionStated, basis: pwm },
+    BoardPath { origin: p.key, target: manager, signal: PathTach, standing: BmcFunctionStated, basis: tach },
+  ])
+}
+
+fn unique_layout_part(layout: BoardLayout, key: std.types.NonEmptyStr) -> Bool {
+  length(filter(layout.parts, p => p.key == key)) == 1
+}
+
+fn layout_site_valid(p: BoardPlace) -> Bool {
+  match p {
+    DiagramPosition { across_permille: x, inward_permille: y } => x <= 1000 && y <= 1000
+    _ => true
+  }
+}
+
+fn layout_keys(layout: BoardLayout) -> std.types.Map<String, Bool> {
+  fold(layout.parts, init: empty_map(), f: (acc, p) => map_insert(acc, p.key as String, true))
+}
+
+fn site_key_present(keys: std.types.Map<String, Bool>, key: std.types.NonEmptyStr) -> Bool {
+  match std.algebra.map_lookup(m: keys, key: key as String) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn connected_layout_keys(layout: BoardLayout) -> std.types.Map<String, Bool> {
+  fold(layout.paths, init: empty_map(), f: (acc, e) =>
+    if e.standing == CandidatePath || e.standing == FamilyOnly { acc }
+    else { map_insert(map_insert(acc, e.origin as String, true), e.target as String, true) })
+}
+
+fn board_graph_well_formed(layout: BoardLayout) -> Bool {
+  let connected = connected_layout_keys(layout: layout)
+  let keys = layout_keys(layout: layout)
+  length(layout.parts) > 0 && length(layout.paths) > 0
+    && length(std.list.distinct_by_key(xs: layout.parts, key: p => p.key as String)) == length(layout.parts)
+    && layout_rear_consistent(layout: layout)
+    && all(layout.parts, p => layout_site_valid(p: p.place) && (match p.connection {
+      PathRequired => site_key_present(keys: connected, key: p.key)
+      ConnectionUnread { read_obligation: _ } => !site_key_present(keys: connected, key: p.key)
+    }))
+    && all(layout.paths, e => e.origin != e.target
+      && site_key_present(keys: keys, key: e.origin)
+      && site_key_present(keys: keys, key: e.target))
+}
+
+fn inventory_keys(keys: std.types.List<std.types.NonEmptyStr>) -> std.types.Map<String, Bool> {
+  fold(keys, init: empty_map(), f: (acc, k) => map_insert(acc, k as String, true))
+}
+
+fn inventory_matches(inventory: PartInventory, sites: std.types.List<BoardPart>) -> Bool {
+  match inventory {
+    PartsListed => length(sites) > 0
+    PartsAbsent { citation: _ } => length(sites) == 0
+    PartsUnread { read_obligation: _ } => length(sites) == 0
+    PartsNamed { keys } => {
+      let names = inventory_keys(keys: keys)
+      length(keys) > 0 && length(keys) == length(sites)
+        && all(sites, p => site_key_present(keys: names, key: p.key))
+    }
+  }
+}
+
+fn rear_site(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutRear { outlets: _ } => true
+    LayoutUnorderedRear => true
+    _ => layout_host_jack(kind: kind)
+  }
+}
+
+fn board_switch_site(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutRear { outlets } => any(outlets, c => match c { RearButton { label: _ } => true  _ => false })
+    _ => kind == LayoutJumper
+  }
+}
+
+fn board_indicator_site(kind: BoardPartKind) -> Bool {
+  match kind {
+    LayoutRear { outlets } => any(outlets, c => match c { RearIndicator { label: _ } => true  _ => false })
+    _ => kind == LayoutIndicator || kind == LayoutIndicatorHeader
+  }
+}
+
+fn board_layout_well_formed(layout: BoardLayout) -> Bool {
+  let c = layout.coverage
+  let parts = layout.parts
+  board_graph_well_formed(layout: layout)
+    && any([c.network_controllers, c.bmc, c.storage, c.memory, c.slots, c.power, c.fan_headers, c.sensors, c.jumpers_and_switches, c.rear_ports],
+      r => match r { PartsListed => true  PartsNamed { keys: _ } => true  _ => false })
+    && inventory_matches(inventory: c.network_controllers, sites: filter(parts, p => p.kind == LayoutNic))
+    && inventory_matches(inventory: c.bmc, sites: filter(parts, p => p.kind == LayoutManager))
+    && inventory_matches(inventory: c.storage, sites: filter(parts, p => p.kind == LayoutStorage))
+    && inventory_matches(inventory: c.memory, sites: filter(parts, p => p.kind == LayoutMemory))
+    && inventory_matches(inventory: c.slots, sites: filter(parts, p => p.kind == LayoutSlot))
+    && inventory_matches(inventory: c.power, sites: filter(parts, p => p.kind == LayoutPower))
+    && inventory_matches(inventory: c.fan_headers, sites: filter(parts, p => p.kind == LayoutFan))
+    && inventory_matches(inventory: c.sensors, sites: filter(parts, p => p.kind == LayoutSensor))
+    && inventory_matches(inventory: c.jumpers_and_switches, sites: filter(parts, p => board_switch_site(kind: p.kind)))
+    && inventory_matches(inventory: c.rear_ports, sites: filter(parts, p => rear_site(kind: p.kind)))
+    && inventory_matches(inventory: c.indicators, sites: filter(parts, p => board_indicator_site(kind: p.kind)))
+    && inventory_matches(inventory: c.service_headers, sites: filter(parts, p => p.kind == LayoutHeader))
+}
+
+fn board_catalog_well_formed(catalog: BaseboardCatalogRow) -> Bool {
+  catalog.model_label == catalog.layout.subject && board_layout_well_formed(layout: catalog.layout)
+    && (match catalog.onboard_ethernet_ports {
+      PortRowsNotRead { obligation: _ } => true
+      PortRowsStated { rows } => board_ports_accounted_for(layout: catalog.layout, rows: rows)
+    })
+}
+
+fn board_nic_instance(layout: BoardLayout, port: OnboardEthernetPortRow) -> std.types.NonEmptyStr? {
+  let links = filter(layout.paths, e => e.signal == PathCopper && e.target == port.designator)
+  match std.list.sole_where(xs: links, keep: e => true) {
+    std.list.SoleMatchOne { value: e } =>
+      if e.standing == DiagramStated
+        && unique_layout_part(layout: layout, key: port.designator)
+        && any(layout.parts, p => p.key == port.designator && layout_host_jack(kind: p.kind))
+        && unique_layout_part(layout: layout, key: e.origin)
+        && any(layout.parts, p => p.key == e.origin && p.kind == LayoutNic && p.label == port.controller) {
+        std.optional.Present { value: e.origin }
+      } else { std.optional.Absent }
+    _ => std.optional.Absent
+  }
+}
+
+fn board_sideband_matches(layout: BoardLayout, instance: std.types.NonEmptyStr, sharing: OnboardEthernetBmcSharing) -> Bool {
+  match sharing {
+    BmcSharingNotStated => true
+    _ => {
+      let receivers = filter(layout.paths, e => e.signal == PathSideband && e.target == instance)
+      length(receivers) == 1 && any(receivers, e =>
+        unique_layout_part(layout: layout, key: e.origin)
+        && any(layout.parts, p => p.key == e.origin && p.kind == LayoutManager)
+        && (match sharing {
+          BmcSharingStated => e.standing == DiagramStated
+          BmcSharingStatedForVendorFamily { citation: _ } => e.standing == CandidatePath || e.standing == FamilyOnly || e.standing == DiagramStated
+          BmcSharingNotStated => false
+        }))
+    }
+  }
+}
+
+fn board_ports_accounted_for(layout: BoardLayout, rows: std.types.List<OnboardEthernetPortRow>) -> Bool {
+  length(rows) > 0
+    && all(filter(layout.parts, p => layout_host_jack(kind: p.kind)), p => length(filter(rows, r => r.designator == p.key)) == 1)
+    && all(rows, r => match board_nic_instance(layout: layout, port: r) {
+      std.optional.Absent => false
+      std.optional.Present { value: instance } => board_sideband_matches(layout: layout, instance: instance, sharing: r.bmc_sharing)
+    })
+}
+
+fn catalog_ports_mapped(catalog: BaseboardCatalogRow) -> Bool {
+  catalog.model_label == catalog.layout.subject && (match catalog.onboard_ethernet_ports {
+    PortRowsNotRead { obligation: _ } => false
+    PortRowsStated { rows } => board_ports_accounted_for(layout: catalog.layout, rows: rows)
+  })
+}
+
+fn direct_nic_pcie_path(layout: BoardLayout, instance: std.types.NonEmptyStr) -> Bool {
+  match std.list.sole_where(xs: layout.paths, keep: e => e.signal == PathPciExpress && e.target == instance) {
+    std.list.SoleMatchOne { value: e } =>
+      (e.standing == DiagramStated || e.standing == NamedDesignNet)
+        && unique_layout_part(layout: layout, key: e.origin)
+        && any(layout.parts, p => p.key == e.origin && p.kind == LayoutSocket)
+    _ => false
+  }
+}
+
+fn board_port_route_identified(catalog: BaseboardCatalogRow, port: OnboardEthernetPortRow) -> Bool {
+  catalog_ports_mapped(catalog: catalog)
+    && (match board_nic_instance(layout: catalog.layout, port: port) {
+      std.optional.Absent => false
+      std.optional.Present { value: instance } => direct_nic_pcie_path(layout: catalog.layout, instance: instance)
+    })
+    && length(filter(catalog.layout.parts, p => p.kind == LayoutNic && p.label == port.controller)) == 1
+    && (match catalog.onboard_ethernet_ports {
+      PortRowsNotRead { obligation: _ } => false
+      PortRowsStated { rows } => any(rows, r => r == port)
+    })
 }

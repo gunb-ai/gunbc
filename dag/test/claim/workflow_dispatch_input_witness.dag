@@ -384,10 +384,15 @@ fn step_env_binds(env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>
 }
 
 test fn the_reset_job_shares_the_mutation_domain_of_its_subject() -> Bool {
-  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "github.event.inputs.reset_observer")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json(), pattern: "mtcollins1")
-    && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_mutation_concurrency_group_expression, pattern: "gunbc-host-mutation-${{ github.event.inputs.reset_observer")
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_host_reset_return_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: j } => match j.concurrency {
+      std.optional.Present { value: extdeps.github.actions.ConcurrencyMappingQueueNotMax { group: g, cancel_in_progress: _, explicit_single: _ } } =>
+        g == concat(concat("gunbc-host-mutation-${{ fromJSON('", gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json()), "')[github.event.inputs.reset_observer] }}")
+          && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_subject_map_json(), pattern: "\"host-dc8318\": \"host-4a10df\"")
+      _ => false
+    }
+  }
 }
 
 test fn a_reset_subject_map_escapes_a_label_that_would_break_the_json() -> Bool {

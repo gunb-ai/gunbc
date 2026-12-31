@@ -1,0 +1,64 @@
+module test.claim.fleet.enrolled_machine_site_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn stands_somewhere(e: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
+  match e.backing {
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => true
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => false
+  }
+}
+
+fn without_one_site(
+  enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>,
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
+) -> std.types.List<product.host_identity.HostIdentity> {
+  map(
+    filter(enrollments, e => stands_somewhere(e: e) && count(filter(sites, a => product.host_identity.host_identity_eq(a: a.host, b: e.host))) != 1),
+    e => e.host,
+  )
+}
+
+test fn every_enrolled_machine_of_ours_names_one_site() -> Bool {
+  let sites = gunbc.fleet.fleet_site_locale.fleet_host_site_assignments
+  without_one_site(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, sites: sites) == []
+}
+
+test fn a_machine_that_names_no_site_or_two_is_found() -> Bool {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  let sites = gunbc.fleet.fleet_site_locale.fleet_host_site_assignments
+  let one_more = gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: dan, site: gunbc.fleet.fleet_physical_inventory.operator_site }
+  without_one_site(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, sites: filter(sites, a => !product.host_identity.host_identity_eq(a: a.host, b: dan))) == [dan]
+    && without_one_site(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, sites: concat(sites, [one_more])) == [dan]
+}
+
+fn circuits_across_sites(
+  circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
+) -> std.types.List<String> {
+  map(
+    filter(circuits, c => {
+      let on_it = filter(sites, a => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: a.host))
+      any(on_it, a => any(on_it, b => a.site != b.site))
+    }),
+    c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c) as String,
+  )
+}
+
+test fn the_machines_on_one_circuit_stand_at_one_site() -> Bool {
+  let circuits = gunbc.fleet.fleet_power_circuit.fleet_power_circuits()
+  count(circuits) > 0 && circuits_across_sites(circuits: circuits, sites: gunbc.fleet.fleet_site_locale.fleet_host_site_assignments) == []
+}
+
+test fn a_circuit_that_would_cross_two_sites_is_found() -> Bool {
+  let srv1 = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  let moved = map(gunbc.fleet.fleet_site_locale.fleet_host_site_assignments, a =>
+    if product.host_identity.host_identity_eq(a: a.host, b: srv1) {
+      gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: srv1, site: gunbc.fleet.fleet_physical_inventory.remote_location_1 }
+    } else {
+      a
+    })
+  circuits_across_sites(circuits: [gunbc.fleet.fleet_power_circuit.breaker_a_circuit, gunbc.fleet.fleet_power_circuit.breaker_b_circuit], sites: moved)
+    == [gunbc.fleet.fleet_power_circuit.circuit_label(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) as String]
+}

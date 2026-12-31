@@ -19,6 +19,11 @@ type InstallBootSubjectRefusalCause
       bound: extdeps.bmc.endpoint.BmcControllerEndpoint
     }
   | WriteControllerRefused { subject: product.host_identity.HostIdentity, cause: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRefusal }
+  | FirmwareReleaseIsNotTheObservedOne {
+      subject: product.host_identity.HostIdentity
+      capability_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+      observed_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+    }
 
 type InstallBootSubjectAdmission
   = InstallBootSubjectAdmitted { subject: InstallBootSubject }
@@ -27,64 +32,107 @@ type InstallBootSubjectAdmission
 fn admit_install_boot_subject(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
-  subject: product.host_identity.HostIdentity,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
 ) -> InstallBootSubjectAdmission {
-  let arrival = gunbc.machine_intake.arrival_subject.admit_arrival_subject_in(population: population, managed: managed, wire: subject as String)
-  let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: observed, secured: secured)
+  admit_install_boot_subject_with_controller_row(
+    population: population,
+    managed: managed,
+    intended_controller: intended_controller,
+    evidence: evidence,
+    board: board,
+    route: route,
+    capability_row: capability_row,
+    qualification: qualification,
+    controller_row: gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: evidence.host)
+  )
+}
+
+fn admit_install_boot_subject_with_controller_row(
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  controller_row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow?,
+) -> InstallBootSubjectAdmission
+  admit_callers: [
+    decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "admit_install_boot_subject"),
+    decl_ref(module_path: "test.claim.host.install_subject_secured_evidence_witness", decl_name: "admit_arrival_with_row"),
+    decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_run_boot_subject_guard"),
+  ]
+{
+  let host = evidence.host
+  let arrival = gunbc.machine_intake.arrival_subject.admit_arrival_subject_in(population: population, managed: managed, wire: host as String)
+  let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: evidence.access, secured: evidence.secure)
   match arrival {
     gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: _ } =>
-      InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: subject, cause: arrival } }
+      InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: host, cause: arrival } }
     gunbc.machine_intake.arrival_subject.ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } =>
-      InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: subject, cause: arrival } }
+      InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: host, cause: arrival } }
     gunbc.machine_intake.arrival_subject.ArrivalSubjectOutsideGrant { wire: _ } =>
-      InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: subject, cause: arrival } }
+      InstallBootSubjectRefused { cause: ArrivalNotAdmitted { subject: host, cause: arrival } }
     gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: _ } => match control {
       gunbc.host.bmc_control_binding.BmcControlBound { route: bound_route } => match gunbc.host.managed_host_boot_once.bound_controller_of(standing: control) {
         gunbc.host.managed_host_boot_once.BoundControllerFound { endpoint: bound_endpoint, account: account } =>
           if (bound_endpoint.host as String) == (intended_controller.host as String) {
-            match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller(
-              host: subject,
+            match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller_row(
+              row: controller_row,
+              host: host,
               target: intended_controller,
               board: board,
               route: route,
               qualification: qualification
             ) {
               gunbc.machine_intake.bmc_write_controller.BmcWriteControllerSelected =>
-                InstallBootSubjectAdmitted {
-                  subject: InstallBootSubject {
-                    host: subject,
-                    route: bound_route,
-                    account: account,
-                    capability_row: capability_row,
+                if extdeps.bmc.capability.bmc_firmware_release_identity_eq(
+                  a: capability_row.firmware,
+                  b: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: bound_route).identity.firmware
+                ) {
+                  InstallBootSubjectAdmitted {
+                    subject: InstallBootSubject {
+                      host: host,
+                      route: bound_route,
+                      account: account,
+                      capability_row: capability_row,
+                    }
+                  }
+                } else {
+                  InstallBootSubjectRefused {
+                    cause: FirmwareReleaseIsNotTheObservedOne {
+                      subject: host,
+                      capability_release: capability_row.firmware,
+                      observed_release: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: bound_route).identity.firmware,
+                    }
                   }
                 }
               gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRefused { cause: write_cause } => InstallBootSubjectRefused {
-                cause: WriteControllerRefused { subject: subject, cause: write_cause },
+                cause: WriteControllerRefused { subject: host, cause: write_cause },
               }
             }
           } else {
             InstallBootSubjectRefused {
               cause: ControllerIsNotTheBoundOne {
-                subject: subject, wanted: intended_controller, bound: bound_endpoint
+                subject: host, wanted: intended_controller, bound: bound_endpoint
               }
             }
           }
         gunbc.host.managed_host_boot_once.BoundControllerAbsent =>
-          InstallBootSubjectRefused { cause: ControllerHasNoAccount { subject: subject } }
+          InstallBootSubjectRefused { cause: ControllerHasNoAccount { subject: host } }
       }
       gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } =>
-        InstallBootSubjectRefused { cause: ControllerNotBound { subject: subject, standing: control } }
+        InstallBootSubjectRefused { cause: ControllerNotBound { subject: host, standing: control } }
       gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } =>
-        InstallBootSubjectRefused { cause: ControllerNotBound { subject: subject, standing: control } }
+        InstallBootSubjectRefused { cause: ControllerNotBound { subject: host, standing: control } }
       gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } =>
-        InstallBootSubjectRefused { cause: ControllerNotBound { subject: subject, standing: control } }
+        InstallBootSubjectRefused { cause: ControllerNotBound { subject: host, standing: control } }
     }
   }
 }
@@ -110,6 +158,7 @@ fn install_boot_drive_handoff(
     gunbc.host.managed_host_boot_handoff.CredentialPathGiven { path: credential_path } => InstallBootHandoffDriven {
       subject: subject.host,
       outcome: gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff(
+        host: subject.host,
         observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: subject.route),
         username: subject.account,
         password_file: credential_path,

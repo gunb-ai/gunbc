@@ -1,0 +1,35 @@
+module test.claim.compute.prerequisite_admission_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+test fn one_hold_defers_a_different_request_and_its_probes_only_for_that_generation() -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_admission.XXXXXX")
+  if !dir.success || dir.path == "" { false } else {
+    let instance = test.claim.compute.compute_seat_lease_unit_wet_witness.instance_at(root: dir.path as String)
+    let leases = gunbc.compute.compute_producer_lease.compute_producer_leases_root(instance: instance)
+    let made = extdeps.shell.shell.Mkdir.Parents(path: leases.root as String)
+    let id = std.content_hash.sha256_hex_of_text(text: "compiler")
+    let owner = gunbc.compute.compute_producer_lease.compute_producer_lease_owner(holder_line: "producer\n", term_expires_at: 100, detail: "")
+    let key = gunbc.compute.prerequisite_admission.compiler_scope(commit: "snapshot")
+    let request = std.content_hash.sha256_hex_of_text(text: "other-request") as std.types.NonEmptyStr
+    let result = match gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: leases, identity: id, owner: owner, now: 10) {
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold } => {
+        let advertised = gunbc.compute.prerequisite_admission.publish(instance: instance, key: key, hold: hold)
+        let pending = gunbc.compute.prerequisite_admission.pending(instance: instance, key: key, now: 11, waiter: std.optional.Present { value: request })
+        let probe = gunbc.compute.prerequisite_admission.pending(instance: instance, key: request, now: 12)
+        let expired = gunbc.compute.prerequisite_admission.pending(instance: instance, key: request, now: 100)
+        let released = gunbc.compute.compute_producer_lease.compute_producer_lease_release_held(leases: leases, hold: hold, released_by: "done")
+        let after = gunbc.compute.prerequisite_admission.pending(instance: instance, key: request, now: 13)
+        let again = gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: leases, identity: id, owner: owner, now: 14)
+        let stale = gunbc.compute.prerequisite_admission.pending(instance: instance, key: key, now: 15)
+        advertised && pending == (std.optional.Present { value: id as std.types.NonEmptyStr }) && probe == pending && expired == none && after == none && stale == none
+          && released == gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseReleased
+          && (match again { gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: _ } => true  _ => false })
+      }
+      _ => false
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+    made.success && result
+  }
+}

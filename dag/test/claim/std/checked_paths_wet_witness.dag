@@ -1,0 +1,284 @@
+module test.claim.std.checked_paths_wet_witness
+
+
+fn wet_folder(prefix: String) -> std.optional.Optional<String> {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/", prefix, ".XXXXXX"], ""))
+  if made.success {
+    std.optional.Present { value: made.path as String }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn write_file(dir: String, folder: String, name: String, content: String) -> Bool {
+  let parent = if folder == "" { dir } else { join([dir, "/", folder], "") }
+  extdeps.shell.shell.Mkdir.Parents(path: parent as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([parent, "/", name], ""), content: content).success
+}
+
+fn chunk_outcome_text(dir: String, listing: String) -> String {
+  match extdeps.shell.file_listing_records(output: listing) {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => "malformed"
+    extdeps.shell.FileListingRecords { records: records } =>
+      match records {
+        std.algebra.Cons { head: record, tail: std.algebra.Empty } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_record(root: dir as std.types.NonEmptyStr, record_number: 1, record: record, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
+            gunbc.fabric.workspace_checkpoint_instrument.ChunkSymlinkNotCarried => "symlink"
+            gunbc.fabric.workspace_checkpoint_instrument.ChunkStored { entry: _, custody: _ } => "stored"
+            gunbc.fabric.workspace_checkpoint_instrument.ChunkOccupied { entry: _, custody: _ } => "occupied"
+            gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } =>
+              if c.credential_residue == [] && c.staging_residue == [] {
+                join(["refused:", d], "")
+              } else {
+                join(["refused-dirty:", d], "")
+              }
+            gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: d, custody: c } =>
+              if c.credential_residue == [] && c.staging_residue == [] {
+                join(["not-confirmed:", d], "")
+              } else {
+                join(["not-confirmed-dirty:", d], "")
+              }
+          }
+        _ => "not-one-record"
+      }
+  }
+}
+
+fn restored_outcome_text(dir: String, listing: String) -> String {
+  match extdeps.shell.file_listing_records(output: listing) {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => "malformed"
+    extdeps.shell.FileListingRecords { records: records } =>
+      match records {
+        std.algebra.Cons { head: record, tail: std.algebra.Empty } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restored_file(dir: dir as std.types.NonEmptyStr, record: record) {
+            std.optional.Absent => "absent"
+            std.optional.Present { value: f } => join(["present:", std.checked_paths.checked_relative_path_text(path: f.path)], "")
+          }
+        _ => "not-one-record"
+      }
+  }
+}
+
+fn upload_exit_text(root: String) -> String {
+  match gunbc.fabric.workspace_checkpoint_instrument.workspace_upload_tree(root: root as std.types.NonEmptyStr, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadRefused { detail: d, custody: _ } => d as String
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadNotConfirmed { detail: d, custody: _ } => d as String
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploaded { entries: _, stored: _, occupied: _, bytes: _, symlinks: _, custody: _ } => "uploaded"
+  }
+}
+
+fn capture_refusal_text(acc: gunbc.fabric.fabric_source_snapshot.SnapshotCaptureAcc) -> String {
+  match acc.refusal {
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotPathNotRelative { path: p, cause: c } } => join(["path-not-relative:", p, ":", c], "")
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotPathOutsideComposition { path: _, composition: _ } } => "outside"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotFileAbsent { path: _ } } => "absent"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotFileUnreadable { path: _, detail: _ } } => "unreadable"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotFileEmpty { path: _ } } => "empty"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotStoreRefusedObject { path: _, fault: _ } } => "store-refused"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotManifestNotStored { fault: _ } } => "manifest-not-stored"
+    std.optional.Absent => "none"
+  }
+}
+
+fn materialize_refusal_text(acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc) -> String {
+  match acc.refusal {
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotEntryPathNotRelative { path: p, cause: c } } => join(["entry-path-not-relative:", p, ":", c], "")
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotEntryOutsideComposition { path: _, composition: _ } } => "outside"
+    std.optional.Present { value: _ } => "other"
+    std.optional.Absent => "none"
+  }
+}
+
+fn listing_line_outcome(listed: String, chunked: String) -> Bool {
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: listed as std.types.FilePath)
+  found.success
+    && match extdeps.shell.file_listing_records(output: found.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+      extdeps.shell.FileListingRecords { records: records } =>
+        match records {
+          std.algebra.Cons { head: record, tail: std.algebra.Empty } =>
+            record.kind == "f"
+              && (record.path as String) == "src/main.rs"
+              && test.claim.std.checked_paths_witness.admitted(text: "src/main.rs")
+              && match gunbc.fabric.workspace_checkpoint_instrument.workspace_chunk_of_record(root: chunked as std.types.NonEmptyStr, record_number: 1, record: record, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
+                gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } =>
+                  c.credential_residue == [] && c.staging_residue == []
+                    && d == "record 1: the staged blob could not be read"
+                gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: _, custody: _ } => false
+                _ => false
+              }
+          _ => false
+        }
+    }
+}
+
+test fn an_enumeration_line_as_production_prints_it_yields_an_admittable_name() -> Bool {
+  match wet_folder(prefix: "list-line") {
+    std.optional.Absent => false
+    std.optional.Present { value: listed } =>
+      match wet_folder(prefix: "list-chunk") {
+        std.optional.Absent => false
+        std.optional.Present { value: chunked } =>
+          write_file(dir: listed, folder: "src", name: "main.rs", content: "content")
+            && listing_line_outcome(listed: listed, chunked: chunked)
+      }
+  }
+}
+
+test fn a_refused_name_in_an_enumeration_line_refuses_that_file() -> Bool {
+  match wet_folder(prefix: "chunk-refused") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      chunk_outcome_text(dir: dir, listing: "f\t644\tb/../../a.txt\t//6\t\0")
+        == "refused:the path holds a parent-directory segment and would leave the destination"
+  }
+}
+
+test fn a_symlink_line_is_still_carried_as_not_carried() -> Bool {
+  match wet_folder(prefix: "chunk-symlink") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      chunk_outcome_text(dir: dir, listing: "l\t777\tlink\t//6\ttarget\0") == "symlink"
+  }
+}
+
+test fn a_refused_name_in_a_restore_listing_gives_no_readback() -> Bool {
+  match wet_folder(prefix: "restore-refused") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      write_file(dir: dir, folder: "root/b", name: ".keep", content: "content")
+        && write_file(dir: dir, folder: "", name: "a.txt", content: "hello\n")
+        && restored_outcome_text(dir: join([dir, "/root"], ""), listing: "f\t644\tb/../../a.txt\t//6\t\0") == "absent"
+  }
+}
+
+test fn a_lawful_restore_listing_line_reads_the_file_back() -> Bool {
+  match wet_folder(prefix: "restore-lawful") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      write_file(dir: dir, folder: "", name: "a.txt", content: "hello\n")
+        && restored_outcome_text(dir: dir, listing: "f\t644\ta.txt\t//6\t\0") == "present:a.txt"
+  }
+}
+
+test fn the_capture_step_refuses_a_name_the_rule_refuses() -> Bool {
+  match wet_folder(prefix: "capture-refused") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      write_file(dir: dir, folder: "", name: "a.txt", content: "hello\n")
+        && test.claim.fabric.fabric_storage_fixture.fabric_wet_run(
+          members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots,
+          instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir),
+          body: fn(ops) {
+            capture_refusal_text(acc: gunbc.fabric.fabric_source_snapshot.snapshot_capture_step(
+              root: ops,
+              composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+              acc: gunbc.fabric.fabric_source_snapshot.SnapshotCaptureAcc { entries: [], files: 0, refusal: none },
+              inclusion: gunbc.fabric.fabric_source_snapshot.SnapshotInclusion {
+                source_path: join([dir, "/a.txt"], "") as std.types.NonEmptyStr,
+                directory: "b" as std.types.NonEmptyStr,
+                name: "../../a.txt" as std.types.NonEmptyStr,
+              },
+            )) == "path-not-relative:b/../../a.txt:the path holds a parent-directory segment and would leave the destination"
+          },
+        )
+  }
+}
+
+test fn the_capture_step_admits_a_lawful_name() -> Bool {
+  match wet_folder(prefix: "capture-lawful") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      write_file(dir: dir, folder: "", name: "a.txt", content: "hello\n")
+        && test.claim.fabric.fabric_storage_fixture.fabric_wet_run(
+          members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots,
+          instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir),
+          body: fn(ops) {
+            let acc = gunbc.fabric.fabric_source_snapshot.snapshot_capture_step(
+              root: ops,
+              composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+              acc: gunbc.fabric.fabric_source_snapshot.SnapshotCaptureAcc { entries: [], files: 0, refusal: none },
+              inclusion: gunbc.fabric.fabric_source_snapshot.SnapshotInclusion {
+                source_path: join([dir, "/a.txt"], "") as std.types.NonEmptyStr,
+                directory: "public" as std.types.NonEmptyStr,
+                name: "a.txt" as std.types.NonEmptyStr,
+              },
+            )
+            capture_refusal_text(acc: acc) == "none" && acc.files == 1
+          },
+        )
+  }
+}
+
+fn materialize_refused_outcome(dir: String) -> Bool {
+  let acc = gunbc.fabric.fabric_source_snapshot.snapshot_materialize_entry_content(
+    destination: join([dir, "/dest/sub"], "") as std.types.NonEmptyStr,
+    composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+    acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc { files: 0, refusal: none },
+    directory: "b" as std.types.NonEmptyStr,
+    name: "../../other.txt" as std.types.NonEmptyStr,
+    content: "content" as std.types.NonEmptyStr,
+  )
+  materialize_refusal_text(acc: acc) == "entry-path-not-relative:b/../../other.txt:the path holds a parent-directory segment and would leave the destination"
+    && acc.files == 0
+}
+
+test fn the_materialization_refuses_a_name_the_rule_refuses() -> Bool {
+  match wet_folder(prefix: "materialize-refused") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      write_file(dir: dir, folder: "dest/sub", name: "x.txt", content: "x")
+        && materialize_refused_outcome(dir: dir)
+  }
+}
+
+fn materialize_lawful_outcome(dir: String) -> Bool {
+  let acc = gunbc.fabric.fabric_source_snapshot.snapshot_materialize_entry_content(
+    destination: join([dir, "/dest"], "") as std.types.NonEmptyStr,
+    composition: test.claim.fabric_source_snapshot_witness.fixture_composition(),
+    acc: gunbc.fabric.fabric_source_snapshot.SnapshotMaterializeAcc { files: 0, refusal: none },
+    directory: "public" as std.types.NonEmptyStr,
+    name: "a.txt" as std.types.NonEmptyStr,
+    content: "lawful content" as std.types.NonEmptyStr,
+  )
+  materialize_refusal_text(acc: acc) == "none"
+    && acc.files == 1
+    && match gunbc.fabric.fabric_source_snapshot.snapshot_read_source(path: join([dir, "/dest/public/a.txt"], "") as std.types.NonEmptyStr) {
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => c == "lawful content"
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => false
+      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => false
+    }
+}
+
+test fn the_materialization_admits_a_lawful_name() -> Bool {
+  match wet_folder(prefix: "materialize-lawful") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      write_file(dir: dir, folder: "dest", name: "x.txt", content: "x")
+        && materialize_lawful_outcome(dir: dir)
+  }
+}
+
+test fn the_upload_of_a_missing_folder_refuses_with_its_exit_code() -> Bool {
+  match wet_folder(prefix: "upload-missing") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      upload_exit_text(root: join([dir, "/gone"], "")) == "the workspace could not be enumerated (exit 1)"
+  }
+}
+
+test fn the_listing_source_enumeration_refusal_detail_is_fixed_words() -> Bool {
+  gunbc.fabric.workspace_source.workspace_source_enumeration_refused_detail(
+    root_path: "/runner/workspace",
+    principal: "runner-principal-7",
+    owner: "ci",
+    mode: "drwxr-xr-x",
+    exit_code: 1,
+  ) == "the runner principal runner-principal-7 could not enumerate /runner/workspace (owner ci, mode drwxr-xr-x) (exit 1)"
+}
+
+test fn the_listing_value_file_refusal_cause_is_fixed_words() -> Bool {
+  gunbc.instruments.fabric_ci_calibration_actuator.fabric_ci_value_file_enumeration_refused_cause(exit_code: 2)
+    == "the calibration value file enumeration refused (exit 2)"
+}

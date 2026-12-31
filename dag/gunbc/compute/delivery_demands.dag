@@ -1,0 +1,45 @@
+module gunbc.compute.delivery_demands
+
+
+type DeliveryValue<P, R>
+  = SourcePrepared { payload: P }
+  | RequestObserved { result: R }
+
+type DeliveryBinding {
+  request: gunbc.compute.remote_build.RemoteBuildRequest
+  source: std.judgment_contract.DemandIdentity
+  delivery: std.judgment_contract.DemandIdentity
+}
+
+fn bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest) -> DeliveryBinding {
+  let commit = request.snapshot.parentless
+  let ref_name = gunbc.compute.remote_build.remote_build_source_ref_name(r: request.source)
+  DeliveryBinding {
+    request: request,
+    source: gunbc.compute.prerequisites.identity(kind: "remote-source-bundle", subject: join([extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String, ref_name as String], " ")),
+    delivery: gunbc.compute.prerequisites.identity(kind: "remote-delivery", subject: gunbc.compute.remote_build.remote_build_request_text(r: gunbc.compute.remote_build.remote_build_request_work(r: request, commit: commit))),
+  }
+}
+
+fn placed_bindings(requests: std.types.List<gunbc.compute.remote_build.RemoteBuildRequest>, seats: Int) -> std.types.List<DeliveryBinding> {
+  let placed = if seats <= 0 { [] } else if seats <= count(requests) {
+    requests
+  } else {
+    flat_map(requests, r => match r.operation {
+      gunbc.compute.remote_build.RemoteRunClaims { modules } =>
+        if count(modules) < 2 { [r] } else {
+          map(modules, m => gunbc.compute.remote_build.RemoteBuildRequest {
+            snapshot: r.snapshot, source: r.source, requirements: r.requirements,
+            operation: gunbc.compute.remote_build.RemoteRunClaims { modules: [m] },
+          })
+        }
+      _ => [r]
+    })
+  }
+  map(placed, r => bind_delivery(request: r))
+}
+
+fn delivery_plan<V>(empty: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>) -> v2.std.demand_engine.DemandEngine<V> {
+  gunbc.compute.prerequisites.plan(empty: empty, needs: map(bindings, b =>
+    gunbc.compute.prerequisites.Requirement { consumer: b.delivery, inputs: [b.source] }))
+}

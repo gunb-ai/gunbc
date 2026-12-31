@@ -11,13 +11,14 @@ data other_leaf_source: String = "module qai.owner_b\n\ntype ByteWidth {\n  flag
 data one_owner_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: qai.owner_b.ByteWidth) -> Bool { true }\n"
 data owner_b_same_shape_source: String = "module qai.owner_b\n\ntype BitWidth {\n  m: Int\n}\n"
 data imported_owner_entry_source: String = "module qai.entry\n\nimport qai.owner_b { BitWidth }\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: BitWidth) -> Bool { true }\n"
+
 data imported_owner_field_entry_source: String = "module qai.entry\n\nimport qai.owner_b { BitWidth }\n\ntype Holder {\n  bits: qai.owner_a.BitWidth\n}\n\nfn takes_imported(other: BitWidth) -> Bool { true }\n"
 data pick_a_source: String = "module qai.pick_a\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_a: Int = 1\n"
 data pick_b_source: String = "module qai.pick_b\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_b: Int = 2\n"
 data callback_entry_source: String = "module qai.entry\n\nfn apply(pick: fn(Int) -> Int, x: Int) -> Int { pick(x) }\n\nfn seeds_differ() -> Bool { qai.pick_a.seed_a != qai.pick_b.seed_b }\n"
 
-test data a_qualified_homonym_parameter_refuses_at_emit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_params_source)), "src/qualified_alias_identity.rs")
+test data qualified_homonym_parameters_render_by_their_declarations: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_params_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "other: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: crate::std_measure::", "use crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::"])
 test data qualified_homonym_fields_render_by_their_declarations: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_fields_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"])
 test data a_qualified_applied_homonym_parameter_renders_by_its_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -77,17 +78,18 @@ fn callback_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerF
   )
 }
 
-test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(two_owner_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_located("AmbiguousReference", "BitWidth", gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+test fn a_leaf_written_in_full_for_two_owners_renders_at_both_owners() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(two_owner_manifest(), "src/qai_entry.rs", ["bits: crate::qai_owner_a::BitWidth", "other: crate::qai_owner_b::BitWidth"], ["bits: crate::qai_owner_b::BitWidth", "other: crate::qai_owner_a::BitWidth", "bits: BitWidth", "other: BitWidth", "use crate::qai_owner_a::", "use crate::qai_owner_b::", "use crate::test_fixture_qualified_alias_homonym::"])
 }
 
 test fn a_leaf_with_one_owner_in_the_closure_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(one_owner_manifest())
 }
 
-test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(imported_param_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_located("AmbiguousReference", "BitWidth", gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+test fn an_imported_bare_parameter_renders_at_its_owning_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(imported_param_manifest(), "src/qai_entry.rs", ["bits: crate::qai_owner_a::BitWidth", "other: BitWidth", "pub use crate::qai_owner_b::\{BitWidth};"], ["bits: BitWidth", "bits: crate::qai_owner_b::", "other: crate::qai_owner_a::", "use crate::qai_owner_a::"])
 }
+
 
 test fn a_qualified_field_beside_an_imported_homonym_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(imported_field_manifest())

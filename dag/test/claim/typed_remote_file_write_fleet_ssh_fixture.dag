@@ -51,7 +51,6 @@ fn fixture_credential_verification() -> gunbc.fleet.fleet_ssh_credential_verify.
     admitted_keys: [fixture_public_key],
     derivation_succeeded: true,
     derivation_stdout: gunbc.fleet.fleet_ssh_credential_verify.expected_public_key_line(key: fixture_public_key),
-    derivation_stderr: "",
   )
 }
 
@@ -97,9 +96,9 @@ fn fleet_ssh_execution_context_hermetic_witness_fixture() -> gunbc.fleet.fleet_k
             multiplex: fleet_ssh_multiplex_directory_witness_fixture(),
           ),
         }
-        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _ } => none
         gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: _ } => none
-        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty => none
       }
     }
   }
@@ -137,7 +136,6 @@ fn fleet_ssh_execution_context_at_witness_fixture(
         admitted_keys: [key],
         derivation_succeeded: true,
         derivation_stdout: gunbc.fleet.fleet_ssh_credential_verify.expected_public_key_line(key: key),
-        derivation_stderr: "",
       ) {
         gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding: binding } => Present {
           value: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_execution_context_seal(
@@ -147,9 +145,9 @@ fn fleet_ssh_execution_context_at_witness_fixture(
             multiplex: fleet_ssh_multiplex_directory_witness_fixture(),
           ),
         }
-        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _ } => none
         gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: _ } => none
-        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: _ } => none
+        gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty => none
       }
     }
   }

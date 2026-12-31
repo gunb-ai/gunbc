@@ -118,6 +118,10 @@ fn systemctl_enable_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> 
   ["systemctl", systemctl_enable_verb as String, unit as String]
 }
 
+fn systemctl_disable_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["systemctl", "disable", unit as String]
+}
+
 fn systemctl_start_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_start_verb as String, unit as String]
 }
@@ -264,6 +268,17 @@ fn systemctl_user_start_argv(unit: std.types.NonEmptyStr) -> std.types.List<Stri
 
 fn systemctl_user_restart_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_restart_verb as String, unit as String]
+}
+
+fn systemctl_list_busy_user_service_units_command(uid: Int, patterns: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: systemctl_absolute_program(),
+    arguments: concat([
+      systemctl_user_machine_connector(uid: uid), "--user",
+      "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+    ], patterns),
+  )
 }
 
 fn systemctl_user_machine_connector(uid: Int) -> String {

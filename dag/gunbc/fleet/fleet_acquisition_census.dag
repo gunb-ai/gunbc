@@ -6,7 +6,7 @@ type AcquisitionCensusStanding
   | CensusFloor { close_by: std.types.NonEmptyStr }
 
 data fleet_acquisition_census_standing: AcquisitionCensusStanding = CensusFloor {
-  close_by: "Dredge srv1-srv4 component receipts; read peripheral purchase records; transcribe the eBay Spark and DIMM tax lines; bind Mt. Collins and Q80 units to identities after serials are read" as std.types.NonEmptyStr,
+  close_by: "Dredge srv1-srv4 component receipts; read peripheral purchase records; transcribe the eBay Spark and DIMM tax lines; bind Mt. Collins and Q80 units to identities after serials are read; read the rest of the October to December 2026 order list, of which about 20 of 33 results were shown" as std.types.NonEmptyStr,
 }
 
 data nyc_use_tax_residual: product.lot_sales_tax.UseTaxResidualStanding = product.lot_sales_tax.ResidualUseTaxOwed {
@@ -59,6 +59,22 @@ data alloc_after_cooler_srv3: product.inventory.InventoryLotAllocator = product.
 data cooler_srv4_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_cooler_srv3).id
 data alloc_after_cooler_srv4: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_cooler_srv3).alloc
 data psu_srv1_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_cooler_srv4).id
+data alloc_after_psu_srv1: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_cooler_srv4).alloc
+data fsp_flexguru_oct_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_psu_srv1).id
+data alloc_after_fsp_flexguru_oct: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_psu_srv1).alloc
+data sf1000_nov_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_fsp_flexguru_oct).id
+data alloc_after_sf1000_nov: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_fsp_flexguru_oct).alloc
+data vmg850_oct_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_sf1000_nov).id
+data alloc_after_vmg850_oct: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_sf1000_nov).alloc
+data vmg1000_oct_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_vmg850_oct).id
+data alloc_after_vmg1000_oct: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_vmg850_oct).alloc
+data rackchoice_3u_oct_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_vmg1000_oct).id
+data alloc_after_rackchoice_3u_oct: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_vmg1000_oct).alloc
+data a50_oct_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_rackchoice_3u_oct).id
+data alloc_after_a50_oct: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_rackchoice_3u_oct).alloc
+data a50_nov_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_a50_oct).id
+data alloc_after_a50_nov: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_a50_oct).alloc
+data nh_u14s_sp3_oct_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: alloc_after_a50_nov).id
 
 data q80_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.cpu.ampere",
@@ -200,6 +216,71 @@ data psu_srv1_lot: product.inventory.ProcurementLot = private_received_lot(
   quantity_acquired: 1,
 )
 
+data fsp_flexguru_oct_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: fsp_flexguru_oct_lot_identity,
+  catalog: product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: "extdeps.power.fsp_flexguru_pro", decl_name: "fsp_flexguru_pro_500w_catalog") },
+  display_label: "FSP FlexGURU Pro 500W Flex ATX power supply" as std.types.NonEmptyStr,
+  quantity_acquired: 1,
+)
+
+data sf1000_nov_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: sf1000_nov_lot_identity,
+  catalog: product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: "extdeps.power.corsair_sf", decl_name: "corsair_sf1000_2024_catalog") },
+  display_label: "Corsair SF1000 (2024) power supply, the second one bought" as std.types.NonEmptyStr,
+  quantity_acquired: 1,
+)
+
+data vmg850_oct_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: vmg850_oct_lot_identity,
+  catalog: product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: "extdeps.power.rosewill_vmg", decl_name: "rosewill_vmg850_catalog") },
+  display_label: "Rosewill VMG 850W power supply" as std.types.NonEmptyStr,
+  quantity_acquired: 1,
+)
+
+data vmg1000_oct_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: vmg1000_oct_lot_identity,
+  catalog: product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: "extdeps.power.rosewill_vmg", decl_name: "rosewill_vmg1000_catalog") },
+  display_label: "Rosewill VMG 1000W power supply; which purchase lionel's came from is not stated" as std.types.NonEmptyStr,
+  quantity_acquired: 1,
+)
+
+data rackchoice_3u_oct_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: rackchoice_3u_oct_lot_identity,
+  catalog: product.inventory.CatalogRowUnread { observed_family: "RackChoice 3U rackmount chassis" as std.types.NonEmptyStr, read_obligation: "read the model on either case; the listing used in October 2026 names no model number" as std.types.NonEmptyStr },
+  display_label: "two RackChoice 3U rackmount chassis" as std.types.NonEmptyStr,
+  quantity_acquired: 2,
+)
+
+data a50_oct_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: a50_oct_lot_identity,
+  catalog: product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: "extdeps.cooling.dynatron", decl_name: "dynatron_a50_catalog") },
+  display_label: "Dynatron A50 processor cooler" as std.types.NonEmptyStr,
+  quantity_acquired: 1,
+)
+
+data a50_nov_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: a50_nov_lot_identity,
+  catalog: product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: "extdeps.cooling.dynatron", decl_name: "dynatron_a50_catalog") },
+  display_label: "Dynatron A50 processor cooler, a second one" as std.types.NonEmptyStr,
+  quantity_acquired: 1,
+)
+
+data nh_u14s_sp3_oct_lot: product.inventory.ProcurementLot = private_received_lot(
+  identity: nh_u14s_sp3_oct_lot_identity,
+  catalog: product.inventory.CatalogRowUnread { observed_family: "Noctua NH-U14S TR4-SP3 processor cooler" as std.types.NonEmptyStr, read_obligation: "add a catalogue row from Noctua's own page, which refused the read on 2026-12-27" as std.types.NonEmptyStr },
+  display_label: "three Noctua NH-U14S TR4-SP3 processor coolers" as std.types.NonEmptyStr,
+  quantity_acquired: 3,
+)
+
+fn bought_with_no_receipt_of_goods_on_file(lot: product.inventory.ProcurementLot) -> product.inventory.InventoryLotEvidence {
+  product.inventory.InventoryLotEvidence { lot: lot, events: [product.inventory.LotAcquired { lot: lot.identity }] }
+}
+
+data bought_october_november_2026_ledgers: std.types.List<product.inventory.InventoryLotEvidence> = map(
+  [fsp_flexguru_oct_lot, sf1000_nov_lot, vmg850_oct_lot, vmg1000_oct_lot, rackchoice_3u_oct_lot, a50_oct_lot, a50_nov_lot, nh_u14s_sp3_oct_lot],
+  l => bought_with_no_receipt_of_goods_on_file(lot: l),
+)
+
 data mt_collins_twenty_lot_ledger: std.types.List<product.inventory.InventoryEvent> = acquired_and_received(lot: mt_collins_twenty_lot)
 data q80_processor_lot_ledger: std.types.List<product.inventory.InventoryEvent> = acquired_and_received(lot: q80_processor_lot)
 data altrad8ud_board_lot_ledger: std.types.List<product.inventory.InventoryEvent> = acquired_and_received(lot: altrad8ud_board_lot)
@@ -213,7 +294,7 @@ data cooler_srv3_lot_ledger: std.types.List<product.inventory.InventoryEvent> = 
 data cooler_srv4_lot_ledger: std.types.List<product.inventory.InventoryEvent> = acquired_and_received(lot: cooler_srv4_lot)
 data psu_srv1_lot_ledger: std.types.List<product.inventory.InventoryEvent> = acquired_and_received(lot: psu_srv1_lot)
 
-data fleet_acquisition_ledgers: std.types.List<product.inventory.InventoryLotEvidence> = [
+data fleet_acquisition_ledgers: std.types.List<product.inventory.InventoryLotEvidence> = concat([
   product.inventory.InventoryLotEvidence { lot: gunbc.fleet.fleet_physical_inventory.dimm_lot_64gib_32x, events: gunbc.fleet.fleet_physical_inventory.dimm_lot_64gib_32x_ledger },
   product.inventory.InventoryLotEvidence { lot: gunbc.fleet.fleet_physical_inventory.dgx_spark_micro_center_lot, events: gunbc.fleet.fleet_physical_inventory.dgx_spark_micro_center_lot_ledger },
   product.inventory.InventoryLotEvidence { lot: gunbc.fleet.fleet_physical_inventory.dgx_spark_ebay_pair_lot, events: gunbc.fleet.fleet_physical_inventory.dgx_spark_ebay_pair_lot_ledger },
@@ -229,7 +310,7 @@ data fleet_acquisition_ledgers: std.types.List<product.inventory.InventoryLotEvi
   product.inventory.InventoryLotEvidence { lot: cooler_srv3_lot, events: cooler_srv3_lot_ledger },
   product.inventory.InventoryLotEvidence { lot: cooler_srv4_lot, events: cooler_srv4_lot_ledger },
   product.inventory.InventoryLotEvidence { lot: psu_srv1_lot, events: psu_srv1_lot_ledger },
-]
+], bought_october_november_2026_ledgers)
 
 data dimm_lot_tax: product.lot_sales_tax.LotTaxEvidence = product.lot_sales_tax.LotTaxEvidence {
   lot: gunbc.fleet.fleet_physical_inventory.dimm_lot_64gib_32x.identity,
@@ -296,7 +377,7 @@ fn unrecorded_tax(lot: product.inventory.InventoryLotIdentity) -> product.lot_sa
   }
 }
 
-data fleet_lot_tax_evidence: std.types.List<product.lot_sales_tax.LotTaxEvidence> = [
+data fleet_lot_tax_evidence: std.types.List<product.lot_sales_tax.LotTaxEvidence> = concat([
   dimm_lot_tax,
   spark_micro_center_lot_tax,
   spark_ebay_lot_tax,
@@ -312,7 +393,7 @@ data fleet_lot_tax_evidence: std.types.List<product.lot_sales_tax.LotTaxEvidence
   unrecorded_tax(lot: cooler_srv3_lot_identity),
   unrecorded_tax(lot: cooler_srv4_lot_identity),
   unrecorded_tax(lot: psu_srv1_lot_identity),
-]
+], map(bought_october_november_2026_ledgers, e => unrecorded_tax(lot: e.lot.identity)))
 
 fn fleet_ledger_identities() -> std.types.List<product.inventory.InventoryLotIdentity> {
   map(fleet_acquisition_ledgers, e => e.lot.identity)
@@ -328,7 +409,7 @@ data fleet_attested_lots: std.types.List<product.inventory.InventoryLotIdentity>
   altrad8ud_board_lot_identity,
 ]
 
-data fleet_unread_tax_lots: std.types.List<product.inventory.InventoryLotIdentity> = [
+data fleet_unread_tax_lots: std.types.List<product.inventory.InventoryLotIdentity> = concat([
   gunbc.fleet.fleet_physical_inventory.dimm_lot_64gib_32x.identity,
   gunbc.fleet.fleet_physical_inventory.dgx_spark_ebay_pair_lot.identity,
   switch_lot_identity,
@@ -340,7 +421,7 @@ data fleet_unread_tax_lots: std.types.List<product.inventory.InventoryLotIdentit
   cooler_srv3_lot_identity,
   cooler_srv4_lot_identity,
   psu_srv1_lot_identity,
-]
+], map(bought_october_november_2026_ledgers, e => e.lot.identity))
 
 fn fleet_tax_join_covers_every_ledger() -> Bool {
   match product.lot_sales_tax.lot_tax_covers_ledgers(lots: fleet_ledger_identities(), tax: fleet_lot_tax_evidence) {

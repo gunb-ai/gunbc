@@ -24,9 +24,9 @@ fn printer_mint_at_use_token(mint: gunbc.auth.federated_workload_credential.Fede
   uses net: std.resources.Network, clk: std.resources.Clock
 {
   match gunbc.fleet.printer_federation.mint_pre_send_refusal(
-    ref_value: match gunbc.auth.federated_workload_credential.env_value(name: extdeps.github.actions_environment.github_ref_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
-    workflow_ref_value: match gunbc.auth.federated_workload_credential.env_value(name: extdeps.github.actions_environment.github_workflow_ref_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
-    event_name_value: match gunbc.auth.federated_workload_credential.env_value(name: extdeps.github.actions_environment.github_event_name_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
+    ref_value: match gunbc.environment_value.environment_value_trimmed(name: extdeps.github.actions_environment.github_ref_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
+    workflow_ref_value: match gunbc.environment_value.environment_value_trimmed(name: extdeps.github.actions_environment.github_workflow_ref_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
+    event_name_value: match gunbc.environment_value.environment_value_trimmed(name: extdeps.github.actions_environment.github_event_name_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
   ) {
     Present { value: cause } => MintAtUseTokenRefused { cause: cause }
     Absent => match gunbc.auth.federated_workload_credential.federated_workload_credential(mint: mint) {

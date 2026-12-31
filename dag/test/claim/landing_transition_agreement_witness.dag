@@ -1,0 +1,115 @@
+module test.claim.landing_transition_agreement_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn admitted_as(
+  candidates: gunbc.source_integration_landing_spine.LandingCandidateSpace,
+  receipt: std.content_hash.ContentHash,
+) -> gunbc.source_integration_landing_spine.LandingAdmittedResult {
+  gunbc.source_integration_landing_spine.LandingAdmittedResult {
+    admission: gunbc.source_integration_landing_spine.LandingAdmissionReceipt {
+      semantic: gunbc.source_integration_landing_spine.LandingClosedOneReceipt {
+        closed_space: test.claim.source_integration_landing_spine_witness.p0_closed_receipt(candidates: candidates),
+        unique: test.claim.source_integration_landing_spine_witness.p0_closed_one().unique,
+      },
+      authority: "fixture-author",
+      receipt: receipt,
+    },
+  }
+}
+
+fn own_candidates() -> gunbc.source_integration_landing_spine.LandingCandidateSpace {
+  gunbc.source_integration_landing_spine.LandingOneResultClass { result: test.claim.source_integration_landing_spine_witness.p0_closed_one().unique }
+}
+
+fn commit_accepts_projection_of(
+  projected: gunbc.source_integration_landing_spine.LandingTransitionReceipt,
+) -> Bool {
+  let read_back = test.claim.source_integration_landing_spine_witness.p0_transition(
+    admitted: test.claim.source_integration_landing_spine_witness.p0_admitted(),
+    identity: "transition-42",
+    result: "state-42",
+  )
+  match gunbc.source_integration_landing_spine.landing_committed_transition(
+    observation: (gunbc.source_integration_landing_spine.LandingReadBackObservation {
+      transition: read_back,
+      observed_state: "state-42",
+      authority: "independent-read-back",
+    }),
+    projections: [(gunbc.source_integration_landing_spine.LandingProjectionFailed {
+      transition: projected,
+      realization: "git-r0",
+      target: gunbc.source_integration_landing_spine.LandingCompatibilityTargetBinding {
+        semantic_target: "accepted-main",
+        native_target: "refs/heads/main",
+        receipt: std.content_hash.content_hash_of_value(value: "semantic-native-target-binding"),
+      },
+      cause: "the compatibility view will be retried",
+    })],
+  ) {
+    gunbc.source_integration_landing_spine.LandingCommitAssembled { committed: _ } => true
+    gunbc.source_integration_landing_spine.LandingCommitRelationRefused { cause: _ } => false
+  }
+}
+
+test fn projection_with_the_recorded_facts_of_its_transition_commits() -> Bool {
+  test.claim.landing_transition_agreement_witness.commit_accepts_projection_of(
+    projected: test.claim.source_integration_landing_spine_witness.p0_transition(
+      admitted: test.claim.landing_transition_agreement_witness.admitted_as(candidates: test.claim.landing_transition_agreement_witness.own_candidates(), receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-42")),
+      identity: "transition-42",
+      result: "state-42",
+    ),
+  )
+}
+
+test fn projection_of_same_identity_and_other_result_refuses_commit() -> Bool {
+  !test.claim.landing_transition_agreement_witness.commit_accepts_projection_of(
+    projected: test.claim.source_integration_landing_spine_witness.p0_transition(
+      admitted: test.claim.landing_transition_agreement_witness.admitted_as(candidates: test.claim.landing_transition_agreement_witness.own_candidates(), receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-42")),
+      identity: "transition-42",
+      result: "state-43",
+    ),
+  )
+}
+
+test fn projection_under_other_admission_receipt_refuses_commit() -> Bool {
+  !test.claim.landing_transition_agreement_witness.commit_accepts_projection_of(
+    projected: test.claim.source_integration_landing_spine_witness.p0_transition(
+      admitted: test.claim.landing_transition_agreement_witness.admitted_as(candidates: test.claim.landing_transition_agreement_witness.own_candidates(), receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-43")),
+      identity: "transition-42",
+      result: "state-42",
+    ),
+  )
+}
+
+test fn projection_under_admission_receipt_of_other_hash_family_refuses_commit() -> Bool {
+  !test.claim.landing_transition_agreement_witness.commit_accepts_projection_of(
+    projected: test.claim.source_integration_landing_spine_witness.p0_transition(
+      admitted: test.claim.landing_transition_agreement_witness.admitted_as(
+        candidates: test.claim.landing_transition_agreement_witness.own_candidates(),
+        receipt: std.content_hash.as_content_hash_cryptographic(
+          digest: std.content_hash.Sha256Digest { hex: "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" },
+        ),
+      ),
+      identity: "transition-42",
+      result: "state-42",
+    ),
+  )
+}
+
+test fn projection_over_other_candidate_space_refuses_commit() -> Bool {
+  !test.claim.landing_transition_agreement_witness.commit_accepts_projection_of(
+    projected: test.claim.source_integration_landing_spine_witness.p0_transition(
+      admitted: test.claim.landing_transition_agreement_witness.admitted_as(
+        candidates: (gunbc.source_integration_landing_spine.LandingNoResultClasses {
+          incompatible_core: "no result",
+          counterexample: "none",
+        }),
+        receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-42"),
+      ),
+      identity: "transition-42",
+      result: "state-42",
+    ),
+  )
+}

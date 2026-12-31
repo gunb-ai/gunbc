@@ -30,14 +30,15 @@ test fn every_connection_keeps_two_tabs_clear_of_the_window() -> Bool {
  count(cs)==4 && all(cs,c=>count(c.tabs)==2) && all(cs,c=>all(product.printed_chassis.board_seat.seat_windows(),w=>tabs_clear(c:c,w:w)))
 }
 test fn vents_split_around_posts_and_the_window() -> Bool {
- let around_h=product.printed_chassis.tray.vent_spans(x: -38165,r:7465,lo:40165,hi:107385)
- let beside_window=product.printed_chassis.tray.vent_spans(x:58095,r:7465,lo: -107385,hi: -40165)
+ let g=match product.printed_chassis.board_seat.altra_seat() {product.printed_chassis.board_seat.BoardSeatReady {geometry:v}=>v product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>return false}
+ let around_h=product.printed_chassis.tray.vent_spans(g:g,x: -38165,r:7465,lo:40165,hi:107385)
+ let beside_window=product.printed_chassis.tray.vent_spans(g:g,x:58095,r:7465,lo: -107385,hi: -40165)
  count(around_h)>0 && all(around_h,s=>s.hi<=31750-14465 || s.lo>=31750+14465)
   && count(beside_window)==1 && all(beside_window,s=>s.hi<= -49450-4000-7465)
 }
 test fn a_seat_with_no_posts_refuses() -> Bool {
- match product.printed_chassis.board_seat.admitted_posts(rows:[]) {product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>true product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>false}
-  && match product.printed_chassis.board_seat.altra_seat() {product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
+ match product.printed_chassis.board_seat.admitted_posts(bearings:[],l:product.printed_chassis.cassette_layout.current_layout(),windows:[],rows:[]) {product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>true product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>false}
+  && match product.printed_chassis.board_seat.altra_seat() {product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
 }
 fn panel_post_pilots(id:String) -> Int {
  count(filter(flat_map(filter(product.printed_chassis.cassette.printed_parts(),p=>p.id==id),p=>p.cuts),a=>match a {product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:l,axis:_,center:_}=>std.measure.micrometer_count(m:d)==product.printed_chassis.printed_screw_fit.m3_pilot_diameter() && std.measure.micrometer_count(m:l)==std.measure.micrometer_count(m:product.printed_chassis.board_seat.seat_post_pilot_depth)+1000 product.printed_chassis.assembly_geometry.Block {size:_,center:_}=>false product.printed_chassis.assembly_geometry.ProfilePrism {outline:_,axis:_,length:_,center:_}=>false}))

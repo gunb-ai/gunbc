@@ -69,3 +69,29 @@ test fn the_lab_row_does_not_converge_the_fabric_store_and_production_does() -> 
   fabric_store_step_count(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())) == 0
     && fabric_store_step_count(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) > 0
 }
+
+fn route_operation(deployment: gunbc.live_deploy.desired.DesiredDeployment) -> String {
+  match gunbc.live_deploy.apply.live_deploy_dashboard_route_admission(deployment: deployment) {
+    gunbc.live_deploy.apply.DashboardRouteAdmitted { deployment: _ } => ""
+    gunbc.live_deploy.apply.DashboardRouteRefusedPairDelivered { instance_id: _, operation } => join([operation.module_path as String, " ", operation.decl_name as String], "")
+  }
+}
+
+fn delivered(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.live_deploy.desired.DesiredDeployment {
+  gunbc.live_deploy.desired.DesiredDeployment {
+    instance: row.instance, target: row.target, names: row.names, selected_identity: row.selected_identity, admitted_branch: row.admitted_branch,
+    pair_delivery: gunbc.live_deploy.spec.PairDelivered { base_root: row.instance.instance_root as String as std.types.NonEmptyStr },
+  }
+}
+
+test fn a_pair_row_refuses_the_ci_dashboard_transaction_naming_its_own_move() -> Bool {
+  let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let prod = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  route_operation(deployment: lab) == "gunbc.live_deploy.instance_release_move instance_release_move_cli"
+    && route_operation(deployment: prod) == ""
+    && route_operation(deployment: delivered(row: prod)) == "gunbc.live_deploy.release_pair_deliver_cli release_pair_deliver_once_cli"
+    && std.algebra.string_contains(
+      s: gunbc.live_deploy.apply.live_deploy_dashboard_route_refusal(instance_id: "x", operation: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.instance_release_move", decl_name: "instance_release_move_cli")),
+      pattern: "PairDeliveredRowHasItsOwnMove",
+    )
+}

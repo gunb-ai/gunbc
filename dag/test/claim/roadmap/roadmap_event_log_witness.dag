@@ -31,7 +31,7 @@ test fn the_event_id_is_content_addressed() -> Bool {
 }
 
 test fn the_v3_wire_form_round_trips_the_principals_and_a_mismatched_id_refuses() -> Bool {
-  let claimed = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-05T20:00:00Z")
+  let claimed = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-05T20:00:00Z")
   let receipt = ev(kind: gunbc.roadmap.roadmap_event_log.ReceiptReferenced { obligation: "verification" as std.types.NonEmptyStr, address: "verification/86dd.json" as std.types.NonEmptyStr, verdict: "passed" as std.types.NonEmptyStr }, parent: Present { value: claimed.id }, author: human_principal(), at: "t2")
   let ok = match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: receipt)) {
     gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope } => (envelope.id as String) == (receipt.id as String) && (match envelope.event.parent { Present { value: p } => (p as String) == (claimed.id as String)  Absent => false })
@@ -199,15 +199,15 @@ test fn a_fork_and_a_missing_parent_are_their_own_standings() -> Bool {
 
 test fn reassignment_is_newest_claimed_wins() -> Bool {
   let e1 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: human_principal(), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
-  let e2 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
+  let e2 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
   let shuffled = [e2, e1]
-  let expect_fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let expect_fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   (match gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: shuffled) { gunbc.roadmap.roadmap_event_log.NodeClaimed { by, since: _ } => gunbc.roadmap.roadmap_event_log.event_principal_label(p: by) == gunbc.roadmap.roadmap_event_log.event_principal_label(p: expect_fabric)  _ => false })
     && gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: [e1])) == "claimed"
 }
 
 test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> Bool {
-  let e1 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
+  let e1 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let e2 = ev(kind: gunbc.roadmap.roadmap_event_log.Released, parent: Present { value: e1.id }, author: human_principal(), at: "t2")
   let held = gunbc.roadmap.roadmap_event_log.roadmap_issue_assignment(envs: [e1])
   let released = gunbc.roadmap.roadmap_event_log.roadmap_issue_assignment(envs: [e1, e2])
@@ -215,7 +215,7 @@ test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> B
   let forked = gunbc.roadmap.roadmap_event_log.roadmap_issue_assignment(envs: [e1, ev(kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a" as std.types.NonEmptyStr }, parent: Present { value: e1.id }, author: human_principal(), at: "t8"), fork_b])
   let open_none = gunbc.roadmap.roadmap_event_log.roadmap_issue_assignment(envs: [])
   (match held { gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection { holder, return_to } =>
-    (match holder { Present { value: h } => gunbc.roadmap.roadmap_event_log.event_principal_label(p: h) == gunbc.roadmap.roadmap_event_log.event_principal_label(p: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal()))  Absent => false })
+    (match holder { Present { value: h } => gunbc.roadmap.roadmap_event_log.event_principal_label(p: h) == gunbc.roadmap.roadmap_event_log.event_principal_label(p: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal))  Absent => false })
       && (match return_to { Present { value: r } => gunbc.roadmap.roadmap_event_log.event_principal_label(p: r) == gunbc.roadmap.roadmap_event_log.event_principal_label(p: human_principal())  Absent => false })
     _ => false })
     && (match released { gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection { holder, return_to: _ } => match holder { Present { value: _ } => false  Absent => true }  _ => false })
@@ -225,7 +225,7 @@ test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> B
 
 test fn the_recents_derivation_dedupes_newest_first_only_claimed() -> Bool {
   let a_old = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: legacy("a@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-01T00:00:00Z")
-  let b = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal()), return_to: human_principal() , grain: Pathless }, parent: Present { value: a_old.id }, author: human_principal(), at: "2026-09-03T00:00:00Z")
+  let b = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: Present { value: a_old.id }, author: human_principal(), at: "2026-09-03T00:00:00Z")
   let a_new = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: legacy("a@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: Present { value: b.id }, author: human_principal(), at: "2026-09-02T00:00:00Z")
   let unprobed = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: legacy("c@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "")
   let note = ev(kind: gunbc.roadmap.roadmap_event_log.Progress { note: "not an assignment" as std.types.NonEmptyStr }, parent: none, author: human_principal(), at: "2026-09-04T00:00:00Z")
@@ -314,7 +314,7 @@ test fn an_edit_or_delete_with_an_unknown_comment_id_is_an_honest_no_op() -> Boo
 }
 
 test fn the_publication_handoff_reassigns_to_the_return_to_of_the_results_claim() -> Bool {
-  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let claim = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let pub = ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: claim.id, outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "gunb-ai/gunbc#12210" as std.types.NonEmptyStr, head: "52c56a8" as std.types.NonEmptyStr } }, parent: Present { value: claim.id }, author: fabric, at: "t2")
   let folded = gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: [claim, pub])
@@ -339,7 +339,7 @@ test fn the_publication_handoff_reassigns_to_the_return_to_of_the_results_claim(
 }
 
 test fn an_unpublished_result_changes_no_holder_and_no_standing() -> Bool {
-  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let claim = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let outcomes = [
     gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "verdict validation-failed" as std.types.NonEmptyStr },
@@ -353,7 +353,7 @@ test fn an_unpublished_result_changes_no_holder_and_no_standing() -> Bool {
 }
 
 test fn every_result_outcome_round_trips_and_a_result_missing_its_member_refuses() -> Bool {
-  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let outcomes = [
     gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "gunb-ai/gunbc#12210" as std.types.NonEmptyStr, head: "52c56a8" as std.types.NonEmptyStr },
     gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "verdict validation-failed" as std.types.NonEmptyStr },
@@ -408,7 +408,7 @@ fn evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.RoadmapResultAdmissi
 }
 
 test fn the_generic_append_admits_no_result_event() -> Bool {
-  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let claim = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let first_result = gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: demo_identity(), author: fabric, parent: Present { value: claim.id }, kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: claim.id, outcome: evlog_failed_outcome() }, recorded_at: "t2" }
   let note = gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: demo_identity(), author: fabric, parent: Present { value: claim.id }, kind: gunbc.roadmap.roadmap_event_log.Progress { note: "n" as std.types.NonEmptyStr }, recorded_at: "t2" }
@@ -418,7 +418,7 @@ test fn the_generic_append_admits_no_result_event() -> Bool {
 }
 
 test fn a_bound_result_is_admitted_once_on_the_head_and_recognised_when_already_there() -> Bool {
-  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let claim = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let note = note_env(parent: claim.id)
   let admitted = match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [claim, note], binding: evlog_binding(claim: claim.id), outcome: evlog_failed_outcome()) {
@@ -436,11 +436,18 @@ test fn a_bound_result_is_admitted_once_on_the_head_and_recognised_when_already_
 }
 
 test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another_issue() -> Bool {
-  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let fabric = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let c1 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t1")
   let c2 = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: legacy("lead@gunb.ai") , grain: Pathless }, parent: Present { value: c1.id }, author: human_principal(), at: "t2")
   let failed = ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: c1.id, outcome: evlog_failed_outcome() }, parent: Present { value: c2.id }, author: fabric, at: "t3")
-  let revised = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: evlog_binding(claim: c1.id), outcome: evlog_published_outcome()), step: "result-duplicate")
+  let published = test.claim.roadmap.roadmap_event_log_witness.ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: c1.id, outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome() }, parent: std.optional.Present { value: failed.id }, author: fabric, at: "t4")
+  let ending_after_failure = match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome()) {
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => true
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
+  }
+  let differing_failure = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "a different verdict" as std.types.NonEmptyStr }), step: "result-duplicate")
+  let second_ending = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed, published], binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }), step: "result-duplicate")
   let reclaimed = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, failed], binding: evlog_binding(claim: c2.id), outcome: evlog_failed_outcome()), step: "result-duplicate")
   let other_identity = "rn_FIXTURE_OTHER_NODE" as gunbc.planning.piece.MintedIdentity
   let b1 = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: other_identity, author: human_principal(), parent: none, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric, return_to: human_principal() , grain: Pathless }, recorded_at: "t1" })
@@ -451,12 +458,21 @@ test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another
   let not_a_claim = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, note], binding: evlog_binding(claim: note.id), outcome: evlog_failed_outcome()), step: "result-claim")
   let foreign_claim = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, b1], binding: evlog_binding(claim: b1.id), outcome: evlog_failed_outcome()), step: "result-claim")
   let fork = ev(kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a writer who never saw the second claim" as std.types.NonEmptyStr }, parent: Present { value: c1.id }, author: fabric, at: "t2")
-  let forked = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, fork], binding: evlog_binding(claim: c1.id), outcome: evlog_failed_outcome()), step: "result-history")
-  revised && reclaimed && elsewhere && absent_claim && not_a_claim && foreign_claim && forked
+  let forked = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, fork], binding: evlog_binding(claim: c1.id), outcome: evlog_failed_outcome()), step: "history")
+  let lone_published = test.claim.roadmap.roadmap_event_log_witness.ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: c1.id, outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome() }, parent: std.optional.Present { value: c2.id }, author: fabric, at: "t3")
+  let lone_history = [c1, c2, lone_published]
+  let lone_same_is_on_log = match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: lone_history, binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome()) {
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id } => (id as String) == (lone_published.id as String)
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
+  }
+  let lone_other_head = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: lone_history, binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "p" as std.types.NonEmptyStr, head: "9f1c2d7" as std.types.NonEmptyStr }), step: "result-duplicate")
+  let lone_handed_back = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: lone_history, binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }), step: "result-duplicate")
+  ending_after_failure && differing_failure && second_ending && reclaimed && elsewhere && absent_claim && not_a_claim && foreign_claim && forked && lone_same_is_on_log && lone_other_head && lone_handed_back
 }
 
 test fn progress_actor_does_not_replace_the_committed_holder() -> Bool {
-  let holder = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal())
+  let holder = gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal)
   let claim = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: holder, return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "t9")
   let progress = ev(kind: gunbc.roadmap.roadmap_event_log.Progress { note: "working" }, parent: Present { value: claim.id }, author: human_principal(), at: "t1")
   let state = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: [progress, claim])
@@ -590,6 +606,23 @@ fn revocation_kind(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt
   }
 }
 
+fn revocation_line(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent {
+  gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_revocation(facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
+    receipt: receipt,
+    disposition: disposition,
+    revoked_by: "briansrls" as std.types.NonEmptyStr,
+    revoked_on: "2026-11-10" as std.types.NonEmptyStr,
+    reason: "the criteria the receipt names were not met" as std.types.NonEmptyStr,
+  })
+}
+
+fn history_admits(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(envs: envs, line: line) {
+    gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted => true
+    _ => false
+  }
+}
+
 fn revocation_record(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
   gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: demo_identity(),
@@ -610,8 +643,8 @@ test fn an_acceptance_event_folds_the_node_to_accepted_and_terminal() -> Bool {
   match gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: envs) {
     gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt } =>
       receipt.identity == demo_identity()
-        && !gunbc.roadmap.roadmap_event_log.roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_for(other: "rn_FIXTURE_ANOTHER_NODE" as gunbc.planning.piece.MintedIdentity))
-        && gunbc.roadmap.roadmap_event_log.roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_fixture())
+        && !test.claim.roadmap.roadmap_event_log_witness.history_admits(envs: envs, line: test.claim.roadmap.roadmap_event_log_witness.revocation_line(receipt: receipt_for(other: "rn_FIXTURE_ANOTHER_NODE" as gunbc.planning.piece.MintedIdentity), disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded))
+        && test.claim.roadmap.roadmap_event_log_witness.history_admits(envs: envs, line: test.claim.roadmap.roadmap_event_log_witness.revocation_line(receipt: receipt_fixture(), disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded))
     _ => false
   }
 }

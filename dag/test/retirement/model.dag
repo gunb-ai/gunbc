@@ -21,7 +21,6 @@ fn retained_legacy_rust_test_modules() -> List<RetainedLegacyRustTestModule> {
     retained_helpers,
     retained_ambiguous_prefix_infix_newline,
     retained_declaration_named_in_module_reexport,
-    retained_anonymous_record_struct_resolution,
     retained_item_kind_dispatch_totality,
     retained_unimported_bare_name_floor,
     retained_map_insert_record_shaped_refusal,
@@ -69,7 +68,7 @@ data retained_helpers: RetainedLegacyRustTestModule = RetainedLegacyRustTestModu
 
 data retained_ambiguous_prefix_infix_newline: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
   source_file: "ambiguous_prefix_infix_newline_test.rs",
-  purpose: "Asserts the v1 PARSE diagnostic for `10\\n  - 1` carries the exact message \"ambiguous newline before prefix/infix operator '-'...\" and the exact span text \"10\\n  -\", and that the explicit forms evaluate to Int(9) and Int(10). The compile diagnostic census carries class, subject, count and rendered_pair only, and the message and span come from v1 parse, not the census-armed typecheck. A wet-lane claim that runs the binary and reads its stderr could express it, as dag/test/claim/live_deploy/pre_swap_admission_serve_compile_inhabitance_witness.dag runs a real gunbc: a cost decision, not an impossibility. RETIREMENT TRIGGER (bound, testable): this row retires when v1.compiler.parse parse_expr_bp retires -- the exact message and span text it pins are raised on that binding-power walk, so a wet-lane claim replaces it when the seed parser no longer owns the refusal; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
+  purpose: "The Rust test checks both spans and the exact parse message for ambiguous subtraction across a newline. It also evaluates both explicit forms. Fixture refusal checks expose neither the full span nor the evaluated value. RETIREMENT TRIGGER (bound, testable): The parse_expr_bp declaration in v1.compiler.parse retires. A replacement must observe both locations, the message and both results." as std.types.NonEmptyStr,
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.compiler.parse", decl_name: "parse_expr_bp") } },
 }
 
@@ -79,21 +78,15 @@ data retained_declaration_named_in_module_reexport: RetainedLegacyRustTestModule
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_env", decl_name: "declaration_named_in_module") } },
 }
 
-data retained_anonymous_record_struct_resolution: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
-  source_file: "anonymous_record_struct_resolution_test.rs",
-  purpose: "Calls the seed emitter fns find_struct_name_by_fields and anonymous_record_struct_candidates directly over synthetic TypeSummary tables: hint-narrowing to one, to zero and to many, the alphabetical-pick mutation control, and absence versus ambiguity. dag/test/claim/record_emission_candidate_set_witness.dag covers the four end-to-end source cases (single-field none and ambiguous, multi-field nominal and ambiguous) but not the hint cases or the mutation control; no claim harness constructs a TypeSummary table (see gunbc.anonymous_record_resolution_seed_growth). RETIREMENT TRIGGER (bound, testable): this row retires when v1.compiler.emit_rust find_struct_name_by_fields retires -- its hint-narrowing and mutation-control cases are that fn's and anonymous_record_struct_candidates' behaviour over supplied type summaries, so the emitter's native replacement is what makes them migratable; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
-  dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "find_struct_name_by_fields") } },
-}
-
 data retained_item_kind_dispatch_totality: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
   source_file: "item_kind_dispatch_totality_test.rs",
-  purpose: "The Rust test asserts that the refusal message contains 'non-exhaustive match' AND the omitted variant name FixNotAnItem. The census row for NonExhaustiveMatch carries the fixed subject '(non-exhaustive)' (compile_clean_diagnostic_histogram_key), not the variant, so the variant-name and message-text assertion cannot be expressed in a claim. The count half (one NonExhaustiveMatch for the six-arm dispatch, no diagnostic for the seven-arm control) is witnessed by test.claim.item_kind_dispatch_totality_witness; the Rust file is kept whole and that half is duplicated until the residue moves. RETIREMENT TRIGGER (bound, testable): this row retires when v1.std.core diagnostic_to_message retires -- the half the census cannot carry is the rendered text that function produces (the omitted variant name inside the message), so a claim surface that reads message text, or a census subject carrying the variant, arrives with it; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
+  purpose: "The six-arm dispatch must report NonExhaustiveMatch and name the omitted FixNotAnItem variant. The seven-arm control must compile. The census declarations in test.claim.item_kind_dispatch_totality_witness no longer supply count coverage. RETIREMENT TRIGGER (bound, testable): The diagnostic_to_message declaration in v1.std.core retires. A replacement must check the named variant, the number of refusals and the complete control." as std.types.NonEmptyStr,
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "diagnostic_to_message") } },
 }
 
 data retained_unimported_bare_name_floor: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
   source_file: "unimported_bare_name_floor_test.rs",
-  purpose: "The Rust test compiles multi-file fixtures and asserts the refusal message names the unimported bare name, with controls that compile clean. A multi-module compile is reachable from a claim (gunbc.instruments.multi_module_compile_fixture compile_fixture, used by test.claim.emitted_symbol_collision), so the multi-module shape is not what keeps this in Rust; what stays is the message-naming assertion, which is message text that the fixture's census rows do not carry. RETIREMENT TRIGGER (bound, testable): this row retires when v1.std.core diagnostic_to_message retires -- what no claim can express is the unimported name as that function renders it; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
+  purpose: "The Rust test compiles multi-file fixtures, verifies the unimported bare name in the refusal message and checks the clean controls. Hermetic fixture readouts do not expose that message to an assertion. RETIREMENT TRIGGER (bound, testable): The diagnostic_to_message declaration in v1.std.core retires. A replacement must verify the rendered name and the clean controls." as std.types.NonEmptyStr,
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "diagnostic_to_message") } },
 }
 
@@ -111,12 +104,12 @@ data retained_native_driver_cost_refusal: RetainedLegacyRustTestModule = Retaine
 
 data retained_record_literal_names_a_union_type_refusal: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
   source_file: "record_literal_names_a_union_type_refusal_test.rs",
-  purpose: "Three checks stay in Rust: the variant list inside the refusal message ('[ZzNamed, ZzEmpty]' and the repair instruction), the_refusal_message_says_what_it_says wording, and the three-file pool-collision control, whose assertion is on refusal message text; the three-module compile itself is reachable from a claim through compile_fixture, so it is not what keeps it in Rust. The counts at each position, the located name (census subject), the alias, the unknown-name and the accept cases are witnessed by test.claim.record_literal_names_a_union_type_refusal_witness; the Rust file is kept whole and those are duplicated. RETIREMENT TRIGGER (bound, testable): this row retires when v1.std.core diagnostic_to_message retires -- the residue is the rendered refusal text naming the variant list; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
+  purpose: "The Rust test verifies counts, locations, variant names, repair text, aliases, unknown names and a three-file collision. The diagnostic census in test.claim.record_literal_names_a_union_type_refusal_witness no longer runs. RETIREMENT TRIGGER (bound, testable): The diagnostic_to_message declaration in v1.std.core retires. A replacement must cover these cases and verify the variant list and repair instruction." as std.types.NonEmptyStr,
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "diagnostic_to_message") } },
 }
 
 data retained_record_literal_declared_type_inhabitance: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
   source_file: "record_literal_declared_type_inhabitance_test.rs",
-  purpose: "Every assertion is witnessed by test.claim.record_literal_declared_type_inhabitance_witness (four wrong literals refused, four right accepted), through the diagnostic census, which arms the type-reference measure that the Rust test's compile_sources path does not arm. The Rust file is kept because the unarmed path is the one production compiles through, and a reader can judge that the two are the same pipeline family but not the same call. RETIREMENT TRIGGER (bound, testable): this row retires when v1.std.core diagnostic_to_message retires -- what it holds open is the inhabitance refusal as that function renders it on the unarmed path; dissolution_status over the live pool answers Pending today." as std.types.NonEmptyStr,
+  purpose: "The Rust test checks four refusals and four accepted record literals through compile_sources. The census declarations in test.claim.record_literal_declared_type_inhabitance_witness no longer run. RETIREMENT TRIGGER (bound, testable): The diagnostic_to_message declaration in v1.std.core retires. A replacement must check all eight outcomes and the rendered inhabitance refusals." as std.types.NonEmptyStr,
   dissolution: std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationRetires { ref: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "diagnostic_to_message") } },
 }

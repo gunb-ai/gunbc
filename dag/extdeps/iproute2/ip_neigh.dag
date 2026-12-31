@@ -5,6 +5,13 @@ module extdeps.iproute2.ip_neigh
 data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
+    locator: "github.com/iproute2/iproute2/blob/dd6815bf8b7754c2199c7fd40186f7daa7ebbd2c/ip/ipneigh.c"
+  }
+}
+
+data extdeps_print_neigh_man_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/ip-neighbour.8.html"
   }
 }
@@ -18,7 +25,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [extdeps_print_neigh_man_anchor]
 }
 
 fn ip_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ip")
@@ -29,4 +36,128 @@ fn ip_neigh_flush_command(address: String, device: String) -> extdeps.exec.comma
 
 fn ip_neigh_show_command(address: String, device: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: ip_program(), arguments: ["neigh", "show", "to", address, "dev", device])
+}
+
+fn ip_neigh_show_dev_command(device: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ip_program(), arguments: ["-4", "neigh", "show", "dev", device])
+}
+
+type IpNeighEntry {
+  address: extdeps.network.ipv4.Ipv4Address
+  link: extdeps.network.mac.Eui48Address?
+  state: extdeps.linux.neighbour.NeighbourNudState
+}
+
+type IpNeighLine
+  = NeighbourEntryLine { entry: IpNeighEntry }
+  | UndecodableLine { line: String }
+
+fn neigh_words(line: String) -> std.types.List<String> {
+  filter(split(s: line, delimiter: " "), w => std.algebra.trim(s: w) != "")
+}
+
+fn neighbour_nud_state_from_word(word: String) -> extdeps.linux.neighbour.NeighbourNudState? {
+  if word == "REACHABLE" { std.optional.Present { value: extdeps.linux.neighbour.NudReachable } }
+  else if word == "STALE" { std.optional.Present { value: extdeps.linux.neighbour.NudStale } }
+  else if word == "DELAY" { std.optional.Present { value: extdeps.linux.neighbour.NudDelay } }
+  else if word == "PROBE" { std.optional.Present { value: extdeps.linux.neighbour.NudProbe } }
+  else if word == "FAILED" { std.optional.Present { value: extdeps.linux.neighbour.NudFailed } }
+  else if word == "INCOMPLETE" { std.optional.Present { value: extdeps.linux.neighbour.NudIncomplete } }
+  else if word == "NOARP" { std.optional.Present { value: extdeps.linux.neighbour.NudNoArp } }
+  else if word == "PERMANENT" { std.optional.Present { value: extdeps.linux.neighbour.NudPermanent } }
+  else { std.optional.Absent }
+}
+
+fn neigh_flag_order() -> std.types.List<String> {
+  ["router", "proxy", "managed", "extern_learn", "offload", "extern_valid"]
+}
+
+fn parse_mac_token(token: String) -> extdeps.network.mac.Eui48Address? {
+  match extdeps.network.mac.parse_mac_address_any_case(text: token) {
+    extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: address }
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+  }
+}
+
+type LinkStep = LinkOk { link: extdeps.network.mac.Eui48Address?, rest: std.types.List<String> } | LinkBad
+
+fn read_lladdr(rest: std.types.List<String>) -> LinkStep {
+  match rest.first() {
+    std.optional.Present { value: "lladdr" } =>
+      match std.algebra.skip(xs: rest, n: 1).first() {
+        std.optional.Absent => LinkBad
+        std.optional.Present { value: token } =>
+          match parse_mac_token(token: token) {
+            std.optional.Absent => LinkBad
+            std.optional.Present { value: link } =>
+              LinkOk { link: std.optional.Present { value: link }, rest: std.algebra.skip(xs: rest, n: 2) }
+          }
+      }
+    std.optional.Present { value: _ } => LinkOk { link: std.optional.Absent, rest: rest }
+    std.optional.Absent => LinkOk { link: std.optional.Absent, rest: rest }
+  }
+}
+
+fn read_flags(rest: std.types.List<String>) -> std.types.List<String> {
+  fold(neigh_flag_order(), init: rest, f: (remaining, flag) =>
+    match remaining.first() {
+      std.optional.Present { value: head } =>
+        if head == flag { std.algebra.skip(xs: remaining, n: 1) } else { remaining }
+      std.optional.Absent => remaining
+    })
+}
+
+fn read_state_then_proto(rest: std.types.List<String>) -> extdeps.linux.neighbour.NeighbourNudState? {
+  match rest.first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: head } =>
+      match neighbour_nud_state_from_word(word: head) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: state } =>
+          let tail = std.algebra.skip(xs: rest, n: 1)
+          if count(tail) == 0 {
+            std.optional.Present { value: state }
+          } else if count(tail) == 2 {
+            match tail.first() {
+              std.optional.Present { value: "proto" } => std.optional.Present { value: state }
+              _ => std.optional.Absent
+            }
+          } else {
+            std.optional.Absent
+          }
+      }
+  }
+}
+
+fn v4_line(words: std.types.List<String>, line: String, address: extdeps.network.ipv4.Ipv4Address) -> IpNeighLine {
+  match read_lladdr(rest: words) {
+    LinkBad => IpNeighLine.UndecodableLine { line: line }
+    LinkOk { link: link, rest: after_link } =>
+      match read_state_then_proto(rest: read_flags(rest: after_link)) {
+        std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
+        std.optional.Present { value: state } =>
+          IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: link, state: state } }
+      }
+  }
+}
+
+fn ip_neigh_line_from_line(line: String) -> IpNeighLine? {
+  let words = neigh_words(line: line)
+  match words.first() {
+    std.optional.Absent => none
+    std.optional.Present { value: first_word } =>
+      match extdeps.network.ipv4.parse_ipv4_address(text: first_word) {
+        extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => std.optional.Present { value: IpNeighLine.UndecodableLine { line: line } }
+        extdeps.network.ipv4.Ipv4Parsed { address: address } =>
+          std.optional.Present { value: v4_line(words: std.algebra.skip(xs: words, n: 1), line: line, address: address) }
+      }
+  }
+}
+
+fn parse_ip_neigh_show(output: String) -> std.types.List<IpNeighLine> {
+  fold(split(s: output, delimiter: "\n"), init: [], f: (acc, line) =>
+    match ip_neigh_line_from_line(line: line) {
+      std.optional.Absent => acc
+      std.optional.Present { value: parsed } => std.algebra.list_snoc_item(xs: acc, item: parsed)
+    })
 }

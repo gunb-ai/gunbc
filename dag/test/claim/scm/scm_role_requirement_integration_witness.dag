@@ -32,7 +32,7 @@ fn store_or_empty(outcome: gunbc.scm.object_store.StoreOutcome) -> gunbc.scm.obj
 
 fn root_or(outcome: gunbc.scm.object_store.StoreOutcome, fallback: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.SemanticNodeTarget {
   match outcome {
-    gunbc.scm.object_store.Stored { store: _, node: node } => node_target_of(reference: node)
+    gunbc.scm.object_store.Stored { store: _, node: node } => gunbc.scm.object_store.node_target_of(reference: node)
     gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.SemanticNodeTarget { locator: fallback }
   }
 }
@@ -577,7 +577,7 @@ fn integration_witness_role_over_a_file_fixture() -> Fixture {
         gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
           Fixture { store: gunbc.scm.object_store.empty_store(), target: gunbc.scm.checkout.Commit { root: gunbc.scm.object_store.SemanticNodeTarget { locator: i } } }
         gunbc.scm.object_store.Stored { store: assembled, node: root } =>
-          Fixture { store: assembled, target: gunbc.scm.checkout.Commit { root: node_target_of(reference: root) } }
+          Fixture { store: assembled, target: gunbc.scm.checkout.Commit { root: gunbc.scm.object_store.node_target_of(reference: root) } }
       }
   }
 }
@@ -604,7 +604,7 @@ fn integration_witness_role_over_a_node_fixture() -> Fixture {
         gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
           Fixture { store: gunbc.scm.object_store.empty_store(), target: gunbc.scm.checkout.Commit { root: gunbc.scm.object_store.SemanticNodeTarget { locator: i } } }
         gunbc.scm.object_store.Stored { store: assembled, node: root } =>
-          Fixture { store: assembled, target: gunbc.scm.checkout.Commit { root: node_target_of(reference: root) } }
+          Fixture { store: assembled, target: gunbc.scm.checkout.Commit { root: gunbc.scm.object_store.node_target_of(reference: root) } }
       }
   }
 }

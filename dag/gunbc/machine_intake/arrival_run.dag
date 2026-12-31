@@ -292,37 +292,15 @@ fn arrival_wet_prefix_record(
                             if unreadable_accounts.length() != 0 {
                               return ArrivalRunRefused { reason: concat("a served Redfish account body failed to decode, so the census would omit an account; the door refuses rather than reason on a false census: ", to_string(unreadable_accounts.length())) as std.types.NonEmptyStr }
                             }
-                            let credential_lookup = gunbc.machine_intake.bmc_credential_policy.bmc_credential_policy_for(key: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey { board: board, firmware: firmware })
-                            match credential_lookup {
-                              Absent =>
-                                ArrivalRunRefused { reason: "no credential policy is served for this unit's board and THIS run's observed firmware; the door refuses rather than probe with any credential" as std.types.NonEmptyStr }
-                              Present { value: policy } => {
-                                let managed_reference = gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
-                                  account: row.managed_account,
-                                  role: extdeps.bmc.types.AccountRoleAdministrator,
-                                  secret: accessor,
-                                  credential_epoch: captures.credential_epoch,
-                                }
-                                let goal = gunbc.machine_intake.bmc_secure.BmcSecureGoal {
-                                  managed: managed_reference,
-                                  published_break_glass: managed_reference,
-                                  policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.ProdRisk),
-                                }
-                                let generation_claim: Bool? = match policy.factory_login {
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: _evidence } => Present { value: true }
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange { requirement: _requirement, evidence: _evidence } => Present { value: false }
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured => none
-                                }
-                                match generation_claim {
-                                  Absent => ArrivalRunRefused { reason: "the published credential's factory-login behaviour is not measured for this board and firmware, so whether the break-glass generation is the published password cannot be asserted; the door refuses rather than guess it" as std.types.NonEmptyStr }
-                                  Present { value: generation_is_published } => {
-                                    let served_claim: List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>? = match policy.store {
-                                      gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount { surfaces: shared_surfaces } => Present { value: shared_surfaces.map(s => s.surface) }
-                                      gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured => none
-                                    }
-                                    match served_claim {
-                                      Absent => ArrivalRunRefused { reason: "the credential store's shared surfaces are not measured for this board and firmware, so the served credential surfaces the retirement must cover cannot be named; the door refuses rather than claim them" as std.types.NonEmptyStr }
-                                      Present { value: served_surfaces } =>
+                            match gunbc.machine_intake.bmc_secure.bmc_secure_goal_from_credential_policy_row(board: board, firmware: firmware, managed_account: row.managed_account, accessor: accessor, credential_epoch: captures.credential_epoch) {
+                              gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: cause } =>
+                                ArrivalRunRefused { reason: arrival_goal_build_refusal(cause: cause) as std.types.NonEmptyStr }
+                              gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } => {
+                                let managed_reference = bundle.goal.managed
+                                let goal = bundle.goal
+                                let policy = bundle.policy
+                                let generation_is_published = bundle.generation_is_published
+                                let served_surfaces = bundle.served_surfaces
                                 match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
                                   subject: captures.observation_subject,
                                   endpoint: endpoint,
@@ -409,9 +387,6 @@ fn arrival_wet_prefix_record(
                                     }
                                   }
                                 }
-                                    }
-                                  }
-                                }
                               }
                             }
                           }
@@ -425,6 +400,18 @@ fn arrival_wet_prefix_record(
     }
   }
 }
+
+fn arrival_goal_build_refusal(cause: gunbc.machine_intake.bmc_secure.BmcSecureGoalRefusal) -> String {
+  match cause {
+    gunbc.machine_intake.bmc_secure.NoCredentialPolicyRow { board: _board, firmware: _firmware } =>
+      "no credential policy is served for this unit's board and THIS run's observed firmware; the door refuses rather than probe with any credential"
+    gunbc.machine_intake.bmc_secure.FactoryLoginBehaviourNotMeasured { board: _board, firmware: _firmware } =>
+      "the published credential's factory-login behaviour is not measured for this board and firmware, so whether the break-glass generation is the published password cannot be asserted; the door refuses rather than guess it"
+    gunbc.machine_intake.bmc_secure.CredentialStoreNotMeasured { board: _board, firmware: _firmware } =>
+      "the credential store's shared surfaces are not measured for this board and firmware, so the served credential surfaces the retirement must cover cannot be named; the door refuses rather than claim them"
+  }
+}
+
 
 fn arrival_retain_response(root: std.types.FilePath, bytes: String) -> gunbc.provider_wire_evidence.PrivateEvidenceBytesRetention {
   gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed(root: root, bytes: bytes)
@@ -560,6 +547,18 @@ fn arrival_epoch_from_version(version: std.types.NonEmptyStr) -> ArrivalEpochRea
   }
 }
 
+fn arrival_run_credential_residue(outcome: std.process.ProcessExit, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match outcome {
+    std.process.ExitSuccess =>
+      std.process.exit_failure(reason: concat("ARRIVAL WET COMPLETED WITH CREDENTIAL RESIDUE: the arrival reached its own verdict; ", (cause as String)))
+    std.process.ExitFailure { code: code, reason: reason } =>
+      std.process.ExitFailure {
+        code: code,
+        reason: concat(reason, concat("; the credential bracket left residue: ", (cause as String))),
+      }
+  }
+}
+
 fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted, run_wire: std.types.NonEmptyStr) -> std.process.ProcessExit
   uses fs: std.resources.Filesystem
 {
@@ -587,12 +586,24 @@ fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.Arri
             },
           ) {
             gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: outcome } => outcome
+            gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompletedResidue { value: outcome, cause: cause } =>
+              arrival_run_credential_residue(outcome: outcome, cause: cause)
             gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefused { stage: stage } =>
               std.process.exit_failure(reason: gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
                 lane: "ARRIVAL WET" as std.types.NonEmptyStr,
                 host: subject.host,
                 stage: stage,
                 consequence: "the arrival performs no controller traffic and writes nothing" as std.types.NonEmptyStr,
+              ))
+            gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefusedResidue { stage: stage, cause: cause } =>
+              std.process.exit_failure(reason: concat(
+                gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
+                  lane: "ARRIVAL WET" as std.types.NonEmptyStr,
+                  host: subject.host,
+                  stage: stage,
+                  consequence: "the arrival performs no controller traffic and writes nothing" as std.types.NonEmptyStr,
+                ),
+                concat("; the credential bracket left residue: ", (cause as String)),
               ))
           }
         }

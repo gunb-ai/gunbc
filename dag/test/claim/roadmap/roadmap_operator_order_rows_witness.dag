@@ -101,20 +101,43 @@ test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_u
     }
 }
 
-fn plan_identities_of(names: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
-  fold(names, init: [] as std.types.List<gunbc.planning.piece.MintedIdentity>, f: fn(acc, name) {
-    match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: name) {
-      std.optional.Present { value: identity } => concat(acc, [identity])
-      std.optional.Absent => acc
-    }
-  })
+fn graph_of(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
+  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(
+    doc: test.claim.roadmap.roadmap_launch_canary_witness.canary_doc(nodes: nodes, edges: []),
+    accepted: [],
+    withheld: [],
+    receipt_mismatched: [],
+  )
 }
 
-fn graph_with_retired(ids: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding {
-  gunbc.roadmap.roadmap_launch_admission.launch_graph_of_projection(proj: gunbc.roadmap.roadmap_authority.roadmap_authority_projection(
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [] },
-    retired: gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: plan_identities_of(names: ids) },
-  ))
+fn ordered_parent() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  let startable = test.claim.roadmap.roadmap_readiness_witness.rw_only_contract()
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: ordered_parent_identity as gunbc.planning.piece.MintedIdentity,
+    node: ordered_node_parent as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: startable.line,
+    carriers: startable.carriers,
+    dispatch: startable.dispatch,
+    execution: startable.execution,
+    owner: startable.owner,
+    parent: startable.parent,
+  }
+}
+
+fn plan_with_closing_tasks(retired: std.types.List<gunbc.planning.piece.MintedIdentity>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  let nodes = concat(test.claim.roadmap.roadmap_readiness_witness.rw_nodes(), [ordered_parent()])
+  let withheld = gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(
+    nodes: nodes,
+    identities: gunbc.roadmap.roadmap_model.identities_held_off_active_frontier(history: [], retired: retired),
+  )
+  concat(nodes, gunbc.roadmap.roadmap_authority.closing_contract_candidates(nodes: nodes, edges: [], accepted: [], withheld: withheld) |> map(n => gunbc.roadmap.roadmap_authority.closing_contract_task_for(n: n)))
+}
+
+fn resolved_identity(graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, node_id: String) -> String {
+  match gunbc.roadmap.roadmap_launch_admission.launch_lookup_node(graph: graph, node_id: node_id) {
+    gunbc.roadmap.roadmap_launch_admission.LaunchNodeFound { node, readiness: _ } => node.identity as String
+    gunbc.roadmap.roadmap_launch_admission.LaunchNodeLookupRefused { refusal: _ } => "not-found"
+  }
 }
 
 fn closes_target(graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding, node_id: String) -> String {
@@ -130,11 +153,12 @@ fn closes_target(graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStandi
 }
 
 test fn the_ordered_node_resolves_in_the_dispatch_lookup_as_its_parents_closing_contract_task() -> Bool {
-  let open = graph_with_retired(ids: [])
-  let parent_retired = graph_with_retired(ids: [ordered_node_parent as gunbc.roadmap.roadmap_model.RoadmapNodeId])
-  count(plan_identities_of(names: [ordered_node_parent as gunbc.roadmap.roadmap_model.RoadmapNodeId])) == 1
-    && closes_target(graph: open, node_id: ordered_node) == ordered_node_parent
+  let open = graph_of(nodes: plan_with_closing_tasks(retired: []))
+  let parent_retired = graph_of(nodes: plan_with_closing_tasks(retired: [ordered_parent_identity as gunbc.planning.piece.MintedIdentity]))
+  closes_target(graph: open, node_id: ordered_node) == ordered_node_parent
+    && resolved_identity(graph: open, node_id: ordered_node) == ordered_identity
     && closes_target(graph: open, node_id: ordered_node_parent) == "not-closes"
     && closes_target(graph: open, node_id: concat(ordered_node, "-unknown")) == "not-found"
+    && resolved_identity(graph: parent_retired, node_id: ordered_node_parent) == ordered_parent_identity
     && closes_target(graph: parent_retired, node_id: ordered_node) == "not-found"
 }

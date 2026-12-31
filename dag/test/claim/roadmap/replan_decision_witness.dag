@@ -1,0 +1,315 @@
+module test.claim.roadmap.replan_decision_witness
+
+
+fn refused(text: String) -> Bool {
+  match gunbc.roadmap.roadmap_replan_decision.replan_decision_decode_text(text: text) {
+    gunbc.roadmap.roadmap_replan_decision.ReplanDecisionDecoded { decision: _ } => false
+    gunbc.roadmap.roadmap_replan_decision.ReplanDecisionUnknownOutcome { word: _ } => true
+    gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: _ } => true
+  }
+}
+
+fn refused_unknown_outcome(text: String, word: String) -> Bool {
+  match gunbc.roadmap.roadmap_replan_decision.replan_decision_decode_text(text: text) {
+    gunbc.roadmap.roadmap_replan_decision.ReplanDecisionUnknownOutcome { word: seen } => seen == word
+    _ => false
+  }
+}
+
+fn literal_rounds_through(literal: String, decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision, word: String) -> Bool {
+  gunbc.roadmap.roadmap_replan_decision.replan_decision_wire_text(decision: decision) == literal
+    && match gunbc.roadmap.roadmap_replan_decision.replan_decision_decode_text(text: literal) {
+      gunbc.roadmap.roadmap_replan_decision.ReplanDecisionDecoded { decision: back } =>
+        gunbc.roadmap.roadmap_replan_decision.replan_decision_wire_text(decision: back) == literal
+          && gunbc.roadmap.roadmap_replan_decision.replan_decision_outcome_word(outcome: back.outcome) == word
+      _ => false
+    }
+}
+
+fn brief_decision() -> gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+  gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_brief" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-1" as std.types.NonEmptyStr,
+    cause: "typed_plan_defect_verdict" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.BriefCorrected {
+      revision: "rn_REV1" as std.types.NonEmptyStr,
+      cause: "the premise is false" as std.types.NonEmptyStr,
+      admitted_again: "rn_REV2" as std.types.NonEmptyStr,
+    },
+  }
+}
+
+fn brief_literal() -> String {
+  "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}"
+}
+
+test fn brief_corrected_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: test.claim.roadmap.replan_decision_witness.brief_literal(), decision: test.claim.roadmap.replan_decision_witness.brief_decision(), word: "brief_corrected")
+}
+
+test fn brief_corrected_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\"}}}")
+}
+
+test fn brief_corrected_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"\"}}}")
+}
+
+test fn re_estimated_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_reest\", \"answers\": \"evt-2\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"re_estimated\": {\"estimate\": \"three days to eight\", \"basis\": \"two stalled probes named it\"}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_reest" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-2" as std.types.NonEmptyStr,
+    cause: "silent_claim_past_declared_deadline" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.ReEstimated {
+      estimate: "three days to eight" as std.types.NonEmptyStr,
+      basis: "two stalled probes named it" as std.types.NonEmptyStr,
+    },
+  }, word: "re_estimated")
+}
+
+test fn re_estimated_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_reest\", \"answers\": \"evt-2\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"re_estimated\": {\"basis\": \"two stalled probes named it\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_reest\", \"answers\": \"evt-2\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"re_estimated\": {\"estimate\": \"three days to eight\"}}}")
+}
+
+test fn re_estimated_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_reest\", \"answers\": \"evt-2\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"re_estimated\": {\"estimate\": \"\", \"basis\": \"two stalled probes named it\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_reest\", \"answers\": \"evt-2\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"re_estimated\": {\"estimate\": \"three days to eight\", \"basis\": \"\"}}}")
+}
+
+test fn split_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\"]}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_split" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-3" as std.types.NonEmptyStr,
+    cause: "goal_audit_finding_admitted" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.Split {
+      first_child: "child_alpha" as gunbc.planning.piece.MintedIdentity,
+      second_child: "child_beta" as gunbc.planning.piece.MintedIdentity,
+      further_children: ["child_gamma" as gunbc.planning.piece.MintedIdentity],
+    },
+  }, word: "split")
+    && test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": []}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+      node: "n_split" as gunbc.planning.piece.MintedIdentity,
+      answers: "evt-3" as std.types.NonEmptyStr,
+      cause: "goal_audit_finding_admitted" as std.types.NonEmptyStr,
+      outcome: gunbc.roadmap.roadmap_replan_decision.Split {
+        first_child: "child_alpha" as gunbc.planning.piece.MintedIdentity,
+        second_child: "child_beta" as gunbc.planning.piece.MintedIdentity,
+        further_children: [],
+      },
+    }, word: "split")
+}
+
+test fn split_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\"]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"further_children\": [\"child_gamma\"]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\"}}}")
+}
+
+test fn split_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"\", \"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\"]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"\", \"further_children\": [\"child_gamma\"]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"\"]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\", \"\"]}}}")
+}
+
+test fn property_already_holds_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_prop\", \"answers\": \"evt-4\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"property_already_holds\": {\"pull_request\": \"https://github.com/gunb-ai/gunbc/pull/1234\", \"head\": \"8f3a91c2d4\"}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_prop" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-4" as std.types.NonEmptyStr,
+    cause: "typed_plan_defect_verdict" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.PropertyAlreadyHolds {
+      pull_request: "https://github.com/gunb-ai/gunbc/pull/1234" as std.types.NonEmptyStr,
+      head: "8f3a91c2d4" as std.types.NonEmptyStr,
+    },
+  }, word: "property_already_holds")
+}
+
+test fn property_already_holds_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_prop\", \"answers\": \"evt-4\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"property_already_holds\": {\"head\": \"8f3a91c2d4\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_prop\", \"answers\": \"evt-4\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"property_already_holds\": {\"pull_request\": \"https://github.com/gunb-ai/gunbc/pull/1234\"}}}")
+}
+
+test fn property_already_holds_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_prop\", \"answers\": \"evt-4\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"property_already_holds\": {\"pull_request\": \"\", \"head\": \"8f3a91c2d4\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_prop\", \"answers\": \"evt-4\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"property_already_holds\": {\"pull_request\": \"https://github.com/gunb-ai/gunbc/pull/1234\", \"head\": \"\"}}}")
+}
+
+test fn another_lane_owns_the_need_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_lane\", \"answers\": \"evt-5\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"another_lane_owns_the_need\": {\"node\": \"node_owner_zebra\", \"depends_on\": \"its merged receipt\"}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_lane" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-5" as std.types.NonEmptyStr,
+    cause: "goal_audit_finding_admitted" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.AnotherLaneOwnsTheNeed {
+      node: "node_owner_zebra" as gunbc.planning.piece.MintedIdentity,
+      depends_on: "its merged receipt" as std.types.NonEmptyStr,
+    },
+  }, word: "another_lane_owns_the_need")
+}
+
+test fn another_lane_owns_the_need_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_lane\", \"answers\": \"evt-5\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"another_lane_owns_the_need\": {\"depends_on\": \"its merged receipt\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_lane\", \"answers\": \"evt-5\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"another_lane_owns_the_need\": {\"node\": \"node_owner_zebra\"}}}")
+}
+
+test fn another_lane_owns_the_need_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_lane\", \"answers\": \"evt-5\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"another_lane_owns_the_need\": {\"node\": \"\", \"depends_on\": \"its merged receipt\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_lane\", \"answers\": \"evt-5\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"another_lane_owns_the_need\": {\"node\": \"node_owner_zebra\", \"depends_on\": \"\"}}}")
+}
+
+test fn need_has_gone_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_gone\", \"answers\": \"evt-6\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"need_has_gone\": {\"reason\": \"the consumer retired\"}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_gone" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-6" as std.types.NonEmptyStr,
+    cause: "silent_claim_past_declared_deadline" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.NeedHasGone { reason: "the consumer retired" as std.types.NonEmptyStr },
+  }, word: "need_has_gone")
+}
+
+test fn need_has_gone_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_gone\", \"answers\": \"evt-6\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"need_has_gone\": {}}}")
+}
+
+test fn need_has_gone_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_gone\", \"answers\": \"evt-6\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"need_has_gone\": {\"reason\": \"\"}}}")
+}
+
+test fn defect_above_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_above\", \"answers\": \"evt-7\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"defect_above\": {\"parent\": \"node_parent_map\"}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_above" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-7" as std.types.NonEmptyStr,
+    cause: "typed_plan_defect_verdict" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.DefectAboveThisNode { parent: "node_parent_map" as gunbc.planning.piece.MintedIdentity },
+  }, word: "defect_above")
+}
+
+test fn defect_above_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_above\", \"answers\": \"evt-7\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"defect_above\": {}}}")
+}
+
+test fn defect_above_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_above\", \"answers\": \"evt-7\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"defect_above\": {\"parent\": \"\"}}}")
+}
+
+test fn evidence_does_not_bear_full_literal_rounds_through() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_evid\", \"answers\": \"evt-8\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"evidence_does_not_bear\": {\"reason\": \"no sentence of the plan bears on it\"}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_evid" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-8" as std.types.NonEmptyStr,
+    cause: "goal_audit_finding_admitted" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.EvidenceDoesNotBear { reason: "no sentence of the plan bears on it" as std.types.NonEmptyStr },
+  }, word: "evidence_does_not_bear")
+}
+
+test fn evidence_does_not_bear_refuses_one_member_left_out() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_evid\", \"answers\": \"evt-8\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"evidence_does_not_bear\": {}}}")
+}
+
+test fn evidence_does_not_bear_refuses_one_member_empty() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_evid\", \"answers\": \"evt-8\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"evidence_does_not_bear\": {\"reason\": \"\"}}}")
+}
+
+test fn the_common_members_are_demanded_of_every_decision() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\"}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+}
+
+test fn an_unknown_outcome_word_is_refused() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused_unknown_outcome(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"not_a_replan_outcome\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}", word: "not_a_replan_outcome")
+}
+
+test fn a_member_misspelled_in_the_payload_is_refused() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revison\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+}
+
+test fn a_member_misspelled_at_the_top_is_refused() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"anwsers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+}
+
+test fn nothing_else_rides_along() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"extra\": \"x\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\", \"extra\": \"x\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"revision\": \"rn_REV1B\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_brief\", \"answers\": \"evt-1\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"brief_corrected\": {\"revision\": \"rn_REV1\", \"cause\": \"the premise is false\", \"admitted_again\": \"rn_REV2\"}, \"need_has_gone\": {\"reason\": \"the consumer retired\"}}}")
+}
+
+test fn split_refuses_a_further_child_that_is_not_text() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [3]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [3, \"child_gamma\"]}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [{\"m\": \"child_x\"}]}}}")
+}
+
+test fn split_refuses_further_children_that_is_not_a_list() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": \"child_gamma\"}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": {\"member\": \"child_gamma\"}}}}")
+    && test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": null}}}")
+}
+
+test fn split_with_two_further_children_keeps_both_in_order() -> Bool {
+  test.claim.roadmap.replan_decision_witness.literal_rounds_through(literal: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\", \"child_delta\"]}}}", decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
+    node: "n_split" as gunbc.planning.piece.MintedIdentity,
+    answers: "evt-3" as std.types.NonEmptyStr,
+    cause: "goal_audit_finding_admitted" as std.types.NonEmptyStr,
+    outcome: gunbc.roadmap.roadmap_replan_decision.Split {
+      first_child: "child_alpha" as gunbc.planning.piece.MintedIdentity,
+      second_child: "child_beta" as gunbc.planning.piece.MintedIdentity,
+      further_children: ["child_gamma" as gunbc.planning.piece.MintedIdentity, "child_delta" as gunbc.planning.piece.MintedIdentity],
+    },
+  }, word: "split")
+}
+
+test fn split_refuses_an_empty_child_before_a_good_one() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"\", \"child_gamma\"]}}}")
+}
+
+test fn split_refuses_first_child_equal_to_second_child() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_alpha\", \"further_children\": []}}}")
+}
+
+test fn split_refuses_first_child_repeated_among_further_children() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_alpha\"]}}}")
+}
+
+test fn split_refuses_a_repeated_further_child() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\", \"child_gamma\"]}}}")
+}
+
+test fn nothing_else_rides_along_on_re_estimated() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_reest\", \"answers\": \"evt-2\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"re_estimated\": {\"estimate\": \"three days to eight\", \"basis\": \"two stalled probes named it\", \"extra\": \"x\"}}}")
+}
+
+test fn nothing_else_rides_along_on_split() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_gamma\"], \"extra\": \"x\"}}}")
+}
+
+test fn nothing_else_rides_along_on_property_already_holds() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_prop\", \"answers\": \"evt-4\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"property_already_holds\": {\"pull_request\": \"https://github.com/gunb-ai/gunbc/pull/1234\", \"head\": \"8f3a91c2d4\", \"extra\": \"x\"}}}")
+}
+
+test fn nothing_else_rides_along_on_another_lane_owns_the_need() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_lane\", \"answers\": \"evt-5\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"another_lane_owns_the_need\": {\"node\": \"node_owner_zebra\", \"depends_on\": \"its merged receipt\", \"extra\": \"x\"}}}")
+}
+
+test fn nothing_else_rides_along_on_need_has_gone() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_gone\", \"answers\": \"evt-6\", \"cause\": \"silent_claim_past_declared_deadline\", \"outcome\": {\"need_has_gone\": {\"reason\": \"the consumer retired\", \"extra\": \"x\"}}}")
+}
+
+test fn nothing_else_rides_along_on_defect_above() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_above\", \"answers\": \"evt-7\", \"cause\": \"typed_plan_defect_verdict\", \"outcome\": {\"defect_above\": {\"parent\": \"node_parent_map\", \"extra\": \"x\"}}}")
+}
+
+test fn nothing_else_rides_along_on_evidence_does_not_bear() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_evid\", \"answers\": \"evt-8\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"evidence_does_not_bear\": {\"reason\": \"no sentence of the plan bears on it\", \"extra\": \"x\"}}}")
+}
+
+test fn split_refuses_second_child_repeated_among_further_children() -> Bool {
+  test.claim.roadmap.replan_decision_witness.refused(text: "{\"node\": \"n_split\", \"answers\": \"evt-3\", \"cause\": \"goal_audit_finding_admitted\", \"outcome\": {\"split\": {\"first_child\": \"child_alpha\", \"second_child\": \"child_beta\", \"further_children\": [\"child_beta\"]}}}")
+}

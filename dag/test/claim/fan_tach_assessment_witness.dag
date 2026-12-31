@@ -35,7 +35,7 @@ test fn srv1_diverges_on_its_two_degraded_endpoints() -> Bool {
 }
 
 test fn srv2_the_control_host_is_satisfied() -> Bool {
-  match product.fan_tach_health.inspect_fan_tach(subject: subject_of(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)) {
+  match product.fan_tach_health.inspect_fan_tach(subject: subject_of(expectation: gunbc.fleet.fleet_fan_tach_observation.srv2_expectation_when_its_windows_were_read, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)) {
     std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
     std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
@@ -64,7 +64,7 @@ test fn an_omitted_window_is_an_unknown_not_an_assessed_host() -> Bool {
 }
 
 test fn a_fully_read_host_is_not_indeterminate() -> Bool {
-  match product.fan_tach_health.inspect_fan_tach(subject: subject_of(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)) {
+  match product.fan_tach_health.inspect_fan_tach(subject: subject_of(expectation: gunbc.fleet.fleet_fan_tach_observation.srv2_expectation_when_its_windows_were_read, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)) {
     std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
     std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
@@ -211,8 +211,24 @@ test fn srv1_carries_two_degraded_endpoints_beside_three_healthy_ones() -> Bool 
     && product.fan_tach_health.rotation_observed_count(healthy: healthy_of(judgements: js)) == 3
 }
 
+fn unexpected_headers(deviations: std.types.List<product.fan_tach_health.FanTachDeviation>) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(deviations, d => match d {
+    product.fan_tach_health.UnexpectedRotation { header: h, speed: _ } => [h]
+    other => []
+  })
+}
+
+test fn srv2_expects_only_its_coolers_fan_and_a_case_fan_that_turns_there_is_named() -> Bool {
+  let old = judgements_of(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)
+  let alone = judgements_of(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, windows: filter(gunbc.fleet.fleet_fan_tach_observation.srv2_windows, w => w.endpoint.name == "FAN1"))
+  gunbc.fleet.fleet_fan_tach_expectation.expected_tach_headers(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation).map(h => h as String) == ["FAN1"]
+    && unexpected_headers(deviations: deviations_of(judgements: old)).map(h => h as String) == ["FAN2", "FAN3", "FAN4", "FAN5"]
+    && deviations_of(judgements: alone).length() == 0
+    && product.fan_tach_health.rotation_observed_count(healthy: healthy_of(judgements: alone)) == 1
+}
+
 test fn an_ordinary_dropout_is_not_a_fault() -> Bool {
-  let js = judgements_of(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)
+  let js = judgements_of(expectation: gunbc.fleet.fleet_fan_tach_observation.srv2_expectation_when_its_windows_were_read, windows: gunbc.fleet.fleet_fan_tach_observation.srv2_windows)
   product.fan_tach_health.rotation_anomaly_count(deviations: deviations_of(judgements: js)) == 0
     && product.fan_tach_health.rotation_degraded_count(deviations: deviations_of(judgements: js)) == 0
 }

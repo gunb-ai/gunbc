@@ -46,12 +46,27 @@ fn owned_directory_owner(t: OwnedDirectoryTarget) -> extdeps.posix.identity.Posi
   }
 }
 
+fn owned_directory_with_prior_group_of(parent: OwnedDirectoryTarget, child: OwnedDirectoryTarget) -> OwnedDirectoryTarget {
+  match owned_directory_group_adoption(t: parent) {
+    SameUserRegroupFromPriorGroup { prior_group } => match child {
+      OwnedDirectoryDeclared { member, path, owner, mode, group_adoption } => match group_adoption {
+        ForeignOwnershipRefuses => OwnedDirectoryDeclared {
+          member: member, path: path, owner: owner, mode: mode, group_adoption: SameUserRegroupFromPriorGroup { prior_group: prior_group },
+        }
+        _ => child
+      }
+      OwnedDirectoryManaged { directory: _ } => child
+    }
+    _ => child
+  }
+}
+
 fn owned_directory_inheriting_from_parent(parent: OwnedDirectoryTarget, child: OwnedDirectoryTarget) -> OwnedDirectoryTarget {
   match owned_directory_mode(t: parent) {
     OwnedDirectoryModeRefused { reason: _ } => child
     OwnedDirectoryModeResolved { mode } =>
       match mode.setgid {
-        false => child
+        false => owned_directory_with_prior_group_of(parent: parent, child: child)
         true =>
           match child {
             OwnedDirectoryDeclared { member, path, owner, mode: child_mode, group_adoption } =>
@@ -380,6 +395,21 @@ type OwnedDirectoryEnsureOutcome
       reason: String,
     }
 
+fn owned_directory_applied(
+  decision: std.upsert_decision.UpsertDecision<OwnedDirectoryInstallPlan>,
+  handover: std.optional.Optional<OwnedDirectoryHandover>,
+  run: fn(gunbc.owned_directory.OwnedDirectoryInstallPlan) -> Bool,
+) -> Bool {
+  match decision {
+    std.upsert_decision.Apply { plan } => match handover {
+      std.optional.Absent => run(plan)
+      std.optional.Present { value: _ } => false
+    }
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Refuse { reason: _ } => false
+  }
+}
+
 fn owned_directory_ensure(
   policy: gunbc.ensure.EnsurePolicy,
   target: OwnedDirectoryTarget,
@@ -394,14 +424,7 @@ fn owned_directory_ensure(
   let decision = owned_directory_decide(policy: policy, target: target, observation: before)
   let at_act = observe(owned_directory_path(t: target))
   let handover = owned_directory_act_time_handover(before: before, at_act: at_act)
-  let application = match decision {
-    std.upsert_decision.Apply { plan } => match handover {
-      std.optional.Absent => if run(plan) { std.realization_reconcile.Applied } else { std.realization_reconcile.NotApplied }
-      std.optional.Present { value: _ } => std.realization_reconcile.NotApplied
-    }
-    std.upsert_decision.Noop => std.realization_reconcile.NotApplied
-    std.upsert_decision.Refuse { reason: _ } => std.realization_reconcile.NotApplied
-  }
+  let application = if owned_directory_applied(decision: decision, handover: handover, run: run) { std.realization_reconcile.Applied } else { std.realization_reconcile.NotApplied }
   let after = observe(owned_directory_path(t: target))
   match std.realization_reconcile.classify_reconciled(r: owned_directory_reconcile(
     policy: policy,
@@ -428,6 +451,7 @@ fn owned_directory_ensure(
               " at act time; the install was refused before running (fail closed -- install -d",
               " never re-chowns an existing directory, and the readback would have blessed it)",
             ], "")
+            HandoverUnread { reason: why } => join(["the owner could not be read right before the act, so the install was refused before running: ", why], "")
           }
           std.optional.Absent => reason
         }
@@ -456,6 +480,7 @@ fn owned_directory_ensure_observed(
 type OwnedDirectoryHandover
   = HandoverOwnerChanged { plan_time: extdeps.posix.identity.PosixOwnerNames, act_time: extdeps.posix.identity.PosixOwnerNames }
   | HandoverAppeared { act_time: extdeps.posix.identity.PosixOwnerNames }
+  | HandoverUnread { reason: String }
 
 fn owned_directory_act_time_handover(
   before: gunbc.ensure.EnsureObservation<OwnedDirectoryReading>,
@@ -470,12 +495,12 @@ fn owned_directory_act_time_handover(
           std.optional.Present { value: HandoverOwnerChanged { plan_time: plan_reading.owner, act_time: act_reading.owner } }
         }
       gunbc.ensure.EnsureAbsent { reason: _ } => std.optional.Absent
-      gunbc.ensure.EnsureInaccessible { reason: _ } => std.optional.Absent
+      gunbc.ensure.EnsureInaccessible { reason } => std.optional.Present { value: HandoverUnread { reason: reason } }
     }
     gunbc.ensure.EnsureAbsent { reason: _ } => match at_act {
       gunbc.ensure.EnsureObserved { evidence: act_reading } => std.optional.Present { value: HandoverAppeared { act_time: act_reading.owner } }
       gunbc.ensure.EnsureAbsent { reason: _ } => std.optional.Absent
-      gunbc.ensure.EnsureInaccessible { reason: _ } => std.optional.Absent
+      gunbc.ensure.EnsureInaccessible { reason } => std.optional.Present { value: HandoverUnread { reason: reason } }
     }
     gunbc.ensure.EnsureInaccessible { reason: _ } => std.optional.Absent
   }

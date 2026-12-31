@@ -19,6 +19,11 @@ type ServiceReadinessPending
   | ServiceReadinessIdentityPending { cause: HealthzRefusalCause }
   | ServiceTailnetDoorPending { socket: std.types.NonEmptyStr, detail: String }
   | ServiceServedRoadmapPending { detail: String }
+  | ServiceServedSnapshotOfAnotherRelease { mismatch: ServedSnapshotReleaseMismatch }
+
+type ServedSnapshotReleaseMismatch
+  = ServedSnapshotRevisionMismatch { expected: String, observed: String }
+  | ServedSnapshotSurfaceMismatch { expected: String, observed: String }
 
 type ServiceReadinessRefusal
   = ServiceReadinessAccessDenied { reason: String }
@@ -40,6 +45,8 @@ fn service_readiness_reason(r: ServiceReadiness) -> String {
       join(["the tailnet door at ", socket as String, " is not serving this release: ", detail], "")
     gunbc.readiness.Pending { cause: ServiceServedRoadmapPending { detail } } =>
       join(["the served roadmap surfaces are not ready: ", detail], "")
+    gunbc.readiness.Pending { cause: ServiceServedSnapshotOfAnotherRelease { mismatch } } =>
+      served_snapshot_release_mismatch_reason(mismatch: mismatch)
     gunbc.readiness.Refused { cause: ServiceReadinessAccessDenied { reason } } => reason
     gunbc.readiness.Refused { cause: ServiceReadinessPollBound { refusal } } =>
       gunbc.live_deploy.service_ready.service_not_ready_reason(refusal: refusal)
@@ -82,7 +89,11 @@ fn healthz_effective_read_from_get(success: Bool, body: String, error: String) -
 }
 
 fn live_deploy_healthz_probe_deadline(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.measure.Second? {
-  match spec.service.serve_wall_limit {
+  probe_deadline_of_wall_limit(limit: spec.service.serve_wall_limit)
+}
+
+fn probe_deadline_of_wall_limit(limit: std.evaluation_budget.EvaluationLimit) -> std.measure.Second? {
+  match limit {
     std.evaluation_budget.LimitUnset => none
     std.evaluation_budget.LimitSet { limit: l } => std.optional.Present { value: std.measure.second(count: (2 * std.measure.positive_millisecond_count(m: l) + 999) / 1000) }
   }
@@ -497,44 +508,51 @@ fn live_deploy_service_ready_once_for_deploy(
           reason: gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: verdict),
         },
       }
-    std.access.Permit => {
-      let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
-      service_readiness_with_served_roadmap_readiness(
-        fingerprint: service_readiness_with_tailnet_door(
-          loopback: observe_service_readiness_from_healthz(
-            read: live_deploy_healthz_get_for_port(
-              port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
-              spec: spec,
-              transport: transport,
-            ),
-            bundle: bundle,
-            expected_revision: candidate.revision,
-            expected_surface_identity: candidate.expected_surface_identity,
-          ),
-          door_socket: gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names),
-          door: fn() {
-            match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
-              std.optional.Absent => gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
-              std.optional.Present { value: socket } =>
-                observe_service_readiness_from_healthz(
-                  read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
-                  bundle: bundle,
-                  expected_revision: candidate.revision,
-                  expected_surface_identity: candidate.expected_surface_identity,
-                )
-            }
-          },
-        ),
-        reply: fn() {
-          live_deploy_roadmap_serve_readiness_get(
-            port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
-            spec: spec,
-            transport: transport,
-          )
-        },
-      )
-    }
+    std.access.Permit => live_deploy_service_ready_once_over(spec: spec, candidate: candidate, transport: transport)
   }
+}
+
+fn live_deploy_service_ready_once_over(
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> ServiceReadiness {
+  let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
+  service_readiness_with_served_roadmap_readiness(
+    fingerprint: service_readiness_with_tailnet_door(
+      loopback: observe_service_readiness_from_healthz(
+        read: live_deploy_healthz_get_for_port(
+          port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
+          spec: spec,
+          transport: transport,
+        ),
+        bundle: bundle,
+        expected_revision: candidate.revision,
+        expected_surface_identity: candidate.expected_surface_identity,
+      ),
+      door_socket: gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names),
+      door: fn() {
+        match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
+          std.optional.Absent => gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
+          std.optional.Present { value: socket } =>
+            observe_service_readiness_from_healthz(
+              read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
+              bundle: bundle,
+              expected_revision: candidate.revision,
+              expected_surface_identity: candidate.expected_surface_identity,
+            )
+        }
+      },
+    ),
+    candidate: candidate,
+    reply: fn() {
+      live_deploy_roadmap_serve_readiness_get(
+        port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
+        spec: spec,
+        transport: transport,
+      )
+    },
+  )
 }
 
 fn live_deploy_service_ready_once_for_bundle(
@@ -586,8 +604,39 @@ fn live_deploy_roadmap_serve_readiness_get(
   )
 }
 
+fn served_snapshot_release_mismatch_reason(mismatch: ServedSnapshotReleaseMismatch) -> String {
+  match mismatch {
+    ServedSnapshotRevisionMismatch { expected: e, observed: o } =>
+      join([
+        "the served readiness snapshot was published under source revision ", o,
+        ", not the release being moved to (", e,
+        "): the snapshot outlives the process that serves it, so wait for a standings refresh under this release",
+      ], "")
+    ServedSnapshotSurfaceMismatch { expected: e, observed: o } =>
+      join([
+        "the served readiness snapshot names surface identity ", o,
+        ", not the release being moved to (", e,
+        "): it was folded from another tree, so wait for a standings refresh under this release",
+      ], "")
+  }
+}
+
+fn served_snapshot_release_mismatch(
+  evidence: gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadyEvidence,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+) -> ServedSnapshotReleaseMismatch? {
+  if evidence.source_head != (candidate.revision as String) {
+    std.optional.Present { value: ServedSnapshotRevisionMismatch { expected: candidate.revision as String, observed: evidence.source_head } }
+  } else if evidence.release_identity != (candidate.expected_surface_identity.digest as String) {
+    std.optional.Present { value: ServedSnapshotSurfaceMismatch { expected: candidate.expected_surface_identity.digest as String, observed: evidence.release_identity } }
+  } else {
+    std.optional.Absent
+  }
+}
+
 fn service_readiness_with_served_roadmap_readiness(
   fingerprint: ServiceReadiness,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
   reply: fn() -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply,
 ) -> ServiceReadiness {
   match fingerprint {
@@ -610,7 +659,12 @@ fn service_readiness_with_served_roadmap_readiness(
           }
         gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyUnreadable { reason } =>
           gunbc.readiness.Refused { cause: ServiceServedRoadmapRefused { detail: reason } }
-        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: _ } => gunbc.readiness.Ready { evidence: e }
+        gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: snapshot } =>
+          match served_snapshot_release_mismatch(evidence: snapshot, candidate: candidate) {
+            std.optional.Absent => gunbc.readiness.Ready { evidence: e }
+            std.optional.Present { value: mismatch } =>
+              gunbc.readiness.Pending { cause: ServiceServedSnapshotOfAnotherRelease { mismatch: mismatch } }
+          }
         gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyPending { arm: arm, detail: d } =>
           gunbc.readiness.Pending { cause: ServiceServedRoadmapPending { detail: join([arm, ": ", d], "") } }
         gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: arm, detail: d } =>

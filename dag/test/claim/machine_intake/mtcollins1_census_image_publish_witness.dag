@@ -11,7 +11,7 @@ data work_removed: String = "/tmp/gunbc-seeded-media.AAAAAAAA"
 data scratch_removed_dir: String = "/var/tmp/gunbc-mtcollins1-census-regress.BBBBBBBB"
 
 fn staged(digest: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageOutcome {
-  extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: "/var/tmp/x/pinned-rebuild.iso", output_digest: digest, work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr } }
+  extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: "/var/tmp/x/pinned-rebuild.iso", output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: "/var/tmp/x/pinned-rebuild.iso"), work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr } }
 }
 
 fn stock_chain() -> gunbc.machine_intake.mtcollins1_census_member_readback.CensusMemberReadback {
@@ -25,7 +25,7 @@ fn reproduced() -> gunbc.machine_intake.mtcollins1_census_image_publish.CensusRe
 fn census_built() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt? {
   match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
     gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => none
-    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: i, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: i, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", path: "/var/tmp/x/census.iso")) }
   }
 }
 

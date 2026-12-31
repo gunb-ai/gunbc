@@ -20,71 +20,11 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   further_citations: []
 }
 
-service supermicro.OemFan {
-  operation GetFanMode {
-    requires none
-    input {}
-    output {
-      stdout: String from "stdout"
-      exit_code: Int from "exit_code"
-      success: Bool from "exit_success"
-    }
-    readonly
-    transport shell { argv: ["ipmitool", "raw", "0x30", "0x45", "0x00"] }
-    exit {
-      0 => Unit
-      nonzero => String "ipmitool raw get fan mode failed"
-    }
-  }
-
-  operation SetFanMode {
-    requires none
-    input { mode: std.types.NonEmptyStr }
-    output {
-      stdout: String from "stdout"
-      exit_code: Int from "exit_code"
-      success: Bool from "exit_success"
-    }
-    transport shell { argv: ["ipmitool", "raw", "0x30", "0x45", "0x01", "{mode}"] }
-    exit {
-      0 => Unit
-      nonzero => String "ipmitool raw set fan mode failed"
-    }
-  }
-
-  operation GetZoneDuty {
-    requires none
-    input { zone: std.types.NonEmptyStr }
-    output {
-      stdout: String from "stdout"
-      exit_code: Int from "exit_code"
-      success: Bool from "exit_success"
-    }
-    readonly
-    transport shell { argv: ["ipmitool", "raw", "0x30", "0x70", "0x66", "0x00", "{zone}"] }
-    exit {
-      0 => Unit
-      nonzero => String "ipmitool raw get zone duty failed"
-    }
-  }
-
-  operation SetZoneDuty {
-    requires none
-    input { zone: std.types.NonEmptyStr, duty: std.types.NonEmptyStr }
-    output {
-      stdout: String from "stdout"
-      exit_code: Int from "exit_code"
-      success: Bool from "exit_success"
-    }
-    transport shell { argv: ["ipmitool", "raw", "0x30", "0x70", "0x66", "0x01", "{zone}", "{duty}"] }
-    exit {
-      0 => Unit
-      nonzero => String "ipmitool raw set zone duty failed"
-    }
-  }
-}
-
 type SupermicroFanMode { code: std.nat.Nat }
+
+data supermicro_heavy_io_mode: SupermicroFanMode = SupermicroFanMode { code: 4 }
+
+data supermicro_peripheral_fan_zone: std.nat.Nat = 1
 
 type SupermicroFanModeName { code: std.nat.Nat, name: std.types.NonEmptyStr }
 
@@ -92,7 +32,7 @@ data supermicro_fan_mode_names: std.types.List<SupermicroFanModeName> = [
   SupermicroFanModeName { code: 0, name: "Standard" },
   SupermicroFanModeName { code: 1, name: "Full" },
   SupermicroFanModeName { code: 2, name: "Optimal" },
-  SupermicroFanModeName { code: 4, name: "HeavyIO" },
+  SupermicroFanModeName { code: supermicro_heavy_io_mode.code, name: "HeavyIO" },
 ]
 
 data supermicro_fan_mode_names_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
@@ -178,6 +118,18 @@ fn supermicro_fan_mode_argument_wire(a: SupermicroFanModeArgument) -> std.types.
   a.wire
 }
 
-data supermicro_oem_fan_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "TRIGGER: the fleet fan posture for zones that reach a passive card imports these operations to set and read back the zone's posture on a Supermicro BMC, and the GPU-card converge leg refuses a host whose zone readback does not echo the write. SUFFICIENT FOR: the operations have a production consumer. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness parses captures that were produced by running exactly these argv in band on the H11 (BMC 1.52), but no enrolled claim executes GetFanMode or GetZoneDuty on a real Supermicro BMC; that claim runs host-side in the converge leg, against the host it converges." as std.types.NonEmptyStr
-)
+fn supermicro_fan_mode_get_argv() -> std.types.List<String> {
+  ["ipmitool", "raw", "0x30", "0x45", "0x00"]
+}
+
+fn supermicro_fan_mode_set_argv(mode: SupermicroFanModeArgument) -> std.types.List<String> {
+  ["ipmitool", "raw", "0x30", "0x45", "0x01", supermicro_fan_mode_argument_wire(a: mode) as String]
+}
+
+fn supermicro_zone_duty_get_argv(zone: SupermicroFanZone) -> std.types.List<String> {
+  ["ipmitool", "raw", "0x30", "0x70", "0x66", "0x00", supermicro_fan_zone_wire(z: zone) as String]
+}
+
+fn supermicro_zone_duty_set_argv(zone: SupermicroFanZone, duty: SupermicroDutyArgument) -> std.types.List<String> {
+  ["ipmitool", "raw", "0x30", "0x70", "0x66", "0x01", supermicro_fan_zone_wire(z: zone) as String, supermicro_duty_argument_wire(a: duty) as String]
+}

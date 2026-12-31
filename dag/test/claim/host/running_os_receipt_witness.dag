@@ -51,7 +51,7 @@ test fn a_receipt_reads_back_as_the_reading_it_was_written_from() -> Bool {
 }
 
 test fn a_receipt_whose_digest_does_not_match_its_content_refuses() -> Bool {
-  let tampered = written().replace(from: "host=mtcollins1", to: "host=mtjade1")
+  let tampered = written().replace(from: concat("host=", gunbc.fleet.fleet_host_identity.operator_host_4a10df as String), to: "host=mtjade1")
   std.algebra.string_contains(s: tampered, pattern: "host=mtjade1")
     && match gunbc.host.running_os_receipt.running_os_receipt_reading(text: tampered, fetched_from: producer(run: 41000000001, attempt: 1)) {
       gunbc.host.running_os_receipt.RunningOsReceiptRefused { refusal: gunbc.host.running_os_receipt.RunningOsReceiptDigestMismatch { stated: s, computed: c } } => s != c
@@ -96,7 +96,7 @@ fn redigested(edit: fn(String) -> String) -> String {
 
 test fn a_receipt_stating_its_host_twice_refuses_rather_than_reading_the_first() -> Bool {
   let doubled = redigested(edit: b => concat(b, "host=mtjade1\n"))
-  std.algebra.string_contains(s: doubled, pattern: "host=mtcollins1\n")
+  std.algebra.string_contains(s: doubled, pattern: concat(concat("host=", gunbc.fleet.fleet_host_identity.operator_host_4a10df as String), "\n"))
     && std.algebra.string_contains(s: doubled, pattern: "host=mtjade1\n")
     && match gunbc.host.running_os_receipt.running_os_receipt_reading(text: doubled, fetched_from: producer(run: 41000000001, attempt: 1)) {
       gunbc.host.running_os_receipt.RunningOsReceiptRefused { refusal: gunbc.host.running_os_receipt.RunningOsReceiptFieldRepeated { prefix: p, occurrences: n } } => p == "host=" && n == 2
@@ -112,14 +112,14 @@ test fn a_receipt_stating_its_producer_run_twice_refuses() -> Bool {
 }
 
 test fn a_digest_consistent_receipt_without_its_host_line_refuses() -> Bool {
-  match gunbc.host.running_os_receipt.running_os_receipt_reading(text: redigested(edit: b => b.replace(from: "host=mtcollins1\n", to: "")), fetched_from: producer(run: 41000000001, attempt: 1)) {
+  match gunbc.host.running_os_receipt.running_os_receipt_reading(text: redigested(edit: b => b.replace(from: concat(concat("host=", gunbc.fleet.fleet_host_identity.operator_host_4a10df as String), "\n"), to: "")), fetched_from: producer(run: 41000000001, attempt: 1)) {
     gunbc.host.running_os_receipt.RunningOsReceiptRefused { refusal: gunbc.host.running_os_receipt.RunningOsReceiptFieldAbsent { prefix: p } } => p == "host="
     _ => false
   }
 }
 
 test fn a_receipt_stating_its_host_twice_identically_refuses() -> Bool {
-  match gunbc.host.running_os_receipt.running_os_receipt_reading(text: redigested(edit: b => concat(b, "host=mtcollins1\n")), fetched_from: producer(run: 41000000001, attempt: 1)) {
+  match gunbc.host.running_os_receipt.running_os_receipt_reading(text: redigested(edit: b => concat(b, concat(concat("host=", gunbc.fleet.fleet_host_identity.operator_host_4a10df as String), "\n"))), fetched_from: producer(run: 41000000001, attempt: 1)) {
     gunbc.host.running_os_receipt.RunningOsReceiptRefused { refusal: gunbc.host.running_os_receipt.RunningOsReceiptFieldRepeated { prefix: p, occurrences: n } } => p == "host=" && n == 2
     _ => false
   }

@@ -1,0 +1,121 @@
+module gunbc.serving.benchmark_engine
+
+
+type EngineKind = StrataEngine | StrataQ4LiteEngine | VllmEngine
+
+type EmptyCache = RestartEmptiesCache | FreshTextMissesCache
+
+type EngineTrust = PlainHttp | PinnedCertificate { path: String }
+
+type EngineAccess {
+  kind: EngineKind
+  url: String
+  key_file: String
+  trust: EngineTrust
+  launch: String
+}
+
+type EngineConfiguration {
+  model: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
+  context: std.measure.TokenCount
+  seats: std.nat.Nat
+  kv_cache: std.types.NonEmptyStr
+}
+
+fn engine_label(kind: EngineKind) -> String {
+  match kind {
+    StrataEngine => "Strata"
+    StrataQ4LiteEngine => "Strata q4-lite"
+    VllmEngine => "vLLM"
+  }
+}
+
+fn configured(model: String, version: String, context: std.nat.Nat, seats: std.nat.Nat, kv_cache: String) -> EngineConfiguration {
+  EngineConfiguration { model: model as std.types.NonEmptyStr, version: version as std.types.NonEmptyStr, context: std.measure.token_count(count: context), seats: seats, kv_cache: kv_cache as std.types.NonEmptyStr }
+}
+
+fn empty_cache(kind: EngineKind) -> EmptyCache {
+  match kind {
+    StrataEngine => RestartEmptiesCache
+    StrataQ4LiteEngine => RestartEmptiesCache
+    VllmEngine => FreshTextMissesCache
+  }
+}
+
+fn certificate(trust: EngineTrust) -> String {
+  match trust {
+    PlainHttp => "-"
+    PinnedCertificate { path: p } => p
+  }
+}
+
+data connect: String = "import json,re,ssl,sys,time,urllib.request as u\nurl,keyfile,cert=sys.argv[1:4]\nk=re.sub('^[A-Z_]+=','',open(keyfile).read().strip()).strip(chr(34))\nx=None\nif cert!='-':\n x=ssl.create_default_context(cafile=cert); x.check_hostname=False\ndef get(p): return u.urlopen(u.Request(url+p,headers=dict(Authorization='Bearer '+k)),timeout=10,context=x).read().decode()\n"
+
+data strata_reads: String = "def ready(): return bool(json.loads(get('/health')).get('loaded'))\ndef busy():\n l=json.loads(get('/metrics'))['live']\n return l['state']!='idle' or any(l.get(w) for w in ('running','queued','waiting'))\n"
+
+data strata_facts: String = "def facts():\n e=json.loads(get('/metrics'))['engine']\n return [e['model'],e['version'],e['context'],e.get('batch_slots','unreported'),e['kv']]\n"
+
+data q4_lite_facts: String = "def facts():\n e=json.loads(get('/metrics'))['engine']\n return [e['model'],e['version'],e['max_context'],e.get('batch_slots','unreported'),e.get('kv','unreported')]\n"
+
+data vllm_reads: String = "def ready():\n get('/health'); return True\ndef gauge(t,n):\n v=[float(l.rsplit(' ',1)[1]) for l in t.splitlines() if l.startswith(n+'\{') or l.startswith(n+' ')]\n if not v: sys.exit('no gauge '+n)\n return sum(v)\ndef busy():\n t=get('/metrics'); return gauge(t,'vllm:num_requests_running')+gauge(t,'vllm:num_requests_waiting')>0\n"
+
+data vllm_facts: String = "def facts():\n t=get('/metrics'); m=json.loads(get('/v1/models'))['data'][0]\n c=dict(re.findall('([a-z_]+)=.([^,]*).(?:,|$)',re.search('vllm:cache_config_info.(.*).  *[0-9.]+',t).group(1)))\n return [m['root'].split('models--')[-1].replace('/snapshots/','@'),json.loads(get('/version'))['version'],c['kv_cache_size_tokens'],'unreported',c['cache_dtype']]\n"
+
+fn wait_idle(kind: EngineKind) -> String { concat(match empty_cache(kind: kind) { FreshTextMissesCache => "need=60\n", RestartEmptiesCache => "need=10\n" }, idle_loop) }
+
+data idle_loop: String = "t=None\nfor i in range(240):\n n=time.monotonic()\n if busy(): t=None\n elif t is None: t=n\n elif n-t>=need: print('idle'); sys.exit(0)\n time.sleep(5)\nsys.exit('still busy after 20 minutes')\n"
+
+data wait_ready: String = "for i in range(120):\n try:\n  if ready(): print('loaded'); sys.exit(0)\n except OSError: pass\n time.sleep(5)\nsys.exit('not loaded after 10 minutes')\n"
+
+data launch_reads: String = "import os\ndef words(p):\n try: return open('/proc/'+p+'/cmdline','rb').read().decode(errors='replace').split(chr(0))\n except OSError: return []\ndef started(p):\n b=[int(l.split()[1]) for l in open('/proc/stat') if l.startswith('btime')][0]\n return b+int(open('/proc/'+p+'/stat').read().rsplit(')',1)[1].split()[19])/os.sysconf('SC_CLK_TCK')\ndef launched(source,url):\n n=url.rsplit(':',1)[1]\n procs=[(p,w) for p,w in ((p,words(p)) for p in os.listdir('/proc') if p.isdigit()) if '--port' in w and w[w.index('--port')+1]==n]\n if source=='-':\n  found=[w for p,w in procs if '--max-num-seqs' in w]\n  if not found: sys.exit('no running engine serves port '+n)\n  return [found[0][found[0].index('--max-num-seqs')+1],'unreported']\n running=[p for p,w in procs if any(x.endswith('server.py') for x in w)]\n if not running: sys.exit('no running engine serves port '+n)\n if os.stat(source).st_mtime>min(started(p) for p in running)+1: sys.exit(source+' changed after its engine started')\n c=json.load(open(source)); a=c.get('args',[])\n return [c.get('parallel','unset'),a[a.index('--kv')+1] if '--kv' in a else 'unset']\n"
+
+data print_facts: String = concat(launch_reads, "f=[str(x) for x in facts()]\nfor i,v in zip((3,4),launched(sys.argv[4],url)):\n if f[i]=='unreported' and i==3 and sys.argv[4]!='-' and str(v) not in ('1','unset'): sys.exit('launched for '+str(v)+' requests at once, and the engine does not report running any together')\n if f[i]=='unreported': f[i]='1' if v=='unset' else str(v)\n elif v!='unreported' and f[i]!=str(v): sys.exit('the engine reports '+f[i]+' and its launch says '+str(v))\nprint(chr(10).join(f))\n")
+
+data claim_launch: String = "import fcntl,json,os,sys\npath=sys.argv[1]; keep=path+'.before-requests'; draft=keep+'.new'\nlock=os.open(path+'.lock',os.O_WRONLY|os.O_CREAT,0o600); fcntl.flock(lock,fcntl.LOCK_EX)\nif os.path.lexists(keep): sys.exit('an earlier change to this card is unfinished; '+keep+' records how the card was')\nwith os.fdopen(os.open(draft,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w') as f: f.write(json.dumps(\{'router':sys.argv[2:],'launch':open(path).read()}))\nos.rename(draft,keep)\nprint(*sys.argv[2:])\n"
+
+data write_requests: String = "import json,os,sys\npath=sys.argv[1]; keep=path+'.before-requests'; record=json.load(open(keep))\nc=json.loads(record['launch']); c['parallel']=int(sys.argv[2]); text=json.dumps(c,indent=1)+chr(10)\nmode=os.stat(path).st_mode&0o777; new=path+'.new'\nwith os.fdopen(os.open(new,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,mode),'w') as f: f.write(text)\nos.replace(new,path)\nassert open(path).read()==text\nprint('written')\n"
+
+data put_requests_back: String = "import json,os,sys\npath=sys.argv[1]; keep=path+'.before-requests'; record=json.load(open(keep))\ntext=record['launch']\nmode=os.stat(path).st_mode&0o777; new=path+'.new'\nwith os.fdopen(os.open(new,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,mode),'w') as f: f.write(text)\nos.replace(new,path)\nassert open(path).read()==text\nprint('written')\n"
+
+data release_launch: String = "import os,sys\nos.remove(sys.argv[1]+'.before-requests')\nprint('released')\n"
+
+fn reads_of(kind: EngineKind) -> String {
+  match kind {
+    StrataEngine => concat(strata_reads, strata_facts)
+    StrataQ4LiteEngine => concat(strata_reads, q4_lite_facts)
+    VllmEngine => concat(vllm_reads, vllm_facts)
+  }
+}
+
+fn program(kind: EngineKind, act: String) -> String { join([connect, reads_of(kind: kind), act], "") }
+
+fn program_arguments(access: EngineAccess) -> std.types.List<String> { [access.url, access.key_file, certificate(trust: access.trust), access.launch] }
+
+fn configuration_lines(c: EngineConfiguration) -> std.types.List<String> {
+  [c.model as String, c.version as String, to_string(std.measure.token_count_value(t: c.context)), to_string(c.seats), c.kv_cache as String]
+}
+
+data line_names: std.types.List<String> = ["model", "version", "context", "seats", "kv cache"]
+
+fn disagreements(declared: EngineConfiguration, reported: String) -> std.types.List<String> {
+  let seen = map(split(s: std.algebra.trim(s: reported), delimiter: "\n"), l => std.algebra.trim(s: l))
+  let pairs = fold(configuration_lines(c: declared), init: { at: 0, wrong: [] as std.types.List<String> }, f: (acc, want) => {
+    let got = match get(xs: seen, index: acc.at) { std.optional.Present { value: v } => v, std.optional.Absent => "missing" }
+    let name = match get(xs: line_names, index: acc.at) { std.optional.Present { value: v } => v, std.optional.Absent => "" }
+    { at: acc.at + 1, wrong: if got == want { acc.wrong } else { concat(acc.wrong, [join([name, " declared ", want, " reported ", got], "")]) } }
+  })
+  pairs.wrong
+}
+
+fn unreported(reported: String) -> std.types.List<String> {
+  let seen = map(split(s: std.algebra.trim(s: reported), delimiter: "\n"), l => std.algebra.trim(s: l))
+  fold(line_names, init: { at: 0, names: [] as std.types.List<String> }, f: (acc, name) => {
+    let got = match get(xs: seen, index: acc.at) { std.optional.Present { value: v } => v, std.optional.Absent => "" }
+    { at: acc.at + 1, names: if got == "unreported" { concat(acc.names, [name]) } else { acc.names } }
+  }).names
+}
+
+data engines_without_batching: std.types.List<String> = ["0.1.38"]
+
+fn runs_together(c: EngineConfiguration) -> Bool { !any(engines_without_batching, v => v == c.version as String) }

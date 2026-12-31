@@ -4,15 +4,15 @@ module gunbc.tools.bmc_read_telemetry
 
 fn bmc_read_telemetry() -> std.process.ProcessExit
 {
-  host = extdeps.shell.shell.Env.Get(name: "BMC_HOST")
-  netrc = extdeps.shell.shell.Env.Get(name: "BMC_NETRC_FILE")
-  match host.value {
+  host = gunbc.environment_value.environment_value_trimmed(name: "BMC_HOST")
+  netrc = gunbc.environment_value.environment_value_trimmed(name: "BMC_NETRC_FILE")
+  match host {
     std.optional.Absent => return std.process.exit_failure(reason: "BMC_HOST is not set")
     std.optional.Present { value: host_v } =>
       if host_v == "" {
         return std.process.exit_failure(reason: "BMC_HOST is empty")
       } else {
-        match netrc.value {
+        match netrc {
           std.optional.Absent => return std.process.exit_failure(reason: "BMC_NETRC_FILE is not set (rotated BMC cred)")
           std.optional.Present { value: netrc_v } =>
             if netrc_v == "" {

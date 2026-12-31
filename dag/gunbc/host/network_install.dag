@@ -89,10 +89,14 @@ fn admit_target_disk_contents(
   }
 }
 
-data network_install_journal_slot_prefix: std.types.NonEmptyStr = "network-install-completion/"
+data network_install_journal_slot_prefix: std.types.NonEmptyStr = "network-install-completion-"
+
+fn network_install_journal_key_preimage(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr) -> String {
+  join([std.judgment_contract.length_prefixed_encode(s: host as String), std.judgment_contract.length_prefixed_encode(s: serial)], "")
+}
 
 fn network_install_journal_slot_key(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  concat(network_install_journal_slot_prefix, host as String, "/", serial)
+  join([network_install_journal_slot_prefix, std.content_hash.sha256_hex_of_text(text: network_install_journal_key_preimage(host: host, serial: serial))], "") as std.types.NonEmptyStr
 }
 
 type NetworkInstallJournalReading
@@ -176,11 +180,16 @@ type NetworkInstallReleaseAuthority
   = ReleaseAgainstAcquisition { fence: std.durable_fence.Fence }
   | ReleaseReattachToObservedHold
 
+type NetworkInstallHoldRelease
+  = HoldReleased
+  | HoldReleaseRefused { reason: std.types.NonEmptyStr }
+
 type NetworkInstallBindingEvidence
   = BindingStagedAndReadBack { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
   | BindingAbsent { client: std.types.NonEmptyStr }
   | BindingWriteFailed { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingReadBackMismatch { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | BindingWithheld { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.types.NonEmptyStr {
   match binding {
@@ -188,6 +197,7 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.t
     BindingReadBackMismatch { client: _, path: path, reason: _ } => path
     BindingAbsent { client: _ } => "none"
     BindingWriteFailed { client: _, reason: _ } => "none"
+    BindingWithheld { client: _, reason: _ } => "none"
   }
 }
 
@@ -202,6 +212,7 @@ type NetworkInstallDispatchRefusalCause
   | JournalPayloadMalformed { host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr, payload: String }
   | HostHeldByAnotherDispatch { host: product.host_identity.HostIdentity, owner: std.types.NonEmptyStr }
   | HostHoldUnreadable { host: product.host_identity.HostIdentity, detail: String }
+  | HoldAcquireAnsweredFree { host: product.host_identity.HostIdentity }
   | BootSubjectRefused { cause: gunbc.host.install_boot_subject.InstallBootSubjectRefusalCause }
   | DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause }
   | TargetNamesNoSingleDisk { host: product.host_identity.HostIdentity }
@@ -210,8 +221,12 @@ type NetworkInstallDispatchRefusalCause
   | ContentsNotAdmitted { contents: TargetDiskContents }
   | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
+  | BootNicClientMismatch { host: product.host_identity.HostIdentity, request_mac: std.types.NonEmptyStr, observed_port: std.types.NonEmptyStr }
+  | BootNicRequestRefusal { host: product.host_identity.HostIdentity, reason: String }
   | BootCredentialMissing { host: product.host_identity.HostIdentity }
   | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
+  | EvidenceHostIsNotTheDispatchedHost { host: product.host_identity.HostIdentity, evidence_host: product.host_identity.HostIdentity }
+  | AttemptUnitIsNotTheEvidenceUnit { host: product.host_identity.HostIdentity, attempt_unit: gunbc.machine_intake.subject.UnitKey, evidence_unit: gunbc.machine_intake.subject.UnitKey }
 
 type NetworkInstallDispatch
   = NetworkInstallDispatchAdmitted {
@@ -231,9 +246,8 @@ fn network_install_dispatch_admission(
   host: product.host_identity.HostIdentity,
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
-  intended_controller: BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -247,17 +261,21 @@ fn network_install_dispatch_admission(
   binding: NetworkInstallBindingEvidence,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallDispatch {
+  if (evidence.host as String) != (host as String) {
+    NetworkInstallDispatchRefused { cause: EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence.host } }
+  } else {
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
     std.optional.Absent => network_install_admit_subject(
       population: population, managed: managed, host: host, expected_serial: expected_serial,
-      intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+      intended_controller: intended_controller, evidence: evidence, board: board,
       route: route, capability_row: capability_row, qualification: qualification,
       reading: reading, decided_at: decided_at,
       window: window, contents_report: contents_report, binding: binding, os_observation: os_observation
     )
     std.optional.Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
+  }
   }
 }
 
@@ -294,9 +312,8 @@ fn network_install_admit_subject(
   managed: std.types.List<product.host_identity.HostIdentity>,
   host: product.host_identity.HostIdentity,
   expected_serial: std.types.NonEmptyStr,
-  intended_controller: BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -316,6 +333,8 @@ fn network_install_admit_subject(
     }
     BindingWriteFailed { client: client, reason: reason } =>
       NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
+    BindingWithheld { client: client, reason: reason } =>
+      NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
     BindingReadBackMismatch { client: client, path: _, reason: reason } => NetworkInstallDispatchRefused {
       cause: EdgeBindingNotStaged {
         host: host, client: client,
@@ -323,8 +342,8 @@ fn network_install_admit_subject(
       }
     }
     BindingStagedAndReadBack { client: _, path: _ } => match gunbc.host.install_boot_subject.admit_install_boot_subject(
-      population: population, managed: managed, subject: host, intended_controller: intended_controller,
-      observed: observed, secured: secured, board: board, route: route, capability_row: capability_row,
+      population: population, managed: managed, intended_controller: intended_controller,
+      evidence: evidence, board: board, route: route, capability_row: capability_row,
       qualification: qualification
     ) {
       gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
@@ -466,6 +485,10 @@ fn network_install_boot_verdict(outcome: gunbc.machine_intake.oob_boot_handoff.O
       reason: "the boot handoff was not admitted for this controller or release",
       readback: "no-readback",
     }
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffFansNotReady { cause } => InstallBootWithheld {
+      reason: concat("the machine was not started, because its fans are not held at the fleet's duty: ", cause as String),
+      readback: "no-readback",
+    }
   }
 }
 
@@ -493,7 +516,7 @@ fn network_install_receipt_lines(receipt: NetworkInstallRunReceipt) -> std.types
       std.optional.Absent => "target_model=<not reported: serial-only pin>"
       std.optional.Present { value: model } => concat("target_model=", model as String)
     },
-    concat("install_decided_at=", receipt.decided_at as String),
+    concat("install_decided_at=", std.integer.int_to_decimal_string(value: receipt.decided_at)),
     concat("edge_binding_path=", receipt.binding_path),
     concat("boot_issued=", if receipt.boot_issued { "true" } else { "false" }),
     concat("boot_readback=", receipt.boot_readback),
@@ -526,17 +549,335 @@ fn network_install_refused_receipt(host: product.host_identity.HostIdentity, ser
 
 type NetworkInstallClientRow {
   host: product.host_identity.HostIdentity
-  mac: std.types.NonEmptyStr
   architecture: extdeps.toolchain.types.Architecture
 }
 
 data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = [
   NetworkInstallClientRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
-    mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac,
     architecture: extdeps.toolchain.types.Aarch64,
   },
 ]
+
+type BootNicSource
+  = ControllerNicReading
+  | NetworkBootEdgeObservation
+
+type BootNicReading {
+  host: product.host_identity.HostIdentity
+  source: BootNicSource
+  mac: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
+}
+
+data observed_boot_nic_readings: std.types.List<BootNicReading> = []
+
+type BootNicCabledPort {
+  mac: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+}
+
+type ObservedBootNic
+  = BootNicObserved { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr }
+  | BootNicUnread { host: product.host_identity.HostIdentity }
+  | BootNicCandidatePortsUnconfirmed { host: product.host_identity.HostIdentity, candidate_ports: std.types.List<std.types.NonEmptyStr> }
+  | BootNicReadingsDisagree { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, cabled: std.optional.Optional<BootNicCabledPort> }
+  | BootNicReadingUnparseable { host: product.host_identity.HostIdentity, raw: std.types.NonEmptyStr }
+  | BootNicControllerReadingsDiffer { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading> }
+  | BootNicCarrierPortsUnread { host: product.host_identity.HostIdentity, unread: std.types.List<std.types.NonEmptyStr> }
+  | BootNicCarrierManyPorts { host: product.host_identity.HostIdentity, macs: std.types.List<std.types.NonEmptyStr> }
+  | BootNicNoCarryingPort { host: product.host_identity.HostIdentity }
+  | BootNicCarrierTimeMalformed { host: product.host_identity.HostIdentity, raw: std.types.NonEmptyStr }
+  | BootNicCarrierRowsDisagree { host: product.host_identity.HostIdentity }
+
+type BootNicCarrier
+  = CarrierBootPort { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr }
+  | CarrierNotRead
+  | CarrierNoCarryingPort { host: product.host_identity.HostIdentity }
+  | CarrierUnreadPorts { host: product.host_identity.HostIdentity, unread: std.types.List<std.types.NonEmptyStr> }
+  | CarrierManyPorts { host: product.host_identity.HostIdentity, macs: std.types.List<std.types.NonEmptyStr> }
+  | CarrierTimeMalformed { host: product.host_identity.HostIdentity, raw: std.types.NonEmptyStr }
+  | CarrierRowsDisagree { host: product.host_identity.HostIdentity }
+
+fn boot_nic_carrier_mac(address: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
+  extdeps.network.mac.render_mac_address(addr: address)
+}
+
+fn boot_nic_canonical_mac(mac: std.types.NonEmptyStr) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match extdeps.network.mac.parse_mac_address_any_case(text: mac as String) {
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+    extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: extdeps.network.mac.render_mac_address(addr: address) }
+  }
+}
+
+fn boot_nic_mac_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
+  match boot_nic_canonical_mac(mac: a) {
+    std.optional.Absent => false
+    std.optional.Present { value: left } => match boot_nic_canonical_mac(mac: b) {
+      std.optional.Absent => false
+      std.optional.Present { value: right } => left == right
+    }
+  }
+}
+
+fn boot_nic_row_rendered_unread(row: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> std.types.List<std.types.NonEmptyStr> {
+  map(row.unread, address => boot_nic_carrier_mac(address: address))
+}
+
+fn boot_nic_row_rendered_carrying(row: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> std.types.List<std.types.NonEmptyStr> {
+  map(row.carrying, address => boot_nic_carrier_mac(address: address))
+}
+
+fn boot_nic_row_instant(row: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> std.optional.Optional<extdeps.time.rfc3339.Rfc3339Instant> {
+  match extdeps.time.rfc3339.rfc3339_parse_instant(text: row.observed_at as String) {
+    extdeps.time.rfc3339.Rfc3339InstantParsed { instant: instant } => std.optional.Present { value: instant }
+    extdeps.time.rfc3339.Rfc3339InstantRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn boot_nic_mac_list_eq(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  length(a) == length(b) && all(a, x => any(b, y => (x as String) == (y as String)))
+}
+
+fn boot_nic_rows_agree(a: gunbc.host.host_primary_network_observed.BoardCarrierReading, b: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> Bool {
+  boot_nic_mac_list_eq(a: boot_nic_row_rendered_unread(row: a), b: boot_nic_row_rendered_unread(row: b))
+    && boot_nic_mac_list_eq(a: boot_nic_row_rendered_carrying(row: a), b: boot_nic_row_rendered_carrying(row: b))
+}
+
+fn boot_nic_carrier_later(acc: std.optional.Optional<gunbc.host.host_primary_network_observed.BoardCarrierReading>, row: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> std.optional.Optional<gunbc.host.host_primary_network_observed.BoardCarrierReading> {
+  match acc {
+    std.optional.Absent => std.optional.Present { value: row }
+    std.optional.Present { value: best } =>
+      match boot_nic_row_instant(row: best) {
+        std.optional.Absent => std.optional.Present { value: best }
+        std.optional.Present { value: left_instant } => match boot_nic_row_instant(row: row) {
+          std.optional.Absent => std.optional.Present { value: best }
+          std.optional.Present { value: right_instant } => match extdeps.time.rfc3339.rfc3339_instant_compare(left: left_instant, right: right_instant) {
+            extdeps.time.rfc3339.Rfc3339Precedes => std.optional.Present { value: row }
+            extdeps.time.rfc3339.Rfc3339Follows => std.optional.Present { value: best }
+            extdeps.time.rfc3339.Rfc3339Simultaneous => std.optional.Present { value: best }
+            extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause: _ } => std.optional.Present { value: best }
+          }
+        }
+      }
+  }
+}
+
+fn boot_nic_newest_carrier_row(rows: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>) -> std.optional.Optional<gunbc.host.host_primary_network_observed.BoardCarrierReading> {
+  std.algebra.fold_list(xs: rows, empty: std.optional.Absent, cons: boot_nic_carrier_later)
+}
+
+fn boot_nic_single_row_carrier(host: product.host_identity.HostIdentity, row: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> BootNicCarrier {
+  if length(row.unread) > 0 {
+    CarrierUnreadPorts { host: host, unread: boot_nic_row_rendered_unread(row: row) }
+  } else if length(row.carrying) == 0 {
+    CarrierNoCarryingPort { host: host }
+  } else if length(row.carrying) > 1 {
+    CarrierManyPorts { host: host, macs: boot_nic_row_rendered_carrying(row: row) }
+  } else {
+    match std.algebra.list_head(xs: row.carrying) {
+      std.optional.Present { value: carrying } => CarrierBootPort { host: host, mac: boot_nic_carrier_mac(address: carrying), observed_at: row.observed_at }
+      std.optional.Absent => CarrierNoCarryingPort { host: host }
+    }
+  }
+}
+
+fn boot_nic_carrier_from(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>) -> BootNicCarrier {
+  let host_rows = filter(rows, row => product.host_identity.host_identity_eq(a: row.host, b: host))
+  match std.algebra.list_head(xs: filter(host_rows, row => match boot_nic_row_instant(row: row) { std.optional.Absent => true std.optional.Present { value: _ } => false })) {
+    std.optional.Present { value: bad } => CarrierTimeMalformed { host: host, raw: bad.observed_at }
+    std.optional.Absent => match boot_nic_newest_carrier_row(rows: host_rows) {
+      std.optional.Absent => CarrierNotRead
+      std.optional.Present { value: newest } => match boot_nic_row_instant(row: newest) {
+        std.optional.Absent => CarrierTimeMalformed { host: host, raw: newest.observed_at }
+        std.optional.Present { value: newest_instant } =>
+          if any(host_rows, other => match boot_nic_row_instant(row: other) {
+            std.optional.Absent => false
+            std.optional.Present { value: other_instant } => match extdeps.time.rfc3339.rfc3339_instant_compare(left: newest_instant, right: other_instant) {
+              extdeps.time.rfc3339.Rfc3339Simultaneous => !boot_nic_rows_agree(a: newest, b: other)
+              extdeps.time.rfc3339.Rfc3339Precedes => false
+              extdeps.time.rfc3339.Rfc3339Follows => false
+              extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause: _ } => false
+            }
+          }) {
+            CarrierRowsDisagree { host: host }
+          } else {
+            boot_nic_single_row_carrier(host: host, row: newest)
+          }
+      }
+    }
+  }
+}
+
+fn boot_nic_carrier(host: product.host_identity.HostIdentity) -> BootNicCarrier {
+  boot_nic_carrier_from(host: host, rows: gunbc.host.host_primary_network_observed.board_carrier_readings)
+}
+
+fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, carrier: BootNicCarrier) -> ObservedBootNic {
+  let host_readings = filter(readings, reading => product.host_identity.host_identity_eq(a: reading.host, b: host))
+  match std.algebra.list_head(xs: filter(host_readings, reading => match boot_nic_canonical_mac(mac: reading.mac) { std.optional.Absent => true std.optional.Present { value: _ } => false })) {
+    std.optional.Present { value: unparseable } => BootNicReadingUnparseable { host: host, raw: unparseable.mac }
+    std.optional.Absent =>
+      let controller_readings = filter(host_readings, reading => reading.source == ControllerNicReading)
+      if any(controller_readings, a => any(controller_readings, b => a.observed_at != b.observed_at)) {
+        BootNicControllerReadingsDiffer { host: host, readings: controller_readings }
+      } else {
+        let edges = filter(host_readings, reading => reading.source == NetworkBootEdgeObservation)
+        let controller_macs = map(controller_readings, reading => reading.mac)
+        match carrier {
+          CarrierUnreadPorts { host: _, unread: unread } => BootNicCarrierPortsUnread { host: host, unread: unread }
+          CarrierManyPorts { host: _, macs: macs } => BootNicCarrierManyPorts { host: host, macs: macs }
+          CarrierNoCarryingPort { host: _ } => BootNicNoCarryingPort { host: host }
+          CarrierTimeMalformed { host: _, raw: raw } => BootNicCarrierTimeMalformed { host: host, raw: raw }
+          CarrierRowsDisagree { host: _ } => BootNicCarrierRowsDisagree { host: host }
+          CarrierBootPort { host: _, mac: port, observed_at: at } =>
+            if any(edges, other => !boot_nic_mac_eq(a: other.mac, b: port)) {
+              BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Present { value: BootNicCabledPort { mac: port, observed_at: at } } }
+            } else if length(controller_macs) > 0 && !any(controller_macs, candidate => boot_nic_mac_eq(a: candidate, b: port)) {
+              BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Present { value: BootNicCabledPort { mac: port, observed_at: at } } }
+            } else {
+              BootNicObserved { host: host, mac: port }
+            }
+          CarrierNotRead =>
+            if length(host_readings) == 0 {
+              BootNicUnread { host: host }
+            } else {
+              match std.algebra.list_head(xs: edges) {
+                std.optional.Absent =>
+                  if length(controller_macs) == 0 {
+                    BootNicUnread { host: host }
+                  } else {
+                    BootNicCandidatePortsUnconfirmed { host: host, candidate_ports: controller_macs }
+                  }
+                std.optional.Present { value: edge } =>
+                  if any(edges, other => !boot_nic_mac_eq(a: other.mac, b: edge.mac)) {
+                    BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Absent }
+                  } else if length(controller_macs) > 0 && !any(controller_macs, candidate => boot_nic_mac_eq(a: candidate, b: edge.mac)) {
+                    BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Absent }
+                  } else {
+                    BootNicObserved { host: host, mac: edge.mac }
+                  }
+              }
+            }
+        }
+      }
+  }
+}
+
+fn boot_nic_readings_for(host: product.host_identity.HostIdentity) -> std.types.List<BootNicReading> {
+  filter(observed_boot_nic_readings, reading => product.host_identity.host_identity_eq(a: reading.host, b: host))
+}
+
+fn observe_boot_nic(host: product.host_identity.HostIdentity) -> ObservedBootNic {
+  boot_nic_verdict(host: host, readings: boot_nic_readings_for(host: host), carrier: boot_nic_carrier(host: host))
+}
+
+fn network_install_request_client_mac(request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match request.client {
+    extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: extdeps.network.mac.render_mac_address(addr: address) }
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+  }
+}
+
+fn boot_nic_ports_reason(ports: std.types.List<std.types.NonEmptyStr>) -> String {
+  std.algebra.fold_list(
+    xs: ports,
+    empty: "",
+    cons: (acc, port) => if acc == "" { port as String } else { concat(acc, concat(", ", port as String)) },
+  )
+}
+
+fn boot_nic_readings_reason(readings: std.types.List<BootNicReading>) -> String {
+  std.algebra.fold_list(
+    xs: readings,
+    empty: "",
+    cons: (acc, reading) => {
+      let source_word = match reading.source {
+        ControllerNicReading => "controller"
+        NetworkBootEdgeObservation => "network-boot edge"
+      }
+      let part = concat(reading.mac as String, concat(" via ", concat(source_word, concat(" at ", to_string(value: reading.observed_at)))))
+      if acc == "" { part } else { concat(acc, concat("; ", part)) }
+    },
+  )
+}
+
+fn boot_nic_cabled_reason(cabled: std.optional.Optional<BootNicCabledPort>) -> String {
+  match cabled {
+    std.optional.Absent => ""
+    std.optional.Present { value: c } => concat("; cabled boot port: ", concat(c.mac as String, concat(" at ", c.observed_at as String)))
+  }
+}
+
+fn boot_nic_verdict_request_reason(verdict: ObservedBootNic) -> String {
+  match verdict {
+    BootNicObserved { host: _, mac: _ } => "the observed boot port is not the request's client"
+    BootNicUnread { host: _ } => "no boot-NIC reading names a boot port"
+    BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: ports } => concat("the controller named candidate ports but no network-boot edge observation selected one; candidates: ", boot_nic_ports_reason(ports: ports))
+    BootNicReadingsDisagree { host: _, readings: readings, cabled: cabled } => concat("the boot-NIC readings disagree on the boot port; readings: ", concat(boot_nic_readings_reason(readings: readings), boot_nic_cabled_reason(cabled: cabled)))
+    BootNicReadingUnparseable { host: _, raw: raw } => concat("a boot-NIC reading is not a parseable MAC: ", raw as String)
+    BootNicControllerReadingsDiffer { host: _, readings: readings } => concat("the controller readings come from more than one reading time; readings: ", boot_nic_readings_reason(readings: readings))
+    BootNicCarrierPortsUnread { host: _, unread: unread } => concat("a board port's link was not read, so the cabled boot port is not established; unread ports: ", boot_nic_ports_reason(ports: unread))
+    BootNicCarrierManyPorts { host: _, macs: macs } => concat("more than one board port carries, so the cabled boot port is not established; carrying ports: ", boot_nic_ports_reason(ports: macs))
+    BootNicNoCarryingPort { host: _ } => "the board was read but no board port carries a link, so no boot port is cabled to the boot network"
+    BootNicCarrierTimeMalformed { host: _, raw: raw } => concat("the board carrier reading time is not canonical UTC, so the newest reading cannot be established: ", raw as String)
+    BootNicCarrierRowsDisagree { host: _ } => "the newest board carrier readings, taken at the same instant, disagree on the cabled boot port"
+  }
+}
+
+fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, carrier: BootNicCarrier, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
+  let verdict = boot_nic_verdict(host: host, readings: readings, carrier: carrier)
+  if match carrier {
+    CarrierBootPort { host: cabled_host, mac: _, observed_at: _ } => !product.host_identity.host_identity_eq(a: cabled_host, b: host)
+    CarrierNotRead => false
+    CarrierNoCarryingPort { host: _ } => false
+    CarrierUnreadPorts { host: _, unread: _ } => false
+    CarrierManyPorts { host: _, macs: _ } => false
+    CarrierTimeMalformed { host: _, raw: _ } => false
+    CarrierRowsDisagree { host: _ } => false
+  } {
+    std.optional.Present { value: BootNicRequestRefusal { host: host, reason: "the cabled boot port was read from a different host's board carrier reading" } }
+  } else {
+    match verdict {
+      BootNicObserved { host: _, mac: observed_mac } =>
+        match network_install_request_client_mac(request: request) {
+          std.optional.Present { value: client_mac } =>
+            if boot_nic_mac_eq(a: client_mac, b: observed_mac) {
+              std.optional.Absent
+            } else {
+              std.optional.Present { value: BootNicClientMismatch { host: host, request_mac: client_mac, observed_port: observed_mac } }
+            }
+          std.optional.Absent =>
+            std.optional.Present { value: BootNicRequestRefusal { host: host, reason: "the request carried a client MAC that does not parse" } }
+        }
+      BootNicUnread { host: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicReadingUnparseable { host: _, raw: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicControllerReadingsDiffer { host: _, readings: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicCarrierPortsUnread { host: _, unread: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicCarrierManyPorts { host: _, macs: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicNoCarryingPort { host: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicCarrierTimeMalformed { host: _, raw: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+      BootNicCarrierRowsDisagree { host: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+    }
+  }
+}
+
+type NetworkInstallStagingPort {
+  stage_binding: fn(gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallBindingEvidence
+}
+
+type NetworkInstallStagingDecision
+  = StagingRefused { cause: NetworkInstallDispatchRefusalCause }
+  | Staged { binding: NetworkInstallBindingEvidence }
+
+fn network_install_staging_decision(port: NetworkInstallStagingPort, host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, carrier: BootNicCarrier, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallStagingDecision {
+  match network_install_boot_nic_request_refusal(host: host, readings: readings, carrier: carrier, request: request) {
+    std.optional.Present { value: cause } => StagingRefused { cause: cause }
+    std.optional.Absent => Staged { binding: port.stage_binding(request: request) }
+  }
+}
 
 fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallClientRow> {
   match std.list.first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
@@ -550,22 +891,88 @@ fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.o
   }
 }
 
-fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
-  match network_install_client_for(host: host) {
-    std.optional.Absent => std.optional.Absent
+type NetworkInstallEdgeRequestAnswer
+  = EdgeRequestAdmitted { row: NetworkInstallClientRow, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest }
+  | EdgeRequestClientRowAbsent { host: product.host_identity.HostIdentity }
+  | EdgeRequestClientRowsAmbiguous { host: product.host_identity.HostIdentity, rows: Int }
+  | EdgeRequestBootNicRefused { host: product.host_identity.HostIdentity, verdict: ObservedBootNic }
+  | EdgeRequestObservedPortUnparseable { host: product.host_identity.HostIdentity, port: std.types.NonEmptyStr }
+
+fn network_install_edge_request_answer(host: product.host_identity.HostIdentity) -> NetworkInstallEdgeRequestAnswer {
+  match std.list.first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
+    std.optional.Absent => EdgeRequestClientRowAbsent { host: host }
     std.optional.Present { value: row } =>
-      let client = extdeps.network.mac.parse_mac_address(text: row.mac as String)
-      match client {
-        extdeps.network.mac.MacParsed { address: _ } => std.optional.Present {
-          value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
-            client: client,
-            target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
-            disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
-            architecture: row.architecture,
-          }
+      let same = count(filter(network_install_client_bindings, other => other.host == host))
+      let verdict = observe_boot_nic(host: host)
+      if same != 1 {
+        EdgeRequestClientRowsAmbiguous { host: host, rows: same }
+      } else {
+        match verdict {
+          BootNicObserved { host: _, mac: mac } =>
+            let client = extdeps.network.mac.parse_mac_address_any_case(text: mac as String)
+            match client {
+              extdeps.network.mac.MacParsed { address: _ } => EdgeRequestAdmitted {
+                row: row,
+                request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+                  client: client,
+                  target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
+                  disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+                  architecture: row.architecture,
+                },
+              }
+              extdeps.network.mac.MacParseFailed { error: _ } => EdgeRequestObservedPortUnparseable { host: host, port: mac }
+            }
+          _ => EdgeRequestBootNicRefused { host: host, verdict: verdict }
         }
-        extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
       }
+  }
+}
+
+fn network_install_edge_request_refusal_text(answer: NetworkInstallEdgeRequestAnswer) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match answer {
+    EdgeRequestAdmitted { row: _, request: _ } => std.optional.Absent
+    EdgeRequestClientRowAbsent { host: host } => std.optional.Present { value: join(
+      ["no install-client row names ", host as String, "; the edge cannot say which architecture boots it"],
+      ""
+    ) as std.types.NonEmptyStr }
+    EdgeRequestClientRowsAmbiguous { host: host, rows: rows } => std.optional.Present { value: join(
+      [
+        std.integer.int_to_decimal_string(value: rows),
+        " install-client rows name ",
+        host as String,
+        "; the edge cannot answer which row is this machine's"
+      ],
+      ""
+    ) as std.types.NonEmptyStr }
+    EdgeRequestBootNicRefused { host: host, verdict: verdict } => std.optional.Present { value: join(
+      [
+        "the boot NIC of ",
+        host as String,
+        " is not established: ",
+        boot_nic_verdict_request_reason(verdict: verdict),
+      ],
+      ""
+    ) as std.types.NonEmptyStr }
+    EdgeRequestObservedPortUnparseable { host: host, port: port } => std.optional.Present { value: join(
+      [
+        "the boot port the edge observed for ",
+        host as String,
+        " is ",
+        port as String,
+        ", which does not parse as a MAC address, so no install client can be named for it"
+      ],
+      ""
+    ) as std.types.NonEmptyStr }
+  }
+}
+
+fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
+  match network_install_edge_request_answer(host: host) {
+    EdgeRequestAdmitted { row: _, request: request } => std.optional.Present { value: request }
+    EdgeRequestClientRowAbsent { host: _ } => std.optional.Absent
+    EdgeRequestClientRowsAmbiguous { host: _, rows: _ } => std.optional.Absent
+    EdgeRequestBootNicRefused { host: _, verdict: _ } => std.optional.Absent
+    EdgeRequestObservedPortUnparseable { host: _, port: _ } => std.optional.Absent
   }
 }
 
@@ -601,7 +1008,7 @@ type NetworkInstallRunPorts {
   withdraw_binding: fn(product.host_identity.HostIdentity) -> Bool
   observe_install: fn(NetworkInstallInstallQuery) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings
   commit_completion: fn(NetworkInstallCompletion) -> Bool
-  release_hold: fn(product.host_identity.HostIdentity, std.types.NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
+  release_hold: fn(product.host_identity.HostIdentity, std.types.NonEmptyStr, NetworkInstallReleaseAuthority) -> NetworkInstallHoldRelease
 }
 
 type NetworkInstallRunOutcome
@@ -611,7 +1018,127 @@ type NetworkInstallRunOutcome
 
 type NetworkInstallRunCarried {
   outcome: NetworkInstallRunOutcome,
-  acquired_fence: std.durable_fence.Fence?,
+  hold_carrying: NetworkInstallRunHoldCarrying,
+}
+
+type NetworkInstallRunHoldCarrying
+  = RunHoldAcquired { fence: std.durable_fence.Fence }
+  | RunHoldOwnHoldObserved
+  | RunHoldNeverHeld
+  | RunHoldUnknown { detail: String }
+
+fn network_install_run_observed_hold_carrying(
+  hold: NetworkInstallHoldReading,
+  dispatch_owner: std.types.NonEmptyStr
+) -> NetworkInstallRunHoldCarrying {
+  match hold {
+    HoldHeldBy { owner: owner } =>
+      if (owner as String) == (dispatch_owner as String) {
+        RunHoldOwnHoldObserved
+      } else {
+        RunHoldNeverHeld
+      }
+    HoldFree => RunHoldNeverHeld
+    HoldAcquired { fence: _ } => RunHoldNeverHeld
+    HoldUnreadable { detail: detail } => RunHoldUnknown { detail: detail }
+  }
+}
+
+fn network_install_run_release_after_answer(answer: NetworkInstallHoldRelease, outcome: NetworkInstallRunOutcome) -> NetworkInstallRunRelease {
+  match answer {
+    HoldReleased => RunHoldReleased { outcome: outcome }
+    HoldReleaseRefused { reason: reason } => RunHoldReleaseRefused { outcome: outcome, refusal: reason }
+  }
+}
+
+fn network_install_run_release_verdict(
+  hold_release: fn(NetworkInstallReleaseAuthority) -> NetworkInstallHoldRelease,
+  read_hold: fn(product.host_identity.HostIdentity) -> NetworkInstallHoldReading,
+  host: product.host_identity.HostIdentity,
+  dispatch_owner: std.types.NonEmptyStr,
+  carrying: NetworkInstallRunHoldCarrying,
+  outcome: NetworkInstallRunOutcome
+) -> NetworkInstallRunRelease {
+  match carrying {
+    RunHoldAcquired { fence: fence } => network_install_run_release_after_answer(
+      answer: hold_release(ReleaseAgainstAcquisition { fence: fence }),
+      outcome: outcome
+    )
+    RunHoldOwnHoldObserved => network_install_run_release_after_answer(
+      answer: hold_release(ReleaseReattachToObservedHold),
+      outcome: outcome
+    )
+    RunHoldNeverHeld => RunHoldNotHeld { outcome: outcome, why: "the run never held the unit" as std.types.NonEmptyStr }
+    RunHoldUnknown { detail: detail } => match read_hold(host) {
+      HoldHeldBy { owner: owner } =>
+        if (owner as String) == (dispatch_owner as String) {
+          network_install_run_release_after_answer(answer: hold_release(ReleaseReattachToObservedHold), outcome: outcome)
+        } else {
+          RunHoldNotHeld {
+            outcome: outcome,
+            why: join(
+              [
+                "another owner holds the unit: ",
+                owner as String,
+                " (the first answer was: ",
+                detail,
+                ")",
+              ],
+              ""
+            ) as std.types.NonEmptyStr,
+          }
+        }
+      HoldAcquired { fence: _ } => RunHoldNotHeld {
+        outcome: outcome,
+        why: join(
+          [
+            "the run holds no acquisition fence to release against, and the lock answered acquired; the first answer was: ",
+            detail,
+          ],
+          ""
+        ) as std.types.NonEmptyStr
+      }
+      HoldFree => RunHoldNotHeld {
+        outcome: outcome,
+        why: join(
+          [
+            "the lock read free at release, so there is nothing this run may release; the first answer was: ",
+            detail,
+          ],
+          ""
+        ) as std.types.NonEmptyStr
+      }
+      HoldUnreadable { detail: later } => RunHoldReleaseRefused {
+        outcome: outcome,
+        refusal: join(
+          [
+            "the lock answer was still unknown at release: ",
+            later,
+            " (the earlier answer was: ",
+            detail,
+            ")"
+          ],
+          ""
+        ) as std.types.NonEmptyStr
+      }
+    }
+  }
+}
+
+fn network_install_run_release_outcome(run_release: NetworkInstallRunRelease) -> NetworkInstallRunOutcome {
+  match run_release {
+    RunHoldNotHeld { outcome: outcome, why: _ } => outcome
+    RunHoldReleased { outcome: outcome } => outcome
+    RunHoldReleaseRefused { outcome: outcome, refusal: _ } => outcome
+  }
+}
+
+fn network_install_run_answer_name(outcome: NetworkInstallRunOutcome) -> std.types.NonEmptyStr {
+  match outcome {
+    NetworkInstallRunRefused { receipt: _ } => "the install was refused"
+    NetworkInstallRunWithheld { receipt: _ } => "the install was withheld"
+    NetworkInstallRunCompleted { receipt: _ } => "the install completed"
+  }
 }
 
 fn network_install_run_completed(outcome: NetworkInstallRunOutcome) -> Bool {
@@ -630,6 +1157,42 @@ fn network_install_run_receipt(outcome: NetworkInstallRunOutcome) -> NetworkInst
   }
 }
 
+type NetworkInstallAcquireDecision
+  = StageWithAcquiredFence { fence: std.durable_fence.Fence }
+  | StageOnOwnHoldObserved
+  | RefuseWithoutStaging { cause: NetworkInstallDispatchRefusalCause, carrying: NetworkInstallRunHoldCarrying }
+
+fn acquire_free_answer_detail(host: product.host_identity.HostIdentity) -> String {
+  join(["the acquisition answered that ", host as String, " is free, so this run holds nothing it can prove"], "")
+}
+
+fn network_install_run_acquire_decision(
+  answer: NetworkInstallHoldReading,
+  host: product.host_identity.HostIdentity,
+  dispatch_owner: std.types.NonEmptyStr
+) -> NetworkInstallAcquireDecision {
+  match answer {
+    HoldAcquired { fence: fence } => StageWithAcquiredFence { fence: fence }
+    HoldHeldBy { owner: owner } =>
+      if (owner as String) == (dispatch_owner as String) {
+        StageOnOwnHoldObserved
+      } else {
+        RefuseWithoutStaging {
+          cause: HostHeldByAnotherDispatch { host: host, owner: owner },
+          carrying: RunHoldNeverHeld,
+        }
+      }
+    HoldUnreadable { detail: detail } => RefuseWithoutStaging {
+      cause: HostHoldUnreadable { host: host, detail: detail },
+      carrying: RunHoldUnknown { detail: detail },
+    }
+    HoldFree => RefuseWithoutStaging {
+      cause: HoldAcquireAnsweredFree { host: host },
+      carrying: RunHoldUnknown { detail: acquire_free_answer_detail(host: host) },
+    }
+  }
+}
+
 fn network_install_run(
   ports: NetworkInstallRunPorts,
   host: product.host_identity.HostIdentity,
@@ -640,9 +1203,8 @@ fn network_install_run(
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
-  intended_controller: BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -664,65 +1226,102 @@ fn network_install_run(
           host: host, serial: expected_serial, decided_at: decided_at, cause: cause
         ),
       },
-      acquired_fence: none,
+      hold_carrying: network_install_run_observed_hold_carrying(hold: hold, dispatch_owner: dispatch_owner),
     }
-    std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
-      HoldAcquired { fence: fence } => NetworkInstallRunCarried {
-        outcome: network_install_run_staged(
-          ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-          password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-          route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-          decided_at: decided_at, window: window, contents_report: contents_report,
-          os_observation: os_observation, journal: journal
-        ),
-        acquired_fence: std.optional.Present { value: fence },
-      }
-      HoldHeldBy { owner: owner } =>
-        if owner == dispatch_owner {
-          NetworkInstallRunCarried {
-            outcome: network_install_run_staged(
-              ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-              intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-              route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-              decided_at: decided_at, window: window, contents_report: contents_report,
-              os_observation: os_observation, journal: journal
-            ),
-            acquired_fence: none,
-          }
-        } else {
-          NetworkInstallRunCarried {
-            outcome: NetworkInstallRunRefused {
-              receipt: network_install_cause_refused_receipt(
-                host: host, serial: expected_serial, decided_at: decided_at,
-                cause: HostHeldByAnotherDispatch { host: host, owner: owner }
-              ),
-            },
-            acquired_fence: none,
-          }
-        }
-      HoldUnreadable { detail: detail } => NetworkInstallRunCarried {
+    std.optional.Absent => if (evidence.host as String) != (host as String) {
+      NetworkInstallRunCarried {
         outcome: NetworkInstallRunRefused {
           receipt: network_install_cause_refused_receipt(
             host: host, serial: expected_serial, decided_at: decided_at,
-            cause: HostHoldUnreadable { host: host, detail: detail }
+            cause: EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence.host }
           ),
         },
-        acquired_fence: none,
+        hold_carrying: network_install_run_observed_hold_carrying(hold: hold, dispatch_owner: dispatch_owner),
       }
-      HoldFree => NetworkInstallRunCarried {
-        outcome: network_install_run_staged(
-          ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-          password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
-          route: route, capability_row: capability_row, qualification: qualification, reading: reading,
-          decided_at: decided_at, window: window, contents_report: contents_report,
-          os_observation: os_observation, journal: journal
-        ),
-        acquired_fence: none,
+    } else if !gunbc.machine_intake.subject.unit_key_equal(a: install_subject.attempt.unit, b: evidence.unit) {
+      NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            cause: AttemptUnitIsNotTheEvidenceUnit { host: host, attempt_unit: install_subject.attempt.unit, evidence_unit: evidence.unit }
+          ),
+        },
+        hold_carrying: network_install_run_observed_hold_carrying(hold: hold, dispatch_owner: dispatch_owner),
+      }
+    } else {
+      match network_install_run_boot_subject_guard(
+        population: population, managed: managed, intended_controller: intended_controller,
+        evidence: evidence, board: board, route: route, capability_row: capability_row, qualification: qualification,
+        controller_row: gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host)
+      ) {
+        std.optional.Present { value: cause } => NetworkInstallRunCarried {
+          outcome: NetworkInstallRunRefused {
+            receipt: network_install_cause_refused_receipt(
+              host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+            ),
+          },
+          hold_carrying: network_install_run_observed_hold_carrying(hold: hold, dispatch_owner: dispatch_owner),
+        }
+        std.optional.Absent => match network_install_run_acquire_decision(
+          answer: ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }),
+          host: host,
+          dispatch_owner: dispatch_owner
+        ) {
+          StageWithAcquiredFence { fence: fence } => NetworkInstallRunCarried {
+            outcome: network_install_run_staged(
+              ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+              intended_controller: intended_controller, evidence: evidence, board: board,
+              route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+              decided_at: decided_at, window: window, contents_report: contents_report,
+              os_observation: os_observation, journal: journal,
+            ),
+            hold_carrying: RunHoldAcquired { fence: fence },
+          }
+          StageOnOwnHoldObserved => NetworkInstallRunCarried {
+            outcome: network_install_run_staged(
+              ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
+              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+              intended_controller: intended_controller, evidence: evidence, board: board,
+              route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+              decided_at: decided_at, window: window, contents_report: contents_report,
+              os_observation: os_observation, journal: journal,
+            ),
+            hold_carrying: RunHoldOwnHoldObserved,
+          }
+          RefuseWithoutStaging { cause: cause, carrying: carrying } => NetworkInstallRunCarried {
+            outcome: NetworkInstallRunRefused {
+              receipt: network_install_cause_refused_receipt(
+                host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+              ),
+            },
+            hold_carrying: carrying,
+          }
+        }
       }
     }
+  }
+}
+
+fn network_install_run_boot_subject_guard(
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  controller_row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow?,
+) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
+  match gunbc.host.install_boot_subject.admit_install_boot_subject_with_controller_row(
+    population: population, managed: managed, intended_controller: intended_controller,
+    evidence: evidence, board: board, route: route, capability_row: capability_row,
+    qualification: qualification, controller_row: controller_row
+  ) {
+    gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: _ } => std.optional.Absent
+    gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
+      std.optional.Present { value: BootSubjectRefused { cause: cause } }
   }
 }
 
@@ -736,9 +1335,8 @@ fn network_install_run_staged(
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
-  intended_controller: BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -758,23 +1356,33 @@ fn network_install_run_staged(
       ),
     }
     std.optional.Present { value: one_request } =>
-      network_install_after_binding(
-        provision_subject: install_subject,
-        dispatch: network_install_dispatch_admission(
-          population: population, managed: managed, host: host, expected_serial: expected_serial,
-          dispatch_owner: dispatch_owner, intended_controller: intended_controller, observed: observed,
-          secured: secured, board: board, route: route, capability_row: capability_row,
-          qualification: qualification, journal: journal,
-          hold: HoldHeldBy { owner: dispatch_owner },
-          reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
-          binding: ports.stage_binding(request: one_request), os_observation: os_observation
-        ),
-        ports: ports,
-        host: host,
-        serial: expected_serial,
-        password_file_raw: password_file_raw,
-        decided_at: decided_at,
-      )
+      match network_install_staging_decision(
+        port: NetworkInstallStagingPort { stage_binding: r => ports.stage_binding(request: r) },
+        host: host, readings: boot_nic_readings_for(host: host), carrier: boot_nic_carrier(host: host), request: one_request,
+      ) {
+        StagingRefused { cause: cause } => NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+          ),
+        }
+        Staged { binding: binding } =>
+          network_install_after_binding(
+            provision_subject: install_subject,
+            dispatch: network_install_dispatch_admission(
+              population: population, managed: managed, host: host, expected_serial: expected_serial,
+              dispatch_owner: dispatch_owner, intended_controller: intended_controller, evidence: evidence, board: board, route: route, capability_row: capability_row,
+              qualification: qualification, journal: journal,
+              hold: HoldHeldBy { owner: dispatch_owner },
+              reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
+              binding: binding, os_observation: os_observation
+            ),
+            ports: ports,
+            host: host,
+            serial: expected_serial,
+            password_file_raw: password_file_raw,
+            decided_at: decided_at,
+          )
+      }
   }
 }
 
@@ -988,7 +1596,17 @@ fn network_install_withdrawn_boot_receipt(
 fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> String {
   match cause {
     InstallAlreadyCompleted { host: host, serial: serial, completed_at: completed_at } =>
-      concat("a completed install for ", host as String, " disk ", serial, " was already recorded at ", completed_at as String)
+      join(
+        [
+          "a completed install for ",
+          host as String,
+          " disk ",
+          serial,
+          " was already recorded at ",
+          std.integer.int_to_decimal_string(value: completed_at),
+        ],
+        ""
+      )
     JournalUnreadable { host: host, serial: serial, detail: detail } =>
       concat("the completion journal for ", host as String, " disk ", serial, " would not answer (", detail, ")")
     JournalPayloadMalformed { host: host, serial: serial, payload: payload } =>
@@ -997,6 +1615,8 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("another dispatch holds ", host as String, " (owner ", owner, ")")
     HostHoldUnreadable { host: host, detail: detail } =>
       concat("the exclusive hold on ", host as String, " would not answer (", detail, ")")
+    HoldAcquireAnsweredFree { host: host } =>
+      concat("acquiring the exclusive hold on ", host as String, " answered that the unit is free; nothing was staged")
     BootSubjectRefused { cause: cause } => network_install_boot_subject_cause_text(cause: cause)
     DiskAdmissionWithheld { cause: cause } => network_install_disk_cause_text(cause: cause)
     TargetNamesNoSingleDisk { host: host } =>
@@ -1010,10 +1630,18 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("no install binding is served for client ", client, " of ", host as String, " (", reason, ")")
     InstallClientUnknown { host: host } =>
       concat("no install client row for ", host as String, "; nothing was staged at the edge")
+    BootNicClientMismatch { host: host, request_mac: request_mac, observed_port: observed_port } =>
+      concat("the install request named client ", request_mac, " for ", host as String, " but the boot-NIC observation selected ", observed_port, "; stage the request for the observed boot port")
+    BootNicRequestRefusal { host: host, reason: reason } =>
+      concat("no boot-NIC observation authorizes a staging request for ", host as String, " (", reason, "); nothing was staged at the edge")
     BootCredentialMissing { host: host } =>
       concat("no credential path for ", host as String, "; the controller was not contacted")
     InstalledOsAlreadyObserved { host: host, evidence: evidence } =>
       concat("an installed OS was observed on ", host as String, " (", evidence, ")")
+    EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence_host } =>
+      concat("the secured-controller evidence is bound to host ", evidence_host as String, ", not the dispatched host ", host as String)
+    AttemptUnitIsNotTheEvidenceUnit { host: host, attempt_unit: attempt_unit, evidence_unit: evidence_unit } =>
+      concat("the install attempt names unit ", attempt_unit.value as String, " but the secured-controller evidence is bound to unit ", evidence_unit.value as String, " for ", host as String)
   }
 }
 
@@ -1021,15 +1649,95 @@ fn network_install_boot_subject_cause_text(cause: gunbc.host.install_boot_subjec
   match cause {
     ArrivalNotAdmitted { subject: subject, cause: _ } =>
       concat("the unit is not an admitted arrival subject for this door (", subject as String, ")")
-    ControllerNotBound { subject: subject, standing: _ } =>
-      concat("the controller is not a bound, secured control route (", subject as String, ")")
+    ControllerNotBound { subject: subject, standing: standing } =>
+      concat(
+        "the controller is not a bound, secured control route (",
+        subject as String,
+        ": ",
+        gunbc.host.bmc_control_binding.bmc_control_standing_text(standing: standing),
+        ")"
+      )
     ControllerHasNoAccount { subject: subject } =>
       concat("the bound route names no managed account to drive it with (", subject as String, ")")
     ControllerIsNotTheBoundOne { subject: subject, wanted: wanted, bound: bound } =>
       concat("the run named controller ", wanted.host as String, " but the unit is bound to ", bound.host as String)
     WriteControllerRefused { subject: subject, cause: _ } =>
       concat("the unit's committed write controller refuses a boot-device write (", subject as String, ")")
+    FirmwareReleaseIsNotTheObservedOne { subject: subject, capability_release: capability_release, observed_release: observed_release } =>
+      concat("the boot capability row is for ", network_install_firmware_release_text(identity: capability_release), " but the bound route observed ", network_install_firmware_release_text(identity: observed_release), " for ", subject as String)
   }
+}
+
+fn network_install_firmware_release_text(identity: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> String {
+  concat(match identity.family {
+    extdeps.bmc.endpoint.OpenBmc => "OpenBMC",
+    extdeps.bmc.endpoint.AmiMegaRac => "Ami MegaRAC",
+    extdeps.bmc.endpoint.SupermicroAten => "Supermicro ATEN",
+  }, " ", identity.raw_version as String)
+}
+
+fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> String {
+  match refusal {
+    gunbc.fleet.site_pxe_edge_converge.InstallClientNotOnRoster { mac: mac } =>
+      join(["install-client-not-on-roster: ", extdeps.network.mac.render_mac_address(addr: mac) as String], "")
+    gunbc.fleet.site_pxe_edge_converge.InstallImageNotServable { standing: standing } => match standing {
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: reason } =>
+        join(["install-image-not-servable: the served installer image is not placed: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: observed, pinned: pinned } => join(
+        [
+          "install-image-not-servable: the served installer image digest ",
+          std.content_hash.serialize_content_hash(hash: observed) as String,
+          " is not the pinned ",
+          std.content_hash.serialize_content_hash(hash: pinned) as String,
+        ],
+        ""
+      )
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } =>
+        "install-image-not-servable: the image standing reports the image servable"
+    }
+    gunbc.fleet.site_pxe_edge_converge.EdgeAddressUnobserved => "edge-address-unobserved: the edge's own LAN address was not read, so no boot URL can name it"
+    gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable => "install-chain-not-servable: no served chain admits this client"
+    gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: mac } =>
+      join(
+        [
+          "install-mac-has-both-kinds: ",
+          extdeps.network.mac.render_mac_address(addr: mac) as String,
+          " is bound as both a RAM image client and an install client",
+        ],
+        ""
+      )
+    gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: mac } =>
+      join(["install-mac-bound-more-than-once: ", extdeps.network.mac.render_mac_address(addr: mac) as String], "")
+    gunbc.fleet.site_pxe_edge_converge.InstallSeedRefused { findings: findings } => join(
+      [
+        "install-seed-refused: ",
+        gunbc.bmc.bmc_netboot_serve.seed_findings_text(findings: findings),
+      ],
+      ""
+    )
+    gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: admission } => match admission {
+      gunbc.fleet.site_pxe_edge_converge.LiveBound { binding: _, evidence: _ } =>
+        "install-live-request-unadmitted: the live request reports a binding while this client's install standing is withheld"
+      gunbc.fleet.site_pxe_edge_converge.LiveClientUnparseable { error: _ } =>
+        "install-live-request-unadmitted: the live request carries a client MAC the edge could not parse"
+      gunbc.fleet.site_pxe_edge_converge.LiveSeedRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live seed was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live boot build was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveArchitectureRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live request's architecture was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live boot media extraction was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveReceiptRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the host image receipt was refused: ", reason], "")
+    }
+    gunbc.fleet.site_pxe_edge_converge.InstallDiskIdentityWithheld { host: _, cause: cause } =>
+      join(["install-disk-identity-withheld: ", network_install_disk_cause_text(cause: cause)], "")
+  }
+}
+
+fn network_install_edge_install_withheld_reason(refusals: std.algebra.FreeSemigroup<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal>) -> std.types.NonEmptyStr {
+  join(map(std.algebra.non_empty_to_list(xs: refusals), refusal => network_install_edge_install_refusal_text(refusal: refusal)), "; ") as std.types.NonEmptyStr
 }
 
 fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause) -> String {
@@ -1038,14 +1746,44 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
       concat("the target disk was never read (", host as String, ": ", why, ")")
     NoTargetDiskReported { host: host, source: _, captured_in: captured_in, report: report } =>
       concat("the reading reported no target disk (", host as String, " from ", captured_in, ": ", report, ")")
-    TargetDiskIdentityUnusable { host: host, source: _, cause: _ } =>
-      concat("the reported identity cannot be used as a match token (", host as String, ")")
+    TargetDiskIdentityUnusable { host: host, source: source, cause: _ } =>
+      concat(
+        "the reported identity cannot be used as a match token (",
+        host as String,
+        " from ",
+        gunbc.provisioning.install_target_disk.disk_identity_source_text(source: source),
+        ")"
+      )
     TargetDiskSerialNotReported { host: host, source: _, reported: _ } =>
       concat("the reading reported a model with no serial, which names no single disk (", host as String, ")")
     TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at } =>
-      concat("the reading is dated after the instant it was decided (", host as String, " read_at ", read_at as String, " > ", decided_at as String, ")")
+      join(
+        [
+          "the reading is dated after the instant it was decided (",
+          host as String,
+          " read_at ",
+          std.integer.int_to_decimal_string(value: read_at),
+          " > ",
+          std.integer.int_to_decimal_string(value: decided_at),
+          ")"
+        ],
+        ""
+      )
     TargetDiskReadingStale { host: host, read_at: read_at, decided_at: decided_at, deadline: deadline } =>
-      concat("the reading went stale before it was decided (", host as String, " read_at ", read_at as String, " deadline ", deadline as String, " decided ", decided_at as String, ")")
+      join(
+        [
+          "the reading went stale before it was decided (",
+          host as String,
+          " read_at ",
+          std.integer.int_to_decimal_string(value: read_at),
+          " deadline ",
+          std.integer.int_to_decimal_string(value: deadline),
+          " decided ",
+          std.integer.int_to_decimal_string(value: decided_at),
+          ")"
+        ],
+        ""
+      )
   }
 }
 
@@ -1106,17 +1844,20 @@ fn network_install_fold_evidence(fold: gunbc.provisioning.network_install_receip
       trust: _,
       observed_at: _,
     } => match disk {
-      std.optional.Present { value: value } => concat("installed-to-disk root-disk-serial=", value)
-      std.optional.Absent => concat("installed-to-disk root-created-at=", created as String)
+      std.optional.Present { value: value } => join(["installed-to-disk root-disk-serial=", value as String], "") as std.types.NonEmptyStr
+      std.optional.Absent => join(["installed-to-disk root-created-at=", std.integer.int_to_decimal_string(value: created)], "") as std.types.NonEmptyStr
     }
-    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => "install-not-established"
+    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => join(
+      ["install-not-established ", gunbc.provisioning.network_install_receipt.network_install_gap_list_text(gaps: gaps) as String],
+      ""
+    ) as std.types.NonEmptyStr
   }
 }
 
 type NetworkInstallRunRelease
-  = RunHoldNotHeld { outcome: NetworkInstallRunOutcome }
+  = RunHoldNotHeld { outcome: NetworkInstallRunOutcome, why: std.types.NonEmptyStr }
   | RunHoldReleased { outcome: NetworkInstallRunOutcome }
-  | RunHoldReleaseRefused { outcome: NetworkInstallRunOutcome }
+  | RunHoldReleaseRefused { outcome: NetworkInstallRunOutcome, refusal: std.types.NonEmptyStr }
 
 fn network_install_run_and_release(
   ports: NetworkInstallRunPorts,
@@ -1128,9 +1869,8 @@ fn network_install_run_and_release(
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
-  intended_controller: BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -1152,8 +1892,7 @@ fn network_install_run_and_release(
     population: population,
     managed: managed,
     intended_controller: intended_controller,
-    observed: observed,
-    secured: secured,
+    evidence: evidence,
     board: board,
     route: route,
     capability_row: capability_row,
@@ -1164,26 +1903,12 @@ fn network_install_run_and_release(
     contents_report: contents_report,
     os_observation: os_observation,
   )
-  let outcome = carried.outcome
-  match carried.acquired_fence {
-    std.optional.Present { value: fence } =>
-      match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }) {
-        true => RunHoldReleased { outcome: outcome }
-        false => RunHoldReleaseRefused { outcome: outcome }
-      }
-    std.optional.Absent => match ports.read_hold(host: host) {
-      HoldHeldBy { owner: owner } =>
-        if (owner as String) == (dispatch_owner as String) {
-          match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold) {
-            true => RunHoldReleased { outcome: outcome }
-            false => RunHoldReleaseRefused { outcome: outcome }
-          }
-        } else {
-          RunHoldNotHeld { outcome: outcome }
-        }
-      HoldFree => RunHoldNotHeld { outcome: outcome }
-      HoldUnreadable { detail: _ } => RunHoldReleaseRefused { outcome: outcome }
-      HoldAcquired { fence: _ } => RunHoldNotHeld { outcome: outcome }
-    }
-  }
+  network_install_run_release_verdict(
+    hold_release: fn(authority) { ports.release_hold(host: host, owner: dispatch_owner, authority: authority) },
+    read_hold: fn(unit) { ports.read_hold(host: unit) },
+    host: host,
+    dispatch_owner: dispatch_owner,
+    carrying: carried.hold_carrying,
+    outcome: carried.outcome
+  )
 }

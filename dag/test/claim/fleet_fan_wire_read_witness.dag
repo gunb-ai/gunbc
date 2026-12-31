@@ -4,7 +4,7 @@ module test.claim.fleet_fan_wire_read_witness
 data auto_body: String = "{\"manager_disabled\":0}"
 data manual_body: String = "{\"manager_disabled\":1}"
 data uniform_25: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":1500,\"fan_pwm\":25},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
-data mixed: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
+data mixed: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":1500,\"fan_pwm\":20},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
 
 fn read(m: String, f: String) -> gunbc.fleet.fleet_fan_converge.FleetFanReading {
   gunbc.fleet.fleet_fan_wire_read.fleet_fan_reading_of_megarac_wire(manager_body: m, fan_info_body: f)
@@ -131,9 +131,17 @@ test fn witness_no_response_and_empty_body_are_distinct_unobservable_causes() ->
 
 data recorded_2026_10_14_rows: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":2,\"fan_number\":2,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":3,\"fan_number\":3,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":4,\"fan_number\":4,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":5,\"fan_number\":5,\"fan_speed\":5700,\"fan_pwm\":20},{\"id\":6,\"fan_number\":6,\"fan_speed\":5700,\"fan_pwm\":20}]"
 
+data turning_without_a_duty: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":1500,\"fan_pwm\":0},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
+
+data no_fan_at_all: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":0,\"fan_pwm\":0}]"
+
+test fn witness_a_turning_fan_without_a_duty_and_a_machine_without_a_fan_are_unobservable() -> Bool {
+  is_unobservable(r: read(m: manual_body, f: turning_without_a_duty)) && is_unobservable(r: read(m: manual_body, f: no_fan_at_all))
+}
+
 test fn witness_recorded_field_values_read_as_recorded() -> Bool {
   is_automatic(r: read(m: auto_body, f: recorded_2026_10_14_rows))
-    && is_unobservable(r: read(m: manual_body, f: recorded_2026_10_14_rows))
+    && held_at(r: read(m: manual_body, f: recorded_2026_10_14_rows), p: 20)
 }
 
 test fn witness_real_capture_frontier_is_pending_not_discharged() -> Bool {

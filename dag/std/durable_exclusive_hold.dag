@@ -62,6 +62,72 @@ type DurableHoldReleaseRefusal
   | HoldReleaseSlotUndecodable { generation: std.durable_compare_and_set.CasGeneration, detail: std.types.NonEmptyStr }
   | HoldReleaseObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
+fn durable_hold_release_refusal_text(noun: std.types.NonEmptyStr, refusal: DurableHoldReleaseRefusal) -> String {
+  match refusal {
+    HoldReleaseSlotAbsent => join(["the ", noun as String, " slot is absent"], "")
+    HoldReleaseAlreadyFree { generation: g, released_by: r } => join(
+      [
+        "the ",
+        noun as String,
+        " is already free at generation ",
+        to_string(std.durable_compare_and_set.cas_generation_count(g: g)),
+        ", released by ",
+        r as String
+      ],
+      ""
+    )
+    HoldReleaseHeldByAnotherOwner { generation: g, holder: h } => join(
+      [
+        "the ",
+        noun as String,
+        " is held by ",
+        h as String,
+        " at generation ",
+        to_string(std.durable_compare_and_set.cas_generation_count(g: g)),
+        ", not by this holder"
+      ],
+      ""
+    )
+    HoldReleasePresentedForAnotherHold { presented: p, current: c } => join(
+      [
+        "the presented acquisition names ",
+        p as String,
+        ", not the ",
+        noun as String,
+        " being released ",
+        c as String
+      ],
+      ""
+    )
+    HoldReleaseAgainstAnotherGeneration { acquired: a, observed: o } => join(
+      [
+        "the ",
+        noun as String,
+        " was acquired at generation ",
+        to_string(std.durable_compare_and_set.cas_generation_count(g: a)),
+        " and the slot now stands at ",
+        to_string(std.durable_compare_and_set.cas_generation_count(g: o))
+      ],
+      ""
+    )
+    HoldReleaseSlotUndecodable { generation: g, detail: d } => join(
+      [
+        "the ",
+        noun as String,
+        " is undecodable at generation ",
+        to_string(std.durable_compare_and_set.cas_generation_count(g: g)),
+        ": ",
+        d as String
+      ],
+      ""
+    )
+    HoldReleaseObservationUnavailable { cause: c } => join(
+      ["the ", noun as String, " could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)],
+      ""
+    )
+  }
+}
+
 type DurableHoldReleaseAssessment
   = HoldReleaseEligible { generation: std.durable_compare_and_set.CasGeneration }
   | HoldReleaseRefused { refusal: DurableHoldReleaseRefusal }

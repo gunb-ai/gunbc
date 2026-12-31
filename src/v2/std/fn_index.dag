@@ -27,7 +27,7 @@ fn decl_module_prefix(mod_path: String) -> String {
 }
 
 fn decl_belongs_to_module(decl: FnArrowDecl, mod_path: String) -> Bool {
-  starts_with(s: decl.qualified_name, prefix: decl_module_prefix(mod_path: mod_path))
+  decl.qualified_name.starts_with(prefix: decl_module_prefix(mod_path: mod_path))
     || fn_index_string_eq(a: decl.qualified_name, b: mod_path)
 }
 
@@ -75,9 +75,9 @@ fn decls_matching_callee(
 }
 
 fn is_path_like_lexeme(text: String) -> Bool {
-  string_contains(s: text, pattern: ".dag")
-    || starts_with(s: text, prefix: "src/")
-    || starts_with(s: text, prefix: "dag/")
+  std.algebra.string_contains(s: text, pattern: ".dag")
+    || text.starts_with(prefix: "src/")
+    || text.starts_with(prefix: "dag/")
 }
 
 fn param_names_of(decl: FnArrowDecl) -> std.types.List<String> {

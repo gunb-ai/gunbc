@@ -21,10 +21,6 @@
 //! checkout cannot reproduce), and outside, by the two-build measurement recorded in the PR (a
 //! corpus-only commit between two builds leaves the identity unchanged while the binary's bytes and
 //! `--version` commit do move).
-//!
-//! The consumer is `symbol_census_key`, the census-reuse key: one existing consumer that consumes
-//! the compiler identity as its compiler term. Its preimage is recomputed here from the documented
-//! field order, so a rename of a field or a substitution of a different compiler term reds.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -36,8 +32,8 @@ use v1_compiler::cli_run::target_invocation_host::{
     CARRIED_BUILD_SLICE_IDENTITY, CARRIED_BUILD_TOOLCHAIN_IDENTITY,
 };
 use v1_compiler::closure_identity::{
-    compiler_identity_from_causes, compiler_identity_from_sources, symbol_census_key,
-    transform_content_digest, CompilerIdentityCause, COMPILER_IDENTITY_TAG,
+    compiler_identity_from_causes, compiler_identity_from_sources, transform_content_digest,
+    CompilerIdentityCause, COMPILER_IDENTITY_TAG,
 };
 
 const PREFIX: &str = "[compiler-identity] ";
@@ -520,102 +516,6 @@ fn the_read_set_is_the_declared_members_and_no_corpus_root() {
         "declared_membership roots={} members={} corpus_excluded=true",
         roots.len(),
         files.len()
-    ));
-}
-
-// ---------------------------------------------------------------------------
-// The consumer: the census-reuse key keys on the derived identity.
-// ---------------------------------------------------------------------------
-
-const QUESTION: &str = "v1.symbol.index::build_symbol_index_census";
-const SCHEMA: &[u8] = b"symbol-census-key-v2";
-
-fn field(hash: &mut Sha256, bytes: &[u8]) {
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-}
-
-/// `symbol_census_key` — the existing consumer — keys on the derived compiler identity, and on that
-/// identity alone as its compiler term. Its documented preimage is recomputed here field by field
-/// from the authority's own digest: a consumer that quietly went back to the image bytes, dropped
-/// the compiler term, or folded a second compiler quantity would red.
-#[test]
-fn the_census_reuse_key_is_keyed_on_the_derived_compiler_identity() {
-    let pool = vec![
-        (
-            "census/helper.dag".to_string(),
-            "census.helper".to_string(),
-            "module census.helper\nfn answer() -> Int { 1 }\ntype Banner { rank: Int }\n"
-                .to_string(),
-        ),
-        (
-            "census/other.dag".to_string(),
-            "census.other".to_string(),
-            "module census.other\ntype Banner { rank: Int }\n".to_string(),
-        ),
-    ];
-    let roster = vec!["census.helper".to_string(), "census.other".to_string()];
-    let observed = symbol_census_key(&pool, &roster);
-
-    let compiler = transform_content_digest();
-    let mut hash = Sha256::new();
-    field(&mut hash, SCHEMA);
-    field(&mut hash, QUESTION.as_bytes());
-    field(&mut hash, compiler.as_bytes());
-    field(&mut hash, &(pool.len() as u64).to_le_bytes());
-    field(&mut hash, &(roster.len() as u64).to_le_bytes());
-    for module in &roster {
-        field(&mut hash, module.as_bytes());
-    }
-    for (file, module, content) in &pool {
-        field(&mut hash, file.as_bytes());
-        field(&mut hash, module.as_bytes());
-        field(&mut hash, content.as_bytes());
-    }
-    let expected: String = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_eq!(
-        observed, expected,
-        "the census-reuse key no longer consumes the derived compiler identity as its compiler term"
-    );
-
-    // The compiler term is load-bearing: the same subject keyed by a different compiler identity is
-    // a different key, which is what makes an answer from a different compiler unreachable rather
-    // than merely unlikely.
-    let mut hash = Sha256::new();
-    field(&mut hash, SCHEMA);
-    field(&mut hash, QUESTION.as_bytes());
-    field(&mut hash, b"0000000000000000");
-    field(&mut hash, &(pool.len() as u64).to_le_bytes());
-    field(&mut hash, &(roster.len() as u64).to_le_bytes());
-    for module in &roster {
-        field(&mut hash, module.as_bytes());
-    }
-    for (file, module, content) in &pool {
-        field(&mut hash, file.as_bytes());
-        field(&mut hash, module.as_bytes());
-        field(&mut hash, content.as_bytes());
-    }
-    let other_compiler: String = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_ne!(
-        observed, other_compiler,
-        "the census key does not bind the compiler identity"
-    );
-    assert_eq!(observed.len(), 64, "the census key is a 64-hex SHA-256");
-    // And the consumer takes it from the single authority: the same subject keyed twice in this
-    // process is one key, and the key the fixture's own fresh processes carry is this one.
-    assert_eq!(observed, symbol_census_key(&pool, &roster));
-    report(&format!(
-        "consumer_keys_on_identity census_key={} compiler_term={}",
-        &observed[..16],
-        compiler
     ));
 }
 

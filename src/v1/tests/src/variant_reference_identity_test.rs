@@ -75,8 +75,8 @@ fn refused(
             &run.disposition,
             v1_compiler::cli_run::CompileDisposition::NotExecuted { .. }
         ),
-        "{label}: {entry} must reach the subject to count as an observed refusal; disposition: {}",
-        run.measurement_line("variant-identity-probe")
+        "{label}: {entry} must reach the subject to count as an observed refusal; disposition: {:?}",
+        run.disposition
     );
     let mut observed = false;
     for emission in &run.emissions {
@@ -113,13 +113,13 @@ fn refused(
     }
     assert!(
         observed,
-        "{label}: {entry} must refuse with {expected_diag:?} in {file_suffix}:{want_line}:{want_col}; disposition: {}",
-        run.measurement_line("variant-identity-probe")
+        "{label}: {entry} must refuse with {expected_diag:?} in {file_suffix}:{want_line}:{want_col}; disposition: {:?}",
+        run.disposition
     );
     assert!(
         run.emissions.iter().all(|e| e.result.files.is_empty()),
-        "{label}: {entry} must be refused (no emitted files); disposition: {}",
-        run.measurement_line("variant-identity-probe")
+        "{label}: {entry} must be refused (no emitted files); disposition: {:?}",
+        run.disposition
     );
 }
 
@@ -127,8 +127,8 @@ fn accepted(entry: &str, label: &str, must_contain: &str) {
     let run = compile(entry);
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "{label}: {entry} must reach emission; disposition: {}",
-            run.measurement_line("variant-identity-probe")
+            "{label}: {entry} must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     let text: String = emission

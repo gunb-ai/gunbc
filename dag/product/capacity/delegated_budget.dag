@@ -1,0 +1,177 @@
+module product.capacity.delegated_budget
+
+
+type DelegatedBudget<Q: std.measure.Quantity, S: std.measure.Scale> {
+  pool: product.capacity.pool.Pool<Q, S>
+  shares: std.types.List<product.capacity.pool.Pool<Q, S>>
+  as_of: std.types.EpochSecs
+}
+
+type Draw<Q: std.measure.Quantity, S: std.measure.Scale> {
+  share: std.types.NonEmptyStr
+  reference: std.types.NonEmptyStr
+  amount: std.measure.Measure<Q, S, std.nat.Nat>
+}
+
+type DelegationRefusal<Q: std.measure.Quantity, S: std.measure.Scale>
+  = ParentRefused { refusal: product.capacity.pool.PoolRefusal<Q, S> }
+  | ShareRefused { share: std.types.NonEmptyStr, refusal: product.capacity.pool.PoolRefusal<Q, S> }
+  | ShareUnknown { share: std.types.NonEmptyStr }
+  | ShareEnded { share: std.types.NonEmptyStr }
+  | ShareStillInUse { share: std.types.NonEmptyStr }
+  | BudgetReplenishes
+  | NothingAsked { reference: std.types.NonEmptyStr }
+  | EarlierThanTheBudget { at: std.types.EpochSecs, as_of: std.types.EpochSecs }
+
+type DelegationOutcome<Q: std.measure.Quantity, S: std.measure.Scale>
+  = BudgetAdvanced { budget: DelegatedBudget<Q, S> }
+  | BudgetRefused { refusal: DelegationRefusal<Q, S> }
+
+fn budget_of<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, at: std.types.EpochSecs) -> DelegatedBudget<Q, S> {
+  DelegatedBudget { pool: pool, shares: [], as_of: at }
+}
+
+fn budget_refusal_at<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, at: std.types.EpochSecs) -> DelegationRefusal<Q, S>? {
+  if at < budget.as_of {
+    std.optional.Present { value: EarlierThanTheBudget { at: at, as_of: budget.as_of } }
+  } else {
+    match budget.pool.replenishment {
+      product.capacity.pool.NoReplenishment => std.optional.Absent
+      product.capacity.pool.LapseAtPeriodEnd { period: _ } => std.optional.Present { value: BudgetReplenishes }
+    }
+  }
+}
+
+fn share_named<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, share: std.types.NonEmptyStr) -> product.capacity.pool.Pool<Q, S>? {
+  first(filter(budget.shares, s => (s.identity as String) == (share as String)))
+}
+
+fn share_is_in_use<Q: std.measure.Quantity, S: std.measure.Scale>(share: product.capacity.pool.Pool<Q, S>, at: std.types.EpochSecs) -> Bool {
+  match product.capacity.pool.pool_reading_at(pool: share, at: at) {
+    product.capacity.pool.PoolRead { committed: c, ceiling: _, headroom: _, over_committed: _ } => c.count > 0
+    product.capacity.pool.PoolReadingRefused { at: _, anchor: _ } => true
+  }
+}
+
+fn pool_held_open<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, at: std.types.EpochSecs) -> product.capacity.pool.Pool<Q, S> {
+  product.capacity.pool.pool_with(
+    pool: budget.pool,
+    leases: map(budget.pool.leases, l =>
+      if l.expires_at <= at && any(budget.shares, s => (s.identity as String) == (product.capacity.pool.pool_lease_reference(lease: l) as String) && share_is_in_use(share: s, at: at)) {
+        product.capacity.pool.PoolLease { encumbrance: l.encumbrance, acquired_at: l.acquired_at, expires_at: at + 1 }
+      } else {
+        l
+      }),
+  )
+}
+
+type BudgetReading<Q: std.measure.Quantity, S: std.measure.Scale>
+  = BudgetRead { reading: product.capacity.pool.PoolReading<Q, S> }
+  | BudgetReadingRefused { refusal: DelegationRefusal<Q, S> }
+
+fn budget_reading_at<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, at: std.types.EpochSecs) -> BudgetReading<Q, S> {
+  match budget_refusal_at(budget: budget, at: at) {
+    std.optional.Present { value: r } => BudgetReadingRefused { refusal: r }
+    std.optional.Absent => BudgetRead { reading: product.capacity.pool.pool_reading_at(pool: pool_held_open(budget: budget, at: at), at: at) }
+  }
+}
+
+fn delegate_share<Q: std.measure.Quantity, S: std.measure.Scale>(
+  budget: DelegatedBudget<Q, S>,
+  share: std.types.NonEmptyStr,
+  amount: std.measure.Measure<Q, S, std.nat.Nat>,
+  at: std.types.EpochSecs,
+  term_seconds: std.nat.Nat,
+) -> DelegationOutcome<Q, S> {
+  match budget_refusal_at(budget: budget, at: at) {
+    std.optional.Present { value: r } => BudgetRefused { refusal: r }
+    std.optional.Absent => match product.capacity.pool.pool_acquire(pool: pool_held_open(budget: budget, at: at), reference: share, amount: amount, at: at, term_seconds: term_seconds) {
+        product.capacity.pool.PoolRefused { refusal: r } => BudgetRefused { refusal: ParentRefused { refusal: r } }
+        product.capacity.pool.PoolAdvanced { pool: p } => BudgetAdvanced { budget: DelegatedBudget {
+          pool: product.capacity.pool.pool_with(
+            pool: budget.pool,
+            leases: concat(budget.pool.leases, filter(p.leases, l => (product.capacity.pool.pool_lease_reference(lease: l) as String) == (share as String))),
+          ),
+          as_of: at,
+          shares: concat(budget.shares, [product.capacity.pool.pool_of(identity: share, ceiling: amount, replenishment: product.capacity.pool.NoReplenishment, release_law: budget.pool.release_law)]),
+        } }
+      }
+  }
+}
+
+fn with_share<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, share: product.capacity.pool.Pool<Q, S>, at: std.types.EpochSecs) -> DelegatedBudget<Q, S> {
+  DelegatedBudget { pool: budget.pool, shares: map(budget.shares, s => if (s.identity as String) == (share.identity as String) { share } else { s }), as_of: at }
+}
+
+fn share_accepts_draws<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, share: std.types.NonEmptyStr, at: std.types.EpochSecs) -> Bool {
+  match product.capacity.pool.pool_lease_for(pool: budget.pool, reference: share) {
+    std.optional.Absent => false
+    std.optional.Present { value: l } => at < l.expires_at && match l.encumbrance.state {
+      extdeps.accounting.encumbrance.Held { maximum_liability: _ } => true
+      extdeps.accounting.encumbrance.Expended { actual: _, settled_at: _ } => false
+      extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => false
+    }
+  }
+}
+
+fn draw<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, wanted: Draw<Q, S>, at: std.types.EpochSecs, term_seconds: std.nat.Nat) -> DelegationOutcome<Q, S> {
+  match budget_refusal_at(budget: budget, at: at) {
+    std.optional.Present { value: r } => BudgetRefused { refusal: r }
+    std.optional.Absent => match share_named(budget: budget, share: wanted.share) {
+        std.optional.Absent => BudgetRefused { refusal: ShareUnknown { share: wanted.share } }
+        std.optional.Present { value: s } =>
+          if wanted.amount.count == 0 {
+            BudgetRefused { refusal: NothingAsked { reference: wanted.reference } }
+          } else if !share_accepts_draws(budget: budget, share: wanted.share, at: at) {
+            BudgetRefused { refusal: ShareEnded { share: wanted.share } }
+          } else {
+            match product.capacity.pool.pool_acquire(pool: s, reference: wanted.reference, amount: wanted.amount, at: at, term_seconds: term_seconds) {
+              product.capacity.pool.PoolRefused { refusal: r } => BudgetRefused { refusal: ShareRefused { share: wanted.share, refusal: r } }
+              product.capacity.pool.PoolAdvanced { pool: p } => BudgetAdvanced { budget: with_share(budget: budget, share: p, at: at) }
+            }
+          }
+      }
+  }
+}
+
+fn draw_all<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, wanted: std.types.List<Draw<Q, S>>, at: std.types.EpochSecs, term_seconds: std.nat.Nat) -> DelegationOutcome<Q, S> {
+  let start: DelegationOutcome<Q, S> = match budget_refusal_at(budget: budget, at: at) {
+    std.optional.Present { value: r } => BudgetRefused { refusal: r }
+    std.optional.Absent => BudgetAdvanced { budget: budget }
+  }
+  fold(wanted, init: start, f: (acc, d) => match acc {
+    BudgetRefused { refusal: r } => BudgetRefused { refusal: r }
+    BudgetAdvanced { budget: b } => draw(budget: b, wanted: d, at: at, term_seconds: term_seconds)
+  })
+}
+
+fn release_draw<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, share: std.types.NonEmptyStr, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs) -> DelegationOutcome<Q, S> {
+  match budget_refusal_at(budget: budget, at: at) {
+    std.optional.Present { value: r } => BudgetRefused { refusal: r }
+    std.optional.Absent => match share_named(budget: budget, share: share) {
+        std.optional.Absent => BudgetRefused { refusal: ShareUnknown { share: share } }
+        std.optional.Present { value: s } => match product.capacity.pool.pool_release(pool: s, reference: reference, reason: reason, at: at) {
+          product.capacity.pool.PoolRefused { refusal: r } => BudgetRefused { refusal: ShareRefused { share: share, refusal: r } }
+          product.capacity.pool.PoolAdvanced { pool: p } => BudgetAdvanced { budget: with_share(budget: budget, share: p, at: at) }
+        }
+      }
+  }
+}
+
+fn return_share<Q: std.measure.Quantity, S: std.measure.Scale>(budget: DelegatedBudget<Q, S>, share: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs) -> DelegationOutcome<Q, S> {
+  match budget_refusal_at(budget: budget, at: at) {
+    std.optional.Present { value: r } => BudgetRefused { refusal: r }
+    std.optional.Absent => match share_named(budget: budget, share: share) {
+        std.optional.Absent => BudgetRefused { refusal: ShareUnknown { share: share } }
+        std.optional.Present { value: s } =>
+          if share_is_in_use(share: s, at: at) {
+            BudgetRefused { refusal: ShareStillInUse { share: share } }
+          } else {
+            match product.capacity.pool.pool_release(pool: budget.pool, reference: share, reason: reason, at: at) {
+              product.capacity.pool.PoolRefused { refusal: r } => BudgetRefused { refusal: ParentRefused { refusal: r } }
+              product.capacity.pool.PoolAdvanced { pool: p } => BudgetAdvanced { budget: DelegatedBudget { pool: p, shares: budget.shares, as_of: at } }
+            }
+          }
+      }
+  }
+}

@@ -5,10 +5,10 @@ module v2.test.lens_structural_resolution.unresolved_infer_witness
 
 
 
-data sr_infer_claim_hash: Hash = sr_infer_claim_hash
+data sr_infer_claim_hash: v2.std.node.Hash = v2.test.lens_structural_resolution.unresolved_infer_witness.sr_infer_claim_hash
 
-fn sr_infer_claim_atom(s: Symbol) -> Node {
-  Node {
+fn sr_infer_claim_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
     kind: TypeNode { connective: Atom { identity: s } },
     children: [],
     occurrence_id: OccurrenceSynthetic
@@ -17,10 +17,10 @@ fn sr_infer_claim_atom(s: Symbol) -> Node {
 
 data sr_infer_use: Node = sr_infer_claim_atom(s: ^sr_infer_use_symbol)
 
-data sr_infer_decl: Node = Node {
+data sr_infer_decl: v2.std.node.Node = v2.std.node.Node {
   kind: TypeNode { connective: Conj },
   children: [
-    Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: sr_infer_use, declaration: v2.std.node.NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.unresolved_infer_witness.sr_infer_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
@@ -32,21 +32,21 @@ data sr_infer_dependency: v2.std.dependency.DependencyView = v2.std.dependency.D
   usage_site: sr_infer_use
 }
 
-fn sr_infer_resolved_facts() -> InferredFacts {
-  claim_inferred_facts(
+fn sr_infer_resolved_facts() -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts(
     type_symbol: ^sr_infer_type_symbol,
     algebra_symbol: ^sr_infer_algebra_symbol,
     descent_symbol: ^sr_infer_descent_symbol,
   )
 }
 
-fn sr_infer_usage_site_witness() -> std.optional.Optional<InferredFacts> {
+fn sr_infer_usage_site_witness() -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   std.optional.optional_absent()
 }
 
-fn sr_infer_claim_fact_map() -> PartialFunction<Node, InferredFacts> {
+fn sr_infer_claim_fact_map() -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   let resolved = sr_infer_resolved_facts()
-  PartialFunction {
+  std.algebra.PartialFunction {
     lookup: fn(key) {
       if v2.std.node.node_same_occurrence(a: key, b: sr_infer_use) {
         std.optional.optional_absent()
@@ -57,8 +57,8 @@ fn sr_infer_claim_fact_map() -> PartialFunction<Node, InferredFacts> {
   }
 }
 
-fn sr_infer_claim_tree() -> InferredTree {
-  InferredTree {
+fn sr_infer_claim_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: sr_infer_decl,
     facts: sr_infer_claim_fact_map()
   }
@@ -66,7 +66,7 @@ fn sr_infer_claim_tree() -> InferredTree {
 
 data unresolved_infer_witness_claim: v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim = v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim {
   input: sr_infer_claim_tree(),
-  expected: StructuralResolutionFact {
+  expected: v2.lens.structural_resolution.StructuralResolutionFact {
     dependencies: [
       v2.std.dependency.ClassifiedDependencyView {
         dependency: sr_infer_dependency,
@@ -78,10 +78,10 @@ data unresolved_infer_witness_claim: v2.test.lens_structural_resolution.claim_ca
 
 fn unresolved_infer_witness_claim_holds() -> Bool {
   match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: unresolved_infer_witness_claim) {
-    Holds { value: actual } =>
-      fact_eq(a: actual, b: unresolved_infer_witness_claim.expected)
-        && fact_single_dependency_projects_status(fact: actual, expected: FactsLookupMiss)
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: actual } =>
+      v2.lens.structural_resolution.fact_eq(a: actual, b: v2.test.lens_structural_resolution.unresolved_infer_witness.unresolved_infer_witness_claim.expected)
+        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: v2.lens.structural_resolution.FactsLookupMiss)
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 

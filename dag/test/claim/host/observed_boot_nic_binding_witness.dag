@@ -1,0 +1,795 @@
+module test.claim.host.observed_boot_nic_binding_witness
+
+
+data bobo_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_021171
+
+data installed_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+
+data unread_host: product.host_identity.HostIdentity = "host-synthetic-unread"
+
+data ken_host: product.host_identity.HostIdentity = "host-synthetic-ken"
+
+data h8dg6_host: product.host_identity.HostIdentity = "host-synthetic-h8dg6"
+
+data fresh_host: product.host_identity.HostIdentity = "host-synthetic-fresh"
+
+data split_edges_host: product.host_identity.HostIdentity = "host-synthetic-split-edges"
+
+data case_host: product.host_identity.HostIdentity = "host-synthetic-case"
+
+data unparseable_host: product.host_identity.HostIdentity = "host-synthetic-unparseable"
+
+data ken_controller_port_mac: std.types.NonEmptyStr = "02:11:00:00:00:01"
+
+data ken_install_port_mac: std.types.NonEmptyStr = "02:11:00:00:00:02"
+
+data h8dg6_port_a_mac: std.types.NonEmptyStr = "02:22:00:00:00:01"
+
+data h8dg6_port_b_mac: std.types.NonEmptyStr = "02:22:00:00:00:02"
+
+data fresh_host_mac: std.types.NonEmptyStr = "02:33:00:00:00:01"
+
+data split_edge_a_mac: std.types.NonEmptyStr = "02:44:00:00:00:01"
+
+data split_edge_b_mac: std.types.NonEmptyStr = "02:44:00:00:00:02"
+
+data one_port_mac: std.types.NonEmptyStr = "02:55:00:00:00:01"
+
+data case_candidate_mac: std.types.NonEmptyStr = "02:77:AA:BB:CC:DD"
+
+data case_edge_mac: std.types.NonEmptyStr = "02:77:aa:bb:cc:dd"
+
+data unparseable_mac: std.types.NonEmptyStr = "not-a-mac"
+
+data other_port_mac: std.types.NonEmptyStr = "02:99:00:00:00:01"
+
+data earlier_observed_at: std.types.EpochMs = 1700000000000
+
+data later_observed_at: std.types.EpochMs = 1700000060000
+
+fn controller_candidate(host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr) -> gunbc.host.network_install.BootNicReading {
+  gunbc.host.network_install.BootNicReading {
+    host: host,
+    source: gunbc.host.network_install.ControllerNicReading,
+    mac: mac,
+    observed_at: earlier_observed_at,
+  }
+}
+
+fn edge_observation(host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr, observed_at: std.types.EpochMs) -> gunbc.host.network_install.BootNicReading {
+  gunbc.host.network_install.BootNicReading {
+    host: host,
+    source: gunbc.host.network_install.NetworkBootEdgeObservation,
+    mac: mac,
+    observed_at: observed_at,
+  }
+}
+
+test fn w_bobo_s_observed_boot_nic_is_the_port_the_board_carrier_reading_names() -> Bool {
+  match gunbc.host.network_install.observe_boot_nic(host: bobo_host) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: observed_host, b: bobo_host)
+        && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_bobo_s_derived_request_binds_the_observed_boot_mac() -> Bool {
+  match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
+    std.optional.Present { value: request } =>
+      match request.client {
+        extdeps.network.mac.MacParsed { address: address } => (extdeps.network.mac.render_mac_address(addr: address) as String) == (gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
+        extdeps.network.mac.MacParseFailed { error: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_machine_with_no_boot_nic_reading_is_refused_by_name() -> Bool {
+  match gunbc.host.network_install.observe_boot_nic(host: unread_host) {
+    gunbc.host.network_install.BootNicUnread { host: named } => product.host_identity.host_identity_eq(a: named, b: unread_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_candidate_ports_without_an_edge_observation_are_refused_listing_the_ports() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host)) {
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: named, candidate_ports: ports } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+        && length(ports) == 2
+        && any(ports, p => (p as String) == (h8dg6_port_a_mac as String))
+        && any(ports, p => (p as String) == (h8dg6_port_b_mac as String))
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_two_candidate_ports_are_resolved_by_the_one_observed_boot_request() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac), edge_observation(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: observed_host, b: h8dg6_host)
+        && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: h8dg6_port_b_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_a_forced_network_boot_left_by_a_different_port_than_its_install_used_is_a_disagreement() -> Bool {
+  let readings = [controller_candidate(host: ken_host, mac: ken_controller_port_mac), edge_observation(host: ken_host, mac: ken_install_port_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: ken_host, readings: readings, carrier: boot_nic_no_carrier(host: ken_host)) {
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: carried , cabled: _ } =>
+      product.host_identity.host_identity_eq(a: named, b: ken_host)
+        && length(carried) == 2
+        && any(carried, r => (r.mac as String) == (ken_controller_port_mac as String))
+        && any(carried, r => (r.mac as String) == (ken_install_port_mac as String))
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_edge_observations_naming_different_ports_are_a_disagreement() -> Bool {
+  let readings = [edge_observation(host: split_edges_host, mac: split_edge_a_mac, observed_at: earlier_observed_at), edge_observation(host: split_edges_host, mac: split_edge_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: split_edges_host, readings: readings, carrier: boot_nic_no_carrier(host: split_edges_host)) {
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: carried , cabled: _ } => product.host_identity.host_identity_eq(a: named, b: split_edges_host) && length(carried) == 2
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_repeated_edge_observations_of_one_port_are_observed() -> Bool {
+  let readings = [edge_observation(host: fresh_host, mac: one_port_mac, observed_at: earlier_observed_at), edge_observation(host: fresh_host, mac: one_port_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: fresh_host, readings: readings, carrier: boot_nic_no_carrier(host: fresh_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: observed_host, b: fresh_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: one_port_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_a_candidate_port_in_capitals_and_an_edge_observation_in_lower_case_are_one_port() -> Bool {
+  let readings = [controller_candidate(host: case_host, mac: case_candidate_mac), edge_observation(host: case_host, mac: case_edge_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: case_host, readings: readings, carrier: boot_nic_no_carrier(host: case_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: observed_host, b: case_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: case_candidate_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_an_unparseable_boot_nic_reading_is_refused_by_name() -> Bool {
+  let readings = [edge_observation(host: unparseable_host, mac: unparseable_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: unparseable_host, readings: readings, carrier: boot_nic_no_carrier(host: unparseable_host)) {
+    gunbc.host.network_install.BootNicReadingUnparseable { host: named, raw: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: unparseable_host) && (carried as String) == (unparseable_mac as String)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_a_new_machine_needs_a_boot_nic_reading_row_and_no_code() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: fresh_host, readings: [edge_observation(host: fresh_host, mac: fresh_host_mac, observed_at: later_observed_at)], carrier: boot_nic_no_carrier(host: fresh_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: observed_host, b: fresh_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: fresh_host_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+fn ci_resolve_missing_text(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.host.network_install_ci.network_install_ci_resolve(
+    host: host, executor: host, dispatch_id: "witness-dispatch", decided_at: later_observed_at,
+    password_file: std.optional.Absent, edge_context: std.optional.Absent, edge_view: std.optional.Absent,
+  ) {
+    gunbc.host.network_install_ci.NetworkInstallCiIncomplete { missing: missing } =>
+      gunbc.host.network_install_ci.network_install_ci_incomplete_receipt(host: host, executor: host, dispatch_id: "witness-dispatch", missing: missing, credential: gunbc.host.network_install_ci.CiCredentialRead { password_file: "witness-bmc-password", residue: std.optional.Absent })
+    gunbc.host.network_install_ci.NetworkInstallCiReady { plan: _ } => ""
+  }
+}
+
+test fn w_the_ci_receipt_names_a_machine_whose_boot_nic_is_unread() -> Bool {
+  let text = ci_resolve_missing_text(host: unread_host)
+  std.algebra.string_contains(s: text, pattern: "observed boot NIC for the install client")
+    && std.algebra.string_contains(s: text, pattern: "host-synthetic-unread")
+    && std.algebra.string_contains(s: text, pattern: "network-boot edge")
+}
+
+test fn w_the_ci_receipt_carries_no_boot_nic_gap_for_a_machine_whose_boot_nic_is_observed() -> Bool {
+  let text = ci_resolve_missing_text(host: bobo_host)
+  ! std.algebra.string_contains(s: text, pattern: "observed boot NIC for the install client")
+}
+
+test fn w_the_boot_nic_candidate_reason_lists_both_candidate_ports() -> Bool {
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac)], carrier: boot_nic_no_carrier(host: h8dg6_host))
+  let text = gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict)
+  std.algebra.string_contains(s: text, pattern: h8dg6_port_a_mac as String)
+    && std.algebra.string_contains(s: text, pattern: h8dg6_port_b_mac as String)
+}
+
+test fn w_the_boot_nic_disagreement_reason_names_each_source_port_and_time() -> Bool {
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: ken_host, readings: [controller_candidate(host: ken_host, mac: ken_controller_port_mac), edge_observation(host: ken_host, mac: ken_install_port_mac, observed_at: later_observed_at)], carrier: boot_nic_no_carrier(host: ken_host))
+  let text = gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict)
+  std.algebra.string_contains(s: text, pattern: "controller")
+    && std.algebra.string_contains(s: text, pattern: "network-boot edge")
+    && std.algebra.string_contains(s: text, pattern: ken_controller_port_mac as String)
+    && std.algebra.string_contains(s: text, pattern: ken_install_port_mac as String)
+    && std.algebra.string_contains(s: text, pattern: "1700000000000")
+    && std.algebra.string_contains(s: text, pattern: "1700000060000")
+}
+
+fn controller_candidate_at(host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr, observed_at: std.types.EpochMs) -> gunbc.host.network_install.BootNicReading {
+  gunbc.host.network_install.BootNicReading {
+    host: host,
+    source: gunbc.host.network_install.ControllerNicReading,
+    mac: mac,
+    observed_at: observed_at,
+  }
+}
+
+test fn w_two_controller_readings_of_one_host_at_different_times_are_refused_by_name() -> Bool {
+  let readings = [controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_a_mac, observed_at: earlier_observed_at), controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host)) {
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host) && length(carried) == 2
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_mixed_time_controller_readings_with_an_edge_observation_are_still_refused_as_differing() -> Bool {
+  let readings = [controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_a_mac, observed_at: earlier_observed_at), controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at), edge_observation(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host))
+  match verdict {
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+        && length(carried) == 2
+        && std.algebra.string_contains(s: gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), pattern: h8dg6_port_a_mac as String)
+        && std.algebra.string_contains(s: gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), pattern: h8dg6_port_b_mac as String)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_the_same_two_controller_readings_in_the_other_order_are_also_refused_by_name() -> Bool {
+  let readings = [controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at), controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_a_mac, observed_at: earlier_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host)) {
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host) && length(carried) == 2
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_another_host_edge_observation_on_a_candidate_port_does_not_select_it() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac), edge_observation(host: ken_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host)) {
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: named, candidate_ports: _ } => product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_another_host_malformed_reading_does_not_stop_this_host_selection() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac), edge_observation(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at), edge_observation(host: ken_host, mac: unparseable_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host)) {
+    gunbc.host.network_install.BootNicObserved { host: named, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+        && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: h8dg6_port_b_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_a_request_that_matches_the_observed_boot_port_is_not_refused_before_staging() -> Bool {
+  match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
+    std.optional.Present { value: request } =>
+      match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: request) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_for_another_port_than_the_observed_boot_port_is_refused_before_staging() -> Bool {
+  let request = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: extdeps.network.mac.parse_mac_address_any_case(text: other_port_mac as String),
+    target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: bobo_host),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.Aarch64,
+  }
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: request) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: other_port_mac as String)
+        && std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
+    std.optional.Absent => false
+  }
+}
+
+fn mismatch_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: extdeps.network.mac.parse_mac_address_any_case(text: other_port_mac as String),
+    target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: bobo_host),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.Aarch64,
+  }
+}
+
+fn unparseable_client_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: extdeps.network.mac.parse_mac_address_any_case(text: unparseable_mac as String),
+    target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: bobo_host),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.Aarch64,
+  }
+}
+
+fn failing_stage_port() -> gunbc.host.network_install.NetworkInstallStagingPort {
+  gunbc.host.network_install.NetworkInstallStagingPort {
+    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED", path: "UNEXPECTED-STAGE" },
+  }
+}
+
+test fn w_a_staging_request_for_another_port_is_refused_before_the_stage_binding_port() -> Bool {
+  match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: mismatch_request()) {
+    gunbc.host.network_install.StagingRefused { cause: cause } =>
+      ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")
+    gunbc.host.network_install.Staged { binding: _ } => false
+  }
+}
+
+test fn w_a_matching_staging_request_reaches_the_stage_binding_port() -> Bool {
+  match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
+    std.optional.Present { value: request } =>
+      match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: request) {
+        gunbc.host.network_install.Staged { binding: binding } =>
+          match binding {
+            gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: path } => (path as String) == "UNEXPECTED-STAGE"
+            _ => false
+          }
+        gunbc.host.network_install.StagingRefused { cause: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_carrier_port_read_from_another_host_is_refused_before_the_stage_binding_port() -> Bool {
+  match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: installed_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: mismatch_request()) {
+    gunbc.host.network_install.StagingRefused { cause: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "a different host's board carrier reading")
+        && ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")
+    gunbc.host.network_install.Staged { binding: _ } => false
+  }
+}
+
+test fn w_a_request_with_no_observed_port_is_refused_before_staging() -> Bool {
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: unread_host, readings: [], carrier: boot_nic_no_carrier(host: unread_host), request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "no boot-NIC reading names a boot port")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_with_unconfirmed_candidate_ports_is_refused_before_staging() -> Bool {
+  let readings = [controller_candidate(host: h8dg6_host, mac: h8dg6_port_a_mac), controller_candidate(host: h8dg6_host, mac: h8dg6_port_b_mac)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host), request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "candidate ports")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_when_the_readings_disagree_is_refused_before_staging() -> Bool {
+  let readings = [controller_candidate(host: ken_host, mac: ken_controller_port_mac), edge_observation(host: ken_host, mac: ken_install_port_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: ken_host, readings: readings, carrier: boot_nic_no_carrier(host: ken_host), request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "disagree")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_when_a_reading_is_unparseable_is_refused_before_staging() -> Bool {
+  let readings = [edge_observation(host: unparseable_host, mac: unparseable_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: unparseable_host, readings: readings, carrier: boot_nic_no_carrier(host: unparseable_host), request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "not a parseable MAC")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_when_the_controller_readings_mixed_times_is_refused_before_staging() -> Bool {
+  let readings = [controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_a_mac, observed_at: earlier_observed_at), controller_candidate_at(host: h8dg6_host, mac: h8dg6_port_b_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: h8dg6_host, readings: readings, carrier: boot_nic_no_carrier(host: h8dg6_host), request: mismatch_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "more than one reading time")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_request_whose_client_mac_did_not_parse_is_refused_before_staging() -> Bool {
+  match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: unparseable_client_request()) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "client MAC that does not parse")
+    std.optional.Absent => false
+  }
+}
+
+fn boot_nic_no_carrier(host: product.host_identity.HostIdentity) -> gunbc.host.network_install.BootNicCarrier {
+  gunbc.host.network_install.CarrierNotRead
+}
+
+fn boot_nic_carrier_no_carrying(host: product.host_identity.HostIdentity) -> gunbc.host.network_install.BootNicCarrier {
+  gunbc.host.network_install.CarrierNoCarryingPort { host: host }
+}
+
+fn boot_nic_carrier_many(host: product.host_identity.HostIdentity, macs: std.types.List<std.types.NonEmptyStr>) -> gunbc.host.network_install.BootNicCarrier {
+  gunbc.host.network_install.CarrierManyPorts { host: host, macs: macs }
+}
+
+test fn w_bobo_resolves_the_cabled_port_from_the_carrier_reading() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } =>
+      product.host_identity.host_identity_eq(a: observed_host, b: bobo_host)
+        && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_two_carrying_board_ports_are_refused_by_name() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: [], carrier: boot_nic_carrier_many(host: h8dg6_host, macs: [h8dg6_port_a_mac, h8dg6_port_b_mac])) {
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: named, macs: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host)
+        && length(carried) == 2
+        && any(carried, m => (m as String) == (h8dg6_port_a_mac as String))
+        && any(carried, m => (m as String) == (h8dg6_port_b_mac as String))
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+  }
+}
+
+test fn w_an_unread_board_port_is_refused_by_name() -> Bool {
+  let row = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: h8dg6_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [gunbc.host.host_primary_network_observed.butch_x550_port0_mac] }
+  match gunbc.host.network_install.boot_nic_verdict(host: h8dg6_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: h8dg6_host, rows: [row])) {
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: named, unread: carried } =>
+      product.host_identity.host_identity_eq(a: named, b: h8dg6_host) && length(carried) == 1
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_an_edge_observation_on_another_port_than_the_cabled_one_is_refused() -> Bool {
+  let readings = [edge_observation(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac, observed_at: later_observed_at)]
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: readings, carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host)) {
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: carried , cabled: _ } => product.host_identity.host_identity_eq(a: named, b: bobo_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+  }
+}
+
+test fn w_a_board_read_with_no_carrying_port_is_refused_although_an_edge_names_a_port() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [edge_observation(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac, observed_at: later_observed_at)], carrier: boot_nic_carrier_no_carrying(host: bobo_host)) {
+    gunbc.host.network_install.BootNicNoCarryingPort { host: named } => product.host_identity.host_identity_eq(a: named, b: bobo_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_a_host_with_no_carrier_reading_still_resolves_the_edge_port() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [edge_observation(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac, observed_at: later_observed_at)], carrier: boot_nic_no_carrier(host: bobo_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } => product.host_identity.host_identity_eq(a: observed_host, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_a_controller_candidate_that_excludes_the_cabled_port_is_refused() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [controller_candidate(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac)], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host)) {
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: _ , cabled: _ } => product.host_identity.host_identity_eq(a: named, b: bobo_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_a_controller_candidate_that_includes_the_cabled_port_is_accepted() -> Bool {
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [controller_candidate(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host)) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } => product.host_identity.host_identity_eq(a: observed_host, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_the_newest_carrier_reading_selects_the_cabled_port() -> Bool {
+  let older = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-26T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.butch_x550_port0_mac], unread: [] }
+  let newer = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [older, newer])) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } => product.host_identity.host_identity_eq(a: observed_host, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _ , cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_the_cabled_port_is_named_when_the_controller_excludes_it() -> Bool {
+  let carrier_at = "2099-01-01T00:00:00Z"
+  let row = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: carrier_at, carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [controller_candidate(host: bobo_host, mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac)], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [row])) {
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: _, cabled: std.optional.Present { value: c } } => product.host_identity.host_identity_eq(a: named, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: c.mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac) && (c.observed_at as String) == (carrier_at as String)
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _, cabled: std.optional.Absent } => false
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_the_newest_carrier_reading_selects_the_cabled_port_whatever_the_order() -> Bool {
+  let older = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-26T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.butch_x550_port0_mac], unread: [] }
+  let newer = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [newer, older])) {
+    gunbc.host.network_install.BootNicObserved { host: observed_host, mac: observed_mac } => product.host_identity.host_identity_eq(a: observed_host, b: bobo_host) && gunbc.host.network_install.boot_nic_mac_eq(a: observed_mac, b: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac)
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}
+
+test fn w_carrier_rows_at_the_same_instant_that_name_different_ports_are_refused() -> Bool {
+  let left = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.butch_x550_port0_mac], unread: [] }
+  let right = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [left, right])) {
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: named } => product.host_identity.host_identity_eq(a: named, b: bobo_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+  }
+}
+
+test fn w_carrier_rows_at_the_same_instant_that_name_different_ports_are_refused_the_other_way() -> Bool {
+  let left = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.butch_x550_port0_mac], unread: [] }
+  let right = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "2026-12-28T00:00:00Z", carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [right, left])) {
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: named } => product.host_identity.host_identity_eq(a: named, b: bobo_host)
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: _, raw: _ } => false
+  }
+}
+
+test fn w_a_carrier_row_with_a_time_that_is_not_canonical_utc_is_refused_by_name() -> Bool {
+  let row = gunbc.host.host_primary_network_observed.BoardCarrierReading { host: bobo_host, observed_at: "28 Dec 2026", carrying: [gunbc.host.host_primary_network_observed.bobo_x550_port0_mac], unread: [] }
+  match gunbc.host.network_install.boot_nic_verdict(host: bobo_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier_from(host: bobo_host, rows: [row])) {
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: named, raw: raw } => product.host_identity.host_identity_eq(a: named, b: bobo_host) && (raw as String) == "28 Dec 2026"
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => false
+    gunbc.host.network_install.BootNicUnread { host: _ } => false
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => false
+    gunbc.host.network_install.BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => false
+    gunbc.host.network_install.BootNicReadingUnparseable { host: _, raw: _ } => false
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: _, readings: _ } => false
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: _, unread: _ } => false
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: _, macs: _ } => false
+    gunbc.host.network_install.BootNicNoCarryingPort { host: _ } => false
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: _ } => false
+  }
+}

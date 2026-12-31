@@ -1,0 +1,27 @@
+module test.claim.altra_loom_witness
+
+test fn shortest_supplied_lead_covers_each_estimated_centerline() -> Bool {
+ let b=product.printed_chassis.upright_rack.altra()
+ let sockets=product.printed_chassis.altra_loom.sockets()
+ let tolerance=product.printed_chassis.upright_rack.um(m:extdeps.power.corsair_rm_e.rps0215_motherboard_leads.total_length_tolerance)
+ count(sockets)==4 && all(sockets,s=>{
+   let straight=product.printed_chassis.altra_loom.route(s:s,b:b,offset:0)
+   let shifted=product.printed_chassis.altra_loom.route(s:s,b:b,offset:product.printed_chassis.upright_rack.pitch)
+   let available=product.printed_chassis.upright_rack.um(m:s.lead)-tolerance+s.adapter
+   straight.path>0 && shifted.path>straight.path && shifted.path<=available
+   && straight.shortest_margin==available-straight.path && shifted.shortest_margin==available-shifted.path
+ })
+}
+
+test fn the_loom_projects_each_mapped_power_origin_into_the_tray() -> Bool {
+  let margin = product.printed_chassis.upright_rack.um(m: product.printed_chassis.cassette.printed_configuration_layout.edge_margin)
+  let sockets = product.printed_chassis.altra_loom.sockets()
+  let sites = extdeps.boards.asrock_rack.altra_power_origins
+  count(sites) == 4 && count(sockets) == count(sites)
+    && all(sites, site => match std.list.sole_where(xs: sockets, keep: s => s.name == (site.designator as String)) {
+      std.list.SoleMatchOne { value: socket } =>
+        socket.height == product.printed_chassis.upright_rack.tray_edge_y() + margin + product.printed_chassis.upright_rack.um(m: site.u)
+          && socket.depth == product.printed_chassis.upright_rack.rear + margin + product.printed_chassis.upright_rack.um(m: site.depth)
+      _ => false
+    })
+}

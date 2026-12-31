@@ -11,7 +11,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   subject: extdeps.external_authority.ExternalSubjectRef {
     declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.asrock_rack",
-      decl_name: "LayoutConnectorEdge",
+      decl_name: "altra_physical_layout",
       field: std.decl_ref.WholeDeclaration
     }
   },
@@ -40,11 +40,12 @@ data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: extdeps.external_auth
   }
 }
 
-data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
-data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
-data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
+data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)", management_hold: std.optional.Present { value: extdeps.network.intel_x550.intel_x550_mng_veto } }
+data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)", management_hold: std.optional.Present { value: extdeps.network.intel_x550.intel_x550_mng_veto } }
+data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)", management_hold: std.optional.Present { value: extdeps.network.intel_i210.intel_i210_keep_phy_link_up } }
 
 data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
+  layout: altra_physical_layout,
   model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   model_label: "ASRock Rack ALTRAD8UD-1L2T",
   vendor: extdeps.vendor.asrock_rack.asrock_rack,
@@ -208,8 +209,6 @@ type BmcLiveReadOnlyProbeRow {
   verdict: BmcReadOnlyProbeVerdict
   probed_at: std.types.NonEmptyStr
 }
-
-data asrock_srv3_live_bmc_host: std.types.NonEmptyStr = "192.168.1.192"
 
 data asrock_srv3_live_readonly_probe_rows: std.types.List<BmcLiveReadOnlyProbeRow> = [
   BmcLiveReadOnlyProbeRow {
@@ -720,16 +719,6 @@ data asrock_altrad8ud_fan_header_current_limit_standing: extdeps.external_author
   read_obligation: "Manual v1.20 states no per-header current limit for FAN1-FAN5. Ground against an ASRock Rack support statement before loading one header with a daisy-chained fan bank.",
 }
 
-type RearIoPort
-  = RearVga
-  | RearLan2TenGbe
-  | RearLan1TenGbeSharedNic
-  | RearUsb3Pair12
-  | RearLan3OneGbe
-  | RearUsb3Pair34
-  | RearIpmiLan
-  | RearUidSwitch
-data asrock_altrad8ud_rear_io_ports: std.types.List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
 
 fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
@@ -745,36 +734,6 @@ fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> ex
   }
 }
 
-data asrock_altrad8ud_rear_rj45_count: std.nat.Nat = 4
-
-type BoardEdge = RearIoEdge | FrontEdge | SideEdgeNearDimmBankA | SideEdgeNearPcieSlots
-
-type LayoutConnectorEdge {
-  designator: std.types.NonEmptyStr
-  layout_item: std.nat.Nat
-  edge: BoardEdge
-}
-
-data asrock_altrad8ud_service_connector_edges: std.types.List<LayoutConnectorEdge> = [
-  LayoutConnectorEdge { designator: "ATX4PIN1", layout_item: 6, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "ATX12V1", layout_item: 7, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "PSU_SMB1", layout_item: 8, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "ATX12V2", layout_item: 13, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "ATX12V3", layout_item: 15, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "FAN1", layout_item: 17, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "FAN2", layout_item: 18, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "FAN3", layout_item: 19, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "FAN4", layout_item: 20, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "FAN5", layout_item: 21, edge: FrontEdge },
-  LayoutConnectorEdge { designator: "PANEL1", layout_item: 25, edge: SideEdgeNearPcieSlots },
-  LayoutConnectorEdge { designator: "AUX_PANEL1", layout_item: 26, edge: SideEdgeNearPcieSlots },
-]
-
-fn asrock_altrad8ud_connector_edge(designator: std.types.NonEmptyStr) -> BoardEdge? {
-  fold(asrock_altrad8ud_service_connector_edges, init: none, f: (acc, row) =>
-    if row.designator == designator { std.optional.Present { value: row.edge } } else { acc })
-}
-
 data asrock_altrad8ud_operating_ambient_min: std.measure.Celsius = std.measure.celsius(count: 10)
 data asrock_altrad8ud_operating_ambient_max: std.measure.Celsius = std.measure.celsius(count: 35)
 
@@ -786,4 +745,221 @@ data asrock_altrad8ud_soc_vrd_temperature_limit: extdeps.cited_field.RowField<st
 
 data asrock_altrad8ud_dimm_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the DIMM-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_DIMMVRDTemp sensor location; manual v1.20 gives no regulator limit."
+}
+
+type AltraPowerOrigin {
+  designator: std.types.NonEmptyStr
+  kind: BoardPowerConnectorKind
+  u: std.measure.Micrometer
+  depth: std.measure.Micrometer
+  locator: std.types.NonEmptyStr
+}
+
+data altra_power_origins: std.types.List<AltraPowerOrigin> = [
+  AltraPowerOrigin {
+    designator: "ATX4PIN1", kind: MicroFitAtx4PinSignal,
+    u: std.measure.micrometer(count: 3330), depth: std.measure.micrometer(count: 226420),
+    locator: "STEP 1.03 #508419 • §1.4 item 6 placement by footprint and order",
+  },
+  AltraPowerOrigin {
+    designator: "ATX12V1", kind: Atx12V8Pin,
+    u: std.measure.micrometer(count: 24831), depth: std.measure.micrometer(count: 229973),
+    locator: "STEP 1.03 #858963 • §1.4 item 7 placement by footprint and order",
+  },
+  AltraPowerOrigin {
+    designator: "ATX12V2", kind: Atx12V8Pin,
+    u: std.measure.micrometer(count: 134450), depth: std.measure.micrometer(count: 257340),
+    locator: "STEP 1.03 #97686 • §1.4 item 13 placement by footprint and order",
+  },
+  AltraPowerOrigin {
+    designator: "ATX12V3", kind: Atx12V8Pin,
+    u: std.measure.micrometer(count: 152010), depth: std.measure.micrometer(count: 257340),
+    locator: "STEP 1.03 #97699 • §1.4 item 15 placement by footprint and order",
+  },
+]
+
+fn altra_power_part(site: AltraPowerOrigin) -> extdeps.boards.types.BoardPart {
+  extdeps.boards.types.BoardPart {
+    key: site.designator, kind: extdeps.boards.types.LayoutPower, label: site.designator,
+    place: extdeps.boards.types.CadBoardOrigin { u: site.u, depth: site.depth, face: extdeps.boards.types.ComponentFace, locator: site.locator },
+    connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace this connector’s power and control pins to the first on-board rail or device using the revision schematic." },
+  }
+}
+
+data altra_managed_fans: std.types.List<extdeps.boards.types.BoardPart> = [
+  extdeps.boards.types.BoardPart { key: "FAN1", kind: extdeps.boards.types.LayoutFan, label: "6-pin fan header", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 164300), depth: std.measure.micrometer(count: 256728), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #1455424 • §1.4 item 17 placement by footprint and order" } },
+  extdeps.boards.types.BoardPart { key: "FAN2", kind: extdeps.boards.types.LayoutFan, label: "6-pin fan header", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 175824), depth: std.measure.micrometer(count: 256728), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #1455411 • §1.4 item 18 placement by footprint and order" } },
+  extdeps.boards.types.BoardPart { key: "FAN3", kind: extdeps.boards.types.LayoutFan, label: "6-pin fan header", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 187602), depth: std.measure.micrometer(count: 256728), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #140804 • §1.4 item 19 placement by footprint and order" } },
+  extdeps.boards.types.BoardPart { key: "FAN4", kind: extdeps.boards.types.LayoutFan, label: "6-pin fan header", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 199126), depth: std.measure.micrometer(count: 256728), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #140791 • §1.4 item 20 placement by footprint and order" } },
+  extdeps.boards.types.BoardPart { key: "FAN5", kind: extdeps.boards.types.LayoutFan, label: "6-pin fan header", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 210650), depth: std.measure.micrometer(count: 256728), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #140778 • §1.4 item 21 placement by footprint and order" } },
+]
+
+data altrad8ud_temperature_sensor_rows: std.types.List<extdeps.boards.types.BoardTemperatureSensor> = [
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_CARD_SIDE", measures: extdeps.boards.types.AirAtTheBoard, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_Core_VRD", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_A1", measures: extdeps.boards.types.MemorySlot { slot: "A1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_B1", measures: extdeps.boards.types.MemorySlot { slot: "B1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_C1", measures: extdeps.boards.types.MemorySlot { slot: "C1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_D1", measures: extdeps.boards.types.MemorySlot { slot: "D1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_E1", measures: extdeps.boards.types.MemorySlot { slot: "E1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_F1", measures: extdeps.boards.types.MemorySlot { slot: "F1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_G1", measures: extdeps.boards.types.MemorySlot { slot: "G1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_H1", measures: extdeps.boards.types.MemorySlot { slot: "H1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_VRD", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_M2_1", measures: extdeps.boards.types.StorageDrive, reader: extdeps.boards.types.ReadFromTheDrive },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_M2_2", measures: extdeps.boards.types.StorageDrive, reader: extdeps.boards.types.ReadFromTheDrive },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_MB", measures: extdeps.boards.types.AirAtTheBoard, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_RCA_VR", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_SOC", measures: extdeps.boards.types.ProcessorDie, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_SOC_VRD", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_TR1", measures: extdeps.boards.types.ExternalProbeHeader, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_VR", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_X550", measures: extdeps.boards.types.NetworkControllerChip, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+]
+
+data altrad8ud_temperature_sensors: std.types.List<std.types.NonEmptyStr> = map(altrad8ud_temperature_sensor_rows, r => r.name)
+
+fn altrad8ud_sensors_of(subject: extdeps.boards.types.BoardTemperatureSubject) -> std.types.List<extdeps.boards.types.BoardTemperatureSensor> {
+  filter(altrad8ud_temperature_sensor_rows, r => r.measures == subject)
+}
+
+fn altra_dimm_keys() -> std.types.List<std.types.NonEmptyStr> {
+  match asrock_altrad8ud_dimm_slot_rows {
+    extdeps.cited_field.FromCitedFigure { value: rows, standing: _ } =>
+      flat_map(rows, r => map(r.slots, s => concat("DDR4_", s as String) as std.types.NonEmptyStr))
+    extdeps.cited_field.NeedsReading { read_obligation: _ } => []
+  }
+}
+
+data altra_physical_layout: extdeps.boards.types.BoardLayout = extdeps.boards.types.BoardLayout {
+  subject: "ASRock Rack ALTRAD8UD-1L2T",
+  source: "ASRock v1.20 §§1.4, 1.6, 1.7, 2.7 https://download.asrock.com/Manual/ALTRAD8UD-1L2T.pdf#page=12 • STEP 1.03 https://download.asrockrack.com/Rack/DesignIn/ALTRAD8UD-1L2T(1.03)STP.zip • STEP SHA256 19443556a0ae96d66ea2b95173a16d17e720452c8a6d7012cd74e8db4076f227",
+  frame: "Rear view from VGA toward UID. STEP axes in mm, u = 288.29 − Y and depth = X + 10.16. CAD points are placement origins. Names matched by component type and order in §1.4. Drawing estimates use (136,273) to (844,920) on page 12 at 947 × 1420. No production tolerances.",
+  coverage: extdeps.boards.types.BoardCoverage {
+    network_controllers: extdeps.boards.types.PartsListed,
+    bmc: extdeps.boards.types.PartsListed,
+    storage: extdeps.boards.types.PartsListed,
+    memory: extdeps.boards.types.PartsNamed { keys: altra_dimm_keys() },
+    slots: extdeps.boards.types.PartsNamed { keys: map(asrock_altrad8ud_expansion_slots.slots, s => s.designator) },
+    power: extdeps.boards.types.PartsNamed { keys: map(altra_power_origins, s => s.designator) },
+    fan_headers: extdeps.boards.types.PartsNamed { keys: map(altra_managed_fans, p => p.key) },
+    sensors: extdeps.boards.types.PartsNamed { keys: altrad8ud_temperature_sensors },
+    jumpers_and_switches: extdeps.boards.types.PartsNamed { keys: ["UID", "PWM_CFG1", "BMC_DIS", "CLRMOS1"] },
+    rear_ports: extdeps.boards.types.PartsListed,
+    indicators: extdeps.boards.types.PartsListed,
+    service_headers: extdeps.boards.types.PartsNamed { keys: [
+      "FRNT_VGA1", "OCU1", "OCU2", "SLIMLINE1", "SLIMLINE2", "SLIMLINE3", "SLIMLINE4",
+      "TPM_BIOS_PH1", "HSBP1", "USB3_3_1", "BMC_SMB_1", "TR1", "IPMB1", "COM1", "PSU_SMB1", "PANEL1", "AUX_PANEL1",
+    ] },
+  },
+  rear_order: extdeps.boards.types.RearOrderStated { citation: "manual v1.20 section 1.6, I/O Panel figure and table, page 11" },
+  parts: concat([
+    extdeps.boards.types.BoardPart { key: "VGA", kind: extdeps.boards.types.LayoutRear { outlets: [extdeps.boards.types.RearVga] }, label: "VGA", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 22000), depth: std.measure.micrometer(count: 3100), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #984519 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "LAN2", kind: extdeps.boards.types.LayoutJack { below: [], stacked_over_next: false }, label: "LAN2", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 53000), depth: std.measure.micrometer(count: 12210), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #745624 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "LAN1", kind: extdeps.boards.types.LayoutJack { below: [], stacked_over_next: false }, label: "LAN1", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 76270), depth: std.measure.micrometer(count: 12210), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #745637 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "LAN3", kind: extdeps.boards.types.LayoutJack { below: [extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb], stacked_over_next: false }, label: "LAN3 + USB", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 102000), depth: std.measure.micrometer(count: 8640), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #663249 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "IPMI", kind: extdeps.boards.types.LayoutRear { outlets: [extdeps.boards.types.RearBmcLan { label: "IPMI" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] }, label: "IPMI + USB", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 127000), depth: std.measure.micrometer(count: 8640), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #663262 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "UID", kind: extdeps.boards.types.LayoutRear { outlets: [extdeps.boards.types.RearButton { label: "UID" }] }, label: "UID", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "UID — Trace this rear assembly to its controller or panel circuit in the schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 146000), depth: std.measure.micrometer(count: 2360), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #20388 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "CPU1", kind: extdeps.boards.types.LayoutSocket, label: "LGA4926", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: asrock_altrad8ud_socket_placement.centre_along_rear_edge, depth: asrock_altrad8ud_socket_placement.centre_depth_from_rear_edge, face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #1455398 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "BMC", kind: extdeps.boards.types.LayoutManager, label: "ASPEED AST2500", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 192000), depth: std.measure.micrometer(count: 22000) } },
+    extdeps.boards.types.BoardPart { key: "X550", kind: extdeps.boards.types.LayoutNic, label: "Intel X550", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 69000), depth: std.measure.micrometer(count: 49000) } },
+    extdeps.boards.types.BoardPart { key: "SPI", kind: extdeps.boards.types.LayoutChip, label: "BIOS ROM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 145000), depth: std.measure.micrometer(count: 46000) } },
+    extdeps.boards.types.BoardPart { key: "BMCROM", kind: extdeps.boards.types.LayoutChip, label: "BMC ROM", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "BMCROM — Read the flash marking, bus and chip select from the board and schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 233000), depth: std.measure.micrometer(count: 182000) } },
+    extdeps.boards.types.BoardPart { key: "I210", kind: extdeps.boards.types.LayoutNic, label: "Intel i210", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate this instance against the named frame in revision-matched layout artwork or a datum survey of the unit." } },
+    extdeps.boards.types.BoardPart { key: "PHY", kind: extdeps.boards.types.LayoutPhy, label: "RTL8211E", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate this instance against the named frame in revision-matched layout artwork or a datum survey of the unit." } },
+    extdeps.boards.types.BoardPart { key: "USBPCI", kind: extdeps.boards.types.LayoutChip, label: "PCIe to USB 3", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate this instance against the named frame in revision-matched layout artwork or a datum survey of the unit." } },
+    extdeps.boards.types.BoardPart { key: "HUB1", kind: extdeps.boards.types.LayoutChip, label: "Rear USB hub", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate this instance against the named frame in revision-matched layout artwork or a datum survey of the unit." } },
+    extdeps.boards.types.BoardPart { key: "HUB2", kind: extdeps.boards.types.LayoutChip, label: "Internal USB hub", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate this instance against the named frame in revision-matched layout artwork or a datum survey of the unit." } },
+    extdeps.boards.types.BoardPart { key: "FRNT_VGA1", kind: extdeps.boards.types.LayoutHeader, label: "FRNT_VGA1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "FRNT_VGA1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 13000), depth: std.measure.micrometer(count: 15000) } },
+    extdeps.boards.types.BoardPart { key: "OCU1", kind: extdeps.boards.types.LayoutHeader, label: "OCU1", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 39000), depth: std.measure.micrometer(count: 38820), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #783404 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "OCU2", kind: extdeps.boards.types.LayoutHeader, label: "OCU2", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 39000), depth: std.measure.micrometer(count: 56820), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #783417 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "SLIMLINE1", kind: extdeps.boards.types.LayoutHeader, label: "SLIMLINE1", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 17100), depth: std.measure.micrometer(count: 253200), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #858950 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "SLIMLINE2", kind: extdeps.boards.types.LayoutHeader, label: "SLIMLINE2", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 32100), depth: std.measure.micrometer(count: 253200), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #858937 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PWM_CFG1", kind: extdeps.boards.types.LayoutJumper, label: "PWM_CFG1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "PWM_CFG1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 83000), depth: std.measure.micrometer(count: 263000) } },
+    extdeps.boards.types.BoardPart { key: "SLIMLINE3", kind: extdeps.boards.types.LayoutHeader, label: "SLIMLINE3", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 137840), depth: std.measure.micrometer(count: 234290), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #858924 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "SLIMLINE4", kind: extdeps.boards.types.LayoutHeader, label: "SLIMLINE4", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 152840), depth: std.measure.micrometer(count: 234290), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #858911 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "BMC_DIS", kind: extdeps.boards.types.LayoutJumper, label: "BMC_DIS", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "BMC_DIS — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 221000), depth: std.measure.micrometer(count: 250000) } },
+    extdeps.boards.types.BoardPart { key: "CLRMOS1", kind: extdeps.boards.types.LayoutJumper, label: "CLRMOS1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "CLRMOS1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 225000), depth: std.measure.micrometer(count: 262000) } },
+    extdeps.boards.types.BoardPart { key: "SPEAKER1", kind: extdeps.boards.types.LayoutChip, label: "SPEAKER1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "SPEAKER1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 239000), depth: std.measure.micrometer(count: 241000) } },
+    extdeps.boards.types.BoardPart { key: "TPM_BIOS_PH1", kind: extdeps.boards.types.LayoutHeader, label: "TPM_BIOS_PH1", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 228600), depth: std.measure.micrometer(count: 205230), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #1485053 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "HSBP1", kind: extdeps.boards.types.LayoutHeader, label: "HSBP1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "HSBP1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 237000), depth: std.measure.micrometer(count: 157000) } },
+    extdeps.boards.types.BoardPart { key: "USB3_3_1", kind: extdeps.boards.types.LayoutHeader, label: "USB3_3_1", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 233910), depth: std.measure.micrometer(count: 140515), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #66635 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "BMC_SMB_1", kind: extdeps.boards.types.LayoutHeader, label: "BMC_SMB_1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "BMC_SMB_1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 239237), depth: std.measure.micrometer(count: 117856), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #35387 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "TR1", kind: extdeps.boards.types.LayoutHeader, label: "TR1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "TR1 — Identify the fitted probe, signal pins and monitor input on the schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 240000), depth: std.measure.micrometer(count: 108000) } },
+    extdeps.boards.types.BoardPart { key: "IPMB1", kind: extdeps.boards.types.LayoutHeader, label: "IPMB1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "IPMB1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 239586), depth: std.measure.micrometer(count: 86268), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #101787 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "COM1", kind: extdeps.boards.types.LayoutHeader, label: "COM1", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 236440), depth: std.measure.micrometer(count: 67150), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #75106 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "LED_LAN3", kind: extdeps.boards.types.LayoutIndicator, label: "LED_LAN3", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "LED_LAN3 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.EstimatedBoardCentre { u: std.measure.micrometer(count: 237000), depth: std.measure.micrometer(count: 5000) } },
+    extdeps.boards.types.BoardPart { key: "BAT1", kind: extdeps.boards.types.LayoutChip, label: "BAT1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "BAT1 — Verify the backup rail and RTC sink on the schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 228500), depth: std.measure.micrometer(count: 245360), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #134422 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_D1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 5120), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895170 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_C1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 12660), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895157 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_B1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 20200), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895144 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_A1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 27740), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895131 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_E1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 124230), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895183 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_F1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 131770), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895196 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_G1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 139310), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895209 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "DDR4_H1", kind: extdeps.boards.types.LayoutMemory, label: "DDR4 DIMM", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 146850), depth: std.measure.micrometer(count: 147743), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #895222 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PCIE4", kind: extdeps.boards.types.LayoutSlot, label: "PCIe 4 x16", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 223220), depth: std.measure.micrometer(count: 93675), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #497210 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PCIE5", kind: extdeps.boards.types.LayoutSlot, label: "PCIe 4 x16", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 202900), depth: std.measure.micrometer(count: 93675), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #497223 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PCIE6", kind: extdeps.boards.types.LayoutSlot, label: "PCIe 4 x16", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 182580), depth: std.measure.micrometer(count: 93675), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #497236 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PCIE7", kind: extdeps.boards.types.LayoutSlot, label: "PCIe 4 x16", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 162260), depth: std.measure.micrometer(count: 93675), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #497249 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "M2_1", kind: extdeps.boards.types.LayoutStorage, label: "M.2 M-key", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 184910), depth: std.measure.micrometer(count: 164250), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #609642 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "M2_2", kind: extdeps.boards.types.LayoutStorage, label: "M.2 M-key", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 210910), depth: std.measure.micrometer(count: 164250), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #609655 • §1.4 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PSU_SMB1", kind: extdeps.boards.types.LayoutHeader, label: "PSU_SMB1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "PSU_SMB1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 3411), depth: std.measure.micrometer(count: 252840), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #26257 • §1.4 item 8 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "PANEL1", kind: extdeps.boards.types.LayoutHeader, label: "PANEL1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "PANEL1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 238252), depth: std.measure.micrometer(count: 229006), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #112558 • §1.4 item 25 placement by footprint and order" } },
+    extdeps.boards.types.BoardPart { key: "AUX_PANEL1", kind: extdeps.boards.types.LayoutHeader, label: "AUX_PANEL1", connection: extdeps.boards.types.ConnectionUnread { read_obligation: "AUX_PANEL1 — Trace the header pins to their source, load or controller in a revision schematic." }, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 238252), depth: std.measure.micrometer(count: 208026), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #53284 • §1.4 item 26 placement by footprint and order" } },
+  ], concat(map(altra_power_origins, site => altra_power_part(site: site)),
+    concat(altra_managed_fans, extdeps.boards.types.bmc_temperature_parts(names: altrad8ud_temperature_sensors)))),
+  paths: concat([
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_D1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_C1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_B1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_A1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_E1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_F1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_G1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "DDR4_H1", signal: extdeps.boards.types.PathDdr, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 DDR4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "PCIE4", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA2" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "PCIE5", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA3" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "PCIE6", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA7" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "PCIE7", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA6" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "M2_1", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA4 3:0" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "OCU1", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA4 15:12" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "M2_2", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA4 7:4" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "OCU2", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA4 11:8" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "SLIMLINE1", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA0 0:7" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "SLIMLINE2", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA0 8:15" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "SLIMLINE3", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA1 0:7" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "SLIMLINE4", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA1 8:15" },
+    extdeps.boards.types.BoardPath { origin: "X550", target: "LAN1", signal: extdeps.boards.types.PathCopper, standing: extdeps.boards.types.DiagramStated, basis: "§1.6 LAN1" },
+    extdeps.boards.types.BoardPath { origin: "X550", target: "LAN2", signal: extdeps.boards.types.PathCopper, standing: extdeps.boards.types.DiagramStated, basis: "§1.6 LAN2" },
+    extdeps.boards.types.BoardPath { origin: "I210", target: "LAN3", signal: extdeps.boards.types.PathCopper, standing: extdeps.boards.types.DiagramStated, basis: "§1.6 item 5" },
+    extdeps.boards.types.BoardPath { origin: "BMC", target: "X550", signal: extdeps.boards.types.PathSideband, standing: extdeps.boards.types.DiagramStated, basis: "§§1.6–1.7 NC-SI via LAN1, BOM option" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "X550", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA5 [4:7]" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "I210", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA5 x1" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "USBPCI", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 RCA5 x1" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "BMC", signal: extdeps.boards.types.PathPciExpress, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 graphics via PCIe bridge" },
+    extdeps.boards.types.BoardPath { origin: "BMC", target: "PHY", signal: extdeps.boards.types.PathManagement, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "PHY", target: "IPMI", signal: extdeps.boards.types.PathCopper, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "BMC", target: "VGA", signal: extdeps.boards.types.PathVideo, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "BMC", target: "COM1", signal: extdeps.boards.types.PathSerial, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "SPI", signal: extdeps.boards.types.PathSpi, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "CPU1", target: "TPM_BIOS_PH1", signal: extdeps.boards.types.PathSpi, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "USBPCI", target: "HUB1", signal: extdeps.boards.types.PathUsb, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "USBPCI", target: "HUB2", signal: extdeps.boards.types.PathUsb, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "HUB2", target: "BMC", signal: extdeps.boards.types.PathUsb, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "HUB2", target: "USB3_3_1", signal: extdeps.boards.types.PathUsb, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 functional path" },
+    extdeps.boards.types.BoardPath { origin: "HUB1", target: "LAN3", signal: extdeps.boards.types.PathUsb, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 USB receptacles only" },
+    extdeps.boards.types.BoardPath { origin: "HUB1", target: "IPMI", signal: extdeps.boards.types.PathUsb, standing: extdeps.boards.types.DiagramStated, basis: "§1.7 USB receptacles only" },
+  ], concat(
+    extdeps.boards.types.bmc_fan_paths(
+      headers: altra_managed_fans, manager: "BMC",
+      pwm: "ALTRAD8UD v1.20 §2.7 p.31 FAN_SPEED_CONTROL and ASRock Rack FAQ 68 https://www.asrockrack.com/support/faq.asp?id=68 and OpenBMC swampd fan policy. The configured write path uses 1e786000.pwm-tacho-controller. Functional PWM control. Read the intermediate driver and zone assignment on the fitted revision.",
+      tach: "ALTRAD8UD v1.20 §2.7 p.31 FAN_SPEED_SENSOR1 and SENSOR2. OpenBMC 3.22 swampd aggregates FAN1–FAN5. Read the second input mapping separately. Firmware suffixes vary.",
+    ),
+    extdeps.boards.types.bmc_temperature_paths(
+      names: altrad8ud_temperature_sensors, manager: "BMC",
+      basis: "OpenBMC 3.22.00 SDR, artifacts/bmc/srv13-first-contact-2026-10-07/sdr-elist-host-dark.txt. Channel names include unpopulated inputs. Read fitted status and transducer routing per unit.",
+    )
+  )),
+  read_obligation: "Confirm PCB revision and placement origin offsets. Locate i210, PHY, USB hubs, sensors and fan drivers by CAD or marking. X550 uses a drawing estimate, never the X710-named heatsink origin. Verify each cable opening separately.",
 }

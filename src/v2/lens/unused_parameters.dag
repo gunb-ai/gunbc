@@ -8,7 +8,7 @@ type UseRelation
   | RequiresResolutionWitness
 
 type UseClassificationFact {
-  uses: List<ClassifiedDependencyView<UseRelation>>
+  uses: List<v2.std.dependency.ClassifiedDependencyView<UseRelation>>
 }
 
 type UnusedParameterFact {
@@ -19,8 +19,8 @@ type UnusedParametersFact {
   unused: List<UnusedParameterFact>
 }
 
-fn use_relation_dependency_kind_classifier() -> DependencyKindClassifier<UseRelation> {
-  DependencyKindClassifier {
+fn use_relation_dependency_kind_classifier() -> v2.std.dependency.DependencyKindClassifier<UseRelation> {
+  v2.std.dependency.DependencyKindClassifier {
     contains: IsStructuralComposition,
     binds_to: IsUseOfDeclaration,
     type_depends_on: IsNonUseDependency,
@@ -39,21 +39,21 @@ fn use_relation_dependency_kind_classifier() -> DependencyKindClassifier<UseRela
   }
 }
 
-fn use_classify(view: DependencyView) -> ClassifiedDependencyView<UseRelation> {
+fn use_classify(view: v2.std.dependency.DependencyView) -> v2.std.dependency.ClassifiedDependencyView<UseRelation> {
 
-  classify_dependency_view(classifier: use_relation_dependency_kind_classifier(), view: view)
+  v2.std.dependency.classify_dependency_view(classifier: use_relation_dependency_kind_classifier(), view: view)
 }
 
-fn use_classification_fact(tree: InferredTree, dependencies: List<DependencyView>) -> UseClassificationFact {
+fn use_classification_fact(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> UseClassificationFact {
   UseClassificationFact {
     uses: fold(dependencies, init: [], f: fn(acc, view) {
-      list_snoc_item(xs: acc, item: use_classify(view: view))
+      std.algebra.list_snoc_item(xs: acc, item: use_classify(view: view))
     })
   }
 }
 
-fn use_classification_witness(tree: InferredTree, dependencies: List<DependencyView>) -> Witness<UseClassificationFact> {
-  Holds {
+fn use_classification_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> v2.std.witness.Witness<UseClassificationFact> {
+  v2.std.witness.Holds {
     value: use_classification_fact(tree: tree, dependencies: dependencies)
   }
 }
@@ -67,12 +67,12 @@ fn use_relation_blocks_unused(relation: UseRelation) -> Bool {
   }
 }
 
-fn declaration_has_use_or_unresolved(uses: List<ClassifiedDependencyView<UseRelation>>, declaration: Node) -> Bool {
+fn declaration_has_use_or_unresolved(uses: List<v2.std.dependency.ClassifiedDependencyView<UseRelation>>, declaration: Node) -> Bool {
   fold(uses, init: false, f: fn(acc, classified) {
     if acc {
       acc
     } else {
-      (classified.dependency.source == declaration) && use_relation_blocks_unused(relation: classified.classification)
+      v2.std.node.node_same_occurrence(a: classified.dependency.source, b: declaration) && use_relation_blocks_unused(relation: classified.classification)
     }
   })
 }
@@ -85,7 +85,7 @@ fn unused_parameter_for_declaration(declaration: Node) -> UnusedParameterFact {
 
 fn already_in_unused(unused: List<UnusedParameterFact>, declaration: Node) -> Bool {
   fold(unused, init: false, f: fn(acc, entry) {
-    acc || (entry.declaration == declaration)
+    acc || (v2.std.node.node_same_occurrence(a: entry.declaration, b: declaration))
   })
 }
 
@@ -100,7 +100,7 @@ fn rollup_unused(use_fact: UseClassificationFact) -> UnusedParametersFact {
           if declaration_has_use_or_unresolved(uses: use_fact.uses, declaration: candidate) {
             acc
           } else {
-            list_snoc_item(xs: acc, item: unused_parameter_for_declaration(declaration: candidate))
+            std.algebra.list_snoc_item(xs: acc, item: unused_parameter_for_declaration(declaration: candidate))
           }
         }
       } else {
@@ -110,35 +110,35 @@ fn rollup_unused(use_fact: UseClassificationFact) -> UnusedParametersFact {
   }
 }
 
-fn unused_parameters_fact(tree: InferredTree, dependencies: List<DependencyView>) -> UnusedParametersFact {
+fn unused_parameters_fact(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> UnusedParametersFact {
   rollup_unused(use_fact: use_classification_fact(tree: tree, dependencies: dependencies))
 }
 
-fn unused_parameters_witness(tree: InferredTree, dependencies: List<DependencyView>) -> Witness<UnusedParametersFact> {
-  Holds {
+fn unused_parameters_witness(tree: v2.compiler.inferred_tree.InferredTree, dependencies: List<v2.std.dependency.DependencyView>) -> v2.std.witness.Witness<UnusedParametersFact> {
+  v2.std.witness.Holds {
     value: unused_parameters_fact(tree: tree, dependencies: dependencies)
   }
 }
 
 fn use_classification_classified_eq(
-  a: ClassifiedDependencyView<UseRelation>,
-  b: ClassifiedDependencyView<UseRelation>
+  a: v2.std.dependency.ClassifiedDependencyView<UseRelation>,
+  b: v2.std.dependency.ClassifiedDependencyView<UseRelation>
 ) -> Bool {
-  classified_dependency_view_eq(a: a, b: b, classification_eq: fn(a, b) { a == b })
+  v2.std.dependency.classified_dependency_view_eq(a: a, b: b, classification_eq: fn(a, b) { a == b })
 }
 
 fn use_classification_fact_eq(a: UseClassificationFact, b: UseClassificationFact) -> Bool {
-  bag_eq(xs: a.uses, ys: b.uses, eq: use_classification_classified_eq)
+  std.algebra.bag_eq(xs: a.uses, ys: b.uses, eq: use_classification_classified_eq)
 }
 
 fn unused_parameter_fact_eq(a: UnusedParameterFact, b: UnusedParameterFact) -> Bool {
-  a.declaration == b.declaration
+  v2.std.node.node_same_occurrence(a: a.declaration, b: b.declaration)
 }
 
 fn unused_parameters_fact_eq(a: UnusedParametersFact, b: UnusedParametersFact) -> Bool {
-  bag_eq(xs: a.unused, ys: b.unused, eq: unused_parameter_fact_eq)
+  std.algebra.bag_eq(xs: a.unused, ys: b.unused, eq: unused_parameter_fact_eq)
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }

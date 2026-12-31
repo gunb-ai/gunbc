@@ -14,10 +14,9 @@ fn fleet_converge_plan_artifact_dir_decision(
   match env_value {
     std.optional.Absent => EnvAbsent { env_name: fleet_converge_plan_artifact_dir_env as String }
     std.optional.Present { value: raw } =>
-      if std.algebra.trim(s: raw) == "" {
-        EnvEmpty { env_name: fleet_converge_plan_artifact_dir_env as String }
-      } else {
-        Resolved { dir: raw }
+      match gunbc.environment_value.environment_value_trimmed_of(value: std.optional.Present { value: raw }) {
+        std.optional.Absent => EnvEmpty { env_name: fleet_converge_plan_artifact_dir_env as String }
+        std.optional.Present { value: trimmed } => Resolved { dir: trimmed }
       }
   }
 }

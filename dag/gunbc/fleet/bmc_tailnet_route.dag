@@ -1,0 +1,89 @@
+module gunbc.fleet.bmc_tailnet_route
+
+
+type ProvedControllerAddress {
+  host: product.host_identity.HostIdentity
+  address: extdeps.network.ipv4.Ipv4Address
+}
+
+data proved_controller_addresses: std.types.List<gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress> = []
+
+type RouteRefusal
+  = MoreThanOneAddressForTheMachine
+  | AddressNamedForAnotherMachine
+  | NoHostRelaysIt { relays: gunbc.fleet.fleet_tailnet_standing.ControllerRelays }
+
+type ControllerRoute
+  = RouteOwed { host: product.host_identity.HostIdentity, route: std.types.NonEmptyStr, relays: std.types.List<product.host_identity.HostIdentity> }
+  | RouteRefused { host: product.host_identity.HostIdentity, cause: gunbc.fleet.bmc_tailnet_route.RouteRefusal }
+
+fn controller_route(
+  row: gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress,
+  rows: std.types.List<gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress>,
+  facts: gunbc.fleet.fleet_tailnet_standing.RelayFacts,
+) -> gunbc.fleet.bmc_tailnet_route.ControllerRoute {
+  let refused = cause => gunbc.fleet.bmc_tailnet_route.RouteRefused { host: row.host, cause: cause }
+  if count(filter(rows, r => product.host_identity.host_identity_eq(a: r.host, b: row.host))) != 1 {
+    refused(gunbc.fleet.bmc_tailnet_route.MoreThanOneAddressForTheMachine)
+  } else if count(filter(rows, r => extdeps.network.ipv4.ipv4_address_eq(a: r.address, b: row.address))) != 1 {
+    refused(gunbc.fleet.bmc_tailnet_route.AddressNamedForAnotherMachine)
+  } else {
+    let standing = gunbc.fleet.fleet_tailnet_standing.controller_relays(host: row.host, facts: facts)
+    match standing {
+      gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: relays } =>
+        gunbc.fleet.bmc_tailnet_route.RouteOwed { host: row.host, route: extdeps.tailscale.subnet_route.single_address_route(address: row.address), relays: relays }
+      _ => refused(gunbc.fleet.bmc_tailnet_route.NoHostRelaysIt { relays: standing })
+    }
+  }
+}
+
+fn controller_routes(
+  rows: std.types.List<gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress>,
+  facts: gunbc.fleet.fleet_tailnet_standing.RelayFacts,
+) -> std.types.List<gunbc.fleet.bmc_tailnet_route.ControllerRoute> {
+  map(rows, r => gunbc.fleet.bmc_tailnet_route.controller_route(row: r, rows: rows, facts: facts))
+}
+
+fn controller_routes_today() -> std.types.List<gunbc.fleet.bmc_tailnet_route.ControllerRoute> {
+  gunbc.fleet.bmc_tailnet_route.controller_routes(
+    rows: gunbc.fleet.bmc_tailnet_route.proved_controller_addresses,
+    facts: gunbc.fleet.fleet_tailnet_standing.relay_facts_today(),
+  )
+}
+
+fn controller_route_approvers(routes: std.types.List<gunbc.fleet.bmc_tailnet_route.ControllerRoute>) -> std.types.List<extdeps.tailscale.acl.TailscaleRouteApprover> {
+  flat_map(routes, r => match r {
+    gunbc.fleet.bmc_tailnet_route.RouteOwed { host: _, route: route, relays: _ } =>
+      [extdeps.tailscale.acl.TailscaleRouteApprover { route: route, approvers: [extdeps.tailscale.acl.tag_controller_relay] }]
+    gunbc.fleet.bmc_tailnet_route.RouteRefused { host: _, cause: _ } => []
+  })
+}
+
+fn controller_relay_tag_owners(routes: std.types.List<gunbc.fleet.bmc_tailnet_route.ControllerRoute>) -> std.types.List<extdeps.tailscale.acl.TailscaleTagOwnerRow> {
+  if count(gunbc.fleet.bmc_tailnet_route.controller_route_approvers(routes: routes)) == 0 {
+    []
+  } else {
+    [extdeps.tailscale.acl.TailscaleTagOwnerRow { tag: extdeps.tailscale.acl.tag_controller_relay, owners: ["autogroup:admin" as std.types.NonEmptyStr] }]
+  }
+}
+
+fn route_refusal_text(cause: gunbc.fleet.bmc_tailnet_route.RouteRefusal) -> String {
+  match cause {
+    gunbc.fleet.bmc_tailnet_route.MoreThanOneAddressForTheMachine => "more than one address is recorded for it"
+    gunbc.fleet.bmc_tailnet_route.AddressNamedForAnotherMachine => "another machine's controller has the same address"
+    gunbc.fleet.bmc_tailnet_route.NoHostRelaysIt { relays: r } => concat("relays: ", gunbc.fleet.fleet_tailnet_standing.controller_relays_text(relays: r))
+  }
+}
+
+fn controller_routes_text(routes: std.types.List<gunbc.fleet.bmc_tailnet_route.ControllerRoute>) -> String {
+  if count(routes) == 0 {
+    "none, because no controller's address is proved"
+  } else {
+    join(map(routes, r => match r {
+      gunbc.fleet.bmc_tailnet_route.RouteOwed { host: h, route: _, relays: relays } =>
+        join([gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h), " through ", gunbc.fleet.fleet_tailnet_standing.machine_names_text(hosts: relays)], "")
+      gunbc.fleet.bmc_tailnet_route.RouteRefused { host: h, cause: c } =>
+        join([gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h), " refused (", gunbc.fleet.bmc_tailnet_route.route_refusal_text(cause: c), ")"], "")
+    }), "; ")
+  }
+}

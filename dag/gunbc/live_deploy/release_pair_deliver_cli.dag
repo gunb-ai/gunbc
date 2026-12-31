@@ -632,104 +632,33 @@ fn release_pair_automatic_delivery_allowed(instance: gunbc.roadmap.roadmap_dashb
 fn release_pair_deliver_under_lease(
   base_root: String, serve_unit: String, repo_root: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> std.process.ProcessExit {
-      let lock_path =
-        gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(
-          deployment_name: instance.deployment.name,
-          instance_id: instance.instance_id,
-          host_identity: instance.host_identity,
-          base_root: base_root,
-        )
-      let marker = extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String).value
-      match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_route(
-        marker: marker,
-        holding: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_admit_child(
-          lock_path: lock_path,
-          host_identity: instance.host_identity,
-          deployment_name: instance.deployment.name,
-          instance_id: instance.instance_id,
-          base_root: base_root,
-        ),
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } =>
+      match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_entry_gate(
+        marker: extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String).value,
+        mode: row.pair_delivery,
+        host_identity: instance.host_identity,
+        deployment_name: instance.deployment.name,
+        instance_id: instance.instance_id,
+        wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound,
+        expected_entry_file: gunbc.live_deploy.spec.release_pair_deliver_entry_file,
+        expected_entry_function: gunbc.live_deploy.spec.release_pair_deliver_function,
+        allowed_base_root_owners: gunbc.live_deploy.spec.deployment_allowed_base_root_owners(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row)),
+        self_digest: extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_self_digest_env as String).value,
       ) {
-        gunbc.live_deploy.deployment_execution_lease.RouteWrapAsOuter {} =>
-          match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
-            gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
-              std.process.exit_failure(reason: join(["pair-deliver: DesiredDeploymentUnknownInstanceId '", id, "' names no row of desired_deployment_roster, so its service user cannot stand as an allowed base-root owner — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
-            gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal: refusal } =>
-              std.process.exit_failure(reason: join(["pair-deliver: the desired roster refuses (", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: refusal), "), so no base-root owner policy can be derived — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
-            gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } =>
-              match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_self_image() {
-                gunbc.live_deploy.deployment_execution_lease.SelfImageUnobservable { cause: cause } =>
-                  std.process.exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-                gunbc.live_deploy.deployment_execution_lease.SelfImageObserved { pid: pid, path: _, digest: _ } =>
-                  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_bind(
-                    lock_path: lock_path,
-                    host_identity: instance.host_identity,
-                    deployment_name: instance.deployment.name,
-                    instance_id: instance.instance_id,
-                    base_root: base_root,
-                    mint_token: pid,
-                    allowed_base_root_owners: gunbc.live_deploy.spec.deployment_allowed_base_root_owners(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row)),
-                  ) {
-                    gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: cause } =>
-                      std.process.exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-                    gunbc.live_deploy.deployment_execution_lease.LeaseBound {} =>
-                      release_pair_deliver_outer_wrap(
-                        base_root: base_root,
-                        serve_unit: serve_unit,
-                        repo_root: repo_root,
-                        instance: instance,
-                        lock_path: lock_path,
-                      )
-                  }
-              }
-          }
-        gunbc.live_deploy.deployment_execution_lease.RouteChildAdmitted { inode_identity: _ } =>
+        gunbc.live_deploy.deployment_execution_lease.ChildAdmitted { inode_identity: _ } =>
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
-        gunbc.live_deploy.deployment_execution_lease.RouteChildRefusedTerminal { cause: cause } =>
-          std.process.exit_failure(reason: concat("pair-deliver: the fenced continuation's lease admission refused terminally — no re-wrap (the marker selects the route, only the inherited descriptor proves the hold): ", cause))
+        gunbc.live_deploy.deployment_execution_lease.OuterRan {} => std.process.ExitSuccess
+        gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {} =>
+          std.process.exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
+        gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code, stderr } =>
+          std.process.exit_failure(reason: join(["pair-deliver: the fenced continuation did not complete (exit ", std.integer.int_to_decimal_string(value: exit_code), "): ", stderr], ""))
+        gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause } =>
+          std.process.exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused this entry — the continuation never runs unlocked (fail-closed): ", cause as String))
+        gunbc.live_deploy.deployment_execution_lease.ProceedUnlocked {} =>
+          std.process.exit_failure(reason: "pair-deliver: the deployment carries no pair root, so no execution lease can fence a delivery (fail-closed)")
       }
-}
-
-fn release_pair_deliver_outer_wrap(
-  base_root: String,
-  serve_unit: String,
-  repo_root: String,
-  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  lock_path: std.types.NonEmptyStr,
-) -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env).value {
-    std.optional.Absent =>
-      std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the continuation command is the unit's own identity (fail-closed)")
-    std.optional.Present { value: binary } =>
-      if std.algebra.trim(s: binary) == "" {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
-      } else if !starts_with(s: binary, prefix: "/") {
-        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
-      } else {
-        let continuation =
-          concat(
-            ["env", concat(gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String, "=", gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_value as String)],
-            gunbc.live_deploy.spec.release_pair_deliver_invocation_words(binary: binary),
-          )
-        match gunbc.live_deploy.deployment_execution_lease.deployment_execution_under_lease_argv(lock_path: lock_path, wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound, continuation: continuation) {
-          std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
-          std.optional.Present { value: wrap } => match gunbc.command_runner.run_shell_command_capture(command: wrap, transport: extdeps.exec.command.LocalExec) {
-          ProcessRefused { exit_code: code, stderr: err } =>
-            match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_outcome(exit_code: code, stderr: err) {
-              gunbc.live_deploy.deployment_execution_lease.LeaseHeldByOther =>
-                std.process.exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
-              gunbc.live_deploy.deployment_execution_lease.LeaseCommandFailed { exit_code: c, stderr: e } =>
-                std.process.exit_failure(reason: join([
-                  "pair-deliver: the fenced continuation did not complete (exit ",
-                  join([std.integer.int_to_decimal_string(value: c), "): ", e], ""),
-                  " — whether it started is not established (flock can fail before launching)",
-                ], ""))
-              gunbc.live_deploy.deployment_execution_lease.LeaseAcquiredRan { exit_code: _ } => std.process.ExitSuccess
-            }
-            _ => std.process.ExitSuccess
-          }
-        }
-      }
+    _ => std.process.exit_failure(reason: "pair-deliver: the instance names no desired deployment row, so no base-root owner policy can be derived (fail-closed)")
   }
 }
 
@@ -842,12 +771,21 @@ fn release_pair_deliver_run_continuation(
     serve_unit: serve_unit,
     repository_path: repo_root,
     port: instance.listen_port,
+    entries: release_pair_deliver_program_entries(instance: instance),
   ) {
     gunbc.live_deploy.release_pair_activation_exec.ActivationCredited { revision: _, restarted: _ } => DeliverFinished { exit: std.process.ExitSuccess }
     gunbc.live_deploy.release_pair_activation_exec.ActivationEstablished { revision: _ } => DeliverSeekDiscovery {}
     gunbc.live_deploy.release_pair_activation_exec.ActivationPending { reason: _, restarted: _ } => DeliverFinished { exit: std.process.ExitSuccess }
     gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause: cause } =>
       DeliverFinished { exit: std.process.exit_failure(reason: concat("pair-deliver: ", cause) as std.types.NonEmptyStr) }
+  }
+}
+
+fn release_pair_deliver_program_entries(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry> {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } =>
+      gunbc.live_deploy.dashboard_release_programs.dashboard_release_program_entries(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row), placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary)
+    _ => []
   }
 }
 
@@ -974,14 +912,17 @@ fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> std
     StartupAdmissionRefused { cause: cause } =>
       std.process.exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
     StartupAdmissionBound { plan: plan, revision: _ } =>
-      let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
       let target = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: plan.head, digest: plan.digest)
-      if base_root == (lab.instance.instance_root as String) && (
-        serve_binary != (lab.instance.serve_binary as String) ||
-        !gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: lab, target: target) || !gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: target) ||
-        !gunbc.live_deploy.lab_release_pair.lab_pair_fixed_matches(row: lab, target: target)
-      ) {
-        std.process.exit_failure(reason: "the lab selection does not match its admitted checkout, executable and receipt")
+      let admitted = match gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: base_root) {
+        std.optional.Absent => true
+        std.optional.Present { value: row } =>
+          serve_binary == (row.instance.serve_binary as String)
+            && gunbc.live_deploy.instance_release_move.instance_move_selected(row: row, target: target)
+            && gunbc.live_deploy.instance_release_move.instance_move_ready(target: target)
+            && gunbc.live_deploy.instance_release_move.instance_move_fixed_matches(row: row, target: target)
+      }
+      if !admitted {
+        std.process.exit_failure(reason: "the operator-admitted selection does not match its admitted checkout, executable and receipt")
       } else {
         match gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_record(plan: plan) {
           PairLaunchPlanRecordRefused { cause: cause } =>

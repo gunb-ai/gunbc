@@ -1,0 +1,37 @@
+module gunbc.integration_concern.network_boot_served_by_the_site_edge_has_no_delivery_establishment
+
+
+data network_boot_served_by_the_site_edge_has_no_delivery_establishment: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "network_boot_served_by_the_site_edge_has_no_delivery_establishment",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.boot_artifact_delivery", decl_name: "BootArtifactDelivery"),
+    requirement: "a network boot whose files the site PXE edge stages during the install run and answers with read-back is a member of the closed delivery set, so one delivery decision made before the run can be consumed by the install route",
+    standing: gunbc.integration_concern.RequirementUnestablished {
+      decided_by: "reading at 19affdbd676fab5759b6a1ceca89f8691abc93ff: the delivery set's only PXE member, PxeChainBoot, carries gunbc.network_boot_delivery NetworkBootDeliveryEstablishment, which needs the fleet boot service receipt, a signed manifest receipt, the bundle receipt and established trust; the install entry mints none and network_install_controlled_network_trust is the empty list. The set's other network-boot member, UefiHttpBoot, fails admit_boot_delivery_plan today at the delivery_eligibility_is_checkable gate, which answers false for it and yields BootDeliveryPlanIncoherent PlanEligibilityNotEstablished (boot_artifact_delivery.dag 371-377, 397-398). Neither network-boot member admits an edge-served install",
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.boot_artifact_delivery", decl_name: "BootArtifactDelivery"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "gunbc.network_boot_delivery", decl_name: "NetworkBootDeliveryEstablishment"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_controlled_network_trust"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_run_staged"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_request_admission"),
+    ],
+  },
+  question: "does an edge-served install boot gain the establishment rows (service receipt, signed manifest, bundle receipt, trust observation), or does the delivery set gain a member for a site edge that stages under the run's hold and answers with what was read back?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "19affdbd676fab5759b6a1ceca89f8691abc93ff",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.network_boot_delivery", decl_name: "NetworkBootDeliveryEstablishment") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_controlled_network_trust") },
+        ],
+      },
+      account: "Reading whether install-method-selection-consumed could hand one delivery decision to the install run: the delivery set's only PXE member, PxeChainBoot, carries an establishment the install entry cannot mint -- no fleet boot service receipt, no signed manifest receipt, no bundle receipt, and the controlled-network trust list is empty -- while the install path's own evidence is the edge request, the pinned chain and the staged binding the run reads back. The set's other network-boot member, UefiHttpBoot, does not pass plan admission today either: delivery_eligibility_is_checkable answers false for it, so admit_boot_delivery_plan yields BootDeliveryPlanIncoherent PlanEligibilityNotEstablished. The model knows no network boot whose files the site edge serves and this run reads back, so handing in the plan refuses every machine and handing in a bare method name answers a question no one asked. Filed without a fix; the install route keeps its edge rows until one of the two questions is answered.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

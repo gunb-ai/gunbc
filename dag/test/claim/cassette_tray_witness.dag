@@ -3,7 +3,7 @@ module test.claim.cassette_tray_witness
 fn fixture_process(edge_mm:Int) -> product.printed_chassis.cassette_layout.TrayPrintProcess {
  product.printed_chassis.cassette_layout.TrayPrintProcess {printer:"fixture printer",envelope:extdeps.printing.fdm.build_envelope(x:std.measure.millimeter(count:edge_mm),y:std.measure.millimeter(count:edge_mm),z:std.measure.millimeter(count:edge_mm)),recipe:product.printing.print_recipe.a1_mini_petg_functional_v2,edge_clearance_each_side_um:std.measure.micrometer(count: 500)}
 }
-fn realize(process:product.printed_chassis.cassette_layout.TrayPrintProcess) -> product.printed_chassis.tray.TrayRealization {product.printed_chassis.tray.tray_realization_for(process:process,layout:product.printed_chassis.cassette_layout.current_layout(),size:product.printed_chassis.tray.tray_join_size,trial:product.printed_chassis.tray.tray_lock_trial)}
+fn realize(process:product.printed_chassis.cassette_layout.TrayPrintProcess) -> product.printed_chassis.tray.TrayRealization {product.printed_chassis.tray.tray_realization_for(process:process,seat:product.printed_chassis.board_seat.altra_seat(),size:product.printed_chassis.tray.tray_join_size,trial:product.printed_chassis.tray.tray_lock_trial)}
 fn ids(r:product.printed_chassis.tray.TrayRealization) -> std.types.List<String> {match r {product.printed_chassis.tray.TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>map(filter(p,q=>match q.kind {product.printed_chassis.assembly_geometry.Printed=>true _=>false}),q=>q.id) product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
 fn report_of(r:product.printed_chassis.tray.TrayRealization) -> std.types.List<product.printed_chassis.tray.TrayReport> {match r {product.printed_chassis.tray.TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:x}=>[x] product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
 fn connections_of(r:product.printed_chassis.tray.TrayRealization) -> std.types.List<product.printed_chassis.puzzle_join.Connection> {match r {product.printed_chassis.tray.TrayRealized {parts:_,connections:c,interfaces:_,dock_holders:_,report:_}=>c product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
@@ -102,7 +102,7 @@ test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
  let brimless=product.printing.print_recipe.PrintRecipe {name:"brimless-fixture",material:extdeps.printing.fdm.Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[],machine_gcode:product.printing.print_recipe.MachineGcodeOfProfile}
  let p=product.printed_chassis.cassette_layout.TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:product.printed_chassis.cassette_layout.a1_mini_tray_process.envelope,recipe:brimless,edge_clearance_each_side_um:std.measure.micrometer(count: 500)}
  refused_with(r:realize(process:p),pattern:"brimless-fixture")
-  && refused_with(r:product.printed_chassis.tray.tray_realization_for(process:product.printed_chassis.cassette_layout.a1_mini_tray_process,layout:product.printed_chassis.cassette_layout.current_layout(),size:product.printed_chassis.puzzle_join.JoinLarge,trial:product.printed_chassis.tray.tray_lock_trial),pattern:"cannot hold its code")
+  && refused_with(r:product.printed_chassis.tray.tray_realization_for(process:product.printed_chassis.cassette_layout.a1_mini_tray_process,seat:product.printed_chassis.board_seat.altra_seat(),size:product.printed_chassis.puzzle_join.JoinLarge,trial:product.printed_chassis.tray.tray_lock_trial),pattern:"cannot hold its code")
 }
 test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
  let red=product.printed_chassis.tray.TrayRefused {reason:"tray-red-control"}
@@ -110,4 +110,106 @@ test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
  let rack=match product.printed_chassis.cassette_review.rack_review_selection_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:red) {product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:_}=>false}
  let real=match product.printed_chassis.residential_review.residential_assembly_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:product.printed_chassis.tray.tray_realization()) {product.printed_chassis.residential_review.ResidentialAssemblyReady {parts:_,joints:j,connections:_,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) product.printed_chassis.residential_review.ResidentialAssemblyRefused {reason:_}=>false}
  residential && rack && real
+}
+
+fn at_middle(low:Int,high:Int,spread_nm:Int) -> Int {(low+high-spread_nm)/2}
+fn settled_point(q:product.printed_chassis.board_mechanical_reference.MeasuredMountPoint,spread_nm:Int) -> product.printed_chassis.board_mechanical_reference.MeasuredMountPoint {
+ let x=at_middle(low:q.from_left_low_nm,high:q.from_left_high_nm,spread_nm:spread_nm)
+ let y=at_middle(low:q.from_front_low_nm,high:q.from_front_high_nm,spread_nm:spread_nm)
+ product.printed_chassis.board_mechanical_reference.MeasuredMountPoint {label:q.label,kind:q.kind,assignment:q.assignment,from_left_low_nm:x,from_left_high_nm:x+spread_nm,from_front_low_nm:y,from_front_high_nm:y+spread_nm}
+}
+fn settled_lock(k:product.printed_chassis.board_mechanical_reference.MeasuredLockScrew,spread_nm:Int) -> product.printed_chassis.board_mechanical_reference.MeasuredLockScrew {
+ product.printed_chassis.board_mechanical_reference.MeasuredLockScrew {silkscreen:k.silkscreen,thread_diameter_low_nm:k.thread_diameter_low_nm,thread_diameter_high_nm:k.thread_diameter_high_nm,position:match k.position {
+  product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:p,assignment:a,contact:c,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>{
+   let x=at_middle(low:xl,high:xh,spread_nm:spread_nm)
+   let y=at_middle(low:yl,high:yh,spread_nm:spread_nm)
+   product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:p,assignment:a,contact:c,from_left_low_nm:x,from_left_high_nm:x+spread_nm,from_front_low_nm:y,from_front_high_nm:y+spread_nm}
+  }
+  product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible {diagonal_high_nm:_,perpendicular_low_nm:_}=>k.position
+  product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>k.position
+ }}
+}
+fn collins_settled_profile(pad_spread_nm:Int,lock_spread_nm:Int) -> product.printed_chassis.cassette_profile.CassetteProfile {
+ let v=product.printed_chassis.cassette_profiles.mt_collins_profile
+ match v.mounting {
+  product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:r}=>match r.fastening {
+   product.printed_chassis.board_mechanical_reference.KeyholeLocatorsWithLockScrews {board_thickness:f_board_thickness,entry_diameter:f_entry_diameter,locator:f_locator,capture:f_capture,original_stud:f_original_stud,original_stud_frame:f_original_stud_frame,original_stud_precision:f_original_stud_precision,cone_base_diameter:f_cone_base_diameter,cone_slant_height:f_cone_slant_height,underside_protrusion_low_nm:f_underside_protrusion_low_nm,underside_protrusion_high_nm:f_underside_protrusion_high_nm,underside_coverage:f_underside_coverage,evidence:f_evidence,locks:ks}=>product.printed_chassis.cassette_profile.CassetteProfile {
+    id:v.id,requested_hardware:v.requested_hardware,outline:v.outline,bearings:v.bearings,relief:v.relief,power:v.power,retain:v.retain,open:v.open,
+    mounting:product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:product.printed_chassis.board_mechanical_reference.MeasuredMountReading {
+     datum:r.datum,edges:r.edges,envelope_width:r.envelope_width,envelope_depth:r.envelope_depth,published:r.published,centre_readings:r.centre_readings,standard_features:r.standard_features,standard_spacing:r.standard_spacing,photographs:r.photographs,resolution:r.resolution,coverage:r.coverage,provenance:r.provenance,standing:r.standing,
+     points:map(r.points,q=>settled_point(q:q,spread_nm:pad_spread_nm)),
+     fastening:product.printed_chassis.board_mechanical_reference.KeyholeLocatorsWithLockScrews {board_thickness:f_board_thickness,entry_diameter:f_entry_diameter,locator:f_locator,capture:f_capture,original_stud:f_original_stud,original_stud_frame:f_original_stud_frame,original_stud_precision:f_original_stud_precision,cone_base_diameter:f_cone_base_diameter,cone_slant_height:f_cone_slant_height,underside_protrusion_low_nm:f_underside_protrusion_low_nm,underside_protrusion_high_nm:f_underside_protrusion_high_nm,underside_coverage:f_underside_coverage,evidence:f_evidence,locks:map(ks,k=>settled_lock(k:k,spread_nm:lock_spread_nm))}
+    }}
+   }
+  }
+  _=>v
+ }
+}
+fn collins_settled_to(pad_spread_nm:Int,lock_spread_nm:Int) -> product.printed_chassis.board_seat.BoardSeat {
+ product.printed_chassis.board_seat.seat_for(profile:collins_settled_profile(pad_spread_nm:pad_spread_nm,lock_spread_nm:lock_spread_nm))
+}
+fn seat_refusal(seat:product.printed_chassis.board_seat.BoardSeat) -> String {
+ match seat {product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>c as String product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>""}
+}
+fn lands(x:Int,y:Int) -> Bool {product.printed_chassis.board_seat.post_reaches(xl:10000000-x,xh:10000000+x,yl:20000000-y,yh:20000000+y,allowance_nm:975000)}
+test fn a_post_is_judged_by_its_farthest_corner() -> Bool {
+ lands(x:975000,y:0) && !lands(x:975001,y:0) && lands(x:585000,y:780000) && !lands(x:586000,y:780000) && !lands(x:922000,y:500000)
+}
+test fn a_rounded_post_centre_counts_against_its_allowance() -> Bool {
+ product.printed_chassis.board_seat.post_reaches(xl:10000000,xh:10001000,yl:0,yh:0,allowance_nm:1000) && !product.printed_chassis.board_seat.post_reaches(xl:10000000,xh:10001000,yl:0,yh:0,allowance_nm:999)
+}
+test fn a_loose_pad_is_refused_without_blaming_the_locks() -> Bool {
+ let pads=seat_refusal(seat:collins_settled_to(pad_spread_nm:3000000,lock_spread_nm:282000))
+ string_contains(s:pads,pattern:"MH15") && !string_contains(s:pads,pattern:"N1")
+}
+test fn a_loose_lock_is_refused_without_blaming_the_pads() -> Bool {
+ let locks=seat_refusal(seat:collins_settled_to(pad_spread_nm:0,lock_spread_nm:284000))
+ string_contains(s:locks,pattern:"N1") && !string_contains(s:locks,pattern:"MH15")
+}
+test fn a_survey_as_close_as_its_posts_need_is_seated() -> Bool {
+ match collins_settled_to(pad_spread_nm:1000000,lock_spread_nm:282000) {product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
+}
+test fn a_closely_read_collins_tray_has_its_own_print_inventory_and_clear_docks() -> Bool {
+ match product.printed_chassis.tray_review.selection(profile:collins_settled_profile(pad_spread_nm:0,lock_spread_nm:0)) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>{
+   let printed=product.printed_chassis.assembly_inventory.printed_occurrences(parts:a.parts)
+   count(printed)==12 && count(a.required_keepouts)==2 && count(a.interfaces)==17
+   && all(["P2","P3","P5","P6"],id=>count(filter(printed,p=>p.id==id))==1)
+   && product.printed_chassis.assembly_review_checks.review_model_checks(parts:a.parts,interfaces:a.interfaces)
+  }
+ }
+}
+
+test fn measured_keyholes_share_the_panel_pipeline_without_inheriting_the_socket_window() -> Bool {
+ let seat=collins_settled_to(pad_spread_nm:0,lock_spread_nm:0)
+ let g=match seat {
+  product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>return false
+  product.printed_chassis.board_seat.BoardSeatReady {geometry:v}=>v
+ }
+ let tray=product.printed_chassis.tray.tray_for_seat(seat:seat)
+ count(g.pads)==10 && count(g.screws)==2 && count(g.windows)==0 && g.thickness_um==2000
+ && any(g.pads,p=>p.x>81000 && p.x<82000 && p.z< -220000 && p.z> -222000)
+ && any(g.screws,p=>p.x>4000 && p.x<5000 && p.z==237234)
+ && match tray {
+  product.printed_chassis.tray.TrayRefused {reason:_}=>false
+  product.printed_chassis.tray.TrayRealized {parts:ps,connections:cs,interfaces:js,dock_holders:ds,report:r}=>{
+   let panels=product.printed_chassis.assembly_inventory.printed_occurrences(parts:ps)
+   let adds=flat_map(panels,p=>p.adds)
+   let cuts=flat_map(panels,p=>p.cuts)
+   let steps=product.printed_chassis.tray.tray_placement_steps(cs:cs)
+   let strips=product.printed_chassis.tray.bearing_geometry(g:g)
+   count(strips)==2 && all(strips,b=>b.h==6850 && b.w==112000 && b.d==10000)
+   && count(filter(flat_map(filter(panels,p=>p.id=="P1"),p=>p.adds),a=>match a {
+    product.printed_chassis.assembly_geometry.Block {size:s,center:_}=>product.printed_chassis.tray.um(m:s.size_y)==6850
+    _=>false
+   }))==2
+   && count(steps)==12 && step_at(steps:steps,pattern:"Place P12:")==11
+   && step_at(steps:steps,pattern:"Place P10:")>step_at(steps:steps,pattern:"Place P7:")
+   && r.pieces==12 && r.tabs==34 && count(cs)==17 && count(js)==17 && ds==["P1","P3"]
+   && count(filter(ps,p=>string_contains(s:p.id,pattern:"BOARD-M3-")))==2
+   && count(filter(adds,a=>match a {product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:_,axis:_,center:_}=>d==product.printed_chassis.board_seat.pad_diameter _=>false}))==10
+   && count(filter(cuts,a=>match a {product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:_,axis:_,center:_}=>product.printed_chassis.tray.um(m:d)==product.printed_chassis.printed_screw_fit.m3_pilot_diameter() _=>false}))==2
+  }
+ }
 }

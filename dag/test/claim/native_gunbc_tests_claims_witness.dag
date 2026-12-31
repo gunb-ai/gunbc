@@ -1,0 +1,29 @@
+module test.claim.native_gunbc_tests_claims_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn the_five_last_use_cases_and_status_must_agree() -> Bool {
+  let report = gunbc.instruments.last_use_move_native.native_claim_report()
+  let held = gunbc.native_claim_program.native_claim_verdict(stdout: report.stdout, status: 0)
+  let contradictory = gunbc.native_claim_program.native_claim_verdict(stdout: report.stdout, status: 1)
+  count(gunbc.native_claim_program.native_claim_lines(stdout: report.stdout)) == 6
+    && report.terminal == std.compiler_entry.NativeClaimHeld
+    && held.termination == gunbc.invocation_termination.InvocationObservationHeld
+    && held.message == "held"
+    && contradictory.termination == gunbc.invocation_termination.InvocationSubjectUnreached
+}
+
+test fn partial_and_duplicate_reports_do_not_establish_a_result() -> Bool {
+  let partial = gunbc.native_claim_program.native_claim_verdict(stdout: "roster a,b\ncase a held observed=x\n", status: 0)
+  let duplicate = gunbc.native_claim_program.native_claim_verdict(stdout: "roster a\ncase a held observed=x\ncase a held observed=x\n", status: 0)
+  partial.termination == gunbc.invocation_termination.InvocationSubjectUnreached
+    && duplicate.termination == gunbc.invocation_termination.InvocationSubjectUnreached
+    && std.algebra.string_contains(s: partial.message, pattern: "one-for-one")
+}
+
+test fn a_complete_failure_names_the_case_that_did_not_hold() -> Bool {
+  let failed = gunbc.native_claim_program.native_claim_verdict(stdout: "roster a,b\ncase a held observed=x\ncase b not_held observed=y\n", status: 1)
+  failed.termination == gunbc.invocation_termination.InvocationObservationDidNotHold
+    && failed.message == "not held: b"
+}

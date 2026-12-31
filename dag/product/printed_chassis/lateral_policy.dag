@@ -1,0 +1,29 @@
+module product.printed_chassis.lateral_policy
+
+type Demand {push:std.measure.Millinewton,acceleration:std.measure.MicrometrePerSecondSquared,factor_percent:Int}
+type Verdict
+ = Indeterminate {reason:std.types.NonEmptyStr}
+ | Screened {tip_push_mn:Int,tip_acceleration_um_s2:Int,required_slip_resistance_mn:Int,
+             utilization_permille:Int,positive_static_reactions:Bool,passes_tipping:Bool}
+
+fn ceiling(n:Int,d:Int) -> Int {(n+d-1)/d}
+fn evaluate(load:product.printed_chassis.placed_mass_model.LoadScreen,demand:Demand) -> Verdict {
+ let f=std.measure.millinewton_count(f:demand.push)
+ let a=std.measure.micrometre_per_second_squared_count(a:demand.acceleration)
+ let k=demand.factor_percent
+ if k<100 || f<0 || a<0 || f+a==0 {return Indeterminate {reason:"Require a lateral demand and a factor of at least one"}}
+ match load {
+  product.printed_chassis.placed_mass_model.InvalidLoadScenario {reason:r}=>Indeterminate {reason:r}
+  product.printed_chassis.placed_mass_model.RigidBodyScreen {
+   mass_g:m,cg_x_um:_,cg_y_um:_,cg_z_um:_,restoring_x_positive_mn_mm:_,restoring_x_negative_mn_mm:_,
+   restoring_z_positive_mn_mm:_,restoring_z_negative_mn_mm:_,tip_push_mn:p,tip_base_acceleration_um_s2:q,
+   corner_reactions_mn:rs,boundary:_}=>{
+   if p<=0 || q<=0 {return Indeterminate {reason:"No positive resolved restoring margin"}}
+   let u=ceiling(n:f*k*10,d:p)+ceiling(n:a*k*10,d:q)
+   let seated=count(rs)==4 && all(rs,r=>r>0)
+   Screened {tip_push_mn:p,tip_acceleration_um_s2:q,utilization_permille:u,
+    required_slip_resistance_mn:ceiling(n:k*(f*1000000+std.measure.gram_count(g:m)*a),d:100000000),
+    positive_static_reactions:seated,passes_tipping:seated && u<1000}
+  }
+ }
+}

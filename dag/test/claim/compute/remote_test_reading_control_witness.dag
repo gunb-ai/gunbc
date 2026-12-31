@@ -26,10 +26,21 @@ fn w_claim_list(claims: std.types.List<String>) -> String {
 }
 
 test fn a_well_formed_document_reads_every_claim_once() -> Bool {
-  let served = w_served_claims(claims_json: w_claim_list([w_claim(label: "the_seal_holds"), w_claim(label: "the_twin_is_refused")]))
-  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds", "the_twin_is_refused"])], text: served) {
+  let seal = w_claim(label: "//test/claim/seal_witness:the_seal_holds")
+  let twin = w_claim(label: "//test/claim/seal_witness:the_twin_is_refused")
+  let served = w_served_claims(claims_json: w_claim_list([seal, twin]))
+  let duplicate = w_served_claims(claims_json: w_claim_list([seal, seal]))
+  let asked = [w_module(functions: ["the_seal_holds", "the_twin_is_refused"])]
+  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: asked, text: served) {
     gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
-      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleClaimsRead { claims } } => count(claims) == 2
+      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleClaimsRead { claims } } =>
+        count(claims) == 2 && match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: asked, text: duplicate) {
+          gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads: rejected } => match rejected |> first {
+            std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleUnread { entry, cause: _ } } => entry == w_entry
+            _ => false
+          }
+          _ => false
+        }
       _ => false
     }
     gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false

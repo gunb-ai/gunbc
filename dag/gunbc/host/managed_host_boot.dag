@@ -161,8 +161,19 @@ fn boot_subject_admission_refusal(admission: BootSubjectAdmission) -> std.types.
   }
 }
 
-fn boot_subject_machine(subject: AdmittedBootSubject) -> std.types.NonEmptyStr {
-  subject.host.host as std.types.NonEmptyStr
+type BootSubjectConsoleName
+  = ConsoleNameResolved { machine: std.types.NonEmptyStr }
+  | ConsoleNameUnallocated { host: product.host_identity.HostIdentity }
+
+fn boot_console_name_of_host(host: product.host_identity.HostIdentity) -> BootSubjectConsoleName {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+    std.optional.Present { value: label } => ConsoleNameResolved { machine: label as std.types.NonEmptyStr }
+    std.optional.Absent => ConsoleNameUnallocated { host: host }
+  }
+}
+
+fn boot_subject_machine(subject: AdmittedBootSubject) -> BootSubjectConsoleName {
+  boot_console_name_of_host(host: subject.host.host)
 }
 
 fn boot_subject_host(subject: AdmittedBootSubject) -> product.host_identity.HostIdentity {

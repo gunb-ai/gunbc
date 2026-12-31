@@ -30,7 +30,7 @@ fn strata_guard_standing(s: StrataRestoreSafety) -> List<extdeps.external_author
 }
 
 type StrataRungRefusal
-  = BatchDisablesSlotFiles { active_slots: Nat }
+  = BatchDisablesSlotFiles { active_slots: std.nat.Nat }
   | BudgetUndeclared { detail: std.types.NonEmptyStr }
   | FreeSpaceUnread { detail: std.types.NonEmptyStr }
   | FreeSpaceBelowBudget { budget_bytes: std.measure.ByteSize, free_bytes: std.measure.ByteSize }
@@ -65,7 +65,7 @@ fn strata_refusal_cites(r: StrataRungRefusal) -> std.types.NonEmptyStr {
   }
 }
 
-fn strata_slot_file_admissible(active_slots: Nat, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard) -> ServingRungAdmissibility {
+fn strata_slot_file_admissible(active_slots: std.nat.Nat, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard) -> ServingRungAdmissibility {
   if active_slots > 1 {
     RungRefused { why: BatchDisablesSlotFiles { active_slots: active_slots }, reason: strata_refusal_text(r: BatchDisablesSlotFiles { active_slots: active_slots }), cites: strata_refusal_cites(r: BatchDisablesSlotFiles { active_slots: active_slots }) }
   } else if strata_restore_violated(s: guard.model_immutable) {

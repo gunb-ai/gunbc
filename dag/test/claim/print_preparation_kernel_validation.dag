@@ -105,7 +105,7 @@ fn controls() -> String {join([
  "def write_cad(d,rows):\n",
  "    step=pathlib.Path(d)/'X.step';cq.exporters.export(chiral(),str(step),exportType='STEP')\n",
  "    part=dict(id='X',kind='printed',step_sha256=hashlib.sha256(step.read_bytes()).hexdigest(),print_pose=rows)\n",
- "    (pathlib.Path(d)/'assembly.json').write_text(json.dumps(dict(parts=[part])))\n",
+ "    (pathlib.Path(d)/'assembly.json').write_text(json.dumps(dict(parts=[part],export=dict(linear_tolerance_um=10,angular_tolerance_radians=.1))))\n",
  "def mesh_of(shape):\n",
  "    vs,fs=shape.tessellate(.001,.1)\n",
  "    return [v.toTuple() for v in vs],[tuple(f) for f in fs]\n",
@@ -127,6 +127,18 @@ fn controls() -> String {join([
  "row=lambda r=(0,0,0):[dict(id='X',rotation_degrees=list(r))]\n",
  "with tempfile.TemporaryDirectory() as d:\n",
  "    project=pathlib.Path(d)/'plate.3mf'\n",
+ "    write_cad(d,poses['XY'])\n",
+ "    packed=pathlib.Path(d)/'packed.3mf'\n",
+ "    pack_plate(d,[dict(row()[0],minimum_xy_um=[10000,10000])],packed,[180,180,180],dict(brim_type='no_brim'),edge_allowance_um)\n",
+ "    with zipfile.ZipFile(packed) as archive:\n",
+ "        model=ET.fromstring(archive.read('3D/3dmodel.model'))\n",
+ "        settings=ET.fromstring(archive.read('Metadata/model_settings.config'))\n",
+ "        plate,=settings.findall('plate')\n",
+ "        assert plate.find(\"metadata[@key='plater_id']\").get('value')=='1'\n",
+ "        instance,=plate.findall('model_instance')\n",
+ "        assert instance.find(\"metadata[@key='instance_id']\").get('value')=='0'\n",
+ "        item,=model.findall('./\{*\}build/\{*\}item')\n",
+ "        assert instance.find(\"metadata[@key='object_id']\").get('value')==item.get('objectid')\n",
  "    def conforms(rows,mesh,transform='1 0 0 0 1 0 0 0 1 0 0 0',plan=row()):\n",
  "        write_cad(d,rows);sliced_fixture(project,mesh,transform)\n",
  "        return pose_conformance(project,d,plan,pose_tolerance_um)\n",
@@ -157,7 +169,7 @@ fn fixture_settings() -> extdeps.languages.json.emit.JsonValue {
  ]))
 }
 fn pose_fixture() -> extdeps.languages.json.emit.JsonValue {
- extdeps.languages.json.emit.json_object(members:map([product.printed_chassis.assembly_geometry.LayOnXY,product.printed_chassis.assembly_geometry.LayOnXZ,product.printed_chassis.assembly_geometry.LayOnYZ],plane=>extdeps.languages.json.emit.json_kv(key:match plane {product.printed_chassis.assembly_geometry.LayOnXY=>"XY" product.printed_chassis.assembly_geometry.LayOnXZ=>"XZ" product.printed_chassis.assembly_geometry.LayOnYZ=>"YZ"},value:product.printed_chassis.printable_assembly.print_pose_json(plane:plane))))
+ extdeps.languages.json.emit.json_object(members:map([product.printed_chassis.assembly_geometry.LayOnXY,product.printed_chassis.assembly_geometry.LayOnXZ,product.printed_chassis.assembly_geometry.LayOnYZ,product.printed_chassis.assembly_geometry.TopOnXZ],plane=>extdeps.languages.json.emit.json_kv(key:match plane {product.printed_chassis.assembly_geometry.LayOnXY=>"XY" product.printed_chassis.assembly_geometry.LayOnXZ=>"XZ" product.printed_chassis.assembly_geometry.LayOnYZ=>"YZ" product.printed_chassis.assembly_geometry.TopOnXZ=>"top-XZ"},value:product.printed_chassis.printable_assembly.print_pose_json(plane:plane))))
 }
 fn exercise_kernel(script:String) -> std.process.ProcessExit {
  match product.printing.print_runtime.observe_cad_runtime(tree:gunbc.host_state_root.host_state_tree()) {

@@ -1,0 +1,255 @@
+module test.claim.host.host_running_system_image_marker_witness
+
+fn leg_answered(text: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: text, stderr: "" }
+}
+
+fn leg_exit(exit_code: Int, stderr: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: exit_code, stdout: "", stderr: stderr }
+}
+
+fn leg_unanswered(cause: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegUnanswered { cause: cause }
+}
+
+fn leg_not_dispatched(reason: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegNotDispatched { reason: reason }
+}
+
+fn present_leg() -> gunbc.host_command_binding.HostLeg {
+  leg_answered("")
+}
+
+fn absent_leg() -> gunbc.host_command_binding.HostLeg {
+  leg_exit(1, "")
+}
+
+fn verdict(content: String, expected: String) -> gunbc.host.host_running_system_reader.ImageMarkerVerdict {
+  gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: present_leg(), content_leg: leg_answered(content)), expected_digest: expected as std.types.NonEmptyStr)
+}
+
+fn is_matches(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerMatches => true
+    _ => false
+  }
+}
+
+fn is_no_marker(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerNoMarker => true
+    _ => false
+  }
+}
+
+fn is_other_image(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict, digest: String) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerOtherImage { digest: d } => (d as String) == digest
+    _ => false
+  }
+}
+
+fn is_unreadable(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: _ } => true
+    _ => false
+  }
+}
+
+fn is_unreadable_naming(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict, name: String) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: r } => string_contains(s: r as String, pattern: name)
+    _ => false
+  }
+}
+
+data marker_digest_a: String = "0123456789abcdef"
+
+data marker_digest_b: String = "0000000000000000"
+
+data marker_line_a: String = "gunbc-host-image 0123456789abcdef"
+
+test fn w_the_well_formed_marker_with_the_expected_digest_matches() -> Bool {
+  is_matches(verdict(concat(marker_line_a, "\n"), marker_digest_a))
+}
+
+test fn w_a_well_formed_marker_without_a_trailing_newline_matches() -> Bool {
+  is_matches(verdict(marker_line_a, marker_digest_a))
+}
+
+test fn w_an_absent_marker_file_is_no_marker() -> Bool {
+  is_no_marker(gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: absent_leg(), content_leg: leg_unanswered("the content leg was not dispatched")), expected_digest: marker_digest_a as std.types.NonEmptyStr))
+}
+
+test fn w_a_well_formed_marker_with_another_digest_names_that_digest() -> Bool {
+  is_other_image(verdict(marker_line_a, marker_digest_b), marker_digest_a)
+}
+
+test fn w_a_failed_marker_content_read_is_unreadable() -> Bool {
+  is_unreadable_naming(gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: present_leg(), content_leg: leg_exit(1, "cannot open /run/gunbc-image-marker")), expected_digest: marker_digest_a as std.types.NonEmptyStr), "cannot open /run/gunbc-image-marker")
+}
+
+test fn w_an_unanswered_marker_presence_leg_is_unreadable() -> Bool {
+  is_unreadable_naming(gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: leg_unanswered("the presence leg did not answer"), content_leg: leg_answered(marker_line_a)), expected_digest: marker_digest_a as std.types.NonEmptyStr), "the presence leg did not answer")
+}
+
+test fn w_an_unanswered_marker_content_leg_is_unreadable() -> Bool {
+  is_unreadable(gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: present_leg(), content_leg: leg_unanswered("the content leg did not answer")), expected_digest: marker_digest_a as std.types.NonEmptyStr))
+}
+
+test fn w_a_marker_presence_command_that_errors_leaves_absence_unestablished() -> Bool {
+  is_unreadable_naming(gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: leg_exit(2, "cannot access /run/gunbc-image-marker"), content_leg: leg_answered(marker_line_a)), expected_digest: marker_digest_a as std.types.NonEmptyStr), "the marker presence command answered with a non-zero exit")
+}
+
+test fn w_a_marker_presence_leg_that_was_not_dispatched_is_unreadable() -> Bool {
+  is_unreadable(gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.image_marker_reading(presence_leg: leg_not_dispatched("the presence leg was not dispatched"), content_leg: leg_answered(marker_line_a)), expected_digest: marker_digest_a as std.types.NonEmptyStr))
+}
+
+test fn w_an_empty_marker_file_is_unreadable_not_no_marker() -> Bool {
+  is_unreadable(verdict("", marker_digest_a))
+}
+
+test fn w_a_truncated_marker_is_unreadable_not_no_marker() -> Bool {
+  is_unreadable(verdict("gunbc-host-image 0123456789abcde", marker_digest_a))
+}
+
+test fn w_an_uppercase_marker_digest_is_unreadable() -> Bool {
+  is_unreadable(verdict("gunbc-host-image 0123456789ABCDEf", marker_digest_a))
+}
+
+test fn w_a_wrong_marker_tag_is_unreadable() -> Bool {
+  is_unreadable(verdict("gunbc-host-images 0123456789abcdef", marker_digest_a))
+}
+
+test fn w_two_separators_before_the_digest_are_unreadable() -> Bool {
+  is_unreadable(verdict("gunbc-host-image  0123456789abcdef", marker_digest_a))
+}
+
+test fn w_a_second_line_in_the_marker_is_unreadable() -> Bool {
+  is_unreadable(verdict(concat(marker_line_a, "\ntrailing text\n"), marker_digest_a))
+}
+
+test fn w_a_marker_tag_without_a_digest_is_unreadable() -> Bool {
+  is_unreadable(verdict("gunbc-host-image ", marker_digest_a))
+}
+
+test fn w_text_after_the_marker_digest_is_unreadable() -> Bool {
+  is_unreadable(verdict(concat(marker_line_a, "x"), marker_digest_a))
+}
+
+test fn w_a_truncated_marker_does_not_read_as_the_other_image() -> Bool {
+  !is_other_image(verdict("gunbc-host-image 0123456789abcde", marker_digest_b), "0123456789abcde")
+}
+
+fn backing_read(device: String, file: String) -> gunbc.host.host_running_system_reader.LoopBacking {
+  gunbc.host.host_running_system_reader.LoopBackingRead { device: device as std.types.NonEmptyStr, backing_file: file as std.types.NonEmptyStr }
+}
+
+fn backing_missing(device: String, why: String) -> gunbc.host.host_running_system_reader.LoopBacking {
+  gunbc.host.host_running_system_reader.LoopBackingUnread { device: device as std.types.NonEmptyStr, why: why as std.types.NonEmptyStr }
+}
+
+fn mount_reading(text: String) -> gunbc.host.host_running_system_reader.MountTableReading {
+  gunbc.host.host_running_system_reader.mount_table_reading(leg: leg_answered(text))
+}
+
+fn standing_of(text: String, backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking>) -> gunbc.host.host_running_system_reader.BootRootStanding {
+  gunbc.host.host_running_system_reader.boot_root_standing(backings: backings, mounts: mount_reading(text))
+}
+
+fn standing_names(standing: gunbc.host.host_running_system_reader.BootRootStanding, expected_names: std.types.List<String>) -> Bool {
+  match standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: why } => all(expected_names, n => string_contains(s: why as String, pattern: n))
+    _ => false
+  }
+}
+
+data casper_netboot_table: String = "1 0 0:45 / / rw,relatime - overlay overlay rw,lowerdir=/filesystem.squashfs,upperdir=/cow/upper,workdir=/cow/work\n11 1 0:20 / /cow rw,nosuid,nodev - tmpfs tmpfs rw\n21 1 7:0 / /rofs ro,relatime - squashfs /dev/loop0 ro"
+
+data casper_netboot_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing_read("loop0", "/cdrom/casper/filesystem.squashfs"), backing_missing("loop1", "the loop backing file command answered with a non-zero exit: No such file or directory")]
+
+test fn w_the_casper_default_netboot_table_reads_undetermined_naming_the_layer() -> Bool {
+  standing_names(standing_of(casper_netboot_table, [backing_read("loop0", "/cdrom/casper/filesystem.squashfs")]), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/filesystem.squashfs:the-holding-mount-is-not-explained-as-holding-files", "a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/cdrom/casper/filesystem.squashfs:the-holding-mount-is-not-explained-as-holding-files"])
+}
+
+test fn w_the_evidence_receipt_carries_the_whole_mountinfo_text_when_undetermined() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(casper_netboot_table), backings: casper_netboot_backings, marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => receipt.mountinfo_text == casper_netboot_table
+    _ => false
+  }
+}
+
+test fn w_the_evidence_receipt_carries_every_loop_backing_reading_including_unread_ones() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(casper_netboot_table), backings: casper_netboot_backings, marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  (count(receipt.loop_backings) == 2) && any(receipt.loop_backings, b => match b {
+    gunbc.host.host_running_system_reader.LoopBackingRead { device: d, backing_file: f } => (d as String) == "loop0" && (f as String) == "/cdrom/casper/filesystem.squashfs"
+    _ => false
+  }) && any(receipt.loop_backings, b => match b {
+    gunbc.host.host_running_system_reader.LoopBackingUnread { device: d, why: _ } => (d as String) == "loop1"
+    _ => false
+  })
+}
+
+test fn w_an_undetermined_standing_does_not_hide_a_matching_marker() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(casper_netboot_table), backings: casper_netboot_backings, marker: verdict(concat(marker_line_a, "\n"), marker_digest_a))
+  match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => is_matches(receipt.marker)
+    _ => false
+  }
+}
+
+test fn w_an_unparsable_mountinfo_text_keeps_the_text_and_reads_undetermined() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered("not a mount table at all"), backings: [] as std.types.List<gunbc.host.host_running_system_reader.LoopBacking>, marker: gunbc.host.host_running_system_reader.ImageMarkerNoMarker)
+  receipt.mountinfo_text == "not a mount table at all" && (match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => true
+    _ => false
+  })
+}
+
+test fn w_an_unread_mount_table_is_undetermined_and_never_read_as_ram() -> Bool {
+  let standing = gunbc.host.host_running_system_reader.boot_root_standing(backings: [] as std.types.List<gunbc.host.host_running_system_reader.LoopBacking>, mounts: gunbc.host.host_running_system_reader.mount_table_reading(leg: leg_exit(1, "mount: permission denied")))
+  match standing {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => false
+    gunbc.host.host_running_system_reader.OnlyRamAndOpticalMediumMounted { devices: _ } => false
+    gunbc.host.host_running_system_reader.RootOnBlockDevice { source: _ } => false
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => true
+  }
+}
+
+data sibling_loop_table: String = "1 0 0:45 / / rw,nosuid,nodev - tmpfs tmpfs rw\n2 1 7:0 / /mnt/loop ro,relatime - ext4 /dev/loop0 ro\n3 1 0:46 / /ram rw,nosuid,nodev - tmpfs tmpfs rw"
+
+test fn w_the_sibling_loop_table_reads_as_ram_through_the_evidence_receipt() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(sibling_loop_table), backings: [backing_read("loop0", "/ram/x.img")], marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  receipt.mountinfo_text == sibling_loop_table && (match receipt.standing {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
+    _ => false
+  })
+}
+
+test fn w_the_sibling_loop_without_its_backing_reading_stays_undetermined_in_the_receipt() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(sibling_loop_table), backings: [backing_missing("loop0", "the loop backing file command did not answer")], marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => string_contains(s: receipt.mountinfo_text, pattern: "/dev/loop0")
+    _ => false
+  }
+}
+
+test fn w_a_nonzero_mount_leg_keeps_its_stdout_and_stays_undetermined() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: sibling_loop_table, stderr: "cat: read interrupted" }, backings: [backing_read("loop0", "/ram/x.img")], marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  receipt.mountinfo_text == sibling_loop_table && (match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: w } => string_contains(s: w as String, pattern: "the mount table command answered with a non-zero exit:cat: read interrupted")
+    _ => false
+  })
+}
+
+fn all_words_portable(argv: std.types.List<String>) -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_marker_presence_and_content_commands_pass_the_fleet_portable_word_rule() -> Bool {
+  all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command)) && all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command))
+}

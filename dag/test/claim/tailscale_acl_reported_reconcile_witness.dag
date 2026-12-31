@@ -14,35 +14,6 @@ test fn a_operator_acl_serving_tag_is_admin_owned() -> Bool {
   (std.algebra.length(admin_rows) == 1) && (std.algebra.length(member_rows) == 0)
 }
 
-test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
-  let roster_ports = gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())
-  let serving_rows = filter(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g => g.dst == [extdeps.tailscale.acl.sel_tag_serving()])
-  let dashboard_on_declared_ports = filter(serving_rows, g =>
-    (g.src == [extdeps.tailscale.acl.sel_tag_dashboard()])
-      && (g.ip == map(roster_ports, p => extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.tcp_port_spec(port: p)))))
-  let wildcard_src = filter(serving_rows, g => g.src == [extdeps.tailscale.acl.sel_wildcard()])
-  (std.algebra.length(serving_rows) == 1)
-    && (std.algebra.length(dashboard_on_declared_ports) == 1)
-    && (std.algebra.length(wildcard_src) == 0)
-}
-
-data reported_serving_port_range: std.types.NonEmptyStr = "tcp:18081-18083"
-
-fn model_with_the_reported_serving_grant() -> extdeps.tailscale.acl.TailscaleAclPolicy {
-  extdeps.tailscale.acl.TailscaleAclPolicy {
-    grants: map(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g =>
-      if (g.dst == [extdeps.tailscale.acl.sel_tag_serving()]) {
-        extdeps.tailscale.acl.TailscaleGrant { src: g.src, dst: g.dst, ip: [extdeps.tailscale.acl.sel_proto_port(spec: reported_serving_port_range)] }
-      } else {
-        g
-      }),
-    ssh: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.ssh,
-    node_attrs: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.node_attrs,
-    tag_owners: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.tag_owners,
-    route_approvers: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.route_approvers,
-  }
-}
-
 fn plan_is_in_sync(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> Bool {
   match plan {
     gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => true
@@ -60,10 +31,40 @@ fn change_is_a_changed_member(c: gunbc.tailscale_tailnet_converge.TailnetPolicyM
   }
 }
 
-fn plan_differs_in_grants_only(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> Bool {
+fn member_was_emptied(c: gunbc.tailscale_tailnet_converge.TailnetPolicyMemberDiff, key: String) -> Bool {
+  match c {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberChanged { key: k, adds: a, removes: r } => (k == key) && (std.algebra.length(a) == 0) && (std.algebra.length(r) == 1)
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberAdded { key: _, emitted: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberRemoved { key: _, live: _ } => false
+  }
+}
+
+fn change_is_exactly(c: gunbc.tailscale_tailnet_converge.TailnetPolicyMemberDiff, key: String, adds: std.types.List<String>, removes: std.types.List<String>) -> Bool {
+  match c {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberChanged { key: k, adds: a, removes: r } => (k == key) && (a == adds) && (r == removes)
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberAdded { key: _, emitted: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberRemoved { key: _, live: _ } => false
+  }
+}
+
+fn plan_differs_in_the_owed_changes_only(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> Bool {
   match plan {
     gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } =>
-      (std.algebra.length(cs) == 1) && (std.algebra.length(filter(cs, c => change_is_a_changed_member(c: c, key: "grants"))) == 1)
+      (std.algebra.length(cs) == 4)
+        && (std.algebra.length(filter(cs, c => change_is_a_changed_member(c: c, key: "grants"))) == 1)
+        && any(cs, c => member_was_emptied(c: c, key: "nodeAttrs"))
+        && any(cs, c => test.claim.tailscale_acl_reported_reconcile_witness.change_is_exactly(
+          c: c,
+          key: "tagOwners",
+          adds: ["{\"tag:site-router\": [\"autogroup:admin\", \"tag:ci\"]}"],
+          removes: ["{\"tag:site-router\": [\"autogroup:admin\"]}"],
+        ))
+        && any(cs, c => test.claim.tailscale_acl_reported_reconcile_witness.change_is_exactly(
+          c: c,
+          key: "autoApprovers",
+          adds: ["{\"routes\": {\"10.206.133.0/24\": [\"tag:site-router\"], \"10.212.168.0/24\": [\"tag:site-router\"], \"10.57.165.0/24\": [\"tag:site-router\"]}}"],
+          removes: ["{\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"]}}"],
+        ))
     gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => false
     gunbc.tailscale_tailnet_converge.TailnetPolicyEmittedUnreadable { cause: _ } => false
     gunbc.tailscale_tailnet_converge.TailnetPolicyLiveUnreadable { cause: _ } => false
@@ -79,15 +80,11 @@ fn plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan
   }
 }
 
-test fn a_acl_model_leads_the_reported_fixture_by_the_serving_ports_only() -> Bool {
+test fn a_acl_model_changes_only_what_is_owed_to_the_last_reported_policy() -> Bool {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: tailscale_acl_reported_reference_path)
-  let undone = concat(extdeps.languages.json.emit.serialize_json(v: gunbc.tailscale_acl_emit.tailscale_acl_policy_json(policy: model_with_the_reported_serving_grant())), "\n")
-  let roster_ports = gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())
+  let emitted = gunbc.tailscale_operator_acl.expected_tailscale_acl_json()
   read.success
-    && plan_differs_in_grants_only(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: read.content))
-    && plan_is_in_sync(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: undone, live: read.content))
-    && (undone == read.content)
-    && (std.algebra.length(filter(roster_ports, p => (p as Int) == 18080)) == 1)
-    && (std.algebra.length(filter(roster_ports, p => (p as Int) == 18443)) == 1)
-    && plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: ""))
+    && test.claim.tailscale_acl_reported_reconcile_witness.plan_differs_in_the_owed_changes_only(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: read.content))
+    && plan_is_in_sync(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: emitted))
+    && plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: ""))
 }

@@ -3,57 +3,53 @@ module test.claim.srv3.srv3_host_effect_apply_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn srv3_actuator_target() -> NodeControlPlane {
-  HostOs { node: srv1_host }
+fn srv3_actuator_target() -> gunbc.host.host_effect.NodeControlPlane {
+  gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }
 }
 
-fn srv3_bmc_target() -> NodeControlPlane {
-  BmcController { node: srv1_host }
+fn srv3_bmc_target() -> gunbc.host.host_effect.NodeControlPlane {
+  gunbc.host.host_effect.BmcController { node: gunbc.fleet.fleet_intent.srv1_host }
 }
 
 test fn witness_srv3_receipt_emit_apply_converges_in_process() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_actuator_target(),
-    effect: Srv3ReceiptEmit { lines: ["line-one", "line-two"] },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+    effect: gunbc.host.host_effect.Srv3ReceiptEmit { lines: ["line-one", "line-two"] },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    Converged { evidence: e, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: e, applied: _ } =>
       match e {
-        ShellEffectApplied { stdout: out, exit_code: code, stderr: _ } =>
+        gunbc.host.host_effect.ShellEffectApplied { stdout: out, exit_code: code, stderr: _ } =>
           code == 0
             && string_contains(s: out, pattern: "line-one")
             && string_contains(s: out, pattern: "line-two")
             && !string_contains(s: out, pattern: "printf")
-        ConvergePlanApplied { stdout: _, exit_code: _ } => false
-        ToolchainHomeInterferenceDiscriminated => false
+        gunbc.host.host_effect.ConvergePlanApplied { stdout: _, exit_code: _ } => false
+        gunbc.host.host_effect.ToolchainHomeInterferenceDiscriminated => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
 test fn witness_bmcweb_token_extract_ssh_transport_refuses_typed() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_actuator_target(),
-    effect: Srv3BmcwebTokenExtract,
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr },
+    effect: gunbc.host.host_effect.Srv3BmcwebTokenExtract,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr },
   ) {
-    NotConverged { reason: why, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
       string_contains(s: why, pattern: "SshShell transport is a fail-closed Unimplemented stub")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 data witness_private_login_body_path: std.types.NonEmptyStr = "/tmp/tmp.witness/bmcweb_login_body.json" as std.types.NonEmptyStr
 
 test fn witness_bmcweb_session_login_command_uses_curl_authority() -> Bool {
-  let login = curl_bmcweb_session_login_command(
-    bmc_host: asrock_srv3_live_bmc_host,
-    request_body_file: witness_private_login_body_path,
-    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
-  )
-  login.program.invocation == curl_cli_tool.program.invocation
+  let login = gunbc.host.host_effect_realize.srv3_bmcweb_session_login_command(request_body_file: witness_private_login_body_path)
+  login.program.invocation == extdeps.tools.curl.curl_cli_tool.program.invocation
     && fold(login.arguments, init: false, f: (acc, w) => acc || w == "-X")
     && fold(login.arguments, init: false, f: (acc, w) => acc || w == "POST")
     && fold(login.arguments, init: false, f: (acc, w) => acc || w == "--data")
@@ -62,75 +58,80 @@ test fn witness_bmcweb_session_login_command_uses_curl_authority() -> Bool {
     && fold(login.arguments, init: false, f: (acc, w) => acc || w == (gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as String))
 }
 
+test fn the_production_login_reaches_srv3s_own_controller_and_no_other_address() -> Bool {
+  let login = gunbc.host.host_effect_realize.srv3_bmcweb_session_login_command(request_body_file: witness_private_login_body_path)
+  filter(login.arguments, w => starts_with(s: w, prefix: "https://")) == [concat("https://", concat(gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host as String, "/login"))]
+}
+
 test fn witness_srv3_apply_unsupported_transport_refuses_typed() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_actuator_target(),
-    effect: Srv3BmcwebTokenExtract,
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
+    effect: gunbc.host.host_effect.Srv3BmcwebTokenExtract,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
   ))
 }
 
 test fn witness_srv3_apply_failure_preserves_observed_stdout() -> Bool {
-  match reconcile_shell_exec_observed(
-    observed: ShellExecObserved {
+  match gunbc.host.host_effect_realize.reconcile_shell_exec_observed(
+    observed: gunbc.host.host_effect_realize.ShellExecObserved {
       exit_code: 1, success: false, stdout: "srv3-apply-red-marker", stderr: "",
     },
-    intent: HostEffectIntent {
+    intent: gunbc.host.host_effect.HostEffectIntent {
       target: srv3_actuator_target(),
-      effect: Srv3BmcwebTokenExtract,
-      evidence: host_effect_identity_evidence,
-      transport: LocalShell,
+      effect: gunbc.host.host_effect.Srv3BmcwebTokenExtract,
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+      transport: gunbc.host.host_effect.LocalShell,
       privilege_denial: none,
     },
   ) {
-    NotConverged { reason: why, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
       string_contains(s: why, pattern: "srv3-apply-red-marker")
         && string_contains(s: why, pattern: "fail-closed")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_srv3_apply_failure_no_fabricated_stdout() -> Bool {
-  let r = host_effect_apply(
+  let r = gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_actuator_target(),
-    effect: Srv3BmcwebTokenExtract,
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
+    effect: gunbc.host.host_effect.Srv3BmcwebTokenExtract,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
   )
-  !reconciliation_converged(r: r) && gunbc.srv3.srv3_host_effect_apply.srv3_shell_stdout_from_reconciliation(r: r) == none
+  !std.realization_reconcile.reconciliation_converged(r: r) && gunbc.srv3.srv3_host_effect_apply.srv3_shell_stdout_from_reconciliation(r: r) == none
 }
 
 test fn witness_srv3_typed_effect_on_bmc_refuses_typed() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_bmc_target(),
-    effect: Srv3InstallMediaFetch,
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.Srv3InstallMediaFetch,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ) {
-    NotConverged { reason: why, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
       string_contains(s: why, pattern: "cannot target BmcController")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_srv3_typed_reconcile_ssh_transport_refuses_typed() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_actuator_target(),
-    effect: Srv3InstallMediaFetch,
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
+    effect: gunbc.host.host_effect.Srv3InstallMediaFetch,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
   ) {
-    NotConverged { reason: why, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
       string_contains(s: why, pattern: "SshShell transport is a fail-closed Unimplemented stub")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_srv3_nbd_proxy_apply_foreign_port_refuses_at_apply_time() -> Bool {
   let effect = gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso")
   match effect {
-    Srv3NbdProxyServe { intent: i, lease_key: k } =>
+    gunbc.host.host_effect.Srv3NbdProxyServe { intent: i, lease_key: k } =>
       match gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_apply_with_observation(
         binding: gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_session_binding(intent: i, lease_key: k),
         obs: (gunbc.session_lease.PortObserved {
@@ -139,7 +140,7 @@ test fn witness_srv3_nbd_proxy_apply_foreign_port_refuses_at_apply_time() -> Boo
           cmdline: "foreign-nbdkit" as std.types.NonEmptyStr,
           process_fingerprint: "foreign-nbdkit" as std.types.NonEmptyStr,
         }),
-        transport: LocalShell,
+        transport: gunbc.host.host_effect.LocalShell,
       ) {
         gunbc.host.host_effect_nbd_proxy_serve.NbdProxyServeApplyRefused { reason: _ } => true
         _ => false
@@ -151,7 +152,7 @@ test fn witness_srv3_nbd_proxy_apply_foreign_port_refuses_at_apply_time() -> Boo
 test fn witness_srv3_nbd_proxy_apply_stale_matching_drains_not_foreign_kill() -> Bool {
   let effect = gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso")
   match effect {
-    Srv3NbdProxyServe { intent: i, lease_key: k } => {
+    gunbc.host.host_effect.Srv3NbdProxyServe { intent: i, lease_key: k } => {
       let binding = gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_session_binding(intent: i, lease_key: k)
       let stale = gunbc.session_lease.PortObservedStaleExpected {
         observed_port: i.local_nbd_port,
@@ -177,8 +178,8 @@ test fn witness_srv3_nbd_proxy_apply_stale_matching_drains_not_foreign_kill() ->
 test fn witness_srv3_nbd_proxy_websocat_argv_materializes_token_not_shell_env_ref() -> Bool {
   let effect = gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso")
   match effect {
-    Srv3NbdProxyServe { intent: i, lease_key: _ } =>
-      host_effect_nbd_proxy_serve_websocat_command_materialized_omits_shell_env_ref(
+    gunbc.host.host_effect.Srv3NbdProxyServe { intent: i, lease_key: _ } =>
+      gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_websocat_command_materialized_omits_shell_env_ref(
         intent: i,
         token: "materialized-bmcweb-token" as std.types.NonEmptyStr,
       )
@@ -189,12 +190,12 @@ test fn witness_srv3_nbd_proxy_websocat_argv_materializes_token_not_shell_env_re
 test fn witness_srv3_nbd_proxy_apply_emit_artifact_transport_observe_refuses_fail_closed() -> Bool {
   let effect = gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso")
   match effect {
-    Srv3NbdProxyServe { intent: i, lease_key: k } =>
-      host_effect_nbd_proxy_serve_apply_refuses_when_observe_unimplemented(
+    gunbc.host.host_effect.Srv3NbdProxyServe { intent: i, lease_key: k } =>
+      gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_apply_refuses_when_observe_unimplemented(
         binding: gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_session_binding(intent: i, lease_key: k),
-        transport: EmitArtifactThenThinRun {
-          bootstrap: BootstrapFragment { script: "true" },
-          invocation: ThinInvocation { argv: ["true"] },
+        transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+          bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+          invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
         },
       )
     _ => false
@@ -204,7 +205,7 @@ test fn witness_srv3_nbd_proxy_apply_emit_artifact_transport_observe_refuses_fai
 test fn witness_srv3_nbd_proxy_serve_session_binding_carries_lease() -> Bool {
   let effect = gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso")
   match effect {
-    Srv3NbdProxyServe { intent: i, lease_key: k } =>
+    gunbc.host.host_effect.Srv3NbdProxyServe { intent: i, lease_key: k } =>
       match gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_session_binding(intent: i, lease_key: k) {
         binding =>
           binding.lease_key == gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key
@@ -217,34 +218,34 @@ test fn witness_srv3_nbd_proxy_serve_session_binding_carries_lease() -> Bool {
 }
 
 test fn witness_srv3_nbd_proxy_on_bmc_refuses_typed() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: srv3_bmc_target(),
     effect: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_host_effect(iso_path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso"),
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ) {
-    NotConverged { reason: why, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
       string_contains(s: why, pattern: "cannot target BmcController")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn srv3_typed_receipt_carrier_holds_lines() -> Bool {
   let receipt = gunbc.srv3.srv3_host_effect_apply.srv3_typed_receipt_from_lines(lines: ["a", "b"])
-  srv3_typed_receipt(receipt: receipt).lines.length() == 2
+  gunbc.srv3.srv3_host_effect_apply.srv3_typed_receipt(receipt: receipt).lines.length() == 2
 }
 
 test fn shell_bash_runner_still_present_for_p5b() -> Bool {
-  string_contains(s: std.dissolution.dissolution_description(condition: shell_bash_runner_dissolution_trigger), pattern: "shell_exec_via_bash")
+  string_contains(s: std.dissolution.dissolution_description(condition: gunbc.shell_bash_runner.shell_bash_runner_dissolution_trigger), pattern: "shell_exec_via_bash")
 }
 
 test fn srv3_nbd_proxy_serve_realize_layer_is_terminal_via_host_effect_nbd_proxy_serve() -> Bool {
-  match host_effect_nbd_proxy_serve_disposition {
-    Terminal { reason: why } =>
+  match gunbc.host.host_effect_nbd_proxy_serve.host_effect_nbd_proxy_serve_disposition {
+    std.disposition.Terminal { reason: why } =>
       string_contains(s: why as String, pattern: "systemd")
         && string_contains(s: why as String, pattern: "systemctl_is_active_read")
         && string_contains(s: why as String, pattern: "P6 Part 2")
-    Scaffold { dissolves_to: _, bind: _ } => false
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => false
   }
 }
 

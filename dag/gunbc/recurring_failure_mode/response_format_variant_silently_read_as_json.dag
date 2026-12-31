@@ -3,7 +3,7 @@ module gunbc.recurring_failure_mode.response_format_variant_silently_read_as_jso
 
 data response_format_variant_silently_read_as_json: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
   identity: "response_format_variant_silently_read_as_json" as std.types.NonEmptyStr,
-  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable }, ceiling: gunbc.guarantee_rung.StructurallyImpossible, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the transport property is decoded as std.serialization WireFormat at parse, once, and both the interpreter and v1.compiler.emit_rust consume that decoded value -- sufficient that a spelling which is not a variant is refused at the declaration and the two realizations cannot read one declaration two ways" } },
 
   receipts: [
     "**a `transport rest` response_format the two realizations read differently, with the interpreter's unread spelling silently defaulting to Json** (INVALID STATE: `response_format: Text`, the std.serialization WireFormat variant extdeps.github.pulls github.Pulls.Diff writes, was read as text by emitted code -- v1.compiler.emit_rust emit_plain_response_body takes the authored variant name -- and as ABSENT by the interpreter, whose dispatch_rest read the property only as a string literal and defaulted every other spelling to Json. HARM: a silent wrong answer (gunbc.design_argument::fail_closed). The interpreter JSON-decoded a plain-text body and answered RestBodyUndecodable at status 200, or raised on an operation with no outcome field, while the declaration said text; the quoted \"Text\" that DID work in the interpreter was read as Json by emitted code. One declaration, two meanings, neither refusal located at the declaration.)",
@@ -14,9 +14,15 @@ data response_format_variant_silently_read_as_json: gunbc.recurring_failure_mode
 
     "THE FIX MADE ONE READING, NOT A SECOND ONE: the interpreter now reads the property through the same v1.std.core transport_response_format and authored_name_at the emitter uses, accepts Text and Json, keeps absent as Json, and refuses anything else.",
 
-    "WHAT IS NOT FIXED, named so it is not read as covered: emitted code still treats any non-Text spelling, including the quoted string, as Json without refusing (emit_plain_response_body's is_text is a Bool over the authored name). Making that a refusal is a change to the .dag source of v1.compiler.emit_rust plus the stage0 mirror regeneration, and is this row's next rung.",
+    "WHAT WAS NOT FIXED THEN: emitted code treated any non-Text spelling, including the quoted string, as Json without refusing (emit_plain_response_body's is_text was a Bool over the authored name).",
 
-    "RUNG FOUND AT: below the ladder -- silent wrongness in the interpreter. RUNG NOW: mechanically preventable for the interpreter (the replay witness reds a regression on the acceptance path); the emitter path stays mitigatable at best.",
+    "SECOND SPECIMEN, the same class one spelling later: the names cut (gunbc#18431) qualified fixtures to `response_format: std.serialization.Text`. Both readings compared the authored name to the bare `Text`, so the interpreter refused the qualified arm and emitted code silently JSON-decoded a text body -- the enrolled replay red a_text_response_format_reads_a_plain_body_as_text was red on main from then on. Neither reading consulted the declaration, so respelling the corpus changed what one declaration meant.",
+
+    "THE EMITTER NOW READS THE DECLARATION AND REFUSES: v1.compiler.emit_rust rest_declared_arm resolves the property's inferred type to its declaration (v1.compiler.infer_env declaration_ref_of_declaration_node) and admits the arm only when that declaration is std.serialization WireFormat and declares the arm; any other value emits a located compile_error! instead of a Json decode. The same reading serves the method (extdeps.ietf.http_semantics HttpMethod), the tls posture (extdeps.transports.rest TlsPosture) and the config auth scheme (std.types AuthScheme), where an arm the transport does not realize now refuses instead of emitting a Bearer header. The interpreter reads it by declaration as well (gunbc#18802, gunbc.recurring_failure_mode a_transport_variant_read_by_its_spelling_refuses_once_the_corpus_is_qualified).",
+
+    "EMIT-PATH CONTROLS, enrolled as compile-fixture rows in test.claim.rest_transport_axes_emit_witness: rest_axes_emit_qualified_text_format (a qualified Text emits the text body and no serde_json decode; red on the parent), rest_axes_emit_bare_text_format_control (the bare spelling, the positive control), with rest_axes_emit_qualified_method and rest_axes_emit_qualified_tls_insecure / _verify_peer for the sibling properties.",
+
+    "RUNG FOUND AT: below the ladder -- silent wrongness in the interpreter, and again in emitted code after the corpus was qualified. RUNG NOW: mechanically preventable on both paths -- the replay witness reds an interpreter regression and the compile-fixture rows red an emitter regression on the acceptance path.",
 
     "CEILING: structurally impossible. response_format's value is a closed two-variant type, so the declaration can carry WireFormat itself and the reserved-key read can decode it as that type, leaving no spelling for either realization to misread.",
 
@@ -25,6 +31,8 @@ data response_format_variant_silently_read_as_json: gunbc.recurring_failure_mode
   evidence: [
     std.decl_ref.DeclarationRef { module_path: "test.claim.rest_exchange_replay", decl_name: "a_text_response_format_reads_a_plain_body_as_text", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "test.claim.rest_exchange_replay", decl_name: "an_unrecognized_response_format_refuses_rather_than_defaulting_to_json", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.rest_transport_axes_emit_witness", decl_name: "rest_axes_emit_qualified_text_format", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.rest_transport_axes_emit_witness", decl_name: "rest_axes_emit_bare_text_format_control", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "std.serialization", decl_name: "WireFormat", field: std.decl_ref.WholeDeclaration },
   ],
 }

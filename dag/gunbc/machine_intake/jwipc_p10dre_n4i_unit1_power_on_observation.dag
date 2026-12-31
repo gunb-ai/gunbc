@@ -1,27 +1,22 @@
 module gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation
 
 
-type HeldEvidence {
-  label: std.types.NonEmptyStr
-  sha256: std.content_hash.Sha256DigestHex
-}
-
-data p10dre_unit1_event_log: HeldEvidence = HeldEvidence {
+data p10dre_unit1_event_log: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "BMC system event log, 594 records, read 2026-12-23",
   sha256: "a29823825fc30cd764c6dc7faf7e2f1aa12fd371b47e5921d0d719bba7aa54f6" as std.content_hash.Sha256DigestHex,
 }
 
-data p10dre_unit1_start_video: HeldEvidence = HeldEvidence {
+data p10dre_unit1_start_video: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "operator video of two starts, 32.86 s at 30 fps",
   sha256: "7a8cbe5a56c60a9d8334f014813afa5d1494e5d971c3cab83d7f7d7e86f7592d" as std.content_hash.Sha256DigestHex,
 }
 
-data p10dre_unit1_no_processor_video: HeldEvidence = HeldEvidence {
+data p10dre_unit1_no_processor_video: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "operator video with both processors out and J2 bridged, 6.27 s at 30 fps",
   sha256: "97bc779a8b905e7b39a8a37627b4ee973d9c09381a783d98a5619775694d3128" as std.content_hash.Sha256DigestHex,
 }
 
-data p10dre_unit1_no_processor_sensor_read: HeldEvidence = HeldEvidence {
+data p10dre_unit1_no_processor_sensor_read: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
   label: "BMC sensors and event log with both processors out and J2 bridged, read 2026-12-23T22:18:31Z",
   sha256: "f751dee2ac37f8a6662638f9768f1f99ee33c0441078eb4c9083f2cc073027f1" as std.content_hash.Sha256DigestHex,
 }
@@ -77,7 +72,7 @@ type LoggedStart {
   operating_system_boot_logged: Bool
 }
 
-type LoggedStartSelection { log: HeldEvidence, starts: std.types.List<LoggedStart> }
+type LoggedStartSelection { log: gunbc.machine_intake.held_evidence.HeldEvidence, starts: std.types.List<LoggedStart> }
 
 data p10dre_unit1_selected_starts: LoggedStartSelection = LoggedStartSelection {
   log: p10dre_unit1_event_log,
@@ -294,7 +289,7 @@ fn frame_bracket(last_without: std.nat.Nat, first_with: std.nat.Nat) -> FrameBra
 type FilmedPatternChange { lit: std.types.List<std.nat.Nat>, seen: FrameBracket }
 
 type FilmedStart {
-  video: HeldEvidence
+  video: gunbc.machine_intake.held_evidence.HeldEvidence
   installed: InstalledCpldImage
   lamp_turns_green: FrameBracket
   debug_led_eight_lights: FrameBracket
@@ -403,13 +398,13 @@ type ProcessorSupplyObservation {
 }
 
 type FilmedWindow {
-  video: HeldEvidence
+  video: gunbc.machine_intake.held_evidence.HeldEvidence
   installed: InstalledCpldImage
   observed_positions: std.types.List<std.nat.Nat>
   samples: std.types.List<LedSample>
   jumper_effect: extdeps.boards.jwipc_p10dre_n4i.P10dreJumperEffect
   processors_fitted: std.types.List<extdeps.boards.jwipc_p10dre_n4i.P10dreProcessorSocket>
-  supply_read: HeldEvidence
+  supply_read: gunbc.machine_intake.held_evidence.HeldEvidence
   supplies: std.types.List<ProcessorSupplyObservation>
 }
 

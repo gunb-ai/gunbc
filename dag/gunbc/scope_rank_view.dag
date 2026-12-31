@@ -18,30 +18,30 @@ type MaterializedSlot {
 
 data scope_rank_view_slots: std.types.List<MaterializedSlot> = [
   {
-    slot_name: "fn_nodes bare slot",
-    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    slot_name: "type_items",
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes"),
     key_shape: "the authored leaf name of a top-level item",
     polarity: LowestRankWins {
-      seed_expression: "fn_nodes.entry(name).or_insert(item) when module_order is present",
-      what_a_flip_would_do: "every bare reference to a colliding spelling would execute the last-ranked module's body instead of the first-ranked one -- the collapse that emitted one plan carrier holding another's entire section fold",
+      seed_expression: "type_items.entry(name).or_insert_with(...) keeps the first declaration in graph order",
+      what_a_flip_would_do: "a later declaration of an alias would replace the first one when a cast looks up its type by name",
     },
-    resolved_by: "of the key's declarers whose module has a rank in this scope, the one with the smallest rank, ties inside one module broken by item position",
-    discriminating_case: "two scopes containing the same two declarers of one spelling in opposite precedence order must resolve to different declarations",
+    resolved_by: "the earliest declaration in graph and item order",
+    discriminating_case: "two modules declare Shared with different underlying types. Reversing graph order switches the first alias",
   },
   {
-    slot_name: "scope item_registry",
-    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "claim_scope_for"),
-    key_shape: "the bare leaf name of a declaration, as each module's own registry keys it",
-    polarity: LowestRankWins {
-      seed_expression: "the winner_of guard -- insert only when the name has no winner yet, walking order",
-      what_a_flip_would_do: "a module's own declaration would lose its own bare name to a later transitively-reached homonym",
+    slot_name: "fn_nodes bare slot",
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes"),
+    key_shape: "the authored leaf name of a top-level item",
+    polarity: HighestRankWins {
+      seed_expression: "fn_nodes.insert(name, item) keeps the last declaration in graph order",
+      what_a_flip_would_do: "a bare lookup falling through the local and explicit import tiers would reach the first declaration",
     },
-    resolved_by: "the same minimum-rank selection as the bare function slot, over the declarers the registry knows",
-    discriminating_case: "the authored-region boundary: a name first claimed inside the authored prefix is ordinary shadowing, the same name first claimed outside it is the ambiguous population the floor counts",
+    resolved_by: "the last declaration in graph and item order",
+    discriminating_case: "reversing two modules declaring Shared switches the bare slot while each site still sees its own declaration",
   },
   {
     slot_name: "file_import_bindings",
-    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes"),
     key_shape: "a pair of source file and imported spelling",
     polarity: RankIndependent {
       why_the_key_is_module_local: "the file half of the key is the declaring module's own file, so only that module contributes entries under it and no second ranked module can claim the key",
@@ -52,7 +52,7 @@ data scope_rank_view_slots: std.types.List<MaterializedSlot> = [
   },
   {
     slot_name: "fn_nodes qualified slot",
-    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes"),
     key_shape: "module path and leaf name joined, naming exactly one declaration",
     polarity: ExactlyOneDeclarerByConstruction {
       key_shape: "the key already carries the declaring module, so two scoped modules cannot contend for it",
@@ -63,7 +63,7 @@ data scope_rank_view_slots: std.types.List<MaterializedSlot> = [
   },
   {
     slot_name: "file_module_paths",
-    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes"),
     key_shape: "a source file path",
     polarity: HighestRankWins {
       seed_expression: "file_module_paths.insert(file, module_path) -- unconditional, so the last module in order wins",
@@ -74,7 +74,7 @@ data scope_rank_view_slots: std.types.List<MaterializedSlot> = [
   },
   {
     slot_name: "service_ops",
-    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes"),
     key_shape: "a service or item name joined with an operation name",
     polarity: HighestRankWins {
       seed_expression: "service_ops.insert(key, op) -- unconditional, so the last module in order wins",
@@ -108,9 +108,15 @@ data scope_rank_view_readers: std.types.List<ScopeMapReader> = [
   },
   {
     reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn_from"),
-    reads: "ambiguous_bare_function_names, then file_module_paths, then file_import_bindings, then fn_nodes",
+    reads: "file_module_paths and file_import_bindings for the qualified attempts, then the shared bare slot of fn_nodes",
     demand: PointLookup { key_source: "the callee spelling plus the referring source file" },
-    after_cutover: "the ambiguity test becomes a declarer-count over the rank map rather than a precomputed set membership; the two qualified retries become admission-gated index reads",
+    after_cutover: "check the declaring module and explicit import first for every bare spelling, then use the last ranked declaration if both miss",
+  },
+  {
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_type_item_across_modules"),
+    reads: "type_items",
+    demand: PointLookup { key_source: "the authored type name" },
+    after_cutover: "the first declaration by graph and item order",
   },
   {
     reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn_node"),
@@ -159,12 +165,6 @@ data scope_rank_view_readers: std.types.List<ScopeMapReader> = [
     reads: "the scope item_registry on the slow path, after the environment misses",
     demand: PointLookup { key_source: "the interned variable symbol, materialized back to a String only here" },
     after_cutover: "collapses into one resolution -- the site already re-resolves through lookup_fn_from on the next line, so today it asks the same question twice",
-  },
-  {
-    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_item_value"),
-    reads: "the scope item_registry, then fn_nodes",
-    demand: PointLookup { key_source: "an item name supplied by the caller" },
-    after_cutover: "collapses into one resolution, as eval_var does",
   },
   {
     reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "resolved_graph"),

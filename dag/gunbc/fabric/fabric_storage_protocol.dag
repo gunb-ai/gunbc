@@ -8,6 +8,52 @@ fn text_response(status: Int, body: String) -> extdeps.http.server.ServeWireResp
   extdeps.http.server.ServeWireResponse { headers: [], status: status, content_type_label: "text/plain; charset=utf-8", body: body }
 }
 
+type FabricDoorRefusalLine {
+  status: Int
+  line: std.types.NonEmptyStr
+  detail_follows: Bool
+  client_word: std.types.NonEmptyStr
+}
+
+data fabric_door_principal_refused: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 403, line: "fabric state transport principal refused" as std.types.NonEmptyStr, detail_follows: false, client_word: "the transport principal was refused" as std.types.NonEmptyStr }
+data fabric_door_no_route: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 404, line: "fabric_storage/1 no route " as std.types.NonEmptyStr, detail_follows: true, client_word: "the door has no such route" as std.types.NonEmptyStr }
+data fabric_door_only_post: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 405, line: "fabric_storage/1 only POST is admitted" as std.types.NonEmptyStr, detail_follows: false, client_word: "the door admits only POST" as std.types.NonEmptyStr }
+data fabric_door_unplaced: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 503, line: "fabric_storage/1 the fabric DB is unplaced" as std.types.NonEmptyStr, detail_follows: false, client_word: "the fabric DB is unplaced" as std.types.NonEmptyStr }
+data fabric_door_placement_refused: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 503, line: "fabric_storage/1 the fabric DB placement is refused: " as std.types.NonEmptyStr, detail_follows: true, client_word: "the fabric DB placement is refused" as std.types.NonEmptyStr }
+data fabric_door_state_unready: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 503, line: "fabric_storage/1 the state store is unready: " as std.types.NonEmptyStr, detail_follows: true, client_word: "the state store is unready" as std.types.NonEmptyStr }
+data fabric_door_roster_unread: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 503, line: "fabric_storage/1 the writer roster is unread: " as std.types.NonEmptyStr, detail_follows: true, client_word: "the writer roster is unread" as std.types.NonEmptyStr }
+data fabric_door_store_unready: FabricDoorRefusalLine = gunbc.fabric.fabric_storage_protocol.FabricDoorRefusalLine { status: 503, line: "fabric_storage/1 the store is unready: " as std.types.NonEmptyStr, detail_follows: true, client_word: "the store is unready" as std.types.NonEmptyStr }
+
+data fabric_door_refusal_lines: std.types.List<FabricDoorRefusalLine> = [
+  gunbc.fabric.fabric_storage_protocol.fabric_door_principal_refused,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_no_route,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_only_post,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_unplaced,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_placement_refused,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_state_unready,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_roster_unread,
+  gunbc.fabric.fabric_storage_protocol.fabric_door_store_unready,
+]
+
+fn door_refusal_body_text(decl: FabricDoorRefusalLine) -> String {
+  join([decl.line as String, "\n"], "")
+}
+
+fn door_line_response(decl: FabricDoorRefusalLine) -> extdeps.http.server.ServeWireResponse {
+  gunbc.fabric.fabric_storage_protocol.text_response(status: decl.status, body: gunbc.fabric.fabric_storage_protocol.door_refusal_body_text(decl: decl))
+}
+
+fn door_refusal_response(decl: FabricDoorRefusalLine, detail: String) -> extdeps.http.server.ServeWireResponse {
+  gunbc.fabric.fabric_storage_protocol.text_response(status: decl.status, body: join([decl.line as String, detail, "\n"], ""))
+}
+
+fn fabric_door_client_word(status: Int, body: String) -> String? {
+  match std.list.first_where(xs: gunbc.fabric.fabric_storage_protocol.fabric_door_refusal_lines, keep: d => d.status == status && (if d.detail_follows { body.starts_with(prefix: d.line as String) } else { body == gunbc.fabric.fabric_storage_protocol.door_refusal_body_text(decl: d) })) {
+    std.optional.Present { value: d } => std.optional.Present { value: join(["HTTP ", to_string(status), ": ", d.client_word as String], "") }
+    std.optional.Absent => none
+  }
+}
+
 fn ok(body: String) -> extdeps.http.server.ServeWireResponse {
   text_response(status: 200, body: body)
 }

@@ -1,10 +1,28 @@
 module gunbc.host.host_capability_row
 
+type ControllerFirmwareReleaseStanding
+  = ControllerReleaseRead { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | ControllerReleaseKnownByTransition { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | ControllerReleaseUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
 type HostCapabilityRowStanding
-  = HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityLookup }
+  = HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityLookup }
   | HostCapabilityRowUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
   | HostCapabilityRowNoCurrentRelease { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+
+fn controller_release_standing(
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+) -> ControllerFirmwareReleaseStanding {
+  match access {
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: endpoint } => ControllerReleaseUnobserved { endpoint: endpoint }
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: observation } => match observation.identity.firmware.family {
+      extdeps.bmc.endpoint.AmiMegaRac => megarac_controller_release_standing(evidence: evidence, endpoint: observation.endpoint)
+      extdeps.bmc.endpoint.OpenBmc => controller_release_from_access(access: access)
+      extdeps.bmc.endpoint.SupermicroAten => controller_release_from_access(access: access)
+    }
+  }
+}
 
 fn host_capability_row(
   evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
@@ -12,11 +30,38 @@ fn host_capability_row(
 ) -> HostCapabilityRowStanding {
   match access {
     extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: endpoint } => HostCapabilityRowUnobserved { endpoint: endpoint }
-    extdeps.bmc.access_profile.BmcAccessObserved { observation: observation } =>
-      match gunbc.host.megarac_operation_standing.megarac_current_build(evidence: evidence, endpoint: observation.endpoint) {
-        gunbc.host.megarac_operation_standing.CurrentBuildKnownUnread { transition: t } => HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: t.to) }
-        gunbc.host.megarac_operation_standing.CurrentBuildRead { reading: r } => HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: r.identity.firmware) }
-        gunbc.host.megarac_operation_standing.CurrentBuildUnobserved => HostCapabilityRowNoCurrentRelease { endpoint: observation.endpoint }
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: _ } => match controller_release_standing(evidence: evidence, access: access) {
+      ControllerReleaseUnobserved { endpoint: endpoint } => HostCapabilityRowNoCurrentRelease { endpoint: endpoint }
+      ControllerReleaseRead { firmware: firmware } => HostCapabilityRowResolved {
+        lookup: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(
+          rows: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows,
+          firmware: firmware,
+        ),
       }
+      ControllerReleaseKnownByTransition { firmware: firmware } => HostCapabilityRowResolved {
+        lookup: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(
+          rows: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows,
+          firmware: firmware,
+        ),
+      }
+    }
+  }
+}
+
+fn megarac_controller_release_standing(
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+) -> ControllerFirmwareReleaseStanding {
+  match gunbc.host.megarac_operation_standing.megarac_current_build(evidence: evidence, endpoint: endpoint) {
+    gunbc.host.megarac_operation_standing.CurrentBuildRead { reading: r } => ControllerReleaseRead { firmware: r.identity.firmware }
+    gunbc.host.megarac_operation_standing.CurrentBuildKnownUnread { transition: t } => ControllerReleaseKnownByTransition { firmware: t.to }
+    gunbc.host.megarac_operation_standing.CurrentBuildUnobserved => ControllerReleaseUnobserved { endpoint: endpoint }
+  }
+}
+
+fn controller_release_from_access(access: extdeps.bmc.access_profile.BmcAccessObservationStanding) -> ControllerFirmwareReleaseStanding {
+  match access {
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: observation } => ControllerReleaseRead { firmware: observation.identity.firmware }
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: endpoint } => ControllerReleaseUnobserved { endpoint: endpoint }
   }
 }

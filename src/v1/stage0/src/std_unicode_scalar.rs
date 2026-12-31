@@ -33,11 +33,11 @@ impl NotUnicodeScalar {
 pub fn scalar_of_code_point(
     cp: i64,
 ) -> Rc<crate::std_error_primitives::Result<i64, Rc<NotUnicodeScalar>>> {
-    if crate::std_unicode_types::unicode_scalar(cp.clone()) {
+    if crate::std_types::unicode_scalar(cp.clone()) {
         Rc::new(Result::Ok { value: cp.clone() })
     } else {
-        if ((cp.clone() >= crate::std_unicode_types::unicode_surrogate_first_code_point())
-            && (cp.clone() <= crate::std_unicode_types::unicode_surrogate_last_code_point()))
+        if ((cp.clone() >= crate::std_types::unicode_surrogate_first_code_point())
+            && (cp.clone() <= crate::std_types::unicode_surrogate_last_code_point()))
         {
             Rc::new(Result::Err {
                 value: Rc::new(NotUnicodeScalar::SurrogateCodePoint {
@@ -121,10 +121,11 @@ pub fn ascii_uppercase_first(s: String) -> String {
         if (n.clone() == 0) {
             "".to_string()
         } else {
-            v1_rt::concat(
-                ascii_uppercase(v1_rt::substring(&s, 0, 1)),
-                v1_rt::substring(&s, 1, n.clone()),
-            )
+            [
+                (ascii_uppercase(v1_rt::substring(&s, 0, 1))).as_str(),
+                (v1_rt::substring(&s, 1, n.clone())).as_str(),
+            ]
+            .concat()
         }
     }
 }

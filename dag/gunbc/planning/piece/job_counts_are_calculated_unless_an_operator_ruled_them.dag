@@ -1,0 +1,23 @@
+module gunbc.planning.piece.job_counts_are_calculated_unless_an_operator_ruled_them
+
+
+data job_counts_are_calculated_unless_an_operator_ruled_them_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.ruled_count_is_kept_witness")
+
+data job_counts_are_calculated_unless_an_operator_ruled_them: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "job-counts-are-calculated-unless-an-operator-ruled-them"),
+  identity: gunbc.planning.piece.minted(s: "rn_285D37R29BB5T6BTD560H55HBJ"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Job, seat and turn counts are calculated unless an operator ruling sets them",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.job_counts_are_calculated_unless_an_operator_ruled_them.job_counts_are_calculated_unless_an_operator_ruled_them_witness_module),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.result.machines_take_new_work_only_with_room.machine_new_to_the_repo_takes_work_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "ruled_ci_widths"),
+    gunbc.planning.piece.changes(module_path: "gunbc.runner.runner_slot_desired", decl_name: "ruled_build_pool_reservations"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_declared_cards"),
+  ],
+  delivers: [gunbc.planning.result.machines_take_new_work_only_with_room.machines_take_new_work_only_with_room.id],
+  needs: [gunbc.planning.piece.build_seats_ask_the_room_check.build_seats_ask_the_room_check.id, gunbc.planning.piece.ci_slots_ask_the_room_check.ci_slots_ask_the_room_check.id, gunbc.planning.piece.serving_selection_skips_a_card_without_room.serving_selection_skips_a_card_without_room.id, gunbc.planning.piece.a_count_changed_by_hand_on_a_machine_is_reported.a_count_changed_by_hand_on_a_machine_is_reported.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.job_counts_are_calculated_unless_an_operator_ruled_them.job_counts_are_calculated_unless_an_operator_ruled_them_witness_module),
+  ],
+}

@@ -1,70 +1,67 @@
 module test.claim.tailscale_acl_witness
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn witness_operator_policy_row_counts() -> Bool {
-  let policy = operator_tailscale_acl_policy
-  (length(policy.grants) == 6)
+  let policy = gunbc.tailscale_operator_acl.operator_tailscale_acl_policy
+  (length(policy.grants) == 1)
     && (length(policy.ssh) == 3)
-    && (length(policy.node_attrs) == 1)
+    && (length(policy.node_attrs) == 0)
     && (length(policy.tag_owners) == 4)
 }
 
-fn witness_tag_ci_quarantine_spine() -> Bool {
-  tag_ci_quarantine_holds(policy: operator_tailscale_acl_policy)
+fn known_tags() -> std.types.List<std.types.NonEmptyStr> { [extdeps.tailscale.acl.tag_ci, extdeps.tailscale.acl.tag_dashboard, extdeps.tailscale.acl.tag_serving, extdeps.tailscale.acl.tag_site_router, extdeps.tailscale.acl.tag_controller_relay] }
+
+fn every_pair_opens(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, port: std.types.NonEmptyStr) -> Bool {
+  all(known_tags(), a => all(known_tags(), b => extdeps.tailscale.acl.grants_admit_tagged_port(grants: grants, source_tags: [a], destination_tags: [b], port: port)))
 }
 
-fn witness_tag_dashboard_admin_exception() -> Bool {
-  tag_dashboard_admin_plane_holds(policy: operator_tailscale_acl_policy)
+fn witness_every_tagged_device_opens_every_port_of_every_other() -> Bool {
+  let grants = gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants
+  let members_only = [extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_autogroup(group: "member" as std.types.NonEmptyStr)], dst: [extdeps.tailscale.acl.sel_wildcard()], ip: [extdeps.tailscale.acl.sel_wildcard()] }]
+  every_pair_opens(grants: grants, port: extdeps.tailscale.acl.ssh_tcp_port)
+    && every_pair_opens(grants: grants, port: "tcp:18081" as std.types.NonEmptyStr)
+    && !every_pair_opens(grants: members_only, port: extdeps.tailscale.acl.ssh_tcp_port)
+    && !extdeps.tailscale.acl.grants_admit_tagged_port(grants: grants, source_tags: [], destination_tags: [extdeps.tailscale.acl.tag_ci], port: extdeps.tailscale.acl.ssh_tcp_port)
 }
 
-fn witness_dashboard_cutover_ip_transient() -> Bool {
-  dashboard_cutover_ip_is_transient_in_tag_ci_grant(policy: operator_tailscale_acl_policy)
-    && match dashboard_cutover_mac_dissolution_trigger {
-      Scaffold { dissolves_to: _, bind: _ } => true
-      Terminal { reason: _ } => false
-    }
+fn witness_the_sources_are_our_devices_and_not_people_a_device_is_shared_with() -> Bool {
+  map(std.algebra.list_flat_map(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g => g.src), x => extdeps.tailscale.acl.render_tailscale_acl_selector(s: x) as String) == ["autogroup:member", "autogroup:tagged"]
+}
+
+data every_device_grant_wire: String = "\"grants\": [{\"src\": [\"autogroup:member\", \"autogroup:tagged\"], \"dst\": [\"*\"], \"ip\": [\"*\"]}]"
+
+fn witness_the_emitted_policy_carries_exactly_the_one_open_grant() -> Bool {
+  let narrowed = extdeps.tailscale.acl.TailscaleGrant {
+    src: gunbc.tailscale_operator_acl.every_tailnet_device_grant().src,
+    dst: [extdeps.tailscale.acl.sel_wildcard()],
+    ip: [extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.ssh_tcp_port), extdeps.tailscale.acl.sel_proto_port(spec: "tcp:18081" as std.types.NonEmptyStr)],
+  }
+  let narrowed_text = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "grants", value: extdeps.languages.json.emit.json_array(elements: [gunbc.tailscale_acl_emit.grant_json(g: narrowed)])),
+  ]))
+  string_contains(s: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), pattern: every_device_grant_wire)
+    && string_contains(s: narrowed_text, pattern: "tcp:18081")
+    && !string_contains(s: narrowed_text, pattern: every_device_grant_wire)
 }
 
 fn witness_ssh_principal_spine() -> Bool {
-  ssh_members_reach_ci_nonroot_only(policy: operator_tailscale_acl_policy)
-    && ssh_dashboard_reaches_ci_root_and_nonroot(policy: operator_tailscale_acl_policy)
-}
-
-fn witness_security_spine() -> Bool {
-  operator_acl_security_spine_holds(policy: operator_tailscale_acl_policy)
-}
-
-fn witness_dusk_serving_api_only() -> Bool {
-  let wider = TailscaleAclPolicy {
-    grants: operator_tailscale_acl_policy.grants.append(TailscaleGrant {
-      src: [sel_tag_ci()],
-      dst: [sel_ipv4(address: dusk_serving_ip)],
-      ip: [sel_wildcard()],
-    }),
-    ssh: operator_tailscale_acl_policy.ssh,
-    node_attrs: operator_tailscale_acl_policy.node_attrs,
-    tag_owners: operator_tailscale_acl_policy.tag_owners,
-    route_approvers: operator_tailscale_acl_policy.route_approvers,
-  }
-  dusk_serving_reached_by_dashboard_api_only(policy: operator_tailscale_acl_policy)
-    && !dusk_serving_reached_by_dashboard_api_only(policy: wider)
+  extdeps.tailscale.acl.ssh_members_reach_ci_nonroot_only(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
+    && extdeps.tailscale.acl.ssh_dashboard_reaches_ci_root_and_nonroot(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
 }
 
 fn witness_dashboard_tag_not_ci_in_acl_model() -> Bool {
-  tag_dashboard != tag_ci
-    && !string_contains(s: tag_dashboard, pattern: "tag:ci")
+  extdeps.tailscale.acl.tag_dashboard != extdeps.tailscale.acl.tag_ci
+    && !string_contains(s: extdeps.tailscale.acl.tag_dashboard, pattern: "tag:ci")
 }
 
 test fn tailscale_acl_witnesses() -> Bool {
-  tailscale_grants_external_authority_holds()
+  extdeps.tailscale.acl.tailscale_grants_external_authority_holds()
     && witness_operator_policy_row_counts()
-    && witness_tag_ci_quarantine_spine()
-    && witness_tag_dashboard_admin_exception()
-    && witness_dashboard_cutover_ip_transient()
+    && witness_every_tagged_device_opens_every_port_of_every_other()
+    && witness_the_emitted_policy_carries_exactly_the_one_open_grant()
+    && witness_the_sources_are_our_devices_and_not_people_a_device_is_shared_with()
     && witness_ssh_principal_spine()
-    && witness_security_spine()
     && witness_dashboard_tag_not_ci_in_acl_model()
-    && witness_dusk_serving_api_only()
 }

@@ -1,0 +1,84 @@
+module test.claim.fleet.operating_point_approval_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn on_a_boot(holds: fn(gunbc.host.host_boot_id.HostBootId) -> Bool) -> Bool {
+  match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: "11111111-1111-4111-8111-111111111111\n") {
+    std.optional.Present { value: b } => holds(b)
+    std.optional.Absent => false
+  }
+}
+
+fn a_change(boot: gunbc.host.host_boot_id.HostBootId, mhz: std.nat.Nat, stands_at: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockChange {
+  gunbc.fleet.cpu_clock_cap_converge.ClockChange {
+    boot: boot,
+    stands_at: stands_at, clock: std.measure.hertz(count: mhz * 1000000), boost: gunbc.fleet.power_rule_parts.BoostSwitchedOff, is_a_raise: true, files: "the script differs",
+  }
+}
+
+data run: gunbc.auth.approval_run_identity.RunIdentity = gunbc.auth.approval_run_identity.RunIdentified { attempt: "run-1-attempt-1" as std.scoped_authorization.AttemptIdentity, revision: "0123456789012345678901234567890123456789" as std.types.NonEmptyStr }
+
+fn asked(boot: gunbc.host.host_boot_id.HostBootId, mhz: std.nat.Nat, stands_at: String) -> std.scoped_authorization.AuthorizationRequest<gunbc.fleet.operating_point_approval.ApprovedClockChange> {
+  gunbc.fleet.operating_point_approval.clock_change_request(
+    approved: gunbc.fleet.operating_point_approval.clock_change_to_approve(host: test.fixture.power_machine.host_a(), change: a_change(boot: boot, mhz: mhz, stands_at: stands_at), revision: "0123456789012345678901234567890123456789" as std.types.NonEmptyStr),
+    attempt: "run-1-attempt-1" as std.scoped_authorization.AttemptIdentity,
+  )
+}
+
+fn granted(r: std.scoped_authorization.AuthorizationRequest<gunbc.fleet.operating_point_approval.ApprovedClockChange>) -> gunbc.auth.approval_gate.ApprovalAnswer<gunbc.fleet.operating_point_approval.ApprovedClockChange> {
+  gunbc.auth.approval_gate.ApprovalAnswered { grant: std.scoped_authorization.OperatorGrant {
+    escalation_id: r.escalation_id, scopes: r.scopes, subject: r.subject, purpose: r.purpose, attempt: r.attempt, intent_hash: r.intent_hash,
+    granted_by: "the operator" as std.types.NonEmptyStr, granted_at: "2026-12-30T00:00:00Z" as std.types.Timestamp, expires_at: "2026-12-30T00:30:00Z" as std.types.Timestamp,
+  } }
+}
+
+fn answer_text(a: gunbc.fleet.cpu_clock_cap_converge.ClockChangeAnswer) -> String {
+  match a {
+    gunbc.fleet.cpu_clock_cap_converge.ClockChangeApproved { escalation: e, decided_by: by } => join(["yes ", e as String, " ", by as String], "")
+    gunbc.fleet.cpu_clock_cap_converge.ClockChangeNotApproved { cause: c } => concat("no ", c)
+  }
+}
+
+fn answered_by(boot: gunbc.host.host_boot_id.HostBootId, run: gunbc.auth.approval_run_identity.RunIdentity, route: gunbc.fleet.operating_point_approval.ClockChangeRoute) -> String {
+  answer_text(a: gunbc.fleet.operating_point_approval.clock_change_answer(host: test.fixture.power_machine.host_a(), change: a_change(boot: boot, mhz: 2000, stands_at: "1500 MHz"), run: run, route: route))
+}
+
+fn the_request_names_the_machine_the_clock_and_both_files_on(boot: gunbc.host.host_boot_id.HostBootId) -> Bool {
+  let r = asked(boot: boot, mhz: 2000, stands_at: "1500 MHz")
+  let text = r.purpose as String
+  starts_with(s: text, prefix: "RAISE the processor clock of ")
+    && all(["to 2000 MHz with boost off", "it stands at 1500 MHz", "clock_hz=2000000000", "boot=11111111-", "script_digest=", "unit_digest=", "execution_revision=0123456789"], w => contains(text, w))
+    && r.scopes.length() == 4 && all(r.scopes, s => s.resource.path.length() > 0)
+}
+
+test fn the_request_names_the_machine_the_clock_and_both_files() -> Bool { on_a_boot(holds: fn(b) { the_request_names_the_machine_the_clock_and_both_files_on(boot: b) }) }
+
+fn another_clock_or_another_starting_point_is_another_request_on(boot: gunbc.host.host_boot_id.HostBootId) -> Bool {
+  let hash = r => std.content_hash.serialize_content_hash(hash: r.intent_hash) as String
+  hash(asked(boot: boot, mhz: 2000, stands_at: "1500 MHz")) == hash(asked(boot: boot, mhz: 2000, stands_at: "1500 MHz"))
+    && hash(asked(boot: boot, mhz: 2000, stands_at: "1500 MHz")) != hash(asked(boot: boot, mhz: 2100, stands_at: "1500 MHz"))
+    && hash(asked(boot: boot, mhz: 2000, stands_at: "1500 MHz")) != hash(asked(boot: boot, mhz: 2000, stands_at: "1600 MHz"))
+}
+
+test fn another_clock_or_another_starting_point_is_another_request() -> Bool { on_a_boot(holds: fn(b) { another_clock_or_another_starting_point_is_another_request_on(boot: b) }) }
+
+fn only_a_grant_for_this_very_change_counts_on(boot: gunbc.host.host_boot_id.HostBootId) -> Bool {
+  answered_by(boot: boot, run: run, route: gunbc.fleet.operating_point_approval.ClockChangeRoute { file_and_wait: fn(r) { granted(r: r) } }) == concat("yes operating-point-clock-", concat(test.fixture.power_machine.host_a() as String, "-run-1-attempt-1 the operator"))
+    && answered_by(boot: boot, run: run, route: gunbc.fleet.operating_point_approval.ClockChangeRoute { file_and_wait: fn(r) { granted(r: asked(boot: boot, mhz: 2100, stands_at: "1500 MHz")) } }) == "no the approval names another change"
+    && answered_by(boot: boot, run: run, route: gunbc.fleet.operating_point_approval.ClockChangeRoute { file_and_wait: fn(r) { gunbc.auth.approval_gate.ApprovalNotAnswered { cause: gunbc.auth.approval_gate.RequestNotApproved { cause: gunbc.auth.approval_gate.ApprovalDenied { reason: "too warm" as std.types.NonEmptyStr } } } } }) == "no the operator denied the request; the reason is not shown"
+    && answered_by(boot: boot, run: gunbc.auth.approval_run_identity.RunUnidentified { cause: "no run" }, route: gunbc.fleet.operating_point_approval.ClockChangeRoute { file_and_wait: fn(r) { granted(r: r) } }) == "no no run"
+}
+
+test fn only_a_grant_for_this_very_change_counts() -> Bool { on_a_boot(holds: fn(b) { only_a_grant_for_this_very_change_counts_on(boot: b) }) }
+
+fn without_the_key_that_files_a_request_the_answer_is_no_on(boot: gunbc.host.host_boot_id.HostBootId) -> Bool {
+  answered_by(boot: boot, run: run, route: gunbc.fleet.operating_point_approval.ClockChangeRoute { file_and_wait: fn(r) { gunbc.auth.approval_gate.ApprovalNotAnswered { cause: gunbc.auth.approval_gate.SubmissionKeyUnset } } })
+    == concat("no ", concat(gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset, so no approval can be filed"))
+}
+
+test fn without_the_key_that_files_a_request_the_answer_is_no() -> Bool { on_a_boot(holds: fn(b) { without_the_key_that_files_a_request_the_answer_is_no_on(boot: b) }) }
+
+test fn the_step_allows_for_the_wait_and_for_its_own_work() -> Bool {
+  std.measure.minute_count(m: gunbc.fleet.operating_point_approval.operating_point_step_timeout_minutes()) == 30
+}

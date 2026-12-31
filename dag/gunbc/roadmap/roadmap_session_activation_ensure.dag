@@ -51,8 +51,8 @@ fn session_activation_classify(
         gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } => activation_refuse(verdict: std.upsert_decision.Inaccessible, reason: join(["the manager could not be read (", reason, "); nothing is changed"], ""))
       }
     gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: rec, grant: _, returned } =>
-      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-        Absent => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+        Absent => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
         Present { value: expected } =>
           if rec.unit != (expected as String) {
             activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["the slot names unit ", rec.unit, ", not this attempt's unit; it is never touched"], ""))
@@ -125,7 +125,7 @@ fn session_activation_settled(
   ordinal: Int,
   loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
 ) -> Bool {
-  let unit_gone = match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  let unit_gone = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => false
     Present { value: unit } =>
       match loaded_of(unit) {
@@ -155,8 +155,8 @@ fn session_activation_collect(
   reset_failed: fn(std.types.NonEmptyStr) -> Bool,
   detail: String,
 ) -> ActivationOutcome {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
     Present { value: unit } =>
       if !reset_failed(unit) {
         ActivationRefused { unit: unit as String, reason: join(["the ended unit could not be reset (", detail, "); the release is recorded and the unit is kept"], "") }
@@ -180,8 +180,8 @@ fn session_activation_apply(
 ) -> ActivationOutcome {
   match plan {
     ActivationRelease { node_id, attempt_key, reason } =>
-      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-        Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+        Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
         Present { value: unit } => {
           let settled = gunbc.roadmap.roadmap_session_placement.session_settle_one(stores: stores, host: host, key: unit, lifecycle: lifecycle, now: now, charge: gunbc.compute.host_capacity.compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit))
           if activation_released_wire(s: settled) && session_activation_settled(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: loaded_of) {
@@ -194,8 +194,8 @@ fn session_activation_apply(
         }
       }
     ActivationReleaseThenCollect { node_id, attempt_key, reason } =>
-      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-        Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+        Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
         Present { value: unit } => {
           let settled = gunbc.roadmap.roadmap_session_placement.session_settle_one(stores: stores, host: host, key: unit, lifecycle: lifecycle, now: now, charge: gunbc.compute.host_capacity.compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit))
           if activation_released_wire(s: settled) {
@@ -221,8 +221,8 @@ fn session_activation_ensure_one(
   reset_failed: fn(std.types.NonEmptyStr) -> Bool,
   now: std.types.EpochSecs,
 ) -> ActivationOutcome {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
     Present { value: unit } => {
       let classified = session_activation_classify(
         node_id: node_id, attempt_key: attempt_key, ordinal: ordinal,
@@ -253,7 +253,7 @@ fn session_activation_ensure_pass_at(
             gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } =>
               match gunbc.roadmap.roadmap_session_placement.session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
                 Present { value: n } =>
-                  match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
+                  match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
                     Absent => ActivationRefused { unit: k as String, reason: "the slot's reference is not a unit this attempt's naming can produce; it is kept" }
                     Present { value: ordinal } => session_activation_ensure_one(stores: stores, host: host, node_id: n.node_id, attempt_key: n.attempt_key, ordinal: ordinal, loaded_of: loaded_of, lifecycle_of: lifecycle_of, reset_failed: reset_failed, now: now)
                   }

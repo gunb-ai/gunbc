@@ -151,6 +151,8 @@ fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudg
       JudgmentEstablished { revision: revision }
     ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: reason } } =>
       JudgmentAwaitReadiness { reason: reason }
+    ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: reason } } =>
+      JudgmentAwaitReadiness { reason: reason }
     ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason: reason } } =>
       JudgmentRestartAuthorized { reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason) as std.types.NonEmptyStr }
     ActivationVerdictRun { verdict: Refused { cause: cause } } =>
@@ -235,7 +237,8 @@ fn exec_run_activation_continuation(
   restart_script: String,
   serve_unit: std.types.NonEmptyStr,
   repository_path: String,
-  port: Int
+  port: Int,
+  entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>
 ) -> ContinuationRun {
   match exec_continuation_pass(
     base_root: base_root,
@@ -252,8 +255,8 @@ fn exec_run_activation_continuation(
       credit_first: true,
     )
     PassPublish { decision: decision } =>
-      exec_prepare_then_publish(repository_path: repository_path, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
-    PassLinkMember {} => exec_complete_then_continue(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, pack_member: pack_member, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
+      exec_prepare_then_publish(repository_path: repository_path, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port, entries: entries)
+    PassLinkMember {} => exec_complete_then_continue(base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, pack_member: pack_member, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port, entries: entries)
   }
 }
 
@@ -266,7 +269,8 @@ fn exec_complete_then_continue(
   restart_script: String,
   serve_unit: std.types.NonEmptyStr,
   repository_path: String,
-  port: Int
+  port: Int,
+  entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>
 ) -> ContinuationRun {
   let selection = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
   match exec_place_member(base_root: base_root, selection: selection, pack_member: pack_member, needed: true) {
@@ -288,7 +292,7 @@ fn exec_complete_then_continue(
           credit_first: true,
         )
         PassPublish { decision: decision } =>
-          exec_prepare_then_publish(repository_path: repository_path, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+          exec_prepare_then_publish(repository_path: repository_path, base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port, entries: entries)
       }
   }
 }
@@ -482,24 +486,50 @@ fn exec_provision_pair_program_store(selection: gunbc.live_deploy.release_pair_d
   }
 }
 
-fn exec_prepare_dashboard_pair(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> PlacementOutcome {
-  match exec_observe_member(selection: selection, expected_digest: selection.digest) {
-    gunbc.live_deploy.release_pair_activation.MemberVerified { path: _, digest: _ } => {
-      let commands = gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(
-        binary: selection.executable as std.types.NonEmptyStr,
-        source: selection.source_root,
-        placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary,
-      )
-      fold([commands.gate, commands.prepare], init: exec_provision_pair_program_store(selection: selection), f: (prior, command) => match prior {
-        PlacementContinuationRefused { cause: _ } => prior
-        PlacementDone {} => match gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec) {
-          extdeps.shell.exec.ProcessRefused { exit_code, stderr } =>
-            PlacementContinuationRefused { cause: join(["dashboard preparation exited ", to_string(exit_code), ": ", stderr], "") as std.types.NonEmptyStr }
-          extdeps.shell.exec.ProcessOutputPresent { text: _ } => PlacementDone {}
-          extdeps.shell.exec.ProcessOutputAbsent => PlacementDone {}
+fn exec_rehearse_release(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> std.optional.Optional<String> {
+  let commands = gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(binary: selection.executable as std.types.NonEmptyStr, source: selection.source_root, entries: [])
+  match gunbc.command_runner.run_shell_command_capture(command: commands.gate, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code, stderr } => std.optional.Present { value: join(["the release rehearsal exited ", std.integer.int_to_decimal_string(value: exit_code), ": ", stderr], "") }
+    _ => none
+  }
+}
+
+fn exec_prepare_programs_ready(command: extdeps.exec.command.ArgvCommand, entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>) -> std.optional.Optional<String> {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => std.optional.Present { value: concat("program preparation was not spawned: ", cause as String) }
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      if o.exit_code != 0 {
+        std.optional.Present { value: join(["program preparation exited ", std.integer.int_to_decimal_string(value: o.exit_code), ": ", o.stderr], "") }
+      } else {
+        let unready = gunbc.live_deploy.dashboard_release_programs.dashboard_programs_unready(entries: entries, stderr: o.stderr)
+        if count(unready) == 0 { std.optional.Absent } else {
+          std.optional.Present { value: concat("program preparation reported no ready key for: ", join(map(unready, e => join([e.entry, " ", e.function], "")), ", ")) }
         }
-      })
-    }
+      }
+  }
+}
+
+fn exec_prepare_dashboard_pair(
+  selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>,
+) -> PlacementOutcome {
+  match exec_observe_member(selection: selection, expected_digest: selection.digest) {
+    gunbc.live_deploy.release_pair_activation.MemberVerified { path: _, digest: _ } =>
+      match exec_provision_pair_program_store(selection: selection) {
+        PlacementContinuationRefused { cause } => PlacementContinuationRefused { cause: cause }
+        PlacementDone {} =>
+          match exec_rehearse_release(selection: selection) {
+            std.optional.Present { value: why } => PlacementContinuationRefused { cause: why as std.types.NonEmptyStr }
+            std.optional.Absent =>
+              match exec_prepare_programs_ready(
+                command: gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(binary: selection.executable as std.types.NonEmptyStr, source: selection.source_root, entries: entries).prepare,
+                entries: entries,
+              ) {
+                std.optional.Present { value: why } => PlacementContinuationRefused { cause: why as std.types.NonEmptyStr }
+                std.optional.Absent => PlacementDone {}
+              }
+          }
+      }
     _ => PlacementContinuationRefused { cause: "refusing to prepare an unverified release executable" as std.types.NonEmptyStr }
   }
 }
@@ -513,11 +543,12 @@ fn exec_prepare_then_publish(
   decision: gunbc.live_deploy.release_pair_activation.PairPublicationDecision,
   restart_script: String,
   serve_unit: std.types.NonEmptyStr,
-  port: Int
+  port: Int,
+  entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>
 ) -> ContinuationRun {
   match exec_stage_subject_agreement(base_root: base_root, head: head, decision: decision) {
     std.optional.Present { value: cause } => ContinuationRefused { cause: cause }
-    std.optional.Absent => match exec_prepare_dashboard_pair(selection: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)) {
+    std.optional.Absent => match exec_prepare_dashboard_pair(selection: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest), entries: entries) {
       PlacementContinuationRefused { cause } => ContinuationRefused { cause: cause }
       PlacementDone {} => match exec_continuation_pass(
         base_root: base_root, serve_binary: serve_binary, head: head, expected_digest: expected_digest,
@@ -536,19 +567,6 @@ fn exec_prepare_then_publish(
   }
 }
 
-fn exec_lab_idle_refusal(serve_unit: std.types.NonEmptyStr) -> std.optional.Optional<std.types.NonEmptyStr> {
-  if serve_unit != gunbc.live_deploy.dashboard_release_programs.dashboard_lab_serve_unit() {
-    std.optional.Absent
-  } else {
-    match gunbc.command_runner.run_shell_command_capture(command: gunbc.live_deploy.dashboard_release_programs.dashboard_lab_busy_command(), transport: extdeps.exec.command.LocalExec) {
-      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } =>
-        std.optional.Present { value: concat("cannot observe lab activity, deferring the move: ", stderr) as std.types.NonEmptyStr }
-      extdeps.shell.exec.ProcessOutputPresent { text } => gunbc.live_deploy.dashboard_release_programs.dashboard_lab_idle_refusal(placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary, success: true, stdout: text)
-      extdeps.shell.exec.ProcessOutputAbsent => std.optional.Absent
-    }
-  }
-}
-
 fn exec_stage_then_switch(
   base_root: String,
   serve_binary: String,
@@ -559,20 +577,17 @@ fn exec_stage_then_switch(
   serve_unit: std.types.NonEmptyStr,
   port: Int
 ) -> ContinuationRun {
-  match exec_lab_idle_refusal(serve_unit: serve_unit) {
-    std.optional.Present { value } => ContinuationRefused { cause: value }
-    std.optional.Absent => exec_stage_then_switch_at(
-      boundary: HostLive {},
-      base_root: base_root,
-      serve_binary: serve_binary,
-      head: head,
-      expected_digest: expected_digest,
-      decision: decision,
-      restart_script: restart_script,
-      serve_unit: serve_unit,
-      port: port,
-    )
-  }
+  exec_stage_then_switch_at(
+    boundary: HostLive {},
+    base_root: base_root,
+    serve_binary: serve_binary,
+    head: head,
+    expected_digest: expected_digest,
+    decision: decision,
+    restart_script: restart_script,
+    serve_unit: serve_unit,
+    port: port,
+  )
 }
 
 fn exec_stage_then_switch_at(
@@ -667,16 +682,24 @@ fn exec_switch_then_rename_at(
       match exec_prepare_pair_receipt_at(boundary: boundary, base_root: base_root, reading: reading, serve_binary: serve_binary, head: head, expected_digest: expected_digest) {
         PlacementContinuationRefused { cause } => PlacementContinuationRefused { cause: cause }
         PlacementDone {} => {
+          let recheck = boundary_selector_at_switch(boundary: boundary, base_root: base_root)
           let checked = gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
             base_root: base_root,
             decision: decision,
-            reading: boundary_selector_at_switch(boundary: boundary, base_root: base_root),
+            reading: recheck,
             staging: boundary_staging_at_switch(boundary: boundary, base_root: base_root),
           )
           if checked != switching {
             PlacementContinuationRefused { cause: "the selector or staging link changed while preparing the receipt" as std.types.NonEmptyStr }
           } else if !boundary_rename(boundary: boundary, from: from, to: to) {
-            PlacementContinuationRefused { cause: "the selector rename was refused, leaving the receipt bound to the selected release" as std.types.NonEmptyStr }
+            match recheck {
+              gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: _ } =>
+                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, leaving the receipt bound to the selected release — declared disposition of this route (gunbc.design_ruling.deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused and the previously selected release A remains selected and startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
+              gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } =>
+                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, and no release was selected before this activation — declared disposition of this route (gunbc.design_ruling.deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused, there was no predecessor to fall back on, so nothing is selected and nothing is startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
+              gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: cause } =>
+                PlacementContinuationRefused { cause: concat("the selector rename was refused, the selector was not moved, and the selector could not be re-read to say whether anything was selected before this activation (fail-closed): ", cause) as std.types.NonEmptyStr }
+            }
           } else {
             PlacementDone {}
           }
@@ -855,13 +878,7 @@ fn exec_restart_then_observe_at(
   reason: std.types.NonEmptyStr
 ) -> ContinuationRun {
   let selection = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
-  let deferred = match boundary {
-    HostLive {} => exec_lab_idle_refusal(serve_unit: serve_unit)
-    _ => std.optional.Absent
-  }
-  match deferred {
-    std.optional.Present { value } => ContinuationRefused { cause: value }
-    std.optional.Absent => if !boundary_restart(boundary: boundary, restart_script: restart_script) {
+  if !boundary_restart(boundary: boundary, restart_script: restart_script) {
       ContinuationRefused { cause: concat("the restart of the serve unit was refused (", concat(reason, ") — kept, not restarted (fail-closed)")) as std.types.NonEmptyStr }
     } else {
       match boundary_post_restart(boundary: boundary, unit: serve_unit, selection: selection, port: port) {
@@ -871,13 +888,14 @@ fn exec_restart_then_observe_at(
           ActivationPending { reason: why, restarted: true }
         ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: why } } =>
           ActivationPending { reason: why, restarted: true }
+        ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: why } } =>
+          ActivationPending { reason: why, restarted: true }
         ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
         ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }
         ActivationUnobservable { cause: cause } =>
           ActivationPending { reason: concat("the restarted unit had not yet produced an identity-bearing observation: ", cause) as std.types.NonEmptyStr, restarted: true }
       }
     }
-  }
 }
 
 fn exec_launcher_receipt_read(base_root: String, serve_binary: String, reading: gunbc.live_deploy.release_pair_activation.PairSelectorObservation) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
@@ -1000,6 +1018,17 @@ fn exec_observe_activation(unit: std.types.NonEmptyStr, selection: gunbc.live_de
 }
 
 fn exec_observe_instance_activation(unit: std.types.NonEmptyStr, expected: gunbc.live_deploy.release_pair_activation.InstanceActivationTarget, port: Int) -> PairActivationRun {
+  exec_observe_instance_activation_reporting(unit: unit, expected: expected, port: std.optional.Present { value: port })
+}
+
+fn exec_release_pair_launcher_image() -> std.optional.Optional<String> {
+  match exec_capture_text(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_interpreter_path as String)) {
+    std.optional.Present { value: t } => if t.trim().is_empty() { std.optional.Absent } else { std.optional.Present { value: t.trim() } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn exec_observe_instance_activation_reporting(unit: std.types.NonEmptyStr, expected: gunbc.live_deploy.release_pair_activation.InstanceActivationTarget, port: Int?) -> PairActivationRun {
   let before = exec_observe_unit_run(unit: unit)
   match before.observation {
     gunbc.systemd_unit_invocation_liveness.UnitInvocationPresent { unit: _, run: run } =>
@@ -1039,10 +1068,14 @@ fn exec_observe_instance_activation(unit: std.types.NonEmptyStr, expected: gunbc
               _ => std.optional.Present { value: gunbc.live_deploy.release_pair_activation.release_pair_reading_unreadable(cause: "the /proc exe digest read failed" as std.types.NonEmptyStr) }
             }
           let reported: std.optional.Optional<gunbc.live_deploy.release_pair_activation.PairInvocationReading> =
-            match gunbc.roadmap.roadmap_launch_deployment_observe.observe_healthz(port: port) {
-              gunbc.roadmap.roadmap_launch_deployment_observe.HealthzServed { body: _, identity: gunbc.running_release_identity.RunningReleaseIdentified { observation: observed_identity } } =>
-                gunbc.live_deploy.release_pair_activation.release_pair_invocation_reading(invocation: identity, value: observed_identity.revision)
-              _ => std.optional.Absent
+            match port {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: p } =>
+                match gunbc.roadmap.roadmap_launch_deployment_observe.observe_healthz(port: p) {
+                  gunbc.roadmap.roadmap_launch_deployment_observe.HealthzServed { body: _, identity: gunbc.running_release_identity.RunningReleaseIdentified { observation: observed_identity } } =>
+                    gunbc.live_deploy.release_pair_activation.release_pair_invocation_reading(invocation: identity, value: observed_identity.revision)
+                  _ => std.optional.Absent
+                }
             }
           let after = exec_observe_unit_run(unit: unit)
           let still_same =
@@ -1059,7 +1092,7 @@ fn exec_observe_instance_activation(unit: std.types.NonEmptyStr, expected: gunbc
             match gunbc.live_deploy.release_pair_activation.release_pair_process_observation(pid: pid, exe: exe_reading, cwd: cwd_reading, exe_digest: digest_reading, reported_revision: reported) {
               gunbc.live_deploy.release_pair_activation.MintRefused { cause: cause } => ActivationUnobservable { cause: cause }
               gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: observed } =>
-                ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.instance_activation_verdict(expected: expected, observed: observed) }
+                ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.instance_activation_verdict_over_launcher(expected: expected, observed: observed, launcher: exec_release_pair_launcher_image()) }
             }
           }
       }

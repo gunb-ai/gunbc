@@ -7,7 +7,9 @@ type ProvisionedHostFact
   | HostPathAbsentHolds { path: std.types.NonEmptyStr }
   | HostOwnedDirectoryHolds { target: gunbc.owned_directory.OwnedDirectoryTarget }
   | HostMemberObservedUnconverged { member: std.types.NonEmptyStr }
+  | HostPackageInstalled { package: std.types.NonEmptyStr }
   | HostProvisionConsequence { what: std.types.NonEmptyStr }
+  | HostServeRouteHolds { endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint }
 
 type ProvisionedFactReading
   = ProvisionedFactHolds
@@ -21,7 +23,9 @@ fn provisioned_host_fact_subject(fact: ProvisionedHostFact) -> String {
     HostPathAbsentHolds { path: p } => join(["absence of ", p as String], "")
     HostOwnedDirectoryHolds { target: t } => join(["host-shared directory ", gunbc.owned_directory.owned_directory_path(t: t) as String], "")
     HostMemberObservedUnconverged { member: m } => join(["host member ", m as String], "")
+    HostPackageInstalled { package: p } => join(["host package ", p as String], "")
     HostProvisionConsequence { what: w } => w as String
+    HostServeRouteHolds { endpoint: e } => join(["serve route ", extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e) as String], "")
   }
 }
 
@@ -32,7 +36,9 @@ fn provisioned_host_fact_ls_path(fact: ProvisionedHostFact) -> std.optional.Opti
     HostPathAbsentHolds { path: p } => std.optional.Present { value: p as String }
     HostOwnedDirectoryHolds { target: t } => std.optional.Present { value: gunbc.owned_directory.owned_directory_path(t: t) as String }
     HostMemberObservedUnconverged { member: _ } => std.optional.Absent
+    HostPackageInstalled { package: _ } => std.optional.Absent
     HostProvisionConsequence { what: _ } => std.optional.Absent
+    HostServeRouteHolds { endpoint: _ } => std.optional.Absent
   }
 }
 
@@ -69,16 +75,20 @@ fn provisioned_fact_reading_of_ls(fact: ProvisionedHostFact, exit_code: Int, std
         HostOwnedDirectoryHolds { target: _ } => directory_reading(path: path, reading: reading)
         HostFileHolds { path: _, content: _ } => ProvisionedFactUnobservable { detail: "a file fact is read by content" }
         HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
+        HostPackageInstalled { package: _ } => ProvisionedFactUnobservable { detail: "a package fact is read through dpkg" }
         HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+        HostServeRouteHolds { endpoint: _ } => ProvisionedFactUnobservable { detail: "a serve route is read through tailscale serve status" }
       }
     }
   }
 }
 
-fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> ProvisionedFactReading {
+fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome, absent: Bool) -> ProvisionedFactReading {
   match fact {
     HostFileHolds { path: p, content: want } => match read {
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => ProvisionedFactDoesNotHold { detail: join([p as String, " could not be read: ", e], "") }
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
+        if absent { ProvisionedFactDoesNotHold { detail: join([p as String, " is absent"], "") } }
+        else { ProvisionedFactUnobservable { detail: join([p as String, " could not be read: ", e], "") } }
       extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: got } =>
         if got == want { ProvisionedFactHolds } else { ProvisionedFactDoesNotHold { detail: join([p as String, " differs from the bytes this revision renders"], "") } }
     }
@@ -86,7 +96,58 @@ fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.fil
     HostPathAbsentHolds { path: _ } => ProvisionedFactUnobservable { detail: "an absence fact is read through ls" }
     HostOwnedDirectoryHolds { target: _ } => ProvisionedFactUnobservable { detail: "a directory fact is read through ls" }
     HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
+    HostPackageInstalled { package: _ } => ProvisionedFactUnobservable { detail: "a package fact is read through dpkg" }
     HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+    HostServeRouteHolds { endpoint: _ } => ProvisionedFactUnobservable { detail: "a serve route is read through tailscale serve status" }
+  }
+}
+
+fn provisioned_host_fact_dpkg_command(fact: ProvisionedHostFact) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
+  match fact {
+    HostPackageInstalled { package: p } => std.optional.Present { value: extdeps.package_managers.dpkg.dpkg_query_status_command(package: p) }
+    _ => std.optional.Absent
+  }
+}
+
+fn provisioned_fact_reading_of_dpkg(fact: ProvisionedHostFact, exit_code: Int, stdout: String, stderr: String) -> ProvisionedFactReading {
+  match fact {
+    HostPackageInstalled { package: p } =>
+      match extdeps.package_managers.dpkg.dpkg_query_status_verdict_of(exit_code: exit_code, stdout: stdout, stderr: stderr) {
+        extdeps.package_managers.dpkg.DpkgPackageInstalled => ProvisionedFactHolds
+        extdeps.package_managers.dpkg.DpkgPackageNotInstalled { status: st } => ProvisionedFactDoesNotHold { detail: join(["package ", p as String, " is not installed (dpkg status: ", st, ")"], "") }
+        extdeps.package_managers.dpkg.DpkgPackageUnknown => ProvisionedFactDoesNotHold { detail: join(["dpkg knows no package ", p as String], "") }
+        extdeps.package_managers.dpkg.DpkgQueryUndecidable { reason: r } => ProvisionedFactUnobservable { detail: join(["the dpkg status of ", p as String, " could not be read: ", r], "") }
+      }
+    _ => ProvisionedFactUnobservable { detail: "this fact is not read through dpkg" }
+  }
+}
+
+fn provisioned_host_fact_serve_status_command(fact: ProvisionedHostFact) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
+  match fact {
+    HostServeRouteHolds { endpoint: _ } => std.optional.Present { value: extdeps.tailscale.serve.tailscale_serve_status_json_command() }
+    _ => std.optional.Absent
+  }
+}
+
+fn provisioned_fact_reading_of_serve_status(fact: ProvisionedHostFact, exit_code: Int, stdout: String, stderr: String) -> ProvisionedFactReading {
+  match fact {
+    HostServeRouteHolds { endpoint: e } =>
+      if exit_code != 0 {
+        ProvisionedFactUnobservable { detail: join(["tailscale serve status exited ", to_string(exit_code), ": ", stderr], "") }
+      } else {
+        match extdeps.tailscale.serve.tailscale_serve_status_route_proxy_targets(status_json: stdout, key: extdeps.tailscale.serve.tailscale_serve_route_key(endpoint: e)) {
+          extdeps.tailscale.serve.ServeStatusUnreadable => ProvisionedFactUnobservable { detail: "tailscale serve status did not parse as the serve configuration" }
+          extdeps.tailscale.serve.ServeStatusProxies { targets: targets } =>
+            if any(targets, t => t == extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e)) {
+              ProvisionedFactHolds
+            } else if count(targets) == 0 {
+              ProvisionedFactDoesNotHold { detail: "no proxy is mapped at this route" }
+            } else {
+              ProvisionedFactDoesNotHold { detail: join(["the route proxies ", join(targets, ", "), ", not ", extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e)], "") }
+            }
+        }
+      }
+    _ => ProvisionedFactUnobservable { detail: "this fact is not read through tailscale serve status" }
   }
 }
 
@@ -99,6 +160,8 @@ fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> std.optio
     HostDirectoryHolds { path: _ } => std.optional.Absent
     HostPathAbsentHolds { path: _ } => std.optional.Absent
     HostOwnedDirectoryHolds { target: _ } => std.optional.Absent
+    HostPackageInstalled { package: _ } => std.optional.Absent
+    HostServeRouteHolds { endpoint: _ } => std.optional.Absent
   }
 }
 
@@ -118,4 +181,4 @@ fn provisioned_fact_refusal(fact: ProvisionedHostFact, reading: ProvisionedFactR
   }
 }
 
-data live_deploy_host_provisioning_route_frontier: String = "TRIGGER: a GitHub-free broker filing -- an approval request filed and redeemed through gunbc.auth.approval_gate without a GitHub Actions run (no RUNNER_TEMP, no run-bound escalation id, a submission key provisioned to the operator's host). When it lands, a provisioning entry runs the ApplyLegHostProvision legs of one deployment behind one such approval; until then a TestRisk apply reads them back and refuses on the first that does not hold."
+data live_deploy_host_provisioning_route_frontier: String = "TRIGGER: a provisioning entry that runs the ApplyLegHostProvision legs of one deployment behind one operator approval. The GitHub-free filing it needs exists (gunbc.auth.approval_gate approval_file_stored_request_on_host, which gunbc.live_deploy.instance_move_approval consumes for the move's own root legs); an ensured dependency has that entry inside the move (gunbc.live_deploy.instance_release_move instance_move_provisioned_legs): its ensure leg joins the move's approval scope, runs only under the held capability and is read back after. Every other fact, and every other apply, still reads host provisioning back and refuses on the first fact that does not hold."

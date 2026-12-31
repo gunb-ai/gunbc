@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_belt_tick_cli
 
 
 fn belt_run_once_cli() -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent =>
       std.process.exit_failure(reason: "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the spawn root is a per-deployment fact and defaulting it would actuate production's tree (fail-closed)")
     Present { value: workdir } =>
@@ -200,6 +200,7 @@ fn belt_lab_activation_error(instance: gunbc.roadmap.roadmap_dashboard_instance.
               match gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation(unit: row.names.unit_name, expected: expected, port: instance.listen_port as Int) {
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: _ } } => Absent
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason } } => Present { value: reason as String }
+                gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason } } => Present { value: reason as String }
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason } } => Present { value: reason as String }
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.Refused { cause } } => Present { value: cause as String }
                 gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause } => Present { value: cause as String }
@@ -245,7 +246,7 @@ fn belt_served_observation_exit(instance: gunbc.roadmap.roadmap_dashboard_instan
 }
 
 fn belt_observe_once_cli() -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent =>
       std.process.exit_failure(reason: "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the instance root is a per-deployment fact (fail-closed)")
     Present { value: workdir } =>
@@ -459,7 +460,7 @@ fn belt_integrate_one_cli(repo_root: String, node_id: gunbc.planning.piece.Minte
 
 
 fn belt_instance_from_env(entry: String, continuation: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.process.ProcessExit) -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent => std.process.exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR not set -- the instance is a per-deployment fact (fail-closed)"], ""))
     Present { value: workdir } =>
       if string_length(s: workdir) == 0 {

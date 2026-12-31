@@ -1,0 +1,140 @@
+module test.claim.live_deploy.instance_move_approval_wet_witness
+
+
+data rev: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data sum: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+data off_holder: String = "refusing before any request"
+
+fn reload_leg() -> gunbc.live_deploy.apply_legs.DeployApplyLeg {
+  gunbc.live_deploy.apply_legs.apply_root_leg(step: "move-daemon-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+}
+
+fn intent_at(root: String) -> gunbc.live_deploy.instance_move_approval.InstanceMoveIntent {
+  gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
+    instance_id: "srv1-live", instance_root: root as std.types.NonEmptyStr, action: "move" as std.types.NonEmptyStr,
+    revision: rev as std.types.CommitSha, digest: sum as std.types.NonEmptyStr, legs: [reload_leg()],
+  )
+}
+
+fn never_decided(root: String) -> gunbc.live_deploy.instance_move_approval.MoveCapability {
+  let wanted = intent_at(root: root)
+  gunbc.live_deploy.instance_move_approval.MoveCapability {
+    request: gunbc.live_deploy.instance_move_approval.instance_move_approval_request(intent: wanted, escalation_id: gunbc.live_deploy.instance_move_approval.instance_move_escalation_id(intent: wanted, issued_at: "2026-12-28T12:00:00Z" as std.types.Timestamp)),
+    window_expires_at: "2026-12-28T16:00:00Z" as std.types.Timestamp,
+    decided_by: "operator",
+  }
+}
+
+fn refusal_text(read: std.optional.Optional<String>) -> String {
+  match read { std.optional.Present { value } => value  std.optional.Absent => "" }
+}
+
+fn refused_unspent(acquisition: gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition) -> String {
+  match acquisition {
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent } => if spent { "" } else { reason }
+    _ => ""
+  }
+}
+
+test fn off_the_prod_role_holder_the_real_route_reads_files_and_runs_nothing() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let read = refusal_text(read: gunbc.live_deploy.instance_move_approval.instance_move_capability_read(capability: never_decided(root: root), legs: [reload_leg()]))
+    let off_route = std.algebra.string_contains(s: read, pattern: off_holder)
+    let filed = if !off_route { "" } else {
+      refused_unspent(acquisition: gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(
+        intent: intent_at(root: root),
+        ports: gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: root as std.types.NonEmptyStr),
+      ))
+    }
+    let kept = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: root as std.types.NonEmptyStr))
+    let retired = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: root as std.types.NonEmptyStr)
+    let gone = !extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: root as std.types.NonEmptyStr)).success
+    let body_written = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root, "/", gunbc.live_deploy.instance_move_approval.instance_move_approval_submit_name], "")).success
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    off_route
+      && std.algebra.string_contains(s: filed, pattern: off_holder)
+      && kept.success && std.algebra.string_contains(s: kept.content, pattern: "instance-move-")
+      && !body_written
+      && retired && gone
+      && removed.success
+  }
+}
+
+fn kept_body(ports: gunbc.live_deploy.instance_move_approval.MoveApprovalPorts) -> String {
+  match ports.record() {
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body } => body
+    gunbc.live_deploy.instance_move_approval.NoApprovalRecord => "none"
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordUnread { reason: _ } => "unread"
+  }
+}
+
+test fn a_kept_record_is_replaced_and_one_that_cannot_be_read_or_removed_is_said() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let dir = tmp.path as String as std.types.NonEmptyStr
+    let ports = gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: dir)
+    let first = kept_body(ports: ports)
+    let kept = map(["one", "two"], text => if ports.keep(text) { kept_body(ports: ports) } else { "refused" })
+    let gone = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir) && gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir)
+    let path = gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: dir)
+    let blocked = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(path, "/x"), content: "").success
+    let made = extdeps.shell.shell.Mkdir.Parents(path: concat(path, "/x") as std.types.FilePath).success
+    let unread = kept_body(ports: ports)
+    let stuck = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String as std.types.FilePath)
+    first == "none" && kept == ["one", "two"] && gone && !blocked && made && unread == "unread" && !stuck && removed.success
+  }
+}
+
+fn spent_after(dir: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> String {
+  let ports = gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: dir)
+  let _written = ports.keep("one")
+  let outcome = gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() {
+    if kept_body(ports: ports) == "none" { exit } else { std.process.ExitFailure { code: 9, reason: "ran with the record in place" } }
+  })
+  let code = match outcome { std.process.ExitSuccess => 0  std.process.ExitFailure { code, reason: _ } => code }
+  join([to_string(value: code), " ", kept_body(ports: ports)], "")
+}
+
+test fn an_approval_is_taken_away_before_the_approved_steps_and_comes_back_only_for_a_repeat() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let dir = tmp.path as String as std.types.NonEmptyStr
+    let seen = [spent_after(dir: dir, exit: std.process.ExitSuccess),
+      spent_after(dir: dir, exit: std.process.ExitFailure { code: 1, reason: "failed" }),
+      spent_after(dir: dir, exit: std.process.ExitFailure { code: 75, reason: "busy" })]
+    let path = gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: dir)
+    let gone = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir)
+    let without = match gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() { std.process.ExitSuccess }) { std.process.ExitSuccess => "ran"  std.process.ExitFailure { code: _, reason: _ } => "nothing ran" }
+    let made = extdeps.shell.shell.Mkdir.Parents(path: concat(path, "/x") as std.types.FilePath).success
+    let stuck = match gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() { std.process.ExitSuccess }) { std.process.ExitSuccess => "ran"  std.process.ExitFailure { code: _, reason: _ } => "nothing ran" }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String as std.types.FilePath)
+    seen == ["0 none", "1 none", "75 one"] && gone && without == "nothing ran" && made && stuck == "nothing ran" && removed.success
+  }
+}
+
+fn exit_words(exit: std.process.ProcessExit) -> String {
+  match exit { std.process.ExitSuccess => "0"  std.process.ExitFailure { code, reason } => join([to_string(value: code), reason as String], " ") }
+}
+
+test fn an_approval_that_cannot_be_removed_runs_nothing_and_one_that_cannot_come_back_is_said() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let dir = tmp.path as String as std.types.NonEmptyStr
+    let ports = gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: dir)
+    let written = ports.keep("one")
+    let locked = extdeps.shell.shell.Chmod.RecursiveReadOnly(path: tmp.path)
+    let readable = kept_body(ports: ports)
+    let refused = exit_words(exit: gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() { std.process.ExitFailure { code: 9, reason: "the steps ran" } }))
+    let opened = extdeps.shell.shell.Chmod.RecursiveWritable(path: tmp.path)
+    let lost = exit_words(exit: gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() {
+      if extdeps.shell.shell.Chmod.RecursiveReadOnly(path: tmp.path).success { std.process.ExitFailure { code: 75, reason: "busy" } } else { std.process.ExitSuccess }
+    }))
+    let reopened = extdeps.shell.shell.Chmod.RecursiveWritable(path: tmp.path)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String as std.types.FilePath)
+    written && locked.success && readable == "one" && string_contains(s: refused, pattern: "nothing ran") && !string_contains(s: refused, pattern: "the steps ran")
+      && opened.success && lost == concat("75 busy", gunbc.live_deploy.instance_release_move.instance_move_approval_lost) && reopened.success && removed.success
+  }
+}

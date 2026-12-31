@@ -1,0 +1,65 @@
+module test.claim.live_deploy.served_snapshot_release_witness
+
+data witness_release_revision: std.types.CommitSha = "0123456789abcdef0123456789abcdef01234567"
+
+data witness_previous_release_revision: std.types.CommitSha = "89abcdef0123456789abcdef0123456789abcdef"
+
+data witness_release_surface_digest: std.types.NonEmptyStr = "0123456789abcdef"
+
+data witness_previous_surface_digest: std.types.NonEmptyStr = "fedcba9876543210"
+
+fn witness_candidate_release() -> gunbc.live_deploy.candidate_identity.CandidateRelease {
+  gunbc.live_deploy.candidate_identity.CandidateRelease {
+    revision: witness_release_revision,
+    expected_surface_identity: std.content_hash.Fnv1a64Structural { digest: witness_release_surface_digest },
+  }
+}
+
+fn witness_proven_fingerprint() -> gunbc.live_deploy.readiness.ServiceReadiness {
+  gunbc.readiness.Ready { evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence { body: "the candidate's own healthz answered" } }
+}
+
+fn witness_snapshot_published_under(source_head: String, release_identity: String) -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadinessReply {
+  gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady {
+    evidence: gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadyEvidence {
+      observed_at: "2026-12-01T12:00:00Z",
+      snapshot_identity: "6f5a4b3c2d1e0f9a",
+      source_head: source_head,
+      release_identity: release_identity,
+      acceptance_log: "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f",
+      age_secs: "1",
+      horizon_secs: gunbc.roadmap.roadmap_serve_readiness.served_readiness_declared_horizon_word(),
+    },
+  }
+}
+
+fn witness_readiness_over_snapshot(source_head: String, release_identity: String) -> gunbc.live_deploy.readiness.ServiceReadiness {
+  gunbc.live_deploy.readiness.service_readiness_with_served_roadmap_readiness(
+    fingerprint: witness_proven_fingerprint(),
+    candidate: witness_candidate_release(),
+    reply: fn() { witness_snapshot_published_under(source_head: source_head, release_identity: release_identity) },
+  )
+}
+
+test fn a_fresh_snapshot_published_under_the_previous_revision_is_pending_not_ready() -> Bool {
+  match witness_readiness_over_snapshot(source_head: witness_previous_release_revision as String, release_identity: witness_release_surface_digest as String) {
+    gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceServedSnapshotOfAnotherRelease { mismatch: gunbc.live_deploy.readiness.ServedSnapshotRevisionMismatch { expected: e, observed: o } } } =>
+      e == (witness_release_revision as String) && o == (witness_previous_release_revision as String)
+    _ => false
+  }
+}
+
+test fn a_snapshot_at_the_right_revision_naming_the_previous_surface_is_pending_not_ready() -> Bool {
+  match witness_readiness_over_snapshot(source_head: witness_release_revision as String, release_identity: witness_previous_surface_digest as String) {
+    gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceServedSnapshotOfAnotherRelease { mismatch: gunbc.live_deploy.readiness.ServedSnapshotSurfaceMismatch { expected: e, observed: o } } } =>
+      e == (witness_release_surface_digest as String) && o == (witness_previous_surface_digest as String)
+    _ => false
+  }
+}
+
+test fn a_snapshot_published_under_the_release_being_moved_to_is_ready() -> Bool {
+  match witness_readiness_over_snapshot(source_head: witness_release_revision as String, release_identity: witness_release_surface_digest as String) {
+    gunbc.readiness.Ready { evidence: e } => e.body == "the candidate's own healthz answered"
+    _ => false
+  }
+}

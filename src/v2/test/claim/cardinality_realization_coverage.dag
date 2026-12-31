@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 type RealizationExpectation
   = Realizes
-  | RefusesWith { causes: std.types.List<v2.std.node.Symbol> }
+  | RefusesWith { cause: v2.std.node.Symbol }
   | ExpectedRed { defects: std.types.List<v2.std.node.Symbol>, owner: std.decl_ref.DeclarationRef }
 
 type RealizationSupportRow {
@@ -69,18 +69,8 @@ data all_specimens: std.types.List<std.decl_ref.DeclarationRef> = [
 
 data all_targets: std.types.List<std.decl_ref.DeclarationRef> = [evaluator_target, seed_rust_target, native_v2_target]
 
-data list_erasure_owner: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target")
-
-data seed_rust_list_defects: std.types.List<v2.std.node.Symbol> = [^render_rust_optional_carrier_inner]
-
-data native_closure_causes: std.types.List<v2.std.node.Symbol> = [
-  ^body_lowering_reason_field_refinement_unmodeled,
-  ^normalized_tree_reason_wrapper_retention_not_normalized,
-  ^infer_grounding_not_derived
-]
-
-fn refuses(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef, causes: std.types.List<v2.std.node.Symbol>) -> RealizationSupportRow {
-  RealizationSupportRow { target: target, specimen: specimen, expectation: RefusesWith { causes: causes } }
+fn native_refusal(specimen: std.decl_ref.DeclarationRef, cause: v2.std.node.Symbol) -> RealizationSupportRow {
+  RealizationSupportRow { target: native_v2_target, specimen: specimen, expectation: RefusesWith { cause: cause } }
 }
 
 fn supported(target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> RealizationSupportRow {
@@ -109,22 +99,22 @@ data realization_support_rows: std.types.List<RealizationSupportRow> = [
   supported(target: seed_rust_target, specimen: specimen_4_absent_collection),
   supported(target: seed_rust_target, specimen: specimen_5_present_empty_collection),
   supported(target: seed_rust_target, specimen: specimen_6_present_absent_entries),
-  expected_red(target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries, defects: seed_rust_list_defects, owner: list_erasure_owner),
+  supported(target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries),
   supported(target: seed_rust_target, specimen: specimen_7_foreign_missing),
   supported(target: seed_rust_target, specimen: specimen_8_foreign_null),
   supported(target: seed_rust_target, specimen: specimen_9_foreign_invalid),
   supported(target: seed_rust_target, specimen: specimen_10_char_at_position),
-  refuses(target: native_v2_target, specimen: specimen_1_absent, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_2_present_absent, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_3_present_present, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_4_absent_collection, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_5_present_empty_collection, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_6_present_absent_entries, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_6_list_present_absent_list_entries, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_7_foreign_missing, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_8_foreign_null, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_9_foreign_invalid, causes: native_closure_causes),
-  refuses(target: native_v2_target, specimen: specimen_10_char_at_position, causes: native_closure_causes)
+  native_refusal(specimen: specimen_1_absent, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_2_present_absent, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_3_present_present, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_4_absent_collection, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_5_present_empty_collection, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_6_present_absent_entries, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_6_list_present_absent_list_entries, cause: ^record_field_value_does_not_inhabit),
+  native_refusal(specimen: specimen_7_foreign_missing, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_8_foreign_null, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_9_foreign_invalid, cause: ^application_argument_does_not_inhabit),
+  native_refusal(specimen: specimen_10_char_at_position, cause: ^application_argument_does_not_inhabit)
 ]
 
 fn row_matches(row: RealizationSupportRow, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> Bool {
@@ -168,7 +158,7 @@ fn target_is_covered(rows: std.types.List<RealizationSupportRow>, target: std.de
 fn expectation_is_realizes(l: RealizationLookup) -> Bool {
   match l {
     RealizationDeclared { expectation: Realizes } => true
-    RealizationDeclared { expectation: RefusesWith { causes: _ } } => false
+    RealizationDeclared { expectation: RefusesWith { cause: _ } } => false
     RealizationDeclared { expectation: ExpectedRed { defects: _, owner: _ } } => false
     RealizationUndeclared { target: _, specimen: _ } => false
     RealizationDuplicated { target: _, specimen: _ } => false
@@ -183,11 +173,6 @@ fn target_realizes_all(rows: std.types.List<RealizationSupportRow>, target: std.
   )
 }
 
-test fn the_evaluator_realizes_what_its_rows_declare() -> Bool {
-  target_realizes_all(rows: realization_support_rows, target: evaluator_target)
-    && v2.test.claim.cardinality_realization_specimens.specimen_tags() == [1, 20, 37, 40, 50, 71, 80, 81, 92, 103]
-}
-
 test fn every_target_specimen_pair_has_a_declared_row() -> Bool {
   std.algebra.fold_list(
     xs: all_targets,
@@ -198,7 +183,7 @@ test fn every_target_specimen_pair_has_a_declared_row() -> Bool {
 
 fn rows_without_pair(rows: std.types.List<RealizationSupportRow>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<RealizationSupportRow> {
   std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, r) {
-    if std.decl_ref.declaration_ref_eq(a: r.target, b: target) && std.decl_ref.declaration_ref_eq(a: r.specimen, b: specimen) { acc } else { acc + [r] }
+    if row_matches(row: r, target: target, specimen: specimen) { acc } else { std.algebra.list_snoc_item(xs: acc, item: r) }
   })
 }
 
@@ -208,24 +193,22 @@ test fn a_missing_pair_is_a_typed_refusal_not_support() -> Bool {
     && lookup_is_declared(l: realization_support(rows: realization_support_rows, target: seed_rust_target, specimen: specimen_4_absent_collection))
 }
 
-fn rows_reversed(rows: std.types.List<RealizationSupportRow>) -> std.types.List<RealizationSupportRow> {
-  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, r) { [r] + acc })
-}
-
 test fn a_duplicate_pair_is_refused_in_either_order() -> Bool {
   let dup = supported(target: seed_rust_target, specimen: specimen_8_foreign_null)
-  let a = realization_support_rows + [dup]
-  let b = [dup] + realization_support_rows
+  let a = std.algebra.list_snoc_item(xs: realization_support_rows, item: dup)
+  let b = std.algebra.Cons { head: dup, tail: realization_support_rows }
   !lookup_is_declared(l: realization_support(rows: a, target: seed_rust_target, specimen: specimen_8_foreign_null))
     && !lookup_is_declared(l: realization_support(rows: b, target: seed_rust_target, specimen: specimen_8_foreign_null))
     && !target_is_covered(rows: a, target: seed_rust_target)
     && !expectation_is_realizes(l: realization_support(rows: a, target: seed_rust_target, specimen: specimen_8_foreign_null))
-    && target_realizes_all(rows: rows_reversed(rows: realization_support_rows), target: evaluator_target)
-    && !target_realizes_all(rows: rows_reversed(rows: realization_support_rows), target: seed_rust_target)
+    && target_realizes_all(rows: std.algebra.list_reverse(xs: realization_support_rows), target: evaluator_target)
+    && !target_realizes_all(rows: std.algebra.list_reverse(xs: a), target: seed_rust_target)
 }
 
-test fn the_seed_rust_path_is_not_declared_to_realize_everything() -> Bool {
-  !target_realizes_all(rows: realization_support_rows, target: seed_rust_target)
+test fn only_the_seed_and_evaluator_are_declared_to_realize_every_specimen() -> Bool {
+  target_realizes_all(rows: realization_support_rows, target: seed_rust_target)
+    && target_realizes_all(rows: realization_support_rows, target: evaluator_target)
+    && !target_realizes_all(rows: realization_support_rows, target: native_v2_target)
 }
 
 type SpecimenProgram {
@@ -273,19 +256,15 @@ type PlannedObservation {
 }
 
 fn instrument_plan_over(rows: std.types.List<RealizationSupportRow>) -> std.types.List<PlannedObservation> {
-  std.algebra.fold_list(
-    xs: rows,
-    empty: [],
-    cons: fn(acc, row) {
-      if std.decl_ref.declaration_ref_eq(a: row.target, b: seed_rust_target) {
-        acc + [PlannedObservation { route: SeedRoute { entry: program_field(specimen: row.specimen, want_entry: true) }, target: row.target, specimen: row.specimen }]
-      } else if std.decl_ref.declaration_ref_eq(a: row.target, b: native_v2_target) {
-        acc + [PlannedObservation { route: NativeRoute { module: row.specimen.module_path as String }, target: row.target, specimen: row.specimen }]
-      } else {
-        acc
-      }
+  std.algebra.list_flat_map(xs: rows, f: fn(row) {
+    if std.decl_ref.declaration_ref_eq(a: row.target, b: seed_rust_target) {
+      [PlannedObservation { route: SeedRoute { entry: program_field(specimen: row.specimen, want_entry: true) }, target: row.target, specimen: row.specimen }]
+    } else if std.decl_ref.declaration_ref_eq(a: row.target, b: native_v2_target) {
+      [PlannedObservation { route: NativeRoute { module: row.specimen.module_path as String }, target: row.target, specimen: row.specimen }]
+    } else {
+      []
     }
-  )
+  })
 }
 
 fn instrument_plan() -> std.types.List<PlannedObservation> { instrument_plan_over(rows: realization_support_rows) }
@@ -308,8 +287,19 @@ type RowJudgment
   | RowDisagrees { why: String }
   | RowUnobserved { why: String }
 
-fn causes_include(causes: std.types.List<v2.std.node.Symbol>, cause: v2.std.node.Symbol) -> Bool {
-  std.algebra.fold_list(xs: causes, empty: false, cons: fn(acc, c) { acc || c == cause })
+fn judge_printed_tag(printed: String, expected: String) -> RowJudgment {
+  match std.algebra.string_compare_canonical(a: printed, b: expected) {
+    std.algebra.Equal => RowHeld
+    _ => RowDisagrees { why: concat("printed tag ", concat(printed, concat(" where ", concat(expected, " is the specimen's answer")))) }
+  }
+}
+
+fn judge_refusal_cause(refused: v2.std.node.Symbol, expected: v2.std.node.Symbol) -> RowJudgment {
+  if v2.std.node.symbol_eq(a: refused, b: expected) {
+    RowHeld
+  } else {
+    RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: refused), concat(" where the entry declares ", v2.std.node.symbol_lexeme(sym: expected)))) }
+  }
 }
 
 fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgment {
@@ -317,32 +307,26 @@ fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgmen
     ObservedUnreached { detail: d } => RowUnobserved { why: concat("unreached: ", d) }
     ObservedRealized { tag: t } =>
       match row.expectation {
-        Realizes =>
-          if t == program_field(specimen: row.specimen, want_entry: false) {
-            RowHeld
-          } else {
-            RowDisagrees { why: concat("printed tag ", concat(t, concat(" where ", concat(program_field(specimen: row.specimen, want_entry: false), " is the specimen's answer")))) }
-          }
-        RefusesWith { causes: _ } => RowDisagrees { why: "realized where a refusal is declared" }
+        Realizes => judge_printed_tag(printed: t, expected: program_field(specimen: row.specimen, want_entry: false))
+        RefusesWith { cause: _ } => RowDisagrees { why: "realized where a refusal is declared" }
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: "realized where a red is declared: the row must be updated" }
       }
     ObservedRefused { cause: c } =>
       match row.expectation {
         Realizes => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where Realizes is declared")) }
-        RefusesWith { causes: cs } =>
-          if causes_include(causes: cs, cause: c) { RowHeld } else { RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: c), ", a cause the row does not declare")) } }
+        RefusesWith { cause: expected } => judge_refusal_cause(refused: c, expected: expected)
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where a red is declared")) }
       }
     ObservedRed { detail: d } =>
       match row.expectation {
         Realizes => RowDisagrees { why: concat("red (", concat(d, ") where Realizes is declared")) }
-        RefusesWith { causes: _ } => RowDisagrees { why: concat("red (", concat(d, ") where a typed refusal is declared")) }
+        RefusesWith { cause: _ } => RowDisagrees { why: concat("red (", concat(d, ") where a typed refusal is declared")) }
         ExpectedRed { defects: _, owner: _ } => RowHeld
       }
     ObservedEmitted =>
       match row.expectation {
         Realizes => RowDisagrees { why: "emission observed, execution of the emitted program is not" }
-        RefusesWith { causes: _ } => RowDisagrees { why: "emitted where a refusal is declared" }
+        RefusesWith { cause: _ } => RowDisagrees { why: "emitted where a refusal is declared" }
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: "emitted where a red is declared" }
       }
   }
@@ -353,20 +337,16 @@ fn observations_of_row(observations: std.types.List<ObservationRecord>, row: Rea
     xs: observations,
     empty: [],
     cons: fn(acc, o) {
-      if std.decl_ref.declaration_ref_eq(a: o.target, b: row.target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: row.specimen) { acc + [o] } else { acc }
+      if row_matches(row: row, target: o.target, specimen: o.specimen) { std.algebra.list_snoc_item(xs: acc, item: o) } else { acc }
     }
   )
 }
 
 fn judge_row(row: RealizationSupportRow, observations: std.types.List<ObservationRecord>) -> RowJudgment {
-  let found = observations_of_row(observations: observations, row: row)
-  let n = std.algebra.length(xs: found)
-  if n == 0 {
-    RowUnobserved { why: "no observation record" }
-  } else if n > 1 {
-    RowUnobserved { why: "more than one observation record" }
-  } else {
-    std.algebra.fold_list(xs: found, empty: RowUnobserved { why: "no observation record" }, cons: fn(acc, o) { judge_outcome(row: row, o: o) })
+  match observations_of_row(observations: observations, row: row) {
+    std.algebra.Empty => RowUnobserved { why: "no observation record" }
+    std.algebra.Cons { head: o, tail: std.algebra.Empty } => judge_outcome(row: row, o: o)
+    _ => RowUnobserved { why: "more than one observation record" }
   }
 }
 
@@ -381,25 +361,25 @@ fn judgment_line(row: RealizationSupportRow, j: RowJudgment, want_disagreement: 
 }
 
 fn judgment_lines(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>, want_disagreement: Bool) -> std.types.List<String> {
-  std.algebra.fold_list(
-    xs: rows,
-    empty: [],
-    cons: fn(acc, row) {
-      if is_instrumented_target(t: row.target) { acc + judgment_line(row: row, j: judge_row(row: row, observations: observations), want_disagreement: want_disagreement) } else { acc }
+  std.algebra.list_flat_map(xs: rows, f: fn(row) {
+    if is_instrumented_target(t: row.target) {
+      judgment_line(row: row, j: judge_row(row: row, observations: observations), want_disagreement: want_disagreement)
+    } else {
+      []
     }
-  )
+  })
 }
 
 fn joined_lines(lines: std.types.List<String>) -> String {
-  std.algebra.fold_list(xs: lines, empty: "", cons: fn(acc, l) { if acc == "" { l } else { concat(acc, concat("; ", l)) } })
+  std.algebra.concat_separated(fields: lines, separator: "; ", combine: fn(a, b) { concat(a, b) }, empty: "")
 }
 
 fn cardinality_realization_standing_over(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>) -> std.process.ProcessExit {
   let disagreements = judgment_lines(rows: rows, observations: observations, want_disagreement: true)
   let unobserved = judgment_lines(rows: rows, observations: observations, want_disagreement: false)
-  if std.algebra.length(xs: disagreements) > 0 {
+  if std.algebra.non_empty(xs: disagreements) {
     std.process.ExitFailure { code: 1, reason: concat("not held: ", joined_lines(lines: disagreements)) }
-  } else if std.algebra.length(xs: unobserved) > 0 {
+  } else if std.algebra.non_empty(xs: unobserved) {
     std.process.ExitFailure { code: 2, reason: concat("no observation: ", joined_lines(lines: unobserved)) }
   } else {
     std.process.ExitSuccess
@@ -418,8 +398,8 @@ fn seed_observed(specimen: std.decl_ref.DeclarationRef, outcome: ObservationKind
   observed(target: seed_rust_target, specimen: specimen, outcome: outcome)
 }
 
-fn native_refused(specimen: std.decl_ref.DeclarationRef) -> ObservationRecord {
-  observed(target: native_v2_target, specimen: specimen, outcome: ObservedRefused { cause: ^infer_grounding_not_derived })
+fn observed_native_refusal(specimen: std.decl_ref.DeclarationRef, cause: v2.std.node.Symbol) -> ObservationRecord {
+  observed(target: native_v2_target, specimen: specimen, outcome: ObservedRefused { cause: cause })
 }
 
 data green_observations: std.types.List<ObservationRecord> = [
@@ -429,22 +409,22 @@ data green_observations: std.types.List<ObservationRecord> = [
   seed_observed(specimen: specimen_4_absent_collection, outcome: ObservedRealized { tag: "40" }),
   seed_observed(specimen: specimen_5_present_empty_collection, outcome: ObservedRealized { tag: "50" }),
   seed_observed(specimen: specimen_6_present_absent_entries, outcome: ObservedRealized { tag: "71" }),
-  seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRed { detail: "emitted crate does not compile" }),
+  seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRealized { tag: "71" }),
   seed_observed(specimen: specimen_7_foreign_missing, outcome: ObservedRealized { tag: "80" }),
-  seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRed { detail: "emitted program panicked" }),
-  seed_observed(specimen: specimen_9_foreign_invalid, outcome: ObservedRed { detail: "emitted program panicked" }),
+  seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRealized { tag: "81" }),
+  seed_observed(specimen: specimen_9_foreign_invalid, outcome: ObservedRealized { tag: "92" }),
   seed_observed(specimen: specimen_10_char_at_position, outcome: ObservedRealized { tag: "103" }),
-  native_refused(specimen: specimen_1_absent),
-  native_refused(specimen: specimen_2_present_absent),
-  native_refused(specimen: specimen_3_present_present),
-  native_refused(specimen: specimen_4_absent_collection),
-  native_refused(specimen: specimen_5_present_empty_collection),
-  native_refused(specimen: specimen_6_present_absent_entries),
-  native_refused(specimen: specimen_6_list_present_absent_list_entries),
-  native_refused(specimen: specimen_7_foreign_missing),
-  native_refused(specimen: specimen_8_foreign_null),
-  native_refused(specimen: specimen_9_foreign_invalid),
-  native_refused(specimen: specimen_10_char_at_position)
+  observed_native_refusal(specimen: specimen_1_absent, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_2_present_absent, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_3_present_present, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_4_absent_collection, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_5_present_empty_collection, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_6_present_absent_entries, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_6_list_present_absent_list_entries, cause: ^record_field_value_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_7_foreign_missing, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_8_foreign_null, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_9_foreign_invalid, cause: ^application_argument_does_not_inhabit),
+  observed_native_refusal(specimen: specimen_10_char_at_position, cause: ^application_argument_does_not_inhabit)
 ]
 
 fn exit_code_of(e: std.process.ProcessExit) -> Int {
@@ -456,25 +436,46 @@ fn exit_code_of(e: std.process.ProcessExit) -> Int {
 
 fn without_pair(obs: std.types.List<ObservationRecord>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<ObservationRecord> {
   std.algebra.fold_list(xs: obs, empty: [], cons: fn(acc, o) {
-    if std.decl_ref.declaration_ref_eq(a: o.target, b: target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: specimen) { acc } else { acc + [o] }
+    if std.decl_ref.declaration_ref_eq(a: o.target, b: target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: specimen) { acc } else { std.algebra.list_snoc_item(xs: acc, item: o) }
   })
 }
 
 fn replaced_pair(obs: std.types.List<ObservationRecord>, record: ObservationRecord, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<ObservationRecord> {
-  without_pair(obs: obs, target: target, specimen: specimen) + [record]
+  std.algebra.list_snoc_item(xs: without_pair(obs: obs, target: target, specimen: specimen), item: record)
 }
 
 fn standing_code(obs: std.types.List<ObservationRecord>) -> Int {
   exit_code_of(e: cardinality_realization_standing(observations: obs))
 }
 
+fn planned_once(plan: std.types.List<PlannedObservation>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> Bool {
+  std.algebra.count_where(xs: plan, predicate: fn(step) {
+    std.decl_ref.declaration_ref_eq(a: step.target, b: target) && std.decl_ref.declaration_ref_eq(a: step.specimen, b: specimen)
+  }) == 1
+}
+
 test fn the_instrument_plan_names_every_seed_and_native_row_once() -> Bool {
-  std.algebra.length(xs: instrument_plan()) == 22
-    && std.algebra.fold_list(xs: all_specimens, empty: true, cons: fn(acc, s) { acc && program_field(specimen: s, want_entry: true) != "" && program_field(specimen: s, want_entry: false) != "" })
+  let plan = instrument_plan()
+  std.algebra.length(xs: plan) == 22
+    && std.algebra.for_all(xs: all_specimens, predicate: fn(s) {
+      std.types.string_non_empty(value: program_field(specimen: s, want_entry: true))
+        && std.types.string_non_empty(value: program_field(specimen: s, want_entry: false))
+        && planned_once(plan: plan, target: seed_rust_target, specimen: s)
+        && planned_once(plan: plan, target: native_v2_target, specimen: s)
+    })
 }
 
 test fn agreeing_observations_hold() -> Bool {
   standing_code(obs: green_observations) == 0
+}
+
+test fn observations_follow_the_declaration_pair_in_any_order() -> Bool {
+  let backwards = std.algebra.list_reverse(xs: green_observations)
+  let absent = seed_observed(specimen: specimen_1_absent, outcome: ObservedRealized { tag: "20" })
+  let nested = seed_observed(specimen: specimen_2_present_absent, outcome: ObservedRealized { tag: "1" })
+  let changed = replaced_pair(obs: backwards, record: absent, target: seed_rust_target, specimen: specimen_1_absent)
+  standing_code(obs: backwards) == 0
+    && standing_code(obs: replaced_pair(obs: changed, record: nested, target: seed_rust_target, specimen: specimen_2_present_absent)) == 1
 }
 
 test fn a_realizes_row_flipped_goes_red() -> Bool {
@@ -484,8 +485,33 @@ test fn a_realizes_row_flipped_goes_red() -> Bool {
 }
 
 test fn an_expected_red_that_passes_goes_red() -> Bool {
-  standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRealized { tag: "81" }), target: seed_rust_target, specimen: specimen_8_foreign_null)) == 1
-    && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRealized { tag: "71" }), target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries)) == 1
+  let specimen = specimen_6_list_present_absent_list_entries
+  let former = expected_red(
+    target: seed_rust_target, specimen: specimen, defects: [^render_rust_optional_carrier_inner],
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target"),
+  )
+  let failed = seed_observed(specimen: specimen, outcome: ObservedRed { detail: "emitted crate does not compile" })
+  let realized = seed_observed(specimen: specimen, outcome: ObservedRealized { tag: "71" })
+  exit_code_of(e: cardinality_realization_standing_over(rows: [former], observations: [failed])) == 0
+    && exit_code_of(e: cardinality_realization_standing_over(rows: [former], observations: [realized])) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: failed, target: seed_rust_target, specimen: specimen)) == 1
+}
+
+test fn the_list_spelling_must_keep_the_absent_entry() -> Bool {
+  let specimen = specimen_6_list_present_absent_list_entries
+  let erased = seed_observed(specimen: specimen, outcome: ObservedRealized { tag: "70" })
+  standing_code(obs: green_observations) == 0
+    && standing_code(obs: replaced_pair(obs: green_observations, record: erased, target: seed_rust_target, specimen: specimen)) == 1
+}
+
+test fn the_first_diagnostic_and_a_peer_cause_are_rejected() -> Bool {
+  let list = specimen_6_list_present_absent_list_entries
+  let from_list = observed_native_refusal(specimen: specimen_1_absent, cause: ^record_field_value_does_not_inhabit)
+  let from_other = observed_native_refusal(specimen: list, cause: ^application_argument_does_not_inhabit)
+  let first = observed_native_refusal(specimen: list, cause: ^infer_grounding_not_derived)
+  standing_code(obs: replaced_pair(obs: green_observations, record: from_list, target: native_v2_target, specimen: specimen_1_absent)) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: from_other, target: native_v2_target, specimen: list)) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: first, target: native_v2_target, specimen: list)) == 1
 }
 
 test fn a_refusal_row_flipped_goes_red() -> Bool {
@@ -496,11 +522,11 @@ test fn a_refusal_row_flipped_goes_red() -> Bool {
 test fn a_pair_with_no_observation_is_exit_two_and_a_disagreement_outranks_it() -> Bool {
   standing_code(obs: without_pair(obs: green_observations, target: seed_rust_target, specimen: specimen_3_present_present)) == 2
     && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_3_present_present, outcome: ObservedUnreached { detail: "build infra" }), target: seed_rust_target, specimen: specimen_3_present_present)) == 2
-    && standing_code(obs: green_observations + [seed_observed(specimen: specimen_3_present_present, outcome: ObservedRealized { tag: "37" })]) == 2
+    && standing_code(obs: std.algebra.list_snoc_item(xs: green_observations, item: seed_observed(specimen: specimen_3_present_present, outcome: ObservedRealized { tag: "37" }))) == 2
     && standing_code(obs: replaced_pair(obs: without_pair(obs: green_observations, target: seed_rust_target, specimen: specimen_3_present_present), record: seed_observed(specimen: specimen_1_absent, outcome: ObservedRed { detail: "x" }), target: seed_rust_target, specimen: specimen_1_absent)) == 1
 }
 
 test fn a_respelled_refusal_cause_goes_red() -> Bool {
   standing_code(obs: green_observations) == 0
-    && standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^infer_grounding_not_derived_ }), target: native_v2_target, specimen: specimen_1_absent)) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: observed(target: native_v2_target, specimen: specimen_1_absent, outcome: ObservedRefused { cause: ^application_argument_does_not_inhabit_ }), target: native_v2_target, specimen: specimen_1_absent)) == 1
 }

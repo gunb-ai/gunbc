@@ -27,11 +27,6 @@ pub(super) struct ServeBudgetRefusal {
 /// would let a boundary that merely CHOSE the same text render a refusal. This value exists because
 /// an execution produced the exceeded cause.
 ///
-/// `CompletedOverBudget` is NOT routed here and must not be: a claim that reached its verdict and
-/// was then reclassified for cost is a different fact with a different remedy, and sharing this
-/// refusal through a wildcard or an `is_over_budget` boolean would be the state-space conflation
-/// the budget carrier already refuses upstream.
-///
 /// THE ENTRY IS PROJECTED, NOT SUPPLIED. It comes from the cause, which the interpreter binds to
 /// the evaluation whose budget was armed.
 pub(super) fn serve_budget_refusal_from_exceeded(

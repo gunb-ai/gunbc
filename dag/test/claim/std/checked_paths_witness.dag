@@ -1,0 +1,132 @@
+module test.claim.std.checked_paths_witness
+
+
+fn chunk_hex() -> String {
+  "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f"
+}
+
+fn entry_line(path: String) -> String {
+  join(["F", to_string(length(path)), ":", path, " ", chunk_hex(), " 3;"], "")
+}
+
+fn revision_body(entries: std.types.List<String>) -> String {
+  join(["workspace.revision;K15:A3:opsS6:worker;g1;", join(map(entries, e => entry_line(path: e)), "")], "")
+}
+
+fn recovered_names(entries: std.types.List<String>) -> std.types.List<String>? {
+  match std.checkpointed_workspace.workspace_head_entry_decode(object: (std.fabric_storage.FabricObject { links: [], body: revision_body(entries: entries) as std.types.NonEmptyStr })) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } } =>
+      std.optional.Present { value: map(es, e => std.checked_paths.checked_relative_path_text(path: e.path)) }
+    std.optional.Present { value: std.checkpointed_workspace.WorkspaceFence { writer: _, parent: _ } } => std.optional.Absent
+  }
+}
+
+fn decodes_as(body_names: std.types.List<String>, expected_names: std.types.List<String>) -> Bool {
+  match recovered_names(entries: body_names) {
+    std.optional.Absent => false
+    std.optional.Present { value: names } => names == expected_names
+  }
+}
+
+fn refused_body_recovers_nothing(body_names: std.types.List<String>) -> Bool {
+  match recovered_names(entries: body_names) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn admitted(text: String) -> Bool {
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: _ } => true
+  }
+}
+
+fn refused_cause(text: String) -> String {
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: c } => c
+    std.checked_paths.CheckedPathAdmitted { path: _ } => "admitted"
+  }
+}
+
+test fn a_relative_name_is_admitted_and_others_are_refused() -> Bool {
+  admitted(text: "dag/test/claim/y.dag")
+    && admitted(text: "a dir/with; odd:name")
+    && admitted(text: "launch.\{content}.json")
+    && admitted(text: "gunbc-roster-hold.\{second}.lock")
+    && admitted(text: "a\{b}.dag")
+    && admitted(text: "a..b")
+    && admitted(text: "..a")
+    && !admitted(text: "")
+    && !admitted(text: "/a/b")
+    && !admitted(text: "a/")
+    && !admitted(text: "a//b")
+    && !admitted(text: "..")
+    && !admitted(text: "../x")
+    && !admitted(text: "a/../b")
+    && !admitted(text: "a/..")
+    && !admitted(text: ".")
+    && !admitted(text: "./a")
+    && !admitted(text: "a/./b")
+    && !admitted(text: "a/.")
+}
+
+test fn a_name_with_a_parent_segment_is_refused() -> Bool {
+  refused_cause(text: "a/../b") == "the path holds a parent-directory segment and would leave the destination"
+    && !admitted(text: "..")
+    && !admitted(text: "../x")
+    && !admitted(text: "a/..")
+    && refused_body_recovers_nothing(body_names: [".."])
+    && refused_body_recovers_nothing(body_names: ["../x"])
+    && refused_body_recovers_nothing(body_names: ["a/../b"])
+    && refused_body_recovers_nothing(body_names: ["a/.."])
+    && decodes_as(body_names: ["..a"], expected_names: ["..a"])
+    && decodes_as(body_names: ["a/b"], expected_names: ["a/b"])
+}
+
+test fn a_name_that_is_absolute_or_has_an_empty_segment_is_refused() -> Bool {
+  !admitted(text: "/a/b")
+    && !admitted(text: "a//b")
+    && !admitted(text: "a/")
+    && refused_body_recovers_nothing(body_names: ["/a/b"])
+    && refused_body_recovers_nothing(body_names: ["a//b"])
+    && refused_body_recovers_nothing(body_names: ["a/"])
+    && decodes_as(body_names: ["a/b"], expected_names: ["a/b"])
+    && decodes_as(body_names: ["a/bx"], expected_names: ["a/bx"])
+}
+
+test fn a_name_with_a_current_directory_segment_is_refused() -> Bool {
+  !admitted(text: ".")
+    && !admitted(text: "./a")
+    && !admitted(text: "a/./b")
+    && !admitted(text: "a/.")
+    && refused_body_recovers_nothing(body_names: ["."])
+    && refused_body_recovers_nothing(body_names: ["./a"])
+    && refused_body_recovers_nothing(body_names: ["a/./b"])
+    && refused_body_recovers_nothing(body_names: ["a/."])
+    && decodes_as(body_names: [".a"], expected_names: [".a"])
+    && decodes_as(body_names: ["a/b"], expected_names: ["a/b"])
+}
+
+test fn an_empty_name_is_refused() -> Bool {
+  !admitted(text: "")
+    && refused_body_recovers_nothing(body_names: [""])
+}
+
+test fn one_refused_name_refuses_the_revision() -> Bool {
+  refused_body_recovers_nothing(body_names: ["good.txt", "../x"])
+    && refused_body_recovers_nothing(body_names: ["../x", "good.txt"])
+    && decodes_as(body_names: ["good.txt", "also/ok.txt"], expected_names: ["good.txt", "also/ok.txt"])
+}
+
+test fn a_line_feed_in_a_name_is_carried_by_the_length_prefix() -> Bool {
+  decodes_as(body_names: ["a\nb"], expected_names: ["a\nb"])
+    && decodes_as(body_names: ["a b"], expected_names: ["a b"])
+}
+
+test fn braces_are_ordinary_characters_in_a_parsed_name() -> Bool {
+  decodes_as(body_names: ["launch.\{content}.json"], expected_names: ["launch.\{content}.json"])
+    && decodes_as(body_names: ["a\{b}.dag"], expected_names: ["a\{b}.dag"])
+    && decodes_as(body_names: ["a..b"], expected_names: ["a..b"])
+}

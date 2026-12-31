@@ -1,0 +1,46 @@
+module test.claim.upright_rack_witness
+
+test fn altra_places_adjacent_power_and_front_channel() -> Bool {
+ let b=product.printed_chassis.upright_rack.altra()
+ let parts=product.printed_chassis.upright_rack.review()
+ let l=product.printed_chassis.cassette.printed_configuration_layout
+ let reach=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.trial.provisional_cooler_projection)
+ let handle=product.printed_chassis.upright_rack.um(m:product.printed_chassis.tray_panel_features.front_handle_overhang_um())
+ let width=b.columns*product.printed_chassis.upright_rack.tile
+ let depth=b.rows*product.printed_chassis.upright_rack.tile
+ b.power_x-11000>product.printed_chassis.upright_rack.rail_x+reach
+ && b.power_x+product.printed_chassis.upright_rack.supply_width+product.printed_chassis.upright_rack.pitch<=width
+ && b.channel_z-25000>product.printed_chassis.upright_rack.rear+product.printed_chassis.upright_rack.um(m:l.tray_depth)+handle && b.channel_z+25000<=depth
+ && count(b.shoes)>=2 && count(filter(parts,p=>p.id=="PSU-L"))==1
+ && count(filter(parts,p=>starts_with(s:p.id,prefix:"Shoe-")))==count(b.shoes)
+ && all(parts,p=>count(filter(parts,q=>p.id==q.id))==1 && count(p.adds)>0)
+}
+test fn cooler_changes_spacing_without_changing_rail() -> Bool {
+ let compact=product.printed_chassis.upright_rack.bay(layout:product.printed_chassis.cassette.printed_configuration_layout,projection:60000)
+ let full=product.printed_chassis.upright_rack.altra()
+ compact.power_x+4*product.printed_chassis.upright_rack.pitch==full.power_x && compact.columns<full.columns && compact.channel_z==full.channel_z
+}
+test fn collins_datasheet_depth_adds_supports_on_same_grid() -> Bool {
+ let board=extdeps.portwell.aptsa_627211_b4.collins_datasheet_mechanicals
+ let l=product.printed_chassis.cassette_layout.layout_from_outline(width_um:board.second_board_dimension,depth_um:board.first_board_dimension,edge_margin_um:product.printed_chassis.cassette_layout.tray_margin)
+ let b=product.printed_chassis.upright_rack.bay(layout:l,projection:product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.trial.provisional_cooler_projection))
+ let end=product.printed_chassis.upright_rack.rear+product.printed_chassis.upright_rack.um(m:l.tray_depth)
+ let radius=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.depth)/2
+ count(b.shoes)>count(product.printed_chassis.upright_rack.altra().shoes) && all(b.shoes,s=>s-radius>=product.printed_chassis.upright_rack.rear && s+radius<=end)
+ && b.channel_z-25000>end+product.printed_chassis.upright_rack.um(m:product.printed_chassis.tray_panel_features.front_handle_overhang_um()) && b.rows*product.printed_chassis.upright_rack.tile>=b.channel_z+25000
+}
+test fn optional_card_support_separates_flange_and_tip() -> Bool {
+ let rear=product.printed_chassis.upright_rack.card_post(x:165000,z:75000,height:140000,bracket:true)
+ let tip=product.printed_chassis.upright_rack.card_post(x:165000,z:285000,height:135000,bracket:false)
+ rear.id!=tip.id && count(rear.cuts)==1 && count(tip.cuts)==0 && count(rear.adds)==count(tip.adds)+1
+}
+test fn fit_parts_are_reused_in_assembly() -> Bool {
+ let all_parts=product.printed_chassis.upright_rack.review()
+ let fit=product.printed_chassis.upright_rack.fit_parts()
+ let w=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.width)
+ let back=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.back_reach)
+ count(filter(fit,p=>starts_with(s:p.id,prefix:"Shoe-")))==2 &&
+ product.printed_chassis.upright_rack.rail_x>=back && product.printed_chassis.upright_rack.rail_x+w-back<=2*product.printed_chassis.upright_rack.tile &&
+ product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.shoe_design.depth)<2*product.printed_chassis.upright_rack.pitch &&
+ all(fit,p=>any(all_parts,q=>q.id==p.id && q.adds==p.adds && q.cuts==p.cuts))
+}

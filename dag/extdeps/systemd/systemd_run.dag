@@ -61,6 +61,7 @@ type SystemdRunOption
   | Quiet
   | Pipe
   | Collect
+  | OnActive { delay: std.measure.Second }
   | Version
   | EndOfOptions
 
@@ -212,6 +213,7 @@ fn systemd_run_option_projection_step(acc: SystemdRunOptionWordsReading, option:
         Pipe => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--pipe"]) }
         Collect => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--collect"]) }
         Version => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--version"]) }
+        OnActive { delay: d } => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: [concat("--on-active=", to_string(std.measure.second_count(s: d)))]) }
         EndOfOptions => SystemdRunOptionWordsProjected { words: std.algebra.list_append(left: words, right: ["--"]) }
       }
   }
@@ -296,6 +298,10 @@ fn systemd_run_user_named_scope_command(unit: std.types.NonEmptyStr, properties:
 
 fn systemd_run_transient_unit_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
   systemd_run_command_of(options: std.algebra.list_append(left: [RunUnit { unit: unit }, Collect], right: std.algebra.list_append(left: systemd_run_property_options_long(properties: properties), right: [EndOfOptions])), command_argv: command_argv)
+}
+
+fn systemd_run_delayed_unit_command(unit: std.types.NonEmptyStr, delay: std.measure.Second, command_argv: std.types.List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(options: [RunUnit { unit: unit }, Collect, OnActive { delay: delay }, EndOfOptions], command_argv: command_argv)
 }
 
 fn systemd_run_transient_retained_unit_command(unit: std.types.NonEmptyStr, properties: std.types.List<SystemdRunProperty>, command_argv: std.types.List<String>) -> SystemdRunCommandReading {

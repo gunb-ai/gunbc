@@ -47,4 +47,18 @@ fn printer_provider_resource() -> String {
 
 fn printer_lan_host_identity() -> std.types.NonEmptyStr {gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr}
 
+data printer_access_hosts: std.types.List<product.host_identity.HostIdentity> = [printer_lan_host_identity() as product.host_identity.HostIdentity]
+
 data printer_federated_workload_token_lifetime: std.measure.Second = std.measure.second(count: 3600)
+
+fn printer_lan_hostname_matches(short_name: String) -> Bool {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: printer_lan_host_identity() as product.host_identity.HostIdentity) {
+    std.optional.Absent => false
+    std.optional.Present { value: label } => std.algebra.trim(s: short_name) == (label as String)
+  }
+}
+
+fn on_printer_lan_host() -> Bool {
+  let host = extdeps.tools.hostname.os.Hostname.ReadShort()
+  host.success && printer_lan_hostname_matches(short_name: host.value)
+}

@@ -3,7 +3,13 @@ module gunbc.instruments.compute_run_unit_cold
 
 data build_cache_residual_manifest_dir_crates: std.types.List<String> = [
   "proc_macro2", "v1_compiler", "v1_stage0_extdeps_languages", "v1_stage0_runtime",
-  "v1_stage0_std_core", "v1_stage0_std_surface", "v1_stage0_v1_artifact", "v1_stage0_v1_infer",
+  "v1_stage0_std_core", "v1_stage0_std_surface", "v1_stage0_v1_artifact", "v1_stage0_v1_parse",
+  "v1_stage0_v1_semantics",
+  "v1_stage0_v1_infer",
+  "v1_stage0_v1_emit_support",
+  "v1_stage0_v1_emit",
+  "v1_stage0_v1_emit_rust",
+  "v1_stage0_v1_analysis",
 ]
 
 data build_cache_residual_out_dir_crates: std.types.List<String> = [
@@ -49,13 +55,13 @@ fn observe_run_frame() -> Int? {
 }
 
 fn observe_isolated_job_toolchain_homes() -> gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes? {
-  match extdeps.shell.shell.Env.Get(name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv)).value {
+  match gunbc.environment_value.environment_value_trimmed(name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv)) {
     std.optional.Absent => none
     std.optional.Present { value: cargo_home } =>
       if std.algebra.trim(s: cargo_home) == "" {
         none
       } else {
-        match extdeps.shell.shell.Env.Get(name: extdeps.rust.rustup.rustup_home_env_name).value {
+        match gunbc.environment_value.environment_value_trimmed(name: extdeps.rust.rustup.rustup_home_env_name) {
           std.optional.Absent => none
           std.optional.Present { value: rustup_home } =>
             if std.algebra.trim(s: rustup_home) == "" {

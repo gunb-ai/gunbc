@@ -1,0 +1,88 @@
+module extdeps.bmc.supermicro_lan_mode
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.supermicro.com/en/support/faqs/faq.php?faq=11695"
+  }
+}
+
+data supermicro_lan_mode_ami_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.supermicro.com/en/support/faqs/faq.php?faq=12375"
+  }
+}
+
+data supermicro_lan_failover_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.supermicro.com/en/support/faqs/faq.php?faq=9830"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.bmc.supermicro_lan_mode",
+      decl_name: "SupermicroLanMode",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [supermicro_lan_mode_ami_authority, supermicro_lan_failover_authority]
+}
+
+type SupermicroLanMode = LanDedicated | LanOnboard | LanFailover
+
+type SupermicroLanModeRow { mode: SupermicroLanMode, code: Int, name: std.types.NonEmptyStr }
+
+data supermicro_lan_mode_rows: std.types.List<SupermicroLanModeRow> = [
+  SupermicroLanModeRow { mode: LanDedicated, code: 0, name: "dedicated" },
+  SupermicroLanModeRow { mode: LanOnboard, code: 1, name: "onboard" },
+  SupermicroLanModeRow { mode: LanFailover, code: 2, name: "failover" },
+]
+
+type SupermicroLanCommandForm = AtenLanCommand | AmiLanCommand
+
+fn supermicro_lan_mode_named(name: String) -> SupermicroLanMode? {
+  match first(filter(supermicro_lan_mode_rows, r => (r.name as String) == name)) {
+    std.optional.Absent => none
+    std.optional.Present { value: r } => std.optional.Present { value: r.mode }
+  }
+}
+
+fn supermicro_lan_mode_name(mode: SupermicroLanMode) -> String {
+  join(map(filter(supermicro_lan_mode_rows, r => r.mode == mode), r => r.name as String), "")
+}
+
+fn supermicro_lan_mode_get_argv(form: SupermicroLanCommandForm) -> std.types.List<String>? {
+  match form {
+    AtenLanCommand => std.optional.Present { value: ["ipmitool", "raw", "0x30", "0x70", "0x0c", "0x00"] }
+    AmiLanCommand => none
+  }
+}
+
+fn supermicro_lan_mode_set_argv(form: SupermicroLanCommandForm, mode: SupermicroLanMode) -> std.types.List<String>? {
+  match form {
+    AmiLanCommand => none
+    AtenLanCommand => match first(filter(supermicro_lan_mode_rows, r => r.mode == mode)) {
+      std.optional.Absent => none
+      std.optional.Present { value: r } => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: r.code) {
+        std.optional.Absent => none
+        std.optional.Present { value: b } => std.optional.Present { value: ["ipmitool", "raw", "0x30", "0x70", "0x0c", "0x01", b] }
+      }
+    }
+  }
+}
+
+fn supermicro_lan_mode_answer(stdout: String) -> SupermicroLanMode? {
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_reply_bytes(stdout: stdout, expected: 1) {
+    std.optional.Absent => none
+    std.optional.Present { value: bytes } => match first(filter(supermicro_lan_mode_rows, r => any(bytes, b => b == r.code))) {
+      std.optional.Absent => none
+      std.optional.Present { value: r } => std.optional.Present { value: r.mode }
+    }
+  }
+}

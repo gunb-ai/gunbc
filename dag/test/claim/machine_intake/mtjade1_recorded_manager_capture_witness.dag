@@ -17,12 +17,13 @@ test fn w_the_committed_capture_decodes_bound_to_mtjade1_as_megarac() -> Bool {
     }
 }
 
-test fn w_the_current_jade_fan_convergence_selects_the_observed_megarac_route_unbound() -> Bool {
-  match gunbc.machine_intake.mtjade1_fan_standing.jade_current_fan_policy_convergence() {
-    gunbc.machine_intake.mtjade1_fan_standing.JadeFanRouteSelected { route: r } => match r {
-      product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: _ } => true
-      product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => false
-    }
-    gunbc.machine_intake.mtjade1_fan_standing.FamilyUnobservedNoFanRealizer => false
+test fn w_the_controllers_family_is_read_and_the_boards_fan_route_is_still_unbound() -> Bool {
+  let family_read = match gunbc.machine_intake.mtjade1_access_observation.mtjade1_firmware_family_standing() {
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: _ } => true
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => false
+  }
+  family_read && match gunbc.fleet.fleet_fan_converge_routes.host_fan_control(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) {
+    std.optional.Absent => false
+    std.optional.Present { value: control } => product.fan_policy_standing.converge_route_obligation(route: control.route) != std.optional.Absent
   }
 }

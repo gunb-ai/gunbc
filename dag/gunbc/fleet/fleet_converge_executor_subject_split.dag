@@ -41,6 +41,10 @@ fn executor_may_be_subject(runner: String, subject: String) -> Bool {
 }
 
 fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: String?) -> SplitPrecheck {
+  fleet_converge_split_precheck_under(rule: SubjectRequiredAndDistinct, executor_runner_name: executor_runner_name, subject_host: subject_host)
+}
+
+fn fleet_converge_split_precheck_under(rule: SplitSubjectRule, executor_runner_name: String?, subject_host: String?) -> SplitPrecheck {
   match subject_host {
     Absent => SplitRefused { reason: SubjectAbsent }
     Present { value: subject } =>
@@ -50,7 +54,7 @@ fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: St
         match executor_runner_name {
           Absent => SplitRefused { reason: ExecutorIdentityAbsent }
           Present { value: name } =>
-            if name == "" || executor_may_be_subject(runner: name, subject: subject) {
+            if name == "" || (rule != SubjectDrainedAroundTheExecutorsSlot && executor_may_be_subject(runner: name, subject: subject)) {
               SplitRefused { reason: SelfSubject { executor_runner_name: name, subject_host: subject } }
             } else {
               SplitOk { executor_runner_name: name, subject_host: subject }
@@ -61,6 +65,17 @@ fn fleet_converge_split_precheck(executor_runner_name: String?, subject_host: St
 }
 
 fn fleet_converge_split_read() -> SplitPrecheck {
+  fleet_converge_split_read_under(rule: SubjectRequiredAndDistinct)
+}
+
+fn fleet_converge_split_read_by_declared_rule() -> SplitPrecheck {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => fleet_converge_split_read_under(rule: fleet_converge_split_rule_of_wire(wire: v))
+    gunbc.actions_run_binding.ActionsVariableAbsent => fleet_converge_split_read()
+  }
+}
+
+fn fleet_converge_split_read_under(rule: SplitSubjectRule) -> SplitPrecheck {
   let subject = match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) {
     gunbc.actions_run_binding.ActionsVariablePresent { value: v } => Present { value: v }
     gunbc.actions_run_binding.ActionsVariableAbsent => none
@@ -69,13 +84,13 @@ fn fleet_converge_split_read() -> SplitPrecheck {
     gunbc.actions_run_binding.ActionsVariablePresent { value: v } => Present { value: v }
     gunbc.actions_run_binding.ActionsVariableAbsent => none
   }
-  fleet_converge_split_precheck(executor_runner_name: executor, subject_host: subject)
+  fleet_converge_split_precheck_under(rule: rule, executor_runner_name: executor, subject_host: subject)
 }
 
 fn fleet_converge_split_refusal_line(reason: SplitRefusalReason) -> String {
   match reason {
     SelfSubject { executor_runner_name: name, subject_host: subject } =>
-      join([fleet_converge_split_refusal_marker, ": the executor runner (", name, ") is a slot on the subject ", subject, ": the bracket drains every slot of its subject and would wait for this job's own executor forever (refused run 40085967610, actions-runner@srv3-13). Dispatch with host (executor) != subject_host."], "")
+      join([fleet_converge_split_refusal_marker, ": the executor runner (", name, ") is a slot on the subject ", subject, ": the bracket drains every slot of its subject and would wait for this job's own executor forever (refused run 40085967610, actions-runner@srv3-13). This change has to run from another machine that has runners and can reach the subject."], "")
     SubjectAbsent =>
       join([fleet_converge_split_missing_subject_marker, ": FLEET_CONVERGE_SUBJECT_HOST is unset; a host-file mode acts on a named subject, never on an inferred one."], "")
     ExecutorIdentityAbsent =>
@@ -86,16 +101,19 @@ fn fleet_converge_split_refusal_line(reason: SplitRefusalReason) -> String {
 type SplitSubjectRule
   = SubjectRuleNotApplicable
   | SubjectRequiredAndDistinct
+  | SubjectDrainedAroundTheExecutorsSlot
   | SubjectMayBeTheExecutorsOwnMachine
 
 data split_rule_wire_not_applicable: String = "not_applicable"
 data split_rule_wire_required_and_distinct: String = "required_and_distinct"
+data split_rule_wire_drained_around_own_slot: String = "drained_around_own_slot"
 data split_rule_wire_may_be_executors_own: String = "may_be_executors_own"
 
 fn fleet_converge_split_rule_wire(rule: SplitSubjectRule) -> String {
   match rule {
     SubjectRuleNotApplicable => split_rule_wire_not_applicable
     SubjectRequiredAndDistinct => split_rule_wire_required_and_distinct
+    SubjectDrainedAroundTheExecutorsSlot => split_rule_wire_drained_around_own_slot
     SubjectMayBeTheExecutorsOwnMachine => split_rule_wire_may_be_executors_own
   }
 }
@@ -103,6 +121,8 @@ fn fleet_converge_split_rule_wire(rule: SplitSubjectRule) -> String {
 fn fleet_converge_split_rule_of_wire(wire: String) -> SplitSubjectRule {
   if wire == split_rule_wire_required_and_distinct {
     SubjectRequiredAndDistinct
+  } else if wire == split_rule_wire_drained_around_own_slot {
+    SubjectDrainedAroundTheExecutorsSlot
   } else if wire == split_rule_wire_may_be_executors_own {
     SubjectMayBeTheExecutorsOwnMachine
   } else {
@@ -121,7 +141,7 @@ fn fleet_converge_install_subject_decision(rule: SplitSubjectRule, executor_runn
   let own = own_host
   if rule == SubjectRuleNotApplicable {
     InstallSubjectRefused { reason: InstallModeDeclaresNoSubject }
-  } else if rule == SubjectRequiredAndDistinct {
+  } else if rule == SubjectRequiredAndDistinct || rule == SubjectDrainedAroundTheExecutorsSlot {
     InstallSubjectRefused { reason: InstallDrainRuleDecidedInPrecheck }
   } else if executor == "" {
     InstallSubjectRefused { reason: InstallExecutorIdentityAbsent }
@@ -148,10 +168,14 @@ fn fleet_converge_install_refusal_line(reason: InstallRefusalReason) -> String {
 }
 
 fn fleet_converge_gate_rule_is_drain_test(rule_env_name: String) -> v2.std.node.Node {
+  fleet_converge_gate_rule_test(rule_env_name: rule_env_name, operator: "=", wire: split_rule_wire_required_and_distinct)
+}
+
+fn fleet_converge_gate_rule_test(rule_env_name: String, operator: String, wire: String) -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
     v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name),
-    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="),
-    v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_required_and_distinct)
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: operator),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: wire)
   ], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
 }
 
@@ -162,7 +186,10 @@ fn fleet_converge_gate_rule_unknown_test(rule_env_name: String) -> v2.std.node.N
       left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_not_applicable)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
       right: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_required_and_distinct)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
-        right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: rule_env_name), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), v2.extdeps.languages.bash_build.bash_build_word_lit(text: split_rule_wire_may_be_executors_own)], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
+          left: fleet_converge_gate_rule_test(rule_env_name: rule_env_name, operator: "!=", wire: split_rule_wire_drained_around_own_slot),
+          right: fleet_converge_gate_rule_test(rule_env_name: rule_env_name, operator: "!=", wire: split_rule_wire_may_be_executors_own),
+        )
       )
     )
   )
@@ -172,7 +199,10 @@ fn fleet_converge_split_gate_statements(executor_env_name: String, subject_env_n
   [
     v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
       cond: v2.extdeps.languages.bash_build.bash_build_and_then(
-        left: fleet_converge_gate_rule_is_drain_test(rule_env_name: rule_env_name),
+        left: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: fleet_converge_gate_rule_is_drain_test(rule_env_name: rule_env_name),
+          right: fleet_converge_gate_rule_test(rule_env_name: rule_env_name, operator: "=", wire: split_rule_wire_drained_around_own_slot),
+        ),
         right: v2.extdeps.languages.bash_build.bash_build_or_else(
           left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: subject_env_name)], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
           right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: executor_env_name)], spelling: v2.extdeps.languages.bash_build.BracketQuoted)

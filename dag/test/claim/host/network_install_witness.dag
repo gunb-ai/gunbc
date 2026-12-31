@@ -164,8 +164,8 @@ data host_021171_witness_intake_subject: gunbc.machine_intake.subject.MachineInt
   attempt_id: join(["intake-", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "-20261110-0001"], "") as gunbc.machine_intake.subject.IntakeAttemptId,
 }
 
-fn host_021171_witness_evidence(label: std.types.NonEmptyStr) -> EvidenceRef {
-  EvidenceRef { label: label, digest: std.content_hash.content_hash_of_value(value: label as String) }
+fn host_021171_witness_evidence(label: std.types.NonEmptyStr) -> gunbc.machine_intake.receipt.EvidenceRef {
+  gunbc.machine_intake.receipt.EvidenceRef { label: label, digest: std.content_hash.content_hash_of_value(value: label as String) }
 }
 
 data host_021171_published_user: extdeps.bmc.ipmi_channel.IpmiUserId = 3
@@ -313,6 +313,32 @@ fn host_021171_admitted_standing_for(endpoint: extdeps.bmc.endpoint.BmcControlle
   }
 }
 
+data host_021171_unit_bmc_endpoint: extdeps.bmc.endpoint.BmcEndpoint = extdeps.bmc.endpoint.BmcEndpoint {
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171 as std.types.NonEmptyStr,
+  protocol: extdeps.bmc.endpoint.Redfish,
+}
+
+fn host_021171_unit_admission() -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission {
+  gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(
+    evidence: [ test.fixture.arrival_secured_controller_evidence_fixture.machine_unit_board_evidence(
+      machine: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      bmc_endpoint: host_021171_unit_bmc_endpoint,
+      serial: host_021171_witness_unit_serial ) ]
+  )
+}
+
+fn host_021171_arrival_token(
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+) -> std.optional.Optional<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted> {
+  test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    access: host_021171_access_observation(endpoint: endpoint),
+    secure: secured,
+    admission: host_021171_unit_admission()
+  )
+}
+
 fn host_021171_committed_standing() -> std.optional.Optional<gunbc.machine_intake.bmc_secure.BmcSecureStanding> {
   match host_021171_committed_rows() {
     std.optional.Absent => std.optional.Absent
@@ -343,15 +369,16 @@ fn dispatch(
     std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
-      std.optional.Present { value: secured } => gunbc.host.network_install.network_install_dispatch_admission(
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+        std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
+        std.optional.Present { value: token } => gunbc.host.network_install.network_install_dispatch_admission(
         population: population,
         managed: [],
         host: install_unit,
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
         intended_controller: controller,
-        observed: host_021171_access_observation(endpoint: controller),
-        secured: secured,
+        evidence: token,
         board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
         route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
         capability_row: install_capability_row(),
@@ -365,6 +392,7 @@ fn dispatch(
         binding: binding,
         os_observation: gunbc.host.network_install.InstalledOsNotObserved
       )
+      }
     }
   }
 }
@@ -374,15 +402,16 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
     std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
-      std.optional.Present { value: secured } => gunbc.host.network_install.network_install_dispatch_admission(
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+        std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
+        std.optional.Present { value: token } => gunbc.host.network_install.network_install_dispatch_admission(
         population: population_of(host: install_unit),
         managed: [],
         host: install_unit,
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
         intended_controller: controller,
-        observed: host_021171_access_observation(endpoint: controller),
-        secured: secured,
+        evidence: token,
         board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
         route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
         capability_row: install_capability_row(),
@@ -396,6 +425,7 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
         binding: staged_binding(),
         os_observation: os_observation
       )
+      }
     }
   }
 }
@@ -478,17 +508,51 @@ test fn w_the_journal_decoder_reads_only_what_we_write() -> Bool {
   }
 }
 
-test fn w_the_slot_key_carries_the_unit_and_the_disk() -> Bool {
+test fn w_the_slot_key_separates_the_unit_and_the_disk() -> Bool {
   let a = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "25466Q801557" as std.types.NonEmptyStr)
   let b = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "ANOTHER-SERIAL" as std.types.NonEmptyStr)
   (a as String) != (b as String) &&
-    (a as String) == join(["network-install-completion/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/25466Q801557"], "") &&
     match gunbc.host.network_install.network_install_journal_reading(payload: (std.optional.Present { value: "0" })) {
       gunbc.host.network_install.JournalSlotMalformed { payload: _ } => true
       gunbc.host.network_install.JournalSlotAbsent => false
       gunbc.host.network_install.JournalSlotCompleted { completed_at: _ } => false
       gunbc.host.network_install.JournalSlotUnreadable { detail: _ } => false
     }
+}
+
+test fn w_the_production_journal_key_is_admitted_by_the_store() -> Bool {
+  let key = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "25466Q801557" as std.types.NonEmptyStr)
+  gunbc.durable_cas_file_store.cas_key_is_slot_addressable(key: key)
+    && (key as String) == "network-install-completion-1bae2b4ff3979b89f2fef12fd13e1a60c403522f1cb6a2bde08c36f68b88f87d"
+    && (match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: "1793300000000" as std.types.NonEmptyStr) {
+      gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: _ } => true
+      gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+    })
+}
+
+data journal_key_odd_serials: std.types.List<std.types.NonEmptyStr> = [
+  "/" as std.types.NonEmptyStr,
+  "//" as std.types.NonEmptyStr,
+  "." as std.types.NonEmptyStr,
+  ".." as std.types.NonEmptyStr,
+  " " as std.types.NonEmptyStr,
+  "SN 12/34 " as std.types.NonEmptyStr,
+  "%2F..%2F" as std.types.NonEmptyStr,
+]
+
+test fn w_journal_keys_of_odd_serials_are_admitted_by_the_store() -> Bool {
+  all(journal_key_odd_serials, serial => match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: serial), expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: "1793300000000" as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: _ } => true
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+  })
+}
+
+test fn w_journal_keys_separate_the_pair_a_path_join_would_merge() -> Bool {
+  let merged_host = ("host-021171/b" as std.types.NonEmptyStr) as product.host_identity.HostIdentity
+  let first = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "b/c" as std.types.NonEmptyStr)
+  let second = gunbc.host.network_install.network_install_journal_slot_key(host: merged_host, serial: "c" as std.types.NonEmptyStr)
+  (first as String) != (second as String)
+    && gunbc.host.network_install.network_install_journal_key_preimage(host: install_unit, serial: "b/c" as std.types.NonEmptyStr) != gunbc.host.network_install.network_install_journal_key_preimage(host: merged_host, serial: "c" as std.types.NonEmptyStr)
 }
 
 test fn w_no_edge_binding_plans_no_boot_step() -> Bool {
@@ -650,6 +714,35 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
   }
 }
 
+test fn w_the_evidence_host_mismatch_names_both_hosts() -> Bool {
+  gunbc.host.network_install.network_install_refusal_text(cause: gunbc.host.network_install.EvidenceHostIsNotTheDispatchedHost {
+    host: install_unit,
+    evidence_host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  })
+    == concat(
+      "the secured-controller evidence is bound to host ",
+      gunbc.fleet.fleet_host_identity.operator_host_4a10df as String,
+      ", not the dispatched host ",
+      install_unit as String,
+    )
+}
+
+test fn w_the_attempt_unit_mismatch_names_both_units() -> Bool {
+  gunbc.host.network_install.network_install_refusal_text(cause: gunbc.host.network_install.AttemptUnitIsNotTheEvidenceUnit {
+    host: install_unit,
+    attempt_unit: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "attempt-unit-serial" as std.types.NonEmptyStr },
+    evidence_unit: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "evidence-unit-serial" as std.types.NonEmptyStr },
+  })
+    == concat(
+      "the install attempt names unit ",
+      "attempt-unit-serial",
+      " but the secured-controller evidence is bound to unit ",
+      "evidence-unit-serial",
+      " for ",
+      install_unit as String,
+    )
+}
+
 test fn w_the_capture_that_reported_nothing_admits_the_erase() -> Bool {
   match gunbc.host.network_install.admit_target_disk_contents(
     report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -792,12 +885,13 @@ test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -
     std.optional.Absent => false
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       std.optional.Absent => false
-      std.optional.Present { value: secured } => {
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+      std.optional.Absent => false
+      std.optional.Present { value: token } => {
         let other = missing_controller_endpoint()
         all([controller, other], intended => match gunbc.host.install_boot_subject.admit_install_boot_subject(
-          population: population_of(host: install_unit), managed: [], subject: install_unit,
-          intended_controller: intended, observed: host_021171_access_observation(endpoint: controller),
-          secured: secured, board: (std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }),
+          population: population_of(host: install_unit), managed: [],
+          intended_controller: intended, evidence: token, board: (std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }),
           route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, capability_row: install_capability_row(), qualification: std.optional.Absent,
         ) {
           gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject } =>
@@ -807,6 +901,7 @@ test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -
             intended.host != controller.host && subject == install_unit && wanted.host == other.host && bound.host == controller.host
           _ => false
         }) && other.host != controller.host
+      }
       }
     }
   }
@@ -915,9 +1010,27 @@ fn install_release_identity() -> extdeps.bmc.capability.BmcFirmwareReleaseIdenti
 
 fn install_capability_row() -> extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
   extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
-    firmware: install_release_identity(),
+    firmware: host_021171_observed_firmware,
     capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
   }
+}
+
+data wrong_family_capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+    family: extdeps.bmc.endpoint.AmiMegaRac,
+    raw_version: "3.22.00" as std.types.NonEmptyStr,
+    semantic_version: std.optional.Absent,
+  },
+  capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
+}
+
+data wrong_version_capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    raw_version: "9.99.99" as std.types.NonEmptyStr,
+    semantic_version: std.optional.Absent,
+  },
+  capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
 }
 
 fn install_selected_text() -> std.types.NonEmptyStr {
@@ -960,6 +1073,7 @@ test fn w_the_issued_control_is_the_only_arm_that_lets_the_install_proceed() -> 
       last_observed: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true },
     },
     gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: gunbc.machine_intake.oob_boot_handoff.OobHandoffPowerControlUnavailable },
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffFansNotReady { cause: "designed" },
   ]
   let issued = gunbc.machine_intake.oob_boot_handoff.BootControlIssued {
     selected: selected,
@@ -1063,5 +1177,338 @@ test fn the_fixture_fru_product_resolves_to_host_021171s_catalog_row() -> Bool {
   match host_021171_observed_identity.board {
     extdeps.board_authority.BoardFruRead { fru: fru } => fru.product == gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model_label
     extdeps.board_authority.BoardFruNotRead { cause: _reason } => false
+  }
+}
+
+data run_started: std.types.EpochMs = 1793231000000
+
+data run_client: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 0, octet2: 37, octet3: 144, octet4: 0, octet5: 0, octet6: 3)
+
+data run_ground_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.host.network_install_witness", decl_name: "run_ground")
+
+data run_ground: gunbc.network_boot_delivery.ControlledNetworkTrustObservation = gunbc.network_boot_delivery.ControlledNetworkTrustObservation { site: "install-run-fixture" as product.placement_supply.SiteIdentity, observation: run_ground_ref, observed_at: 1793230000000 }
+
+data foreign_run_host: product.host_identity.HostIdentity = "host-not-the-dispatched-one"
+
+data foreign_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "203.0.113.207" as std.types.NonEmptyStr }
+
+data mismatched_run_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "UNIT-NOT-ON-THE-EVIDENCE" }
+
+fn run_user_data() -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
+    extdeps.languages.yaml.types.kv(key: "ssh", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "install-server", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
+      extdeps.languages.yaml.types.kv(key: "authorized-keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
+      extdeps.languages.yaml.types.kv(key: "allow-pw", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
+    ])),
+    extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "direct")), extdeps.languages.yaml.types.kv(key: "match", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "serial", value: extdeps.languages.yaml.types.yaml_string(s: "SN123456789"))]))]))])),
+    extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "ubuntu")),
+      extdeps.languages.yaml.types.kv(key: "ssh_authorized_keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
+    ])]))]) ),
+  ]))])
+}
+
+fn run_amd64_chain() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain? {
+  match std.algebra.skip(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, n: 1).first() {
+    std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } } => if c.architecture == extdeps.toolchain.types.X86_64 { std.optional.Present { value: c } } else { std.optional.Absent }
+    std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } } => std.optional.Absent
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn run_subject(unit: gunbc.machine_intake.subject.UnitKey) -> gunbc.provisioning.network_install_receipt.NetworkInstallSubject? {
+  match run_amd64_chain() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: run_client, user_data: run_user_data()) {
+      gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => std.optional.Absent
+      gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: sd } => std.optional.Present { value: gunbc.provisioning.network_install_receipt.NetworkInstallSubject {
+        attempt: gunbc.provisioning.provisioning_arm.AttemptBinding { unit: unit, attempt: "install-run-attempt-1" },
+        chain: c,
+        binding: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding { seed: sd, architecture: extdeps.toolchain.types.X86_64 },
+        started_at: run_started,
+        ground: run_ground,
+      } }
+    }
+  }
+}
+
+fn run_root_device(name: std.types.NonEmptyStr) -> gunbc.provisioning.network_install_receipt.InstalledRootDevice {
+  gunbc.provisioning.network_install_receipt.InstalledRootDevice { name: name, kind: extdeps.tools.util_linux_lsblk.LsblkPart }
+}
+
+fn run_readings() -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+  gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+    client_class: gunbc.provisioning.network_install_receipt.ClientClassRead { client: run_client, code: 7 },
+    fetches: [],
+    host: gunbc.provisioning.network_install_receipt.InstalledHostReading {
+      interface_macs: gunbc.provisioning.network_install_receipt.InterfaceMacsObserved { macs: [run_client] },
+      root: gunbc.provisioning.network_install_receipt.InstalledRootRead { source: "/dev/nvme0n1p2", chain: std.algebra.FreeSemigroup { head: run_root_device(name: "nvme0n1p2"), tail: [run_root_device(name: "nvme0n1")] }, disk_serial: std.optional.Present { value: expected_serial }, created_at: run_started },
+      installer_record: gunbc.provisioning.network_install_receipt.InstallerRecordRead { written_at: run_started },
+      secure_boot: gunbc.secure_boot_observation.SecureBootEnabled,
+      observed_at: run_started,
+    },
+  }
+}
+
+fn run_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
+    read_hold: _ => gunbc.host.network_install.HoldFree,
+    acquire_hold: _ => gunbc.host.network_install.HoldUnreadable { detail: "UNEXPECTED-HOLD" },
+    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
+    withdraw_binding: _ => true,
+    observe_install: _ => run_readings(),
+    commit_completion: _ => true,
+    release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
+  }
+}
+
+fn run_host_board() -> std.optional.Optional<extdeps.board_authority.BoardAuthorityRef> {
+  std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }
+}
+
+type RunGateCall {
+  ports: gunbc.host.network_install.NetworkInstallRunPorts
+  host: product.host_identity.HostIdentity
+  install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject
+  expected_serial: std.types.NonEmptyStr
+  dispatch_owner: std.types.NonEmptyStr
+  password_file_raw: String
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>
+  managed: std.types.List<product.host_identity.HostIdentity>
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted
+  board: extdeps.board_authority.BoardAuthorityRef?
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading
+  decided_at: std.types.EpochMs
+  window: std.types.Milliseconds
+  contents_report: gunbc.host.network_install.DiskContentsReport
+  os_observation: gunbc.host.network_install.NetworkInstallOsObservation
+}
+
+fn run_gate_call(
+  ports: gunbc.host.network_install.NetworkInstallRunPorts,
+  intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
+  run_host: product.host_identity.HostIdentity,
+  attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
+  capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
+) -> std.optional.Optional<RunGateCall> {
+  match host_021171_install_controller() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: token } => match run_subject(unit: match attempt_override {
+          std.optional.Present { value: u } => u
+          std.optional.Absent => token.unit
+        }) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: subject } => std.optional.Present { value: RunGateCall {
+            ports: ports,
+            host: run_host,
+            install_subject: subject,
+            expected_serial: expected_serial,
+            dispatch_owner: dispatch_owner,
+            password_file_raw: "run/fixtures/boot-credential",
+            request: std.optional.Absent,
+            population: population_of(host: install_unit),
+            managed: [],
+            intended_controller: match intended_override {
+              std.optional.Present { value: i } => i
+              std.optional.Absent => controller
+            },
+            evidence: token,
+            board: run_host_board(),
+            route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
+            capability_row: match capability_row_override {
+              std.optional.Present { value: c } => c
+              std.optional.Absent => install_capability_row()
+            },
+            qualification: std.optional.Absent,
+            reading: reported_disk(host: install_unit, read_at: reading_instant),
+            decided_at: reading_instant + 1,
+            window: window,
+            contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
+            os_observation: gunbc.host.network_install.InstalledOsNotObserved
+          } }
+        }
+      }
+    }
+  }
+}
+
+fn run_gate(
+  intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
+  run_host: product.host_identity.HostIdentity,
+  attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
+  capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried> {
+  match run_gate_call(
+    ports: run_ports(),
+    intended_override: intended_override,
+    run_host: run_host,
+    attempt_override: attempt_override,
+    capability_row_override: capability_row_override
+  ) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => std.optional.Present { value: gunbc.host.network_install.network_install_run(
+      ports: c.ports,
+      host: c.host,
+      install_subject: c.install_subject,
+      expected_serial: c.expected_serial,
+      dispatch_owner: c.dispatch_owner,
+      password_file_raw: c.password_file_raw,
+      request: c.request,
+      population: c.population,
+      managed: c.managed,
+      intended_controller: c.intended_controller,
+      evidence: c.evidence,
+      board: c.board,
+      route: c.route,
+      capability_row: c.capability_row,
+      qualification: c.qualification,
+      reading: c.reading,
+      decided_at: c.decided_at,
+      window: c.window,
+      contents_report: c.contents_report,
+      os_observation: c.os_observation
+    ) }
+  }
+}
+
+fn run_gate_and_release(
+  ports: gunbc.host.network_install.NetworkInstallRunPorts,
+  intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
+  run_host: product.host_identity.HostIdentity,
+  attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
+  capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunRelease> {
+  match run_gate_call(
+    ports: ports,
+    intended_override: intended_override,
+    run_host: run_host,
+    attempt_override: attempt_override,
+    capability_row_override: capability_row_override
+  ) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => std.optional.Present { value: gunbc.host.network_install.network_install_run_and_release(
+      ports: c.ports,
+      host: c.host,
+      install_subject: c.install_subject,
+      expected_serial: c.expected_serial,
+      dispatch_owner: c.dispatch_owner,
+      password_file_raw: c.password_file_raw,
+      request: c.request,
+      population: c.population,
+      managed: c.managed,
+      intended_controller: c.intended_controller,
+      evidence: c.evidence,
+      board: c.board,
+      route: c.route,
+      capability_row: c.capability_row,
+      qualification: c.qualification,
+      reading: c.reading,
+      decided_at: c.decided_at,
+      window: c.window,
+      contents_report: c.contents_report,
+      os_observation: c.os_observation
+    ) }
+  }
+}
+
+fn run_refusal_of(carried: std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried>) -> std.optional.Optional<String> {
+  match carried {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: carried } => match carried.outcome {
+      gunbc.host.network_install.NetworkInstallRunRefused { receipt: receipt } => std.optional.Present { value: receipt.refusal }
+      gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } => std.optional.Present { value: receipt.refusal }
+      gunbc.host.network_install.NetworkInstallRunCompleted { receipt: receipt } => std.optional.Present { value: receipt.refusal }
+    }
+  }
+}
+
+fn run_fence_absent(carried: std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried>) -> Bool {
+  match carried {
+    std.optional.Absent => false
+    std.optional.Present { value: carried } => match carried.hold_carrying {
+      gunbc.host.network_install.RunHoldAcquired { fence: _ } => false
+      gunbc.host.network_install.RunHoldOwnHoldObserved => true
+      gunbc.host.network_install.RunHoldNeverHeld => true
+      gunbc.host.network_install.RunHoldUnknown { detail: _ } => true
+    }
+  }
+}
+
+test fn w_the_run_refuses_a_wrong_endpoint_before_any_hold_or_stage() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "but the unit is bound to")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+  }
+}
+
+test fn w_the_run_refuses_evidence_bound_to_another_host_before_any_hold_or_stage() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "the secured-controller evidence is bound to host")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+  }
+}
+
+test fn w_the_run_refuses_an_attempt_unit_other_than_the_evidence_unit_before_any_hold_or_stage() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "the install attempt names unit")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent))
+  }
+}
+
+test fn w_the_run_reaches_the_hold_when_everything_before_it_is_right() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+  }
+}
+
+test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_family() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row })) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "but the bound route observed")
+        && std.algebra.string_contains(s: text, pattern: "Ami MegaRAC")
+        && std.algebra.string_contains(s: text, pattern: "OpenBMC")
+        && std.algebra.string_contains(s: text, pattern: "3.22.00")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row }))
+  }
+}
+
+test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_version() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row })) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "but the bound route observed")
+        && std.algebra.string_contains(s: text, pattern: "9.99.99")
+        && std.algebra.string_contains(s: text, pattern: "3.22.00")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row }))
   }
 }

@@ -24,10 +24,10 @@ data fork_boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBound
   environment_name: gunbc.auth.github_deployment_environment.srv1_production_environment_name,
 }
 data gate_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }
-data gate_app_id: GitHubAppId = GitHubAppId { value: 1900000001 }
-data gate_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 888800001 }
-data other_app_id: GitHubAppId = GitHubAppId { value: 7777777 }
-data other_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 777 }
+data gate_app_id: extdeps.github.app.GitHubAppId = extdeps.github.app.GitHubAppId { value: 1900000001 }
+data gate_installation_id: extdeps.github.app.GitHubAppInstallationId = extdeps.github.app.GitHubAppInstallationId { value: 888800001 }
+data other_app_id: extdeps.github.app.GitHubAppId = extdeps.github.app.GitHubAppId { value: 7777777 }
+data other_installation_id: extdeps.github.app.GitHubAppInstallationId = extdeps.github.app.GitHubAppInstallationId { value: 777 }
 
 data gate_claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim = gunbc.auth.deployment_gate_authorization.GateRequestClaim {
   run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 },
@@ -69,7 +69,7 @@ fn fx_wire() -> extdeps.github.deployment_protection_rule.InstallationWireFields
   }
 }
 
-fn fx_observed_installation() -> ObservedGateInstallation?
+fn fx_observed_installation() -> gunbc.auth.deployment_gate_authorization.ObservedGateInstallation?
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_authorization_witness",
@@ -710,7 +710,7 @@ test fn when_several_checks_would_refuse_the_first_one_in_order_is_reported() ->
            environment_name: other_env, named: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          ),
          run: an_in_flight_run(),
-         claim: tap_from_another_request(),
+         claim: tap_from_another_request,
          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: unattributed_ownership()
        )
@@ -718,7 +718,7 @@ test fn when_several_checks_would_refuse_the_first_one_in_order_is_reported() ->
     && refusal_name_for(
          wait: an_answerable_wait(),
          run: an_in_flight_run(),
-         claim: tap_from_another_request(),
+         claim: tap_from_another_request,
          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: unattributed_ownership()
        )
@@ -726,7 +726,7 @@ test fn when_several_checks_would_refuse_the_first_one_in_order_is_reported() ->
     && refusal_name_for(
          wait: an_answerable_wait(),
          run: an_in_flight_run(),
-         claim: tap_from_another_request(),
+         claim: tap_from_another_request,
          capability: gate_capability(decision: gunbc.auth.approval_capability.ProposeApprove),
          ownership: minted_ownership()
        )
@@ -896,7 +896,7 @@ test fn ownership_is_minted_only_from_an_enabled_rule_attributed_to_this_app() -
     id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000003 },
     node_id: "DPPR_3",
     enabled: true,
-    app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: GitHubAppId { value: 2222222222 }, slug: "some-other-integration" },
+    app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: extdeps.github.app.GitHubAppId { value: 2222222222 }, slug: "some-other-integration" },
   }
   match observe_rule_ownership_for(rules: [enabled_rule], environment_name: gated_env) {
     gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: o } =>
@@ -1318,9 +1318,9 @@ test fn the_receipt_carries_the_observed_repository_not_the_callers() -> Bool {
 
 
 test fn the_carriers_separate_the_axes_at_construction_and_read_back_their_values() -> Bool {
-  let installation = GitHubAppInstallationId { value: 4242 }
-  let same_axis = GitHubAppInstallationId { value: 4242 }
-  let app = GitHubAppId { value: 4242 }
+  let installation = extdeps.github.app.GitHubAppInstallationId { value: 4242 }
+  let same_axis = extdeps.github.app.GitHubAppInstallationId { value: 4242 }
+  let app = extdeps.github.app.GitHubAppId { value: 4242 }
   (installation == same_axis)
     && installation.value == 4242
     && app.value == 4242

@@ -1,7 +1,7 @@
 //! THE RESOLVED-PROGRAM STORE OF `gunbc run` (roadmap node demand-serve-program-image,
-//! gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, hold lifted by
-//! gunbc.design_ruling::resolved_program_store_host_wiring_hold_lifted_2026_12_09; the store's place
-//! beside the binary is gunbc.design_ruling::resolved_program_store_beside_the_binary_operator_ruled_2026_12_10).
+//! gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05, hold lifted by
+//! gunbc.design_ruling.resolved_program_store_host_wiring_hold_lifted_2026_12_09; the store's place
+//! beside the binary is gunbc.design_ruling.resolved_program_store_beside_the_binary_operator_ruled_2026_12_10).
 //!
 //! Every `gunbc run` resolves its entry closure before it evaluates anything, and the
 //! recurring-failure row `gunbc.recurring_failure_mode`
@@ -29,8 +29,8 @@
 //! (`gunbc.resolved_program_materialization` `resolved_program_store_root`, restated here as
 //! `STORE_LEAF`). Every unit that runs `gunbc` already names its binary -- the forced command, the
 //! hand-off, a service's start line -- so naming the binary names the store, and no flag and no
-//! environment variable carries it (gunbc.design_ruling
-//! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
+//! environment variable carries it (
+//! gunbc.design_ruling.resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
 //! directory is created by the instance's own provisioning (today the restricted-compile setup plan's
 //! directory rows and the dashboard instance directory plan), never by this module.
 //! An explicitly provisioned private service directory selects only its owner.
@@ -106,6 +106,8 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 /// would force a second read pass on every reuse and silently re-derive indices from bytes that the
 /// key already committed to.
 pub struct ResolvedProgramRecord {
+    pub(super) checks: Option<CheckInputs>,
+    pub(crate) omitted: crate::v1_interpreter::OmittedDeclarations,
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -116,15 +118,32 @@ impl SharedCodec for ResolvedProgramRecord {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
         self.subject.encode(enc);
+        // Static answers were audited before publication. Only dynamic reads
+        // need their negative evidence on reuse.
+        self.omitted.wire.encode(enc);
+        self.omitted.operations.encode(enc);
+        self.omitted.absent_operation_files.encode(enc);
+        self.checks.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
             subject: SharedCodec::decode(dec)?,
+            omitted: crate::v1_interpreter::OmittedDeclarations {
+                wire: SharedCodec::decode(dec)?,
+                operations: SharedCodec::decode(dec)?,
+                absent_operation_files: SharedCodec::decode(dec)?,
+            },
+            checks: SharedCodec::decode(dec)?,
         })
     }
 }
+
+pub(super) type CheckInputs = (
+    String,
+    std::collections::BTreeMap<(String, String), (String, String)>,
+);
 
 fn hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -141,7 +160,7 @@ pub(crate) fn store_root_beside(executable: &Path) -> Option<PathBuf> {
 /// The store this process may use: the provisioned directory beside the running binary. `Ok(None)`
 /// when nothing is there -- no store, the run resolves as before -- and then a `no store` line naming the
 /// derived path is printed, on every run, so a missing store is visible and countable rather than silent
-/// (gunbc.design_ruling resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). A path that
+/// (gunbc.design_ruling.resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). A path that
 /// is there and is not a directory, or that
 /// cannot be inspected, REFUSES: a store the instance provisioned and this process cannot read is not the
 /// same fact as no store, and treating it as absent would resolve silently past it. A path the running
@@ -660,6 +679,8 @@ pub(super) fn manifest_holds(
     facts: &[ObservedFact],
 ) -> Result<bool, String> {
     for f in facts {
+        #[cfg(feature = "interp_test_witness")]
+        super::demand_acquire::observe_load("validate", &f.path);
         if observe(workspace_root, &f.kind, &f.path)? != f.observation {
             return Ok(false);
         }
@@ -724,6 +745,16 @@ fn manifests_newest_first(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, Looku
 }
 
 pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -> Lookup {
+    lookup_for_check(root, workspace_root, scope, None)
+}
+
+pub(super) fn lookup_for_check(
+    root: &Path,
+    workspace_root: &Path,
+    scope: &ProgramScope,
+    previous: Option<&mut Option<ResolvedProgramRecord>>,
+) -> Lookup {
+    let mut newest = None;
     let manifests = match manifests_newest_first(root, &scope_dir(root, scope)) {
         Ok(m) => m,
         Err(refused) => return refused,
@@ -754,11 +785,22 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             ));
         }
         match manifest_holds(workspace_root, &facts) {
-            Ok(false) => continue,
+            Ok(false) => {
+                if previous.is_some() && newest.is_none() {
+                    newest = Some(closure);
+                }
+                continue;
+            }
             Ok(true) => {}
             Err(cause) => return corrupt(format!("a recorded fact cannot be observed: {cause}")),
         }
         return read_program(root, &program_key(scope, &closure), &closure, facts);
+    }
+    if let (Some(slot), Some(closure)) = (previous, newest) {
+        match read_program(root, &program_key(scope, &closure), &closure, Vec::new()) {
+            Lookup::Hit { record, .. } => *slot = Some(record),
+            other => return other,
+        }
     }
     Lookup::Miss
 }
@@ -1076,13 +1118,10 @@ fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
 
 // ── THE RUNNING BINARY'S SOURCE SLICE ───────────────────────────────────────────────────────────────
 //
-// A bootstrap operation whose CLI row declares `RunningBinarySources`
-// (gunbc.cli_dispatch_surface CliBootstrapSourceOrigin) runs a program that is a TOOL of the binary,
-// not a function of the caller's worktree: the remote-build client ships the worktree as its payload,
-// so resolving the client FROM that payload made every request pay the client's whole resolve and
-// made a sender whose branch broke any module of the client's closure unable to send at all. Its
-// sources are therefore the source roots AT THE REVISION THE BINARY WAS BUILT FROM, read out of the
-// checkout's object store, and its program is keyed by them.
+// The remote-build client ships the caller's worktree as its payload. Resolving the client
+// from that payload would force every request to resolve it again, and an edit in the client's
+// closure could prevent the sender from submitting the worktree. Instead the client reads
+// the source roots at the binary's revision from the checkout's object store.
 //
 // THE KEY, READ THROUGH std.materialization_ladder. The demand recurs once per process, unavoidably;
 // the provider is this store, whose retention is the family budget
@@ -1878,9 +1917,11 @@ mod binary_slice_tests {
 
     fn empty_record() -> ResolvedProgramRecord {
         ResolvedProgramRecord {
+            checks: None,
             graph: empty_graph(),
             source_indices: Rc::new(HashMap::new()),
             subject: "subject".to_string(),
+            omitted: Default::default(),
         }
     }
 
@@ -1940,6 +1981,75 @@ mod binary_slice_tests {
         }
     }
 
+    #[test]
+    fn a_cold_remote_batch_exports_one_slice_and_gives_each_operand_its_own_receipt() {
+        use crate::cli_run::{
+            bind_seed_build_identity, remote_client_slots::try_remote_dag_operations,
+        };
+
+        // Both workspace bindings are process-wide. Exercise them in a child
+        // with a private repository and a pure fixture in place of the client.
+        const CHILD: &str = "GUNBC_BINARY_SLICE_BATCH_FIXTURE";
+        if let Ok(revision) = std::env::var(CHILD) {
+            bind_seed_build_identity(revision.leak());
+            let operands = ["first".to_string(), "second".to_string()];
+            assert_eq!(
+                try_remote_dag_operations("compile", &operands, "fixture"),
+                Ok(2)
+            );
+            return;
+        }
+        let repo = Repo::new("cold-batch");
+        repo.write("src/v2/fixture.dag", "module v2.fixture\n");
+        repo.write("dag/gunbc/compute/remote_build_client.dag", r#"module gunbc.compute.remote_build_client
+type ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }
+fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
+  let status = if targets == "first" { 2 } else { 1 }
+  ExitFailure { code: status, reason: concat(operation, "/", host, "/", targets, "/", receipt_path) }
+}
+"#);
+        let revision = repo.commit();
+        repo.write("fixture-id", "");
+        let result = Command::new(std::env::current_exe().unwrap())
+            .current_dir(&repo.0)
+            .env(CHILD, revision)
+            .env(
+                "GUNBC_REMOTE_BUILD_IDENTITY_FILE",
+                repo.0.join("fixture-id"),
+            )
+            .env("GUNBC_REMOTE_CLIENT_SLOT_DIR", repo.0.join("slots"))
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .output()
+            .expect("run the batch in its own process");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{stderr}");
+        assert_eq!(
+            stderr
+                .matches("[client-source] the running binary's sources:")
+                .count(),
+            1,
+            "{stderr}"
+        );
+        let rows: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("compile/fixture/"))
+            .collect();
+        let [first, second] = rows.as_slice() else {
+            panic!("{stderr}")
+        };
+        assert!(
+            first.starts_with("first/.gunbc-remote-receipts/receipt-") && first.ends_with("-0"),
+            "{stderr}"
+        );
+        assert!(
+            second.starts_with("second/.gunbc-remote-receipts/receipt-") && second.ends_with("-1"),
+            "{stderr}"
+        );
+    }
     /// THE ROUTE DOES NOT DEPEND ON THE PAYLOAD. The slice is read from the binary's revision, so an
     /// uncommitted edit in the worktree -- here one that breaks a module of the closure -- moves
     /// neither its trees nor its closure axis, and the exported slice carries the committed bytes.

@@ -9,7 +9,8 @@ fn seed_files(roster: std.types.List<v2.compiler.self_host.seed_retention_fronti
   map(roster, row => EndedFile { path: concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, row.crate_relative_path), ended_by: row.ended_by })
 }
 
-fn files_not_ended_by_the_deletion(files: std.types.List<EndedFile>, given: gunbc.planning.piece.Plan) -> std.types.List<String> {
+fn files_not_ended_by_the_deletion(files: std.types.List<EndedFile>) -> std.types.List<String> {
+  let given = gunbc.planning.piece.Plan { pieces: gunbc.planning.piece.roster.piece_roster }
   let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: given), piece: gunbc.planning.piece.v1_deletion_program.v1_deletion_program.id)
   let ends = fold(given.pieces, init: empty_set(), f: (acc, p) =>
     if set_contains(reached, p.id) { set_insert(acc, replace(p.id as String, "-", "_")) } else { acc })
@@ -19,11 +20,11 @@ fn files_not_ended_by_the_deletion(files: std.types.List<EndedFile>, given: gunb
 }
 
 test fn every_seed_file_is_ended_by_a_piece_the_deletion_program_reaches() -> Bool {
-  files_not_ended_by_the_deletion(files: seed_files(roster: v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_roster), given: gunbc.planning.plan.plan) == []
+  files_not_ended_by_the_deletion(files: seed_files(roster: v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_roster)) == []
 }
 
 test fn every_hand_written_file_outside_the_seed_crate_is_ended_by_the_deletion_program() -> Bool {
-  files_not_ended_by_the_deletion(files: outside_files(), given: gunbc.planning.plan.plan) == []
+  files_not_ended_by_the_deletion(files: outside_files()) == []
 }
 
 test fn a_row_whose_piece_is_absent_or_outside_the_deletion_program_is_named() -> Bool {
@@ -31,7 +32,7 @@ test fn a_row_whose_piece_is_absent_or_outside_the_deletion_program_is_named() -
     v2.compiler.self_host.seed_retention_frontier.retained(path: "src/absent_end.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "no_such_piece"),
     v2.compiler.self_host.seed_retention_frontier.retained(path: "src/outside_end.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "v1_tlc_closure"),
     v2.compiler.self_host.seed_retention_frontier.retained(path: "src/planned_end.rs", cause: v2.compiler.self_host.seed_retention_frontier.SeedRetainedIntrinsicSource, ended_by: "v1_interpreter_delete")
-  ]), given: gunbc.planning.plan.plan) == [concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, "src/absent_end.rs"), concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, "src/outside_end.rs")]
+  ])) == [concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, "src/absent_end.rs"), concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, "src/outside_end.rs")]
 }
 
 fn outside_files() -> std.types.List<EndedFile> {

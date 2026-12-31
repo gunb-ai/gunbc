@@ -83,3 +83,272 @@ test fn one_ordinary_file_and_zero_placeholders_packs_clean_by_real_execution() 
     made && readme && pack(dir: dir, plan: [], swap_in_real_content: false) == "clean 1"
   })
 }
+
+test fn pack_refuses_a_member_name_holding_a_line_feed() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let staging = join([dir, "/staging"], "")
+    let root = join([staging, "/placeholders"], "")
+    let members_dir = join([staging, "/real"], "")
+    let made_root = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
+    let made_members = extdeps.shell.shell.Mkdir.Parents(path: members_dir as std.types.FilePath).success
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([members_dir, "/x\ny"], ""), content: "hello").success
+    if made_root == false || made_members == false || wrote == false {
+      false
+    } else {
+      match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([members_dir, "/x\ny"], "")) as std.types.NonEmptyStr], placeholders: [] as std.types.List<gunbc.fabric.workspace_source.WorkspaceStagedPlaceholder>, placeholder_root: root) {
+        gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: v, why: _ } => gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: v) == "refused-member-name-holds-line-feed list=members position=1"
+        _ => false
+      }
+    }
+  })
+}
+
+test fn pack_refuses_a_placeholder_name_holding_a_line_feed() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let staging = join([dir, "/staging"], "")
+    let root = join([staging, "/placeholders"], "")
+    let made_root = extdeps.shell.shell.Mkdir.Parents(path: root as std.types.FilePath).success
+    if made_root == false {
+      false
+    } else {
+      let member = test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([root, "/x\ny"], "")) as std.types.NonEmptyStr
+      let plain = gunbc.fabric.workspace_source.WorkspaceStagedPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([root, "/x"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 5), expected_digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" } }
+      let placeholder = gunbc.fabric.workspace_source.WorkspaceStagedPlaceholder { member: member, size: std.measure.byte_size(count: 5), expected_digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" } }
+      match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [] as std.types.List<std.types.NonEmptyStr>, placeholders: [plain, placeholder], placeholder_root: root) {
+        gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: v, why: _ } => gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: v) == "refused-member-name-holds-line-feed list=placeholders position=2"
+        _ => false
+      }
+    }
+  })
+}
+
+fn tally_with(members: std.types.List<std.types.NonEmptyStr>, placeholders: std.types.List<gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder>, link_targets: std.types.List<std.types.NonEmptyStr>) -> gunbc.fabric.workspace_source.WorkspaceSourceTally {
+  gunbc.fabric.workspace_source.WorkspaceSourceTally {
+    members: members,
+    files: 1,
+    symlinks: 0,
+    excluded: 0,
+    excluded_credentials: 0,
+    excluded_credential_members: [],
+    excluded_credential_bytes: std.measure.byte_size(count: 0),
+    excluded_transcripts: 0,
+    excluded_transcript_bytes: std.measure.byte_size(count: 0),
+    transcript_placeholders: placeholders,
+    build_output: 0,
+    link_targets: link_targets,
+  }
+}
+
+test fn a_placeholder_with_a_tab_in_its_name_packs_and_reads_back() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let real = join([dir, "/real"], "")
+    let made = extdeps.shell.shell.Mkdir.Parents(path: join([real, "/.claude/projects/p"], "") as std.types.FilePath).success
+    let readme = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([real, "/README.md"], ""), content: "readme\n").success
+    if made == false || readme == false {
+      false
+    } else {
+      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/.claude/projects/p/tr\tanscript.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+      test.claim.workspace_source_pack_archive_real_execution.pack(dir: dir, plan: plan, swap_in_real_content: false) == "clean 2"
+    }
+  })
+}
+
+test fn a_name_with_a_line_feed_is_refused_at_admission() -> Bool {
+  let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: "real/tr\nanscript.jsonl" as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+  let tally = test.claim.workspace_source_pack_archive_real_execution.tally_with(
+    members: ["real/README.md" as std.types.NonEmptyStr],
+    placeholders: plan,
+    link_targets: [] as std.types.List<std.types.NonEmptyStr>,
+  )
+  match gunbc.fabric.workspace_source.workspace_source_pack_admission(head: "name ", tallies: [tally]) {
+    gunbc.fabric.workspace_source.WorkspacePackRefusedAtAdmission { receipt: receipt, why: why } =>
+      receipt == join(["name transcript_placeholders files=1 bytes=64 filler=extdeps.crypto.seeded_filler seed=member-path\n", gunbc.fabric.workspace_source.workspace_transcript_caveat as String, "\nverdict=refused-member-name-holds-line-feed list=placeholders position=1\n"], "")
+        && why == "refused-member-name-holds-line-feed list=placeholders position=1"
+        && std.algebra.string_contains(s: receipt, pattern: "tr\nanscript") == false
+    gunbc.fabric.workspace_source.WorkspacePackAdmitted { head: _, placeholders: _ } => false
+  }
+}
+
+test fn a_link_target_with_a_line_feed_is_refused_at_admission() -> Bool {
+  let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: "real/s.jsonl" as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+  let tally = test.claim.workspace_source_pack_archive_real_execution.tally_with(
+    members: ["real/README.md" as std.types.NonEmptyStr],
+    placeholders: plan,
+    link_targets: ["x\ny" as std.types.NonEmptyStr],
+  )
+  match gunbc.fabric.workspace_source.workspace_source_pack_admission(head: "target ", tallies: [tally]) {
+    gunbc.fabric.workspace_source.WorkspacePackRefusedAtAdmission { receipt: receipt, why: why } =>
+      receipt == join(["target transcript_placeholders files=1 bytes=64 filler=extdeps.crypto.seeded_filler seed=member-path\n", gunbc.fabric.workspace_source.workspace_transcript_caveat as String, "\nverdict=refused-link-target-holds-line-feed position=1\n"], "")
+        && why == "refused-link-target-holds-line-feed position=1"
+        && std.algebra.string_contains(s: receipt, pattern: "x\ny") == false
+    gunbc.fabric.workspace_source.WorkspacePackAdmitted { head: _, placeholders: _ } => false
+  }
+}
+
+test fn a_clean_tally_with_a_placeholder_is_admitted_and_carries_exactly_it() -> Bool {
+  let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: "real/s.jsonl" as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+  let tally = test.claim.workspace_source_pack_archive_real_execution.tally_with(
+    members: ["real/README.md" as std.types.NonEmptyStr],
+    placeholders: plan,
+    link_targets: [] as std.types.List<std.types.NonEmptyStr>,
+  )
+  match gunbc.fabric.workspace_source.workspace_source_pack_admission(head: "clean ", tallies: [tally]) {
+    gunbc.fabric.workspace_source.WorkspacePackAdmitted { head: head, placeholders: placeholders } =>
+      head == join(["clean transcript_placeholders files=1 bytes=64 filler=extdeps.crypto.seeded_filler seed=member-path\n", gunbc.fabric.workspace_source.workspace_transcript_caveat as String, "\n"], "")
+        && match placeholders {
+          std.algebra.Cons { head: p, tail: std.algebra.Empty } => p.member == "real/s.jsonl" as std.types.NonEmptyStr && p.size == std.measure.byte_size(count: 64)
+          _ => false
+        }
+    gunbc.fabric.workspace_source.WorkspacePackRefusedAtAdmission { receipt: _, why: _ } => false
+  }
+}
+
+test fn a_placeholder_ending_in_a_tab_packs_last_and_reads_back_clean() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let real = join([dir, "/real"], "")
+    let made = extdeps.shell.shell.Mkdir.Parents(path: join([real, "/.claude/projects/p"], "") as std.types.FilePath).success
+    let readme = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([real, "/README.md"], ""), content: "readme\n").success
+    if made == false || readme == false {
+      false
+    } else {
+      let member = test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/.claude/projects/p/t.jsonl\t"], ""))
+      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: member as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+      let staging = join([dir, "/staging"], "")
+      let root = join([staging, "/placeholders"], "")
+      match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: root, placeholders: plan, staged: []) {
+        gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: _ } => false
+        gunbc.fabric.workspace_source.WorkspacePlaceholdersStaged { placeholders: staged } =>
+          match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/README.md"], "")) as std.types.NonEmptyStr], placeholders: staged, placeholder_root: root) {
+            gunbc.fabric.workspace_source.WorkspacePackBuilt { archive: a, readback: gunbc.fabric.workspace_source.WorkspacePackClean { members: 2 } } =>
+              match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_command(archive: a), transport: extdeps.exec.command.LocalExec) {
+                extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+                extdeps.shell.exec.ProcessRan { observation: o } =>
+                  o.exit_code == 0 && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: o.stdout) {
+                    std.optional.Present { value: t } => fold(split(t, separator: "\n"), init: "", f: (acc, r) => r) == member
+                    std.optional.Absent => false
+                  }
+              }
+            _ => false
+          }
+      }
+    }
+  })
+}
+
+test fn a_tally_holds_the_targets_of_the_links_it_packs() -> Bool {
+  let root = gunbc.fabric.workspace_source.WorkspaceSourceRoot { label: "r", path: "/r", build_output: ["target/"] }
+  let link = (path, target) => extdeps.shell.FileListingRecord { kind: "l", mode: "777", path: path, size: std.measure.byte_size(count: 1), link_target: target }
+  let tally = gunbc.fabric.workspace_source.workspace_source_tally_of_records(
+    root: root,
+    exclusions: gunbc.fabric.workspace_source.workspace_exclusions(),
+    records: [
+      extdeps.shell.FileListingRecord { kind: "f", mode: "644", path: "a", size: std.measure.byte_size(count: 1), link_target: "" },
+      link("b", "x\ny"),
+      link(".netrc", "excluded"),
+      link("target/c", "built"),
+      link("d", "z"),
+    ],
+  )
+  tally.link_targets == ["x\ny", "z"]
+}
+
+test fn a_single_member_named_as_both_entry_files_is_not_the_two_member_listing() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let name = join(["k/", gunbc.native_product_shared_transfer.native_product_executable_name, "\nk/", gunbc.native_product_shared_transfer.native_product_manifest_name], "")
+    let planted = extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/k/", gunbc.native_product_shared_transfer.native_product_executable_name, "\nk"], "") as std.types.FilePath).success
+      && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/", name], ""), content: "x\n").success
+    if planted == false {
+      false
+    } else {
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_reproducible_members_command(archive: join([dir, "/a.tar"], ""), from_directory: dir, members: [name]), transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+        extdeps.shell.exec.ProcessRan { observation: packed } =>
+          if packed.exit_code != 0 {
+            false
+          } else {
+            match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_command(archive: join([dir, "/a.tar"], "")), transport: extdeps.exec.command.LocalExec) {
+              extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+              extdeps.shell.exec.ProcessRan { observation: o } =>
+                o.exit_code == 0 && gunbc.native_product_shared_transfer.native_product_listing_is_exactly(key: "k", listing: o.stdout) == false
+            }
+          }
+      }
+    }
+  })
+}
+
+test fn the_two_entry_files_pack_to_a_listing_of_exactly_them() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let exe = join(["k/", gunbc.native_product_shared_transfer.native_product_executable_name], "")
+    let manifest = join(["k/", gunbc.native_product_shared_transfer.native_product_manifest_name], "")
+    let planted = extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/k"], "") as std.types.FilePath).success
+      && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/", exe], ""), content: "e\n").success
+      && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/", manifest], ""), content: "{}\n").success
+      && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/members"], ""), content: join([exe, "\n", manifest, "\n"], "")).success
+    if planted == false {
+      false
+    } else {
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_from_list_command(archive: join([dir, "/a.tar"], ""), from_directory: dir, member_list: join([dir, "/members"], "")), transport: extdeps.exec.command.LocalExec) {
+        extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+        extdeps.shell.exec.ProcessRan { observation: packed } =>
+          if packed.exit_code != 0 {
+            false
+          } else {
+            match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_command(archive: join([dir, "/a.tar"], "")), transport: extdeps.exec.command.LocalExec) {
+              extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+              extdeps.shell.exec.ProcessRan { observation: o } =>
+                o.exit_code == 0 && gunbc.native_product_shared_transfer.native_product_listing_is_exactly(key: "k", listing: o.stdout)
+            }
+          }
+      }
+    }
+  })
+}
+
+test fn the_closing_null_byte_ends_a_literal_listing_and_an_empty_archive_lists_nothing() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "\0") {
+    std.optional.Present { value: r } => r == ""
+    std.optional.Absent => false
+  }
+    && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "a\n\0") {
+      std.optional.Present { value: r } => r == "a"
+      std.optional.Absent => false
+    }
+    && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "a\0") {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
+    }
+    && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "") {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
+    }
+}
+
+test fn an_empty_folder_packs_to_an_empty_archive_and_reads_back_clean() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let staging = join([dir, "/staging"], "")
+    let root = join([staging, "/placeholders"], "")
+    match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: root, placeholders: [], staged: []) {
+      gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: _ } => false
+      gunbc.fabric.workspace_source.WorkspacePlaceholdersStaged { placeholders: staged } =>
+        match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [], placeholders: staged, placeholder_root: root) {
+          gunbc.fabric.workspace_source.WorkspacePackBuilt { archive: _, readback: gunbc.fabric.workspace_source.WorkspacePackClean { members: 0 } } => true
+          _ => false
+        }
+    }
+  })
+}
+
+test fn an_overlong_hex_field_in_a_digest_line_is_not_a_digest() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_file_digest_of(line: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855f  a") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+test fn a_plain_digest_line_gives_the_file_digest() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_file_digest_of(line: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  a") {
+    std.optional.Present { value: d } => d.hex == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    std.optional.Absent => false
+  }
+}

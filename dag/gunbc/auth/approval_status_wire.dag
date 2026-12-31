@@ -8,6 +8,8 @@ data decided_by_kv_key: String = "decided_by"
 data decided_at_kv_key: String = "decided_at"
 data execute_by_kv_key: String = "execute_by"
 data reason_kv_key: String = "reason"
+
+data submission_reason_prefix: String = "approval submission: "
 data detail_kv_key: String = "detail"
 data filed_kv_key: String = "filed"
 
@@ -19,6 +21,51 @@ data standing_unreadable: String = "unreadable"
 
 data filed_yes: String = "yes"
 data filed_no: String = "no"
+
+data detail_repeats_standing: String = "status text repeats standing"
+data detail_no_standing_line: String = "status text has no standing= line"
+data detail_pending_repeats_expires_at: String = "pending standing repeats expires_at"
+data detail_pending_missing_canonical_expires_at: String = "pending standing is missing a canonical expires_at"
+data detail_unreadable_repeats_detail: String = "unreadable standing repeats detail"
+data detail_unreadable_empty_detail: String = "unreadable standing has empty detail"
+data detail_unreadable_not_carried: String = "the standing is unreadable; the detail it answered with is not shown"
+data detail_unknown_standing: String = "the standing it answered with is not a known one and is not shown"
+data detail_approved_repeats_revision: String = "approved standing repeats revision"
+data detail_approved_missing_fields: String = "approved standing is missing revision, decided_by, decided_at, or execute_by"
+data detail_approved_repeats_decided_by: String = "approved standing repeats decided_by"
+data detail_approved_repeats_decided_at: String = "approved standing repeats decided_at"
+data detail_approved_repeats_execute_by: String = "approved standing repeats execute_by"
+data detail_denied_repeats_revision: String = "denied standing repeats revision"
+data detail_denied_missing_fields: String = "denied standing is missing revision, decided_by, decided_at, or reason"
+data detail_denied_repeats_decided_by: String = "denied standing repeats decided_by"
+data detail_denied_repeats_decided_at: String = "denied standing repeats decided_at"
+data detail_denied_repeats_reason: String = "denied standing repeats reason"
+
+data status_unreadable_details: std.types.List<String> = [
+  gunbc.auth.approval_status_wire.detail_repeats_standing,
+  gunbc.auth.approval_status_wire.detail_no_standing_line,
+  gunbc.auth.approval_status_wire.detail_pending_repeats_expires_at,
+  gunbc.auth.approval_status_wire.detail_pending_missing_canonical_expires_at,
+  gunbc.auth.approval_status_wire.detail_unreadable_repeats_detail,
+  gunbc.auth.approval_status_wire.detail_unreadable_empty_detail,
+  gunbc.auth.approval_status_wire.detail_unreadable_not_carried,
+  gunbc.auth.approval_status_wire.detail_unknown_standing,
+  gunbc.auth.approval_status_wire.detail_approved_repeats_revision,
+  gunbc.auth.approval_status_wire.detail_approved_missing_fields,
+  gunbc.auth.approval_status_wire.detail_approved_repeats_decided_by,
+  gunbc.auth.approval_status_wire.detail_approved_repeats_decided_at,
+  gunbc.auth.approval_status_wire.detail_approved_repeats_execute_by,
+  gunbc.auth.approval_status_wire.detail_denied_repeats_revision,
+  gunbc.auth.approval_status_wire.detail_denied_missing_fields,
+  gunbc.auth.approval_status_wire.detail_denied_repeats_decided_by,
+  gunbc.auth.approval_status_wire.detail_denied_repeats_decided_at,
+  gunbc.auth.approval_status_wire.detail_denied_repeats_reason
+]
+
+fn status_detail_carried(detail: String) -> std.optional.Optional<String> {
+  filter(xs: gunbc.auth.approval_status_wire.status_unreadable_details, predicate: fn(d) { d == detail }).first()
+}
+
 
 type KvLineRead
   = KvLineAbsent
@@ -96,9 +143,9 @@ fn filed_approval_status_text(status: FiledApprovalStatus) -> String {
 fn parse_filed_approval_status(body: String) -> FiledApprovalStatus {
   match kv_line_read(body: body, key: standing_kv_key) {
     KvLineDuplicated { key: _ } =>
-      StatusUnreadable { detail: "status text repeats standing" as std.types.NonEmptyStr }
+      StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_repeats_standing as std.types.NonEmptyStr }
     KvLineAbsent =>
-      StatusUnreadable { detail: "status text has no standing= line" as std.types.NonEmptyStr }
+      StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_no_standing_line as std.types.NonEmptyStr }
     KvLinePresent { value: standing } =>
       parse_filed_approval_standing(body: body, standing: standing)
   }
@@ -110,14 +157,14 @@ fn parse_filed_approval_standing(body: String, standing: String) -> FiledApprova
   } else if standing == standing_pending {
     match kv_line_read(body: body, key: expires_at_kv_key) {
       KvLineDuplicated { key: _ } =>
-        StatusUnreadable { detail: "pending standing repeats expires_at" as std.types.NonEmptyStr }
+        StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_pending_repeats_expires_at as std.types.NonEmptyStr }
       KvLineAbsent =>
-        StatusUnreadable { detail: "pending standing is missing a canonical expires_at" as std.types.NonEmptyStr }
+        StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_pending_missing_canonical_expires_at as std.types.NonEmptyStr }
       KvLinePresent { value: expires } =>
         if gunbc.auth.approval_capability.utc_instant_is_canonical(t: expires as std.types.Timestamp) {
           StatusPending { expires_at: expires as std.types.Timestamp }
         } else {
-          StatusUnreadable { detail: "pending standing is missing a canonical expires_at" as std.types.NonEmptyStr }
+          StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_pending_missing_canonical_expires_at as std.types.NonEmptyStr }
         }
     }
   } else if standing == standing_approved {
@@ -127,40 +174,43 @@ fn parse_filed_approval_standing(body: String, standing: String) -> FiledApprova
   } else if standing == standing_unreadable {
     match kv_line_read(body: body, key: detail_kv_key) {
       KvLineDuplicated { key: _ } =>
-        StatusUnreadable { detail: "unreadable standing repeats detail" as std.types.NonEmptyStr }
+        StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_unreadable_repeats_detail as std.types.NonEmptyStr }
       KvLineAbsent =>
-        StatusUnreadable { detail: "unreadable standing has empty detail" as std.types.NonEmptyStr }
+        StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_unreadable_empty_detail as std.types.NonEmptyStr }
       KvLinePresent { value: detail } =>
         if detail == "" {
-          StatusUnreadable { detail: "unreadable standing has empty detail" as std.types.NonEmptyStr }
+          StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_unreadable_empty_detail as std.types.NonEmptyStr }
         } else {
-          StatusUnreadable { detail: detail as std.types.NonEmptyStr }
+          match gunbc.auth.approval_status_wire.status_detail_carried(detail: detail) {
+            std.optional.Present { value: ours } => StatusUnreadable { detail: ours as std.types.NonEmptyStr }
+            std.optional.Absent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_unreadable_not_carried as std.types.NonEmptyStr }
+          }
         }
     }
   } else {
-    StatusUnreadable { detail: concat("unknown standing: ", standing) as std.types.NonEmptyStr }
+    StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_unknown_standing as std.types.NonEmptyStr }
   }
 }
 
 fn kv_approved_fields(body: String) -> FiledApprovalStatus {
   match kv_line_read(body: body, key: revision_kv_key) {
-    KvLineDuplicated { key: _ } => StatusUnreadable { detail: "approved standing repeats revision" as std.types.NonEmptyStr }
-    KvLineAbsent => StatusUnreadable { detail: "approved standing is missing revision, decided_by, decided_at, or execute_by" as std.types.NonEmptyStr }
+    KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_repeats_revision as std.types.NonEmptyStr }
+    KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_missing_fields as std.types.NonEmptyStr }
     KvLinePresent { value: revision } =>
       match kv_line_read(body: body, key: decided_by_kv_key) {
-        KvLineDuplicated { key: _ } => StatusUnreadable { detail: "approved standing repeats decided_by" as std.types.NonEmptyStr }
-        KvLineAbsent => StatusUnreadable { detail: "approved standing is missing revision, decided_by, decided_at, or execute_by" as std.types.NonEmptyStr }
+        KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_repeats_decided_by as std.types.NonEmptyStr }
+        KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_missing_fields as std.types.NonEmptyStr }
         KvLinePresent { value: decided_by } =>
           match kv_line_read(body: body, key: decided_at_kv_key) {
-            KvLineDuplicated { key: _ } => StatusUnreadable { detail: "approved standing repeats decided_at" as std.types.NonEmptyStr }
-            KvLineAbsent => StatusUnreadable { detail: "approved standing is missing revision, decided_by, decided_at, or execute_by" as std.types.NonEmptyStr }
+            KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_repeats_decided_at as std.types.NonEmptyStr }
+            KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_missing_fields as std.types.NonEmptyStr }
             KvLinePresent { value: decided_at } =>
               match kv_line_read(body: body, key: execute_by_kv_key) {
-                KvLineDuplicated { key: _ } => StatusUnreadable { detail: "approved standing repeats execute_by" as std.types.NonEmptyStr }
-                KvLineAbsent => StatusUnreadable { detail: "approved standing is missing revision, decided_by, decided_at, or execute_by" as std.types.NonEmptyStr }
+                KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_repeats_execute_by as std.types.NonEmptyStr }
+                KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_missing_fields as std.types.NonEmptyStr }
                 KvLinePresent { value: execute_by } =>
                   if revision == "" || decided_by == "" || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: decided_at as std.types.Timestamp) || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: execute_by as std.types.Timestamp) {
-                    StatusUnreadable { detail: "approved standing is missing revision, decided_by, decided_at, or execute_by" as std.types.NonEmptyStr }
+                    StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_approved_missing_fields as std.types.NonEmptyStr }
                   } else {
                     StatusApproved {
                       revision: revision as std.types.NonEmptyStr,
@@ -177,23 +227,23 @@ fn kv_approved_fields(body: String) -> FiledApprovalStatus {
 
 fn kv_denied_fields(body: String) -> FiledApprovalStatus {
   match kv_line_read(body: body, key: revision_kv_key) {
-    KvLineDuplicated { key: _ } => StatusUnreadable { detail: "denied standing repeats revision" as std.types.NonEmptyStr }
-    KvLineAbsent => StatusUnreadable { detail: "denied standing is missing revision, decided_by, decided_at, or reason" as std.types.NonEmptyStr }
+    KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_repeats_revision as std.types.NonEmptyStr }
+    KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_missing_fields as std.types.NonEmptyStr }
     KvLinePresent { value: revision } =>
       match kv_line_read(body: body, key: decided_by_kv_key) {
-        KvLineDuplicated { key: _ } => StatusUnreadable { detail: "denied standing repeats decided_by" as std.types.NonEmptyStr }
-        KvLineAbsent => StatusUnreadable { detail: "denied standing is missing revision, decided_by, decided_at, or reason" as std.types.NonEmptyStr }
+        KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_repeats_decided_by as std.types.NonEmptyStr }
+        KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_missing_fields as std.types.NonEmptyStr }
         KvLinePresent { value: decided_by } =>
           match kv_line_read(body: body, key: decided_at_kv_key) {
-            KvLineDuplicated { key: _ } => StatusUnreadable { detail: "denied standing repeats decided_at" as std.types.NonEmptyStr }
-            KvLineAbsent => StatusUnreadable { detail: "denied standing is missing revision, decided_by, decided_at, or reason" as std.types.NonEmptyStr }
+            KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_repeats_decided_at as std.types.NonEmptyStr }
+            KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_missing_fields as std.types.NonEmptyStr }
             KvLinePresent { value: decided_at } =>
               match kv_line_read(body: body, key: reason_kv_key) {
-                KvLineDuplicated { key: _ } => StatusUnreadable { detail: "denied standing repeats reason" as std.types.NonEmptyStr }
-                KvLineAbsent => StatusUnreadable { detail: "denied standing is missing revision, decided_by, decided_at, or reason" as std.types.NonEmptyStr }
+                KvLineDuplicated { key: _ } => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_repeats_reason as std.types.NonEmptyStr }
+                KvLineAbsent => StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_missing_fields as std.types.NonEmptyStr }
                 KvLinePresent { value: reason } =>
                   if revision == "" || decided_by == "" || reason == "" || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: decided_at as std.types.Timestamp) {
-                    StatusUnreadable { detail: "denied standing is missing revision, decided_by, decided_at, or reason" as std.types.NonEmptyStr }
+                    StatusUnreadable { detail: gunbc.auth.approval_status_wire.detail_denied_missing_fields as std.types.NonEmptyStr }
                   } else {
                     StatusDenied {
                       revision: revision as std.types.NonEmptyStr,

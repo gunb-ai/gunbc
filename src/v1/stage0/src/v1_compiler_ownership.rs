@@ -474,7 +474,7 @@ pub fn walk_expr(
                             accum.clone(),
                             vn.clone(),
                             EdgeKind::Projected,
-                            v1_rt::concat(".".to_string(), f.clone()),
+                            [".", (f).as_str()].concat(),
                             bk.clone(),
                             texpr.span.start.clone(),
                             std::option::Option::None,
@@ -714,8 +714,8 @@ pub fn walk_expr(
                     accum.clone()
                 } else {
                     {
-                        let init_accum = Rc::new({
-                            let mut __result = Vec::new();
+                        let init_accum = {
+                            let mut __result = std::vec::Vec::new();
                             for p in Rc::new(
                                 ss.clone()
                                     .iter()
@@ -732,9 +732,8 @@ pub fn walk_expr(
                                 }
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         .fold(
                             accum.clone(),
                             |acc: Rc<UsageAccum>, p: (i64, Rc<Node>)| {
@@ -935,8 +934,8 @@ pub fn build_movable_set(
     proof: Rc<OwnershipProof>,
     param_names: Rc<BTreeSet<String>>,
 ) -> Rc<BTreeSet<String>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for usage in Rc::new(v1_rt::map_values(&proof.bindings.clone()))
             .iter()
             .cloned()
@@ -952,9 +951,8 @@ pub fn build_movable_set(
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         v1_rt::rc_empty_set::<String>(),
         |acc: Rc<BTreeSet<String>>, usage: Rc<BindingUsage>| {
@@ -968,8 +966,8 @@ pub fn build_moved_argument_occurrences(
     param_names: Rc<BTreeSet<String>>,
     locals_admitted: bool,
 ) -> Rc<BTreeSet<i64>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for usage in Rc::new(v1_rt::map_values(&proof.bindings.clone()))
             .iter()
             .cloned()
@@ -982,9 +980,8 @@ pub fn build_moved_argument_occurrences(
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         v1_rt::rc_empty_set::<i64>(),
         |acc: Rc<BTreeSet<i64>>, usage: Rc<BindingUsage>| {
@@ -1006,8 +1003,8 @@ pub fn build_read_only_params(
     proof: Rc<OwnershipProof>,
     param_names: Rc<BTreeSet<String>>,
 ) -> Rc<BTreeSet<String>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for usage in Rc::new(v1_rt::map_values(&proof.bindings.clone()))
             .iter()
             .cloned()
@@ -1037,9 +1034,8 @@ pub fn build_read_only_params(
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         v1_rt::rc_empty_set::<String>(),
         |acc: Rc<BTreeSet<String>>, usage: Rc<BindingUsage>| {
@@ -1697,8 +1693,8 @@ pub fn analyze_dying_base_sites(
                     {
                         found.clone()
                     } else {
-                        Rc::new({
-                            let mut __result = Vec::new();
+                        {
+                            let mut __result = std::vec::Vec::new();
                             for lit in literals.iter().cloned() {
                                 if (crate::v1_std_core::authored_name_at(si.clone(), lit.clone())
                                     == ptype.clone())
@@ -1707,9 +1703,8 @@ pub fn analyze_dying_base_sites(
                                 }
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         .fold(
                             found.clone(),
                             |acc: Rc<HashMap<String, String>>, lit: Rc<Node>| {

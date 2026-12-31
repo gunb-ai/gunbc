@@ -59,11 +59,11 @@ fn decide_virtual_media_boot_selection(
   let arch = gunbc.host.board_platform_facts.host_board_architecture(access: access)
   let resolved =
     match gunbc.host.host_capability_row.host_capability_row(evidence: evidence, access: access) {
-      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } } =>
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } } =>
         SelectedFromRow { media: gunbc.host.controller_capability.controller_capability(row: row).virtual_media, row: Present { value: row } }
-      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } } =>
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: _ } } =>
         SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
-      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } } =>
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { firmware: _, count: _ } } =>
         SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
       gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
       gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }

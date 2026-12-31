@@ -1,0 +1,46 @@
+module gunbc.cli_diagnostic
+
+
+data emit_error_bracket_prefix: String = "error["
+data emit_advisory_bracket_prefix: String = "advisory["
+data emit_error_bare_prefix: String = "error: "
+data emit_advisory_bare_prefix: String = "advisory: "
+data emit_location_separator: String = "]: "
+data emit_severity_blocking_marker: String = " blocking error(s), "
+data emit_severity_error_suffix: String = " error(s)"
+
+fn diagnostic_excerpt(text: String, line: Int, column: Int, end_line: Int, end_column: Int) -> String {
+  let number = to_string(value: line)
+  let gutter = number.chars() |> map(ch => " ") |> join(separator: "")
+  let points = text.chars()
+  let prefix = points |> take(column - 1) |> map(ch => " ") |> join(separator: "")
+  let remaining = points |> skip(column - 1)
+  let width = if end_line != line { count(remaining) } else { end_column - column }
+  let marks = remaining |> take(if width > 0 { width } else { 1 }) |> map(ch => "^") |> join(separator: "")
+  concat("\n ", gutter, " |\n ", number, " | ", text, "\n ", gutter, " | ", prefix, marks)
+}
+
+fn diagnostic_text(hard: Bool, location: String, message: String, excerpt: String) -> String {
+  let prefix = if location == "" {
+    if hard { emit_error_bare_prefix } else { emit_advisory_bare_prefix }
+  } else {
+    let start = if hard { emit_error_bracket_prefix } else { emit_advisory_bracket_prefix }
+    concat(start, location, emit_location_separator)
+  }
+  concat(prefix, message, excerpt)
+}
+
+fn diagnostic_summary(total: Int, blocking: Int, write_advisories: Bool) -> String {
+  let advisory = total - blocking
+  if total == 0 {
+    ""
+  } else if advisory == 0 {
+    concat(to_string(value: blocking), emit_severity_error_suffix)
+  } else {
+    let note = if write_advisories { "" } else {
+      "; the advisories were not written: the installed output policy suppresses advisory diagnostics"
+    }
+    concat(to_string(value: blocking), emit_severity_blocking_marker, to_string(value: advisory),
+      " advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)", note)
+  }
+}

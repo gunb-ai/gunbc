@@ -52,7 +52,7 @@ data srv4_strata_card_install: StrataCardInstall = StrataCardInstall {
 
 data srv3_strata_card_host: StrataCardHost = StrataCardHost { install: srv3_strata_card_install, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv3_card_rows, layout: gunbc.serving.serving_layout.srv3_layout }
 
-data srv4_strata_card_host: StrataCardHost = StrataCardHost { install: srv4_strata_card_install, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, layout: gunbc.serving.serving_layout.srv4_layout }
+data srv4_strata_card_host: StrataCardHost = StrataCardHost { install: srv4_strata_card_install, class: gunbc.serving.serving_layout.srv4_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, layout: gunbc.serving.serving_layout.srv4_layout }
 
 fn strata_card_path(i: StrataCardInstall, rel: String) -> String {
   concat(i.root as String, "/", rel)
@@ -85,7 +85,7 @@ fn strata_card_server_config(i: StrataCardInstall, launch: extdeps.strata.q4_lit
     extdeps.languages.json.emit.json_kv(key: "port", value: extdeps.languages.json.emit.json_int(n: row.port as Int)),
     extdeps.languages.json.emit.json_kv(key: "drafting", value: extdeps.languages.json.emit.json_string(s: "off")),
     extdeps.languages.json.emit.json_kv(key: "gpu", value: extdeps.languages.json.emit.json_int(n: row.card as Int)),
-    extdeps.languages.json.emit.json_kv(key: "parallel", value: extdeps.languages.json.emit.json_int(n: 1)),
+    extdeps.languages.json.emit.json_kv(key: "parallel", value: extdeps.languages.json.emit.json_int(n: std.measure.positive_slot_count_value(slots: launch.parallel))),
   ]
   let mtp = match launch.drafter {
     extdeps.strata.q4_lite.StrataQ4LiteMtpDrafter { speculative_tokens: _ } => [

@@ -65,11 +65,10 @@ test fn the_anchor_and_control_directory_land_under_the_job_root_by_real_executi
             admitted_keys: [w_public_key],
             derivation_succeeded: true,
             derivation_stdout: gunbc.fleet.fleet_ssh_credential_verify.expected_public_key_line(key: w_public_key),
-            derivation_stderr: "",
           ) {
-            gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => false
+            gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: _ } => false
             gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: _ } => false
-            gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: _ } => false
+            gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty => false
             gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding } =>
               match gunbc.fleet.fleet_ssh_locus.ssh_context_from_verified_binding_under(attempt: attempt, binding: binding, rows: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), job_root: (std.optional.Present { value: job_root })) {
                 gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } => false

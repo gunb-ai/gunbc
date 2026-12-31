@@ -174,26 +174,30 @@ type UnitHoldStoreExecutorDecision
   | UnitHoldStoreHostUnallocated { store_host: std.types.NonEmptyStr }
   | UnitHoldExecutorUnread { store_host: std.types.NonEmptyStr }
 
-fn unit_hold_store_executor_decision(subject: AdmittedUnitHoldSubject, observed: String?) -> UnitHoldStoreExecutorDecision {
-  let name = match gunbc.hostname_allocation.registered_host_handle(raw: subject.store_host as String) {
+fn unit_hold_store_host_decision(store_host: std.types.NonEmptyStr, observed: String?) -> UnitHoldStoreExecutorDecision {
+  let name = match gunbc.hostname_allocation.registered_host_handle(raw: store_host as String) {
     std.optional.Absent => none
     std.optional.Present { value: host } => gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host)
   }
   match name {
-    std.optional.Absent => UnitHoldStoreHostUnallocated { store_host: subject.store_host }
+    std.optional.Absent => UnitHoldStoreHostUnallocated { store_host: store_host }
     std.optional.Present { value: allocated } =>
       match observed {
-        std.optional.Absent => UnitHoldExecutorUnread { store_host: subject.store_host }
+        std.optional.Absent => UnitHoldExecutorUnread { store_host: store_host }
         std.optional.Present { value: raw } =>
           if std.algebra.trim(s: raw) == "" {
-            UnitHoldExecutorUnread { store_host: subject.store_host }
+            UnitHoldExecutorUnread { store_host: store_host }
           } else if std.algebra.trim(s: raw) == (allocated as String) {
             UnitHoldExecutorIsStoreHost { observed: std.algebra.trim(s: raw) as std.types.NonEmptyStr }
           } else {
-            UnitHoldExecutorElsewhere { observed: std.algebra.trim(s: raw) as std.types.NonEmptyStr, store_host: subject.store_host, allocated: allocated as String as std.types.NonEmptyStr }
+            UnitHoldExecutorElsewhere { observed: std.algebra.trim(s: raw) as std.types.NonEmptyStr, store_host: store_host, allocated: allocated as String as std.types.NonEmptyStr }
           }
       }
   }
+}
+
+fn unit_hold_store_executor_decision(subject: AdmittedUnitHoldSubject, observed: String?) -> UnitHoldStoreExecutorDecision {
+  unit_hold_store_host_decision(store_host: subject.store_host, observed: observed)
 }
 
 fn unit_hold_store_executor_refusal(key: std.types.NonEmptyStr, decision: UnitHoldStoreExecutorDecision) -> std.types.NonEmptyStr? {
@@ -497,6 +501,8 @@ fn boot_run_acquire_unit_hold(host: product.host_identity.HostIdentity, run_id: 
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_under_live_unit_hold"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_bmc_cold_reset", decl_name: "mtcollins1_bmc_cold_reset_wet_admitted"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.fan_observe", decl_name: "fan_observe_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.fan_observe", decl_name: "fan_observe_boot_phase_with"),
   ]
 {
   match unit_hold_admission_for(host: host as std.types.NonEmptyStr) {

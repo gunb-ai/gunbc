@@ -1,0 +1,174 @@
+module gunbc.fleet.site_network_lease
+
+
+type SiteNetworkLeaseRow {
+  mac_address: extdeps.network.mac.Eui48Address
+  ipv4_address: extdeps.network.ipv4.Ipv4Address
+  lease: extdeps.dhcp.v4.DhcpLeaseObservation
+}
+
+type SiteNetworkLeaseCapture {
+  captured_at: extdeps.clock.CapturedInstant
+  rows: std.types.List<SiteNetworkLeaseRow>
+}
+
+type SiteLeaseRowState =
+    LeaseCurrent
+  | LeaseOver
+  | LeaseUncertain
+
+type LeaseExpiryBand {
+  low: std.types.EpochMs
+  high: std.types.EpochMs
+}
+
+fn site_network_lease_rows_from_cr1000a(table: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseTable) -> std.types.List<SiteNetworkLeaseRow> {
+  map(table.rows, r => SiteNetworkLeaseRow { mac_address: r.mac_address, ipv4_address: r.ipv4_address, lease: r.lease })
+}
+
+type BmcAddressStanding
+  = AddressResolved { mac: extdeps.network.mac.Eui48Address, address: extdeps.network.ipv4.Ipv4Address, assigned: extdeps.dhcp.v4.DhcpLeaseAssignment, captured_at: extdeps.clock.CapturedInstant }
+  | ReadingAbsent { mac: extdeps.network.mac.Eui48Address }
+  | ReadingStale { mac: extdeps.network.mac.Eui48Address, captured_at: extdeps.clock.CapturedInstant, status: extdeps.dhcp.v4.DhcpLeaseStatus, expiry: std.types.EpochMs? }
+  | NullMacQuery { mac: extdeps.network.mac.Eui48Address, captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | LeaseExpiryIndeterminate { mac: extdeps.network.mac.Eui48Address, address: extdeps.network.ipv4.Ipv4Address, captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | OneMacTwoAddresses { mac: extdeps.network.mac.Eui48Address, first: extdeps.network.ipv4.Ipv4Address, second: extdeps.network.ipv4.Ipv4Address }
+  | OneAddressTwoMacs { address: extdeps.network.ipv4.Ipv4Address, first: extdeps.network.mac.Eui48Address, second: extdeps.network.mac.Eui48Address }
+  | CaptureAfterNow { captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | CaptureOrderingIndeterminate { captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+
+fn lease_status(lease: extdeps.dhcp.v4.DhcpLeaseObservation) -> extdeps.dhcp.v4.DhcpLeaseStatus {
+  match lease {
+    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: status } => status
+    extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: status } => status
+  }
+}
+
+fn lease_is_active(status: extdeps.dhcp.v4.DhcpLeaseStatus) -> Bool {
+  match status {
+    extdeps.dhcp.v4.Active => true
+    extdeps.dhcp.v4.Inactive => false
+    extdeps.dhcp.v4.Expired => false
+  }
+}
+
+fn lease_milliseconds(remaining: std.measure.Second) -> std.types.EpochMs {
+  std.integer.nat_to_int(n: std.measure.second_count(s: remaining) * std.measure.milliseconds_per_second())
+}
+
+fn lease_expiry_band(row: SiteNetworkLeaseRow, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs) -> std.optional.Optional<LeaseExpiryBand> {
+  match row.lease {
+    extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: remaining, status: _ } =>
+      std.optional.Present { value: LeaseExpiryBand { low: captured_low + lease_milliseconds(remaining: remaining), high: captured_high + lease_milliseconds(remaining: remaining) } }
+    extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => std.optional.Absent
+  }
+}
+
+fn lease_expiry_low(row: SiteNetworkLeaseRow, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs) -> std.optional.Optional<std.types.EpochMs> {
+  match lease_expiry_band(row: row, captured_low: captured_low, captured_high: captured_high) {
+    std.optional.Present { value: band } => std.optional.Present { value: band.low }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn site_lease_row_state(row: SiteNetworkLeaseRow, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs, now_low: std.types.EpochMs, now_high: std.types.EpochMs) -> SiteLeaseRowState {
+  if extdeps.network.mac.mac_address_is_null(addr: row.mac_address) {
+    LeaseOver
+  } else if !lease_is_active(status: lease_status(lease: row.lease)) {
+    LeaseOver
+  } else {
+    match lease_expiry_band(row: row, captured_low: captured_low, captured_high: captured_high) {
+      std.optional.Absent => LeaseCurrent
+      std.optional.Present { value: band } =>
+        if band.low > now_high {
+          LeaseCurrent
+        } else if band.high <= now_low {
+          LeaseOver
+        } else {
+          LeaseUncertain
+        }
+    }
+  }
+}
+
+fn state_is_current(state: SiteLeaseRowState) -> Bool {
+  match state {
+    LeaseCurrent => true
+    LeaseOver => false
+    LeaseUncertain => false
+  }
+}
+
+fn state_is_uncertain(state: SiteLeaseRowState) -> Bool {
+  match state {
+    LeaseCurrent => false
+    LeaseOver => false
+    LeaseUncertain => true
+  }
+}
+
+fn current_lease_assignment(rows: std.types.List<SiteNetworkLeaseRow>) -> extdeps.dhcp.v4.DhcpLeaseAssignment {
+  if count(filter(rows, r => match r.lease { extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => true extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: _, status: _ } => false })) > 0 {
+    extdeps.dhcp.v4.DynamicLease
+  } else {
+    extdeps.dhcp.v4.StaticReservation
+  }
+}
+
+fn lease_rank_low(row: SiteNetworkLeaseRow, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs) -> std.types.EpochMs {
+  match lease_expiry_band(row: row, captured_low: captured_low, captured_high: captured_high) {
+    std.optional.Present { value: band } => band.low
+    std.optional.Absent => captured_low
+  }
+}
+
+fn stale_reading(capture: SiteNetworkLeaseCapture, mac: extdeps.network.mac.Eui48Address, mac_rows: std.types.List<SiteNetworkLeaseRow>, seed: SiteNetworkLeaseRow, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs) -> BmcAddressStanding {
+  let latest = fold(mac_rows, init: seed, f: (best, r) => if lease_rank_low(row: r, captured_low: captured_low, captured_high: captured_high) > lease_rank_low(row: best, captured_low: captured_low, captured_high: captured_high) { r } else { best })
+  ReadingStale { mac: mac, captured_at: capture.captured_at, status: lease_status(lease: latest.lease), expiry: lease_expiry_low(row: latest, captured_low: captured_low, captured_high: captured_high) }
+}
+
+fn bmc_address_from_site_lease(capture: SiteNetworkLeaseCapture, mac: extdeps.network.mac.Eui48Address, now: extdeps.clock.CapturedInstant) -> BmcAddressStanding {
+  if extdeps.network.mac.mac_address_is_null(addr: mac) {
+    NullMacQuery { mac: mac, captured_at: capture.captured_at, now: now }
+  } else {
+    match extdeps.clock.capture_versus_now(captured_at: capture.captured_at, now: now) {
+      extdeps.clock.CaptureAfterNow { captured_low: _, captured_high: _, now_low: _, now_high: _ } =>
+        CaptureAfterNow { captured_at: capture.captured_at, now: now }
+      extdeps.clock.CaptureCannotBeOrdered => CaptureOrderingIndeterminate { captured_at: capture.captured_at, now: now }
+      extdeps.clock.CaptureBeforeNow { captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high } =>
+        resolve_mac_rows(capture: capture, mac: mac, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high, now: now)
+    }
+  }
+}
+
+fn resolve_mac_rows(capture: SiteNetworkLeaseCapture, mac: extdeps.network.mac.Eui48Address, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs, now_low: std.types.EpochMs, now_high: std.types.EpochMs, now: extdeps.clock.CapturedInstant) -> BmcAddressStanding {
+  let mac_rows = filter(capture.rows, r => extdeps.network.mac.mac_addresses_are_equal(left: r.mac_address, right: mac))
+  let current_rows = filter(mac_rows, r => state_is_current(state: site_lease_row_state(row: r, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high)))
+  match current_rows.first() {
+    std.optional.Present { value: head } => resolve_established(capture: capture, mac: mac, head: head, current_rows: current_rows, mac_rows: mac_rows, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high, now: now)
+    std.optional.Absent => match mac_rows.first() {
+      std.optional.Absent => ReadingAbsent { mac: mac }
+      std.optional.Present { value: seed } =>
+        match filter(mac_rows, r => state_is_uncertain(state: site_lease_row_state(row: r, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high))).first() {
+          std.optional.Present { value: uncertain } => LeaseExpiryIndeterminate { mac: mac, address: uncertain.ipv4_address, captured_at: capture.captured_at, now: now }
+          std.optional.Absent => stale_reading(capture: capture, mac: mac, mac_rows: mac_rows, seed: seed, captured_low: captured_low, captured_high: captured_high)
+        }
+    }
+  }
+}
+
+fn resolve_established(capture: SiteNetworkLeaseCapture, mac: extdeps.network.mac.Eui48Address, head: SiteNetworkLeaseRow, current_rows: std.types.List<SiteNetworkLeaseRow>, mac_rows: std.types.List<SiteNetworkLeaseRow>, captured_low: std.types.EpochMs, captured_high: std.types.EpochMs, now_low: std.types.EpochMs, now_high: std.types.EpochMs, now: extdeps.clock.CapturedInstant) -> BmcAddressStanding {
+  match filter(current_rows, r => !extdeps.network.ipv4.ipv4_address_eq(a: r.ipv4_address, b: head.ipv4_address)).first() {
+    std.optional.Present { value: other } => OneMacTwoAddresses { mac: mac, first: head.ipv4_address, second: other.ipv4_address }
+    std.optional.Absent =>
+      match filter(capture.rows, r => !extdeps.network.mac.mac_addresses_are_equal(left: r.mac_address, right: mac) && !extdeps.network.mac.mac_address_is_null(addr: r.mac_address) && extdeps.network.ipv4.ipv4_address_eq(a: r.ipv4_address, b: head.ipv4_address) && state_is_current(state: site_lease_row_state(row: r, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high))).first() {
+        std.optional.Present { value: owner } => OneAddressTwoMacs { address: head.ipv4_address, first: mac, second: owner.mac_address }
+        std.optional.Absent =>
+          if count(filter(mac_rows, r => !extdeps.network.ipv4.ipv4_address_eq(a: r.ipv4_address, b: head.ipv4_address) && state_is_uncertain(state: site_lease_row_state(row: r, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high)))) > 0 || count(filter(capture.rows, r => !extdeps.network.mac.mac_addresses_are_equal(left: r.mac_address, right: mac) && !extdeps.network.mac.mac_address_is_null(addr: r.mac_address) && extdeps.network.ipv4.ipv4_address_eq(a: r.ipv4_address, b: head.ipv4_address) && state_is_uncertain(state: site_lease_row_state(row: r, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high)))) > 0 {
+            LeaseExpiryIndeterminate { mac: mac, address: head.ipv4_address, captured_at: capture.captured_at, now: now }
+          } else {
+            AddressResolved { mac: mac, address: head.ipv4_address, assigned: current_lease_assignment(rows: current_rows), captured_at: capture.captured_at }
+          }
+      }
+  }
+}

@@ -1,0 +1,42 @@
+module gunbc.convergence_failure_disposition
+
+
+type ConvergenceFailureDisposition
+  = LeaveRefused
+  | RestoreCapturedPrior
+  | FixForward
+
+type ConvergenceFailureDispositionRow {
+  deployment: gunbc.deployment_risk.DeploymentId
+  disposition: ConvergenceFailureDisposition
+}
+
+data convergence_failure_disposition_default: ConvergenceFailureDisposition = LeaveRefused
+
+data convergence_failure_disposition_rows: std.types.List<ConvergenceFailureDispositionRow> = [
+  ConvergenceFailureDispositionRow { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment, disposition: LeaveRefused },
+  ConvergenceFailureDispositionRow { deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment, disposition: LeaveRefused },
+]
+
+fn convergence_failure_disposition_for(deployment: gunbc.deployment_risk.DeploymentId) -> ConvergenceFailureDisposition {
+  match first(filter(convergence_failure_disposition_rows, r => r.deployment == deployment)) {
+    std.optional.Present { value: row } => row.disposition
+    std.optional.Absent => convergence_failure_disposition_default
+  }
+}
+
+fn convergence_failure_restore_admitted(disposition: ConvergenceFailureDisposition) -> Bool {
+  match disposition {
+    RestoreCapturedPrior => true
+    LeaveRefused => false
+    FixForward => false
+  }
+}
+
+fn convergence_failure_disposition_text(disposition: ConvergenceFailureDisposition) -> String {
+  match disposition {
+    LeaveRefused => "LeaveRefused"
+    RestoreCapturedPrior => "RestoreCapturedPrior"
+    FixForward => "FixForward"
+  }
+}

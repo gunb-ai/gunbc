@@ -42,7 +42,7 @@ type FilesystemStdinStage
   | StdinStageFailed { error: String }
 
 fn filesystem_stage_stdin(path: std.types.FilePath, limit: Int, deadline_epoch_s: Int) -> FilesystemStdinStage {
-  let stage = Filesystem.StageStdin(path: path, limit: limit, deadline_epoch_s: deadline_epoch_s)
+  let stage = extdeps.filesystem.filesystem_io.Filesystem.StageStdin(path: path, limit: limit, deadline_epoch_s: deadline_epoch_s)
   if stage.success { StdinStaged { byte_count: stage.byte_count } }
   else if stage.error_kind == "timed_out" { StdinDeadlineExceeded }
   else if stage.error_kind == "limit_exceeded" { StdinLimitExceeded }
@@ -103,6 +103,13 @@ fn filesystem_failure_kind_name(kind: FilesystemFailureKind) -> String {
     FilesystemNotDirectory => "not_a_directory"
     FilesystemCrossDevice => "cross_device"
     FilesystemOtherFailure => "other"
+  }
+}
+
+fn filesystem_failure_kind_text(observed: String) -> String {
+  match extdeps.filesystem.filesystem_io.admit_filesystem_failure_kind(observed: observed) {
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindAdmitted { kind: k } => extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindUnrecognized { observed: _ } => "unclassified"
   }
 }
 
@@ -432,7 +439,7 @@ fn filesystem_entry_presence(
 }
 
 fn listed_entry_presence(directory: String, name: String) -> FilesystemEntryPresence {
-  let listed = Filesystem.List(path: directory)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
   filesystem_entry_presence(listing: filesystem_listing_observation(directory: directory, success: listed.success, entries: listed.entries, error: listed.error), name: name)
 }
 

@@ -16,13 +16,13 @@ data key_b: String = "0123456789abcdef"
 data host: String = "srv2"
 
 fn unit_a() -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
 }
 fn unit_b() -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
@@ -149,12 +149,12 @@ fn grant_for(node_id: String, attempt_key: String, slot: gunbc.compute.attempt_l
     node_id: node_id,
     attempt_key: attempt_key,
     ordinal: 0,
-    unit: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+    unit: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
       std.optional.Present { value: u } => u
       std.optional.Absent => "unnameable" as std.types.NonEmptyStr
     },
     lease: product.capacity.lease.LeaseGrant {
-      reference: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+      reference: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
         std.optional.Present { value: u } => u
         std.optional.Absent => "unnameable" as std.types.NonEmptyStr
       },
@@ -212,7 +212,7 @@ fn held(rec: gunbc.compute.attempt_lifecycle.AttemptRecord) -> gunbc.compute.att
 
 fn release_for(node_id: String, attempt_key: String, grant_identity: String, fence: String) -> String {
   join(["{\"schema\":\"gunbc.session-placement/v1\",\"node_id\":\"", node_id, "\",\"attempt_key\":\"", attempt_key,
-    "\",\"reference\":\"", match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+    "\",\"reference\":\"", match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
       std.optional.Present { value: u } => u as String
       std.optional.Absent => ""
     },
@@ -1085,7 +1085,7 @@ test fn the_carry_refuses_to_overwrite_a_different_attempt_under_the_same_refere
       match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: unit_a() as std.types.NonEmptyStr) {
         gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record, generation: _ } =>
           (record.opened_at == 500)
-          && (gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record) == gunbc.roadmap.roadmap_session_placement.session_attempt_identity(node_id: node_b, attempt_key: key_b))
+          && (gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record) == gunbc.roadmap.session_unit_naming.session_attempt_identity(node_id: node_b, attempt_key: key_b))
           && match record.state { gunbc.compute.attempt_lifecycle.AttemptLaunching => true  _ => false }
         gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => false
         gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => false
@@ -1546,14 +1546,14 @@ data node_d: String = "g5-node-d"
 data key_d: String = "000000000000000d"
 
 fn unit_c() -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_c, attempt_key: key_c, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_c, attempt_key: key_c, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
 }
 
 fn unit_d() -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_d, attempt_key: key_d, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_d, attempt_key: key_d, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
@@ -1653,7 +1653,7 @@ test fn a_carry_that_refuses_one_reference_still_carries_the_others_and_names_th
 }
 
 fn unit_a_resumed(ordinal: Int) -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: ordinal) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
@@ -1707,7 +1707,7 @@ fn launched_run_entry(dir: String, ordinal: Int, invocation: String, result: Str
   let role = written_worker_role(ordinal: ordinal)
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_facts_for_request(
     instance: instance,
-    request: (gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest { node_id: node_a, attempt_key: key_a, ordinal: ordinal, granted: std.measure.kibibyte(count: 1), inner_argv: [instance.serve_binary as String, "run"], nonce: "n" }),
+    request: (gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest { node_id: node_a, attempt_key: key_a, ordinal: ordinal, granted: std.measure.kibibyte(count: 1), inner_argv: [instance.serve_binary as String, "run"], slot_generation: 1 }),
   ) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnderivable { reason: _ } => none
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartDerived { facts } =>
@@ -1946,7 +1946,7 @@ fn commit_legacy_slot(store: gunbc.durable_cas_file_store.SlotStore, key: std.ty
 
 test fn a_retained_legacy_slot_is_attributed_by_its_keys_and_does_not_starve_a_current_attempt() -> Bool {
   let dir = fresh_dir(tag: "census-legacy")
-  let unit_b = match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
+  let unit_b = match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
@@ -2080,4 +2080,21 @@ test fn a_legacy_carry_over_a_seat_binding_a_different_attempt_refuses_and_write
              _ => false
            }
        }
+}
+
+test fn an_instance_without_a_records_folder_and_no_slot_reads_the_placement_absent_when_the_stores_are_handed_over() -> Bool {
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "norec")
+  match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
+    std.optional.Absent => false
+    std.optional.Present { value: stores } =>
+      match gunbc.roadmap.roadmap_session_placement.session_placement_observe_at(
+        stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores { slots: stores.slots, records_dir: join([dir, "/no-such-records-folder"], ""), store: stores.store, partition: stores.partition, writers: stores.writers },
+        host: test.claim.roadmap.session_placement_wet_witness.host, node_id: test.claim.roadmap.session_placement_wet_witness.node_a, attempt_key: test.claim.roadmap.session_placement_wet_witness.key_a, ordinal: 0) {
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit } => unit == test.claim.roadmap.session_placement_wet_witness.unit_a()
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: _, detail: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
+        }
+  }
 }

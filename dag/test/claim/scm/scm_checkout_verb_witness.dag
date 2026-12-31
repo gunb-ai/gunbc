@@ -10,7 +10,7 @@ type ScmCkPut {
 
 fn scm_ck_put(store: gunbc.scm.object_store.ObjectStore, n: v2.std.node.Node) -> ScmCkPut {
   match gunbc.scm.object_store.store_node(store: store, n: n) {
-    gunbc.scm.object_store.Stored { store: s, node: node } => ScmCkPut { store: s, identity: node_target_of(reference: node) }
+    gunbc.scm.object_store.Stored { store: s, node: node } => ScmCkPut { store: s, identity: gunbc.scm.object_store.node_target_of(reference: node) }
     gunbc.scm.object_store.LocatorCollision { identity: identity, existing: _, incoming: _ } =>
       ScmCkPut { store: store, identity: gunbc.scm.object_store.SemanticNodeTarget { locator: identity } }
   }
@@ -419,7 +419,7 @@ fn scm_ck_partial_snapshot() -> ScmCkSnapshot {
         (gunbc.scm.object_store.CorpusManifestEntry { path: "held.dag" as std.types.NonEmptyStr, source: gunbc.scm.object_store.authored_source_target_of(reference: held) }),
         (gunbc.scm.object_store.CorpusManifestEntry {
           path: "gone.dag" as std.types.NonEmptyStr,
-          source: AuthoredSourceTarget { locator: scm_ck_absent_source_locator() },
+          source: gunbc.scm.object_store.AuthoredSourceTarget { locator: scm_ck_absent_source_locator() },
         }),
       ]) {
         gunbc.scm.object_store.CorpusManifestStored { store: next, manifest: manifest } =>
@@ -526,7 +526,7 @@ fn scm_ck_trailing_gap_snapshot() -> ScmCkSnapshot {
             (gunbc.scm.object_store.CorpusManifestEntry { path: "b.dag" as std.types.NonEmptyStr, source: gunbc.scm.object_store.authored_source_target_of(reference: b) }),
             (gunbc.scm.object_store.CorpusManifestEntry {
               path: "z_gone.dag" as std.types.NonEmptyStr,
-              source: AuthoredSourceTarget { locator: scm_ck_absent_source_locator() },
+              source: gunbc.scm.object_store.AuthoredSourceTarget { locator: scm_ck_absent_source_locator() },
             }),
           ]) {
             gunbc.scm.object_store.CorpusManifestStored { store: next, manifest: manifest } =>

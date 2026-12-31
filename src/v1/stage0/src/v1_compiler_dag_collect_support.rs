@@ -10,7 +10,7 @@ use crate::v1_std_core::Connective::*;
 use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::MatchPattern::*;
-pub use crate::v1_std_core::{Connective, ErrorNode, ExprData, InferredNode, MatchPattern, Node};
+pub use crate::v1_std_core::{Connective, ExprData, InferredNode, MatchPattern, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -19,68 +19,163 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DagCollectSlot {
     pub key: String,
-    pub fp: String,
     pub node: Rc<crate::v1_std_core::Node>,
     pub seq: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DagCollectTable {
+    pub buckets: Rc<HashMap<String, Rc<Vec<Rc<DagCollectSlot>>>>>,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DagCollectAcc {
-    pub seen: Rc<HashMap<String, String>>,
     pub order: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
-    pub collision_errors: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
-pub fn dag_collect_slot_seq(slots: Rc<HashMap<String, Rc<DagCollectSlot>>>) -> i64 {
-    (slots.clone().len() as i64)
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DagNodeIdEntry {
+    pub node: Rc<crate::v1_std_core::Node>,
+    pub id: String,
 }
 
-pub fn dag_collect_pack_slots(
-    slots: Rc<HashMap<String, Rc<DagCollectSlot>>>,
-    collision_errors: Rc<Vec<Rc<ErrorNode>>>,
-) -> Rc<DagCollectAcc> {
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DagNodeIds {
+    pub buckets: Rc<HashMap<String, Rc<Vec<Rc<DagNodeIdEntry>>>>>,
+}
+
+pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
     {
         let ordered_slots = Rc::new({
-            let mut __keyed: Vec<_> = Rc::new(v1_rt::map_values(&slots))
-                .iter()
-                .cloned()
-                .map(|__e: Rc<DagCollectSlot>| {
-                    let __k = (|s: Rc<DagCollectSlot>| s.seq.clone())(__e.clone());
-                    (__k, __e)
-                })
-                .collect();
+            let mut __keyed: std::vec::Vec<_> = {
+                let mut __result = std::vec::Vec::new();
+                for bucket in Rc::new(v1_rt::map_values(&slots.buckets.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.extend((*bucket.clone()).iter().cloned());
+                }
+                __result
+            }
+            .into_iter()
+            .map(|__e: Rc<DagCollectSlot>| {
+                let __k = (|s: Rc<DagCollectSlot>| s.seq.clone())(__e.clone());
+                (__k, __e)
+            })
+            .collect();
             __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
             __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         });
-        let order = Rc::new({
-            let mut __result = Vec::new();
-            for s in ordered_slots.iter().cloned() {
-                __result.push(s.node.clone());
-            }
-            __result
-        });
-        let seen = ordered_slots.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, String>(),
-            |acc: Rc<HashMap<String, String>>, s: Rc<DagCollectSlot>| {
-                v1_rt::rc_map_insert(acc, s.key.clone(), s.fp.clone())
-            },
-        );
         Rc::new(DagCollectAcc {
-            seen: seen.clone(),
-            order: order.clone(),
-            collision_errors: collision_errors.clone(),
+            order: Rc::new({
+                let mut __result = Vec::new();
+                for s in ordered_slots.iter().cloned() {
+                    __result.push(s.node.clone());
+                }
+                __result
+            }),
         })
     }
 }
 
+pub fn dag_node_lists_value_eq(a: Rc<Vec<Rc<Node>>>, b: Rc<Vec<Rc<Node>>>) -> bool {
+    (v1_rt::rc_vec_ptr_eq(a.clone(), b.clone())
+        || (((a.clone().len() as i64) == (b.clone().len() as i64)) && {
+            let mut __all = true;
+            for pair in Rc::new(
+                a.clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                if !(match b.clone().get((pair.0.clone()) as usize).cloned() {
+                    Some(other) => dag_node_value_eq(pair.1.clone(), other.clone()),
+                    std::option::Option::None => false,
+                }) {
+                    __all = false;
+                    break;
+                }
+            }
+            __all
+        }))
+}
+
+pub fn dag_optional_node_value_eq(a: Option<Rc<Node>>, b: Option<Rc<Node>>) -> bool {
+    match a.clone() {
+        std::option::Option::None => (b.clone() == std::option::Option::None),
+        Some(x) => match b.clone() {
+            Some(y) => dag_node_value_eq(x.clone(), y.clone()),
+            std::option::Option::None => false,
+        },
+    }
+}
+
+pub fn dag_inferred_value_eq(a: Option<Rc<InferredNode>>, b: Option<Rc<InferredNode>>) -> bool {
+    match a.clone().as_deref().cloned() {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: x, .. }) => {
+            match b.clone().as_deref().cloned() {
+                Some(crate::v1_std_core::InferredNode::Resolved { node: y, .. }) => {
+                    dag_node_value_eq(x.clone(), y.clone())
+                }
+                _ => false,
+            }
+        }
+        _ => (a.clone() == b.clone()),
+    }
+}
+
+pub fn dag_node_value_eq(a: Rc<Node>, b: Rc<Node>) -> bool {
+    (v1_rt::rc_ptr_eq(a.clone(), b.clone())
+        || (((((((((((((((((((((((((a.span.clone() == b.span.clone())
+            && (a.name.clone() == b.name.clone()))
+            && (a.ident.clone() == b.ident.clone()))
+            && (a.ident_span.clone() == b.ident_span.clone()))
+            && (a.connective.clone() == b.connective.clone()))
+            && (a.return_cardinality.clone() == b.return_cardinality.clone()))
+            && (a.is_self_recursive.clone() == b.is_self_recursive.clone()))
+            && (a.has_non_tail_self_call.clone()
+                == b.has_non_tail_self_call.clone()))
+            && ((a.children.clone().len() as i64)
+                == (b.children.clone().len() as i64)))
+            && ((a.params.clone().len() as i64) == (b.params.clone().len() as i64)))
+            && ((a.uses.clone().len() as i64) == (b.uses.clone().len() as i64)))
+            && ((a.properties.clone().len() as i64)
+                == (b.properties.clone().len() as i64)))
+            && ((a.body.clone() == std::option::Option::None)
+                == (b.body.clone() == std::option::Option::None)))
+            && ((a.transport.clone() == std::option::Option::None)
+                == (b.transport.clone() == std::option::Option::None)))
+            && ((a.type_annotation.clone() == std::option::Option::None)
+                == (b.type_annotation.clone() == std::option::Option::None)))
+            && dag_inferred_value_eq(a.inferred.clone(), b.inferred.clone()))
+            && (v1_rt::rc_ptr_eq(a.expr_data.clone(), b.expr_data.clone())
+                || (a.expr_data.clone() == b.expr_data.clone())))
+            && (a.match_pattern.clone() == b.match_pattern.clone()))
+            && dag_optional_node_value_eq(
+                a.type_annotation.clone(),
+                b.type_annotation.clone(),
+            ))
+            && dag_node_lists_value_eq(a.params.clone(), b.params.clone()))
+            && dag_node_lists_value_eq(a.uses.clone(), b.uses.clone()))
+            && dag_node_lists_value_eq(a.properties.clone(), b.properties.clone()))
+            && dag_optional_node_value_eq(a.transport.clone(), b.transport.clone()))
+            && dag_optional_node_value_eq(a.body.clone(), b.body.clone()))
+            && dag_node_lists_value_eq(a.children.clone(), b.children.clone())))
+}
+
 pub fn json_quote(s: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "\"".to_string(),
-            crate::v1_compiler_emit_core_support::escape_json_string(s),
-        ),
-        "\"".to_string(),
-    )
+    [
+        "\"",
+        (crate::v1_compiler_emit_core_support::escape_json_string(s)).as_str(),
+        "\"",
+    ]
+    .concat()
 }
 
 pub fn inferred_fingerprint(value: Option<Rc<InferredNode>>) -> String {
@@ -88,10 +183,10 @@ pub fn inferred_fingerprint(value: Option<Rc<InferredNode>>) -> String {
         std::option::Option::None => "none".to_string(),
         Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => "Resolved".to_string(),
         Some(crate::v1_std_core::InferredNode::TypeVariable { id: id, .. }) => {
-            v1_rt::concat("TypeVariable:".to_string(), id.clone())
+            ["TypeVariable:", (id).as_str()].concat()
         }
         Some(crate::v1_std_core::InferredNode::CompilerError { message: m, .. }) => {
-            v1_rt::concat("CompilerError:".to_string(), m.clone())
+            ["CompilerError:", (m).as_str()].concat()
         }
         Some(crate::v1_std_core::InferredNode::Divergent) => "Divergent".to_string(),
     }
@@ -147,7 +242,7 @@ pub fn connective_name(value: Connective) -> String {
 
 pub fn dag_node_bag_hash(digests: Rc<Vec<String>>) -> String {
     Rc::new({
-        let mut __keyed: Vec<_> = digests
+        let mut __keyed: std::vec::Vec<_> = digests
             .iter()
             .cloned()
             .map(|__e: String| {
@@ -183,42 +278,39 @@ pub fn child_subtree_hash(connective: Connective, digests: Rc<Vec<String>>) -> S
 }
 
 pub fn dag_node_surface_leaf_mix(node: Rc<Node>) -> String {
-    v1_rt::atom_identity_hash(v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(node.name.clone(), "|".to_string()),
-                        connective_name(node.connective.clone()),
-                    ),
-                    "|".to_string(),
-                ),
-                inferred_fingerprint(node.inferred.clone()),
-            ),
-            "|".to_string(),
-        ),
-        expr_data_variant(node.expr_data.clone()),
-    ))
+    v1_rt::atom_identity_hash(
+        [
+            (node.name.clone()).as_str(),
+            "|",
+            (connective_name(node.connective.clone())).as_str(),
+            "|",
+            (inferred_fingerprint(node.inferred.clone())).as_str(),
+            "|",
+            (expr_data_variant(node.expr_data.clone())).as_str(),
+        ]
+        .concat(),
+    )
 }
 
 pub fn literal_value_fingerprint(value: Rc<LiteralValue>) -> String {
     match (*value.clone()).clone() {
         crate::std_syntax::LiteralValue::LitStr { value: v, .. } => {
-            v1_rt::concat("LitStr:".to_string(), v.clone())
+            ["LitStr:", (v).as_str()].concat()
         }
         crate::std_syntax::LiteralValue::LitInt { value: v, .. } => {
-            v1_rt::concat("LitInt:".to_string(), (v.clone()).to_string())
+            ["LitInt:", ((v.clone()).to_string()).as_str()].concat()
         }
         crate::std_syntax::LiteralValue::LitFloat { value: v, .. } => {
-            v1_rt::concat("LitFloat:".to_string(), v.clone())
+            ["LitFloat:", (v).as_str()].concat()
         }
-        crate::std_syntax::LiteralValue::LitBool { value: v, .. } => v1_rt::concat(
-            "LitBool:".to_string(),
-            crate::std_types::bool_text(v.clone()),
-        ),
+        crate::std_syntax::LiteralValue::LitBool { value: v, .. } => [
+            "LitBool:",
+            (crate::std_types::bool_text(v.clone())).as_str(),
+        ]
+        .concat(),
         crate::std_syntax::LiteralValue::LitNull => "LitNull".to_string(),
         crate::std_syntax::LiteralValue::LitSymbol { value: v, .. } => {
-            v1_rt::concat("LitSymbol:".to_string(), v.clone())
+            ["LitSymbol:", (v).as_str()].concat()
         }
     }
 }
@@ -233,10 +325,13 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
             dag_node_surface_fingerprint_rec(d.clone()),
         ),
         Some(crate::v1_std_core::MatchPattern::LitPattern { value: v, .. }) => {
-            v1_rt::atom_identity_hash(v1_rt::concat(
-                "LitPattern:".to_string(),
-                literal_value_fingerprint(v.clone()),
-            ))
+            v1_rt::atom_identity_hash(
+                [
+                    "LitPattern:",
+                    (literal_value_fingerprint(v.clone())).as_str(),
+                ]
+                .concat(),
+            )
         }
         Some(crate::v1_std_core::MatchPattern::VariantPattern {
             name: n,
@@ -244,16 +339,19 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
             field_bindings: fbs,
             ..
         }) => {
-            let base = v1_rt::atom_identity_hash(v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("VariantPattern:".to_string(), n.clone()),
-                    "|".to_string(),
-                ),
-                match pe.clone() {
-                    Some(p) => p.clone(),
-                    std::option::Option::None => "".to_string(),
-                },
-            ));
+            let base = v1_rt::atom_identity_hash(
+                [
+                    "VariantPattern:",
+                    (n).as_str(),
+                    "|",
+                    (match pe.clone() {
+                        Some(p) => p.clone(),
+                        std::option::Option::None => "".to_string(),
+                    })
+                    .as_str(),
+                ]
+                .concat(),
+            );
             let field_hashes = Rc::new({
                 let mut __result = Vec::new();
                 for f in fbs.iter().cloned() {

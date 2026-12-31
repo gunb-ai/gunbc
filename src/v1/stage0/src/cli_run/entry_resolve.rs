@@ -46,17 +46,15 @@
 
 use super::*;
 use crate::v1_compiler_compile;
-use crate::v1_compiler_normalize;
 use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
 use crate::v1_compiler_tokenize;
 use crate::v1_std_core::{
-    diagnostic_to_message, diagnostic_to_span, empty_intern_table, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, ErrorNode, InternTable, NewlineIndex, Node,
+    diagnostic_to_message, diagnostic_to_span, is_interpreter_blocking_diagnostic, NewlineIndex,
+    Node,
 };
 use im::HashMap;
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -67,13 +65,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 pub fn build_module_path_index(source_roots: &[String]) -> HashMap<String, String> {
-    // STEP 0 (census cost): a hit still deep-clones the corpus index; count the materialization.
-    crate::cli_run::CENSUS_COST_INDEX_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    with_module_path_index(source_roots, |index| {
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES
-            .fetch_add(index.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        index.clone()
-    })
+    with_module_path_index(source_roots, Clone::clone)
 }
 
 /// THE CACHED MODULE-PATH INDEX, BORROWED. A keyed question -- is this module declared, where does
@@ -618,104 +610,69 @@ pub(crate) fn path_to_source_lookup(
     out
 }
 
-pub(crate) fn build_import_adjacency(
-    edges: &[ImportResolutionFactRaw],
-    nodes: &[ModuleDeclarationFactRaw],
-) -> HashMap<String, Vec<String>> {
-    let mut module_to_path: HashMap<String, String> = HashMap::new();
-    for node in nodes {
-        module_to_path.insert(
-            node.module.clone(),
-            workspace_relative_repo_path(&node.path),
-        );
+pub(super) fn build_import_adjacency<'a>(
+    declarations: impl IntoIterator<Item = (&'a str, &'a str)>,
+    imports: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> ModuleGraphFactsLive {
+    let mut module_to_path = std::collections::HashMap::new();
+    let mut declared_paths = HashSet::new();
+    for (module, path) in declarations {
+        let path = workspace_relative_repo_path(path);
+        declared_paths.insert(path.clone());
+        module_to_path.insert(module, path);
     }
 
     let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
-    for edge in edges {
-        let Some(imported) = module_to_path.get(&edge.import_module) else {
+    for (path, target) in imports {
+        let Some(imported) = module_to_path.get(target) else {
             continue;
         };
-        let importer = workspace_relative_repo_path(&edge.path);
-        let entry = adjacency.entry(importer).or_default();
-        if !entry.iter().any(|p| p == imported) {
+        let entry = adjacency
+            .entry(workspace_relative_repo_path(path))
+            .or_default();
+        if !entry.contains(imported) {
             entry.push(imported.clone());
         }
     }
-    adjacency
+    ModuleGraphFactsLive {
+        adjacency,
+        declared_paths,
+    }
 }
 
-/// Worklist BFS over pre-normalized adjacency (O(V+E) per entry).
+/// Return the newly reached part of this provider's import closure in path order.
+/// A fresh set gives the full closure. Within one traversal a previously reached
+/// importer has already contributed every path downstream of it.
 pub fn import_closure_from_adjacency(
     entry_path: &str,
     adjacency: &HashMap<String, Vec<String>>,
+    reached: &mut HashSet<String>,
 ) -> Vec<String> {
     let entry_path = workspace_relative_repo_path(entry_path);
-    let mut reached: HashSet<String> = HashSet::new();
-    reached.insert(entry_path.clone());
-    let mut queue: VecDeque<String> = VecDeque::from([entry_path]);
-
-    while let Some(importer) = queue.pop_front() {
-        let Some(targets) = adjacency.get(&importer) else {
-            continue;
-        };
-        for path in targets {
-            if reached.insert(path.clone()) {
-                queue.push_back(path.clone());
+    if !reached.insert(entry_path.clone()) {
+        return Vec::new();
+    }
+    let mut paths = vec![entry_path];
+    let mut cursor = 0;
+    while cursor < paths.len() {
+        if let Some(targets) = adjacency.get(&paths[cursor]) {
+            for path in targets {
+                if reached.insert(path.clone()) {
+                    paths.push(path.clone());
+                }
             }
         }
+        cursor += 1;
     }
-
-    let mut result: Vec<String> = reached.into_iter().collect();
-    result.sort();
-    result
+    paths.sort();
+    paths
 }
 
 pub(crate) fn build_module_graph_facts_live_uncached(
     pool_roots: &[String],
 ) -> ModuleGraphFactsLive {
-    #[cfg(test)]
-    MODULE_GRAPH_FACTS_BUILD_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     const EXCLUDE: &[String] = &[];
     let roots = pool_roots_for_module_graph_closure(pool_roots);
-    // NOTE: the module-graph LOADER closure stays import-derived for now (Blocker-1 part 1). A
-    // reference-derived closure changes every witness's load set tree-wide and surfaces latent issues
-    // (import-less-but-referencing std files, witnesses that need src/v1 in their pool, the
-    // pre-existing fleet_converge Srv3 red, and homonyms the bright-cat lane must qualify), so the
-    // loader repoint is staged as a separate part after those land. The REFERENCE producer below is
-    // was, until gunbc#8141, already live via the inert-lens reach (the strips' documented CI
-    // blocker); that consumer is deleted, so the reference producer's remaining live readers are
-    // affected-set selection and the loader closure.
-    //
-    // EDGE SOURCE — the swap `module_graph.dag`'s `dependency_edge_source_migration_note` designates:
-    // "when [the namespace terminal step] lands, `dependency_resolution_facts_live` swaps to the
-    // reference-derived producer and nothing above it changes". Imports were deleted from most of the
-    // corpus without this half landing, which left ~530 claim modules with an empty adjacency and a
-    // widen arm below that answered "affected" for all of them — the absorbing fallback gunbc.design_argument::fail_closed
-    // names verbatim ("can't compute the affected set → rerun the entire suite").
-    //
-    // Attempted 2026-07-14 and REVERTED: unioning `reference_edges_as_import_facts(..., false)`
-    // ballooned a single small witness entry's load set from 27 to 424 resolved sources. That
-    // measurement was correct and its conclusion ("the information is unusable here") was not — it
-    // was taken at the `strict = false` tier, which keeps `AmbiguousBare` edges, so every ubiquitous
-    // homonym fans its referrers out across the pool (median closure 1136 of 2240 modules).
-    //
-    // The tier is the fix. `strict = true` keeps Qualified + UniqueBare and drops AmbiguousBare:
-    // median closure 96, p95 554 — the same order as the import-only baseline's 54/175 — and 522 of
-    // the 530 edgeless claim modules gain a real edge. Measured over 14 merged diffs the selected
-    // witness share goes 70.3% → 49.4% (the `false` tier goes the wrong way, to 83.4%).
-    //
-    // The two consumers take DIFFERENT tiers on purpose, and conflating them is what made this look
-    // impossible: for the LOADER an over-connected edge is harmless (a superset just compiles extra
-    // modules), while for SELECTION it is precisely the thing that destroys the answer. The loader
-    // (the loader's one pass today, `extend_with_reference_closure` through
-    // `extend_sources_to_both_closure_fixpoint`) is deliberately left alone; the bare-name loader
-    // this measurement was taken against, `extend_with_bare_reference_closure`, was retired with
-    // the whole-tree census.
-    //
-    // (SUPERSEDED: this measurement predates the all-importer producer. Import-bearing files now
-    // also emit strict-tier reference edges for modules they reach without importing, so the union
-    // is no longer a no-op on an un-stripped file. The selection-tier effect of that widening is
-    // measured by the floor, not asserted here.)
     // FIVE ROWS, EACH NET OF THE OTHERS. The import-edge facts are the module path index's first
     // demander, and that index is the first demander of every pool file's lexing, newline index
     // and heads parse (`pool_acquire`, which records those three as `pool_source_tokenize`,
@@ -737,42 +694,20 @@ pub(crate) fn build_module_graph_facts_live_uncached(
         super::pre_entry_phase::index_scale(),
         || import_resolution_facts_with_observation(&roots, &roots, EXCLUDE),
     );
-    let edges = observation.facts;
     let nodes = super::pre_entry_phase::timed(
         "graph_facts_module_declarations",
         super::pre_entry_phase::index_scale(),
         || module_declaration_facts(&roots),
     );
-    // Loader tier: import edges only, unchanged. Every consumer that goes on to RESOLVE what it
-    // reaches reads this one.
-    let adjacency = build_import_adjacency(&edges, &nodes);
-    // Selection tier: import edges + strict reference edges. PRODUCED ON DEMAND, not here: the
-    // resolve path asks it per closure file (`reference_only_direct_import_paths`), and only the
-    // affected-set consumers ask it for the whole pool (`selection_adjacency`), so building it
-    // eagerly made every `gunbc run` full-parse the pool for the edges of a few modules. See
-    // `ReferenceSelectionTier`.
-    let selection = Rc::new(ReferenceSelectionTier::new(
-        roots.clone(),
-        edges.clone(),
-        &nodes,
-    ));
-    let declared_paths = nodes
-        .iter()
-        .map(|n| workspace_relative_repo_path(&n.path))
-        .collect();
-    let path_to_module: HashMap<String, String> = nodes
-        .iter()
-        .map(|n| (workspace_relative_repo_path(&n.path), n.module.clone()))
-        .collect();
-    ModuleGraphFactsLive {
-        build_id: crate::cli_run::next_facts_build_id(),
-        nodes,
-        adjacency,
-        selection,
-        declared_paths,
-        path_to_module,
-        read_refusals: observation.read_refusals,
-    }
+    build_import_adjacency(
+        nodes
+            .iter()
+            .map(|node| (node.module.as_str(), node.path.as_str())),
+        observation
+            .facts
+            .iter()
+            .map(|edge| (edge.path.as_str(), edge.import_module.as_str())),
+    )
 }
 
 pub fn build_module_graph_facts_live(pool_roots: &[String]) -> ModuleGraphFactsLive {
@@ -791,126 +726,18 @@ pub fn import_closure_live_paths_with_facts(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
 ) -> Vec<String> {
-    import_closure_from_adjacency(entry_path, &facts.adjacency)
+    import_closure_from_adjacency(entry_path, &facts.adjacency, &mut HashSet::new())
 }
-
-// ── THE V2 EMISSION TRANSACTION: ONE PRODUCER, TWO CONSUMERS ─────────────────
-//
-// WHY THIS EXISTS AT ALL. On 2026-08-23 `gunbc compile --source-root dag --source-root
-// src/v2 --entry src/v2/compiler/ingest.dag` refused outright on main -- no emitted
-// tree, no cargo log -- while every required phase stayed green for hours. The required
-// run parses `src/v1` .dag, compares the regen mirrors, and folds the witness floor;
-// NONE OF THE THREE COMPILES A v2 ENTRY, so the emission path had no observer at all.
-// The break was a trailing `//` annotation block with no declaration after it, authored
-// under `dag/test/manual/`, which no required phase reads either.
-//
-// WHY IT IS A SHARED FUNCTION AND NOT A SECOND CALLER. The gate MUST refuse wherever
-// the cargo board's producer refuses, or it can green while the board is broken -- two
-// answers to one question, which is the failure this whole lane keeps finding. The board
-// runs `gunbc compile --entry M --target rust --dependency-pool-index primary-precedence`
-// (`docs/probes/curated_cargo_probe_one.sh`, whose EMIT_REFUSE verdict is exactly that
-// command exiting nonzero). So the emission transaction lives HERE, and BOTH the CLI's
-// `--entry` arm and the required phase call it. Keeping two callers equal by hand would
-// have been a fork with three live parameters to drift on -- the pool-index policy, the
-// census population, and (until it was deleted as permanently green) the CLI's silent-pick
-// gate -- and the first draft of this phase had already drifted on the first of them.
-//
-// THE ENTRY IS THE v2 COMPILER ROOT, AND THE PARAGRAPH THAT USED TO SIT HERE ARGUED FOR
-// THE OPPOSITE (operator ruling, 2026-08-25). It chose the smallest entry in the tree and
-// its reasoning was sound on the facts it had: an `--entry` compile is scoped in what it
-// EMITS (the reference-derived closure) and whole-tree in what it PARSES -- every indexed
-// module outside the closure enters the name census, so the census parse reaches the whole
-// of `dag` + `src/v2` whichever entry is named. The class that escaped on 2026-08-23
-// therefore refuses on the small entry too, and the large entry's extra minutes bought
-// emission coverage of the compiler's own closure rather than coverage of that class.
-// Against a SERIAL required run, that was the wrong trade.
-//
-// WHAT CHANGED IS THE DENOMINATOR, NOT THE ARGUMENT. The required run is now two parallel
-// jobs, and this phase rides the `build` lane opposite a witnesses lane that costs an order
-// of magnitude more, so the extra minutes are free rather than added. They buy exactly what
-// the old paragraph said they buy and declined: emission coverage of the v2 compiler's own
-// closure. The roster row and the one file of coverage the change gives up are in
-// `gunbc.ci.ci_layer_roots` `required_v2_emission_entries`; the durations are not restated
-// here, because the producer named above re-derives them and a transcribed number rots.
-//
-// WHAT THE INVARIANT IS, AND WHAT IT IS NOT. NOT a file count: a legitimate compiler
-// change may alter a closure's size, so `emitted == 177` is a CHANGE DETECTOR wearing an
-// invariant's clothes. The invariant is that emission COMPLETED -- the transaction ran to
-// its end and produced a tree -- and the refusal predicate is not restated here either:
-// it is `v1_compiler_compile` `stage0_self_compile_refusal_message`, the same authority
-// the CLI already stops on (a blocking diagnostic, or an empty emitted file set) -- AND
-// NOTHING ELSE. It formerly named the CLI's own silent-pick gate as a second refusal
-// source; that gate was deleted as permanently green, so the sentence is corrected here
-// rather than left standing, because a reader of this refusal contract would otherwise
-// conclude silent-pick is walled on this path. A gate that refused on ANY diagnostic would be
-// permanently red -- the v2 compiler closure carries hundreds of advisory diagnostics
-// against zero blocking, which is a standing property of the corpus rather than a figure
-// worth pinning -- so advisory diagnostics are COUNTED and reported and never refused on.
-// Ratcheting that advisory population is a separate construction and is deliberately not
-// attempted here: a merge-blocking comparison against a count measured on the current tree
-// is the tree-copied census oracle gunbc.design_argument::fail_closed rejects, and the honest form is a monotone
-// debt contract at IDENTITY grain over an independently closed subject universe.
-//
-// WHAT THIS DOES NOT CATCH, named rather than left to be inferred: a rustc error in the
-// emitted tree (nothing here compiles the emission), a semantic regression that still
-// emits, or an emission break confined to a closure the configured entry does not reach.
 
 pub(crate) fn load_sources_for_entry_with_pool(
     index: &MultiEntryIndex,
     entry_path: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let cache_key = workspace_relative_entry_path(entry_path);
-    if let Some(cached) = index.entry_closure_sources.borrow().get(&cache_key) {
-        return Ok(cached.clone());
-    }
-    // The import closure only: the module-path reference half is the fixpoint's own
-    // (`extend_with_reference_closure_for_pool`), read from the index's one parse per file.
-    // Running `extend_with_reference_closure` first answered the same question from a second,
-    // per-entry full parse of every closure file.
-    let sources =
-        load_import_closure_for_entry(&index.source_files, &index.module_graph_facts, entry_path)?;
-    let sources = extend_sources_to_both_closure_fixpoint(sources, index)?;
-    index
-        .entry_closure_sources
-        .borrow_mut()
-        .insert(cache_key, sources.clone());
-    Ok(sources)
-}
-
-#[cfg(test)]
-pub(crate) fn load_sources_for_entry_with_index(
-    index: &MultiEntryIndex,
-    entry_path: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let sources =
-        load_import_closure_for_entry(&index.source_files, &index.module_graph_facts, entry_path)?;
-    let mut sources = extend_with_reference_closure(sources, index)?;
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    sources.dedup_by(|a, b| a.path == b.path);
-    Ok(sources)
-}
-
-/// An entry and its import closure, with no reference edges followed.
-fn load_import_closure_for_entry(
-    index: &ModuleSourceIndex,
-    facts: &ModuleGraphFactsLive,
-    entry_path: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let entry_source = entry_source_from_index_or_disk(index, entry_path)?;
-    let rel_path = entry_source.path.clone();
-
-    let import_closure_started = std::time::Instant::now();
-    let sources = resolve_transitively(vec![entry_source.clone()], index, facts)?;
-    resolve_stage_slot_add(|s| {
-        s.load_import_closure += import_closure_started.elapsed().as_nanos()
-    });
-    let mut sources = sources;
-    if !sources
-        .iter()
-        .any(|s| s.path == rel_path || same_canonical_file(&s.path, &rel_path))
-    {
-        sources.push(entry_source);
-    }
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, EntryResolveRefusal> {
+    let entry = entry_source_from_index_or_disk(&index.source_files, entry_path)
+        .map_err(|message| EntryResolveRefusal::EntryMissing { message })?;
+    let sources = resolve_transitively(entry, index)
+        .and_then(|imports| extend_sources_to_both_closure_fixpoint(imports, index))
+        .map_err(ResolveFailure::from)?;
     Ok(sources)
 }
 
@@ -924,12 +751,7 @@ pub fn resolve_entry_graph(
     ),
     String,
 > {
-    // Keep the independent whole-pool route for resolver equivalence controls
-    // (proven behaviorally identical to the cold import-adjacency resolve by
-    // resolve_typed_cache_equivalence_test): with imports stripped (namespace
-    // wave 1) an entry's dependencies are name-derived, and the old
-    // `load_sources_for_entry_with_index` walk only follows import edges — a
-    // stripped fixed entry (e.g. the floor runner) failed to resolve at all.
+    // Keep the independent whole-pool route for resolver equivalence controls.
     let index = try_process_shared_index(source_roots)?;
     resolve_entry_with_index(&index, entry_file)
 }
@@ -980,15 +802,6 @@ pub(crate) fn canonical_shared_index_roots(source_roots: &[String]) -> Vec<Strin
         .collect()
 }
 
-/// The thread-local shared resolve index for `source_roots` (union-resolve S1). Built once
-/// per (thread, canonical roots) and reused, so consumers that resolve distinct entries
-/// against it share one typed_module_cache — the union closure typechecks once per node.
-/// Roots are canonicalized (`canonical_shared_index_roots`) before both keying and
-/// building, so path-spelling variants of the same pool cannot fork the INDEX.
-/// This does not canonicalize independently-read `SourceFile` objects: a consumer
-/// that joins absolute-path reads to this relative-path index can still fork source
-/// identity. The divergence census walls that site with parent-owned `Rc` identity;
-/// the class-wide next rung is canonical `SourceFile` identity at construction.
 #[track_caller]
 pub fn process_shared_index_or_refuse(source_roots: &[String]) -> Rc<MultiEntryIndex> {
     match try_process_shared_index(source_roots) {
@@ -1114,24 +927,6 @@ pub(crate) fn yield_live_pool_before_building_another() {
     trim_retained_heap();
 }
 
-/// THE LIVE POOL'S ONE HOLDER UNDER TEST. `process_shared_index` is per-thread because the index
-/// is `Rc`-based, and libtest runs every test on a fresh thread -- so every claim that resolves an
-/// entry over the live `[dag, src/v2]` pool rebuilt the whole-pool index and re-typechecked the
-/// shared prefix, the same fact once per claim with its least common ancestor at the PROCESS
-/// (gunbc.design_argument::demand_before_materialization demand minimization; gunbc#12450 measured ~18 such claims at ~90s each). The
-/// entry-scoped loader cannot stand in: every resolve over the live pool needs the pool's one
-/// heads parse and module path index (`pool_parse`, `reference_pool_names_for_index`), which a
-/// per-entry index would rebuild per claim. The whole-pool bare census that used to be the reason
-/// (`admit_pool_bare_references`) is retired; the shared parse is what still forces the sharing.
-///
-/// So the fact moves to its ancestor: one thread holds the index in ITS thread-local slot for as
-/// long as claims keep arriving, and a live-pool claim runs its body there. Nothing about
-/// resolution changes -- the same `process_shared_index` builds the same pool on first demand --
-/// only how many times. `RUST_TEST_THREADS=1` (`.cargo/config.toml`) already serializes the suite,
-/// so the queue costs no parallelism. The pool is released when another thread builds one
-/// (`yield_live_pool_before_building_another`). A panic in the body is caught on the thread and re-raised on the
-/// calling test's thread with its original payload, so a failing claim reds exactly as before and
-/// the thread survives for the next one.
 #[cfg(test)]
 pub(crate) fn on_live_pool_thread<T: Send + 'static>(
     body: impl FnOnce() -> T + Send + 'static,
@@ -1145,7 +940,6 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
         // OOM-killed at the bound as the pool was built; 1.4 GiB with the trim).
         trim_retained_heap();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
-        release_per_entry_graphs_on_live_pool_thread();
         trim_retained_heap();
         let _ = done_tx.send(outcome);
     });
@@ -1162,21 +956,6 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
         Ok(value) => value,
         Err(payload) => std::panic::resume_unwind(payload),
     }
-}
-
-/// What the live-pool thread keeps between claims, and what it drops. The shared FACT is the
-/// pool: its module index, graph facts, heads parse, censuses and the capped typed-module cache,
-/// which every claim's entry reuses. A claim's own resolved entry graphs are not shared -- no
-/// later claim asks for the same entry -- so holding them would only grow the thread's resident
-/// set claim by claim (measured: 39 live-pool claims peaked at 10.6 GiB with them held, against a
-/// 12 GiB `memory.max` on the hosted runner). They are dropped after every claim.
-#[cfg(test)]
-fn release_per_entry_graphs_on_live_pool_thread() {
-    PROCESS_RESOLVE_INDEX.with(|slots| {
-        for index in slots.borrow().iter().flat_map(|slot| slot.values()) {
-            clear_resolved_graph_memo_for_test(index);
-        }
-    });
 }
 
 #[cfg(test)]
@@ -1213,32 +992,6 @@ pub(crate) fn memoized_process_shared_index(
     PROCESS_RESOLVE_INDEX.with(|s| s.borrow()[0].get(&roots_key).cloned())
 }
 
-/// THE STRICT INDEX FOR A READER WHOSE ROOTS ARE A BUILTIN'S ARGUMENT. Over the layer roots
-/// (`witness_layer_roots`) it is the run's pool and is read from the shared memo; over any other
-/// roots -- a fixture a witness names -- it is a one-shot read of a pool nothing else reads, so
-/// the reader owns the index and drops it with the read. The same split
-/// `emit_host::resolve_roots_for_call_edge_pool` makes; it keeps a fixture out of the shared
-/// memo, where `try_process_shared_index_for_pool` refuses a second pool.
-#[track_caller]
-#[cfg(test)]
-pub(crate) fn try_index_for_run_or_owned_pool(
-    source_roots: &[String],
-) -> Result<Rc<MultiEntryIndex>, String> {
-    let layers = super::witness_layer_roots();
-    if !source_roots.is_empty()
-        && source_roots
-            .iter()
-            .all(|root| layers.iter().any(|layer| layer == root))
-    {
-        return try_process_shared_index(source_roots);
-    }
-    let roots = canonical_shared_index_roots(source_roots);
-    Ok(Rc::new(new_multi_entry_index_shell(
-        try_build_module_index(&roots)?,
-        &roots,
-    )))
-}
-
 /// Fallible twin of `process_shared_index`. The MEMO IS ONLY WRITTEN ON SUCCESS -- a failed
 /// discovery must not install a partial index that every later caller in the process would
 /// then read as complete.
@@ -1247,30 +1000,6 @@ pub fn try_process_shared_index(source_roots: &[String]) -> Result<Rc<MultiEntry
     try_process_shared_index_for_pool(source_roots, false)
 }
 
-/// The shared index for `source_roots` under a NAMED POOL SEMANTICS.
-///
-/// WHY THIS EXISTS, and it is a gunbc.design_argument::minimize_redundancy cost-shape repair rather than a new capability. The compile
-/// transaction's two subjects took opposite routes over the same caches: the strict arm resolved
-/// through the process-shared index above -- so a second `--entry` compile in one process is a
-/// cache hit -- while the primary-precedence arm built a FRESH `MultiEntryIndex` per call and
-/// threw it away. Every cache that index owns is per-call under that arm: the parse cache, the
-/// typed-module cache, the pool census, the interned names. So a run that compiles N entries
-/// typechecks the shared prefix N times, and the prefix is nearly the whole closure -- most of
-/// `dag/std` sits in almost every entry's closure. The dominant cost of the emit-compile phase
-/// (`compile.reconcile`) is therefore paid INDEPENDENTLY PER ENTRY over closures that overlap
-/// almost entirely, which is why a per-entry cover cannot reach the corpus at any budget: the
-/// unit of computation was the closure and the unit of fact was the entry.
-///
-/// WHAT CHANGES AND WHAT DOES NOT. Only WHICH index the primary arm reaches; the index's own
-/// semantics are untouched -- it is still built by `try_build_module_index_primary_precedence`
-/// over the same canonicalized roots, so the pool it presents is the same pool. The typed cache
-/// is keyed by authored name and content (`typed_module_content_key`), and the collision-honesty
-/// guard in `reconcile_with_typed_cache` already refuses loudly when one name resolves from two
-/// declaring files across co-resident entries -- which is exactly the co-residence this memo
-/// creates more of, so the wall is upstream of the change rather than owed by it.
-///
-/// PRECEDENCE IS PART OF THE SLOT IDENTITY, never a parameter applied to a shared slot: see the
-/// two-slot note on `PROCESS_RESOLVE_INDEX`.
 #[track_caller]
 pub fn try_process_shared_index_for_pool(
     source_roots: &[String],
@@ -1321,279 +1050,35 @@ pub fn try_process_shared_index_for_pool(
     Ok(idx)
 }
 
-/// Empty caches over an already-indexed `source_files` map. Recorded as
-/// `ScratchCachesOverExistingSet` so the sharing control can count it without treating it as a
-/// second `NameSetIndex` (`MultiEntryIndexBuiltTwiceForOneNameSet` remains two name-set indexes).
-#[track_caller]
-#[cfg(test)]
-pub(crate) fn new_multi_entry_index_scratch_over(
-    source_files: ModuleSourceIndex,
-    source_roots: &[String],
-) -> MultiEntryIndex {
-    record_multi_entry_index_site(
-        std::panic::Location::caller(),
-        &source_files,
-        MultiEntryIndexBuildKind::ScratchCachesOverExistingSet,
-    );
-    multi_entry_index_shell_body(source_files, source_roots, None)
-}
-
-#[track_caller]
 pub(crate) fn new_multi_entry_index_shell(
     source_files: ModuleSourceIndex,
     source_roots: &[String],
 ) -> MultiEntryIndex {
-    record_multi_entry_index_site(
-        std::panic::Location::caller(),
-        &source_files,
-        MultiEntryIndexBuildKind::NameSetIndex,
-    );
-    multi_entry_index_shell_body(source_files, source_roots, None)
+    new_multi_entry_index_acquired(
+        source_files,
+        build_module_graph_facts_live(source_roots),
+        Default::default(),
+    )
 }
 
-#[track_caller]
 pub(super) fn new_multi_entry_index_acquired(
     source_files: ModuleSourceIndex,
-    source_roots: &[String],
-    facts: ModuleGraphFactsLive,
-    syntax: super::provider_acquire::ParsedSources,
-    symbols: Rc<InternTable>,
-) -> MultiEntryIndex {
-    record_multi_entry_index_site(
-        std::panic::Location::caller(),
-        &source_files,
-        MultiEntryIndexBuildKind::NameSetIndex,
-    );
-    let mut index = multi_entry_index_shell_body(source_files, source_roots, Some(facts));
-    index.acquired_syntax = syntax;
-    *index.intern_table.get_mut() = seed_kernel_intern_names(symbols);
-    index
-}
-
-fn multi_entry_index_shell_body(
-    source_files: ModuleSourceIndex,
-    source_roots: &[String],
-    acquired_facts: Option<ModuleGraphFactsLive>,
+    module_graph_facts: ModuleGraphFactsLive,
+    acquired_syntax: super::provider_acquire::ParsedSources,
 ) -> MultiEntryIndex {
     MultiEntryIndex {
         generation: next_index_generation(),
         source_files,
-        module_graph_facts: acquired_facts
-            .unwrap_or_else(|| build_module_graph_facts_live(source_roots)),
-        typed_module_cache: RefCell::new(std::collections::HashMap::new()),
-        typed_cache_evictions: Cell::new(0),
-        typed_cache_evicted_keys: RefCell::new(std::collections::HashSet::new()),
-        typed_cache_readmissions: Cell::new(0),
-        memory_stall_window: RefCell::new(None),
-        typed_module_cache_cap: std::cell::OnceCell::new(),
-        source_hash_by_file: RefCell::new(std::collections::HashMap::new()),
-        module_source_identity: RefCell::new(std::collections::HashMap::new()),
-        intern_table: RefCell::new(seed_kernel_intern_names(empty_intern_table())),
-        parse_cache: RefCell::new(std::collections::HashMap::new()),
-        normalize_diag_cache: RefCell::new(std::collections::HashMap::new()),
-        resolved_graph_memo: RefCell::new(HashMap::new()),
-        source_roots: source_roots.to_vec(),
-        pool_parse: RefCell::new(None),
-        reference_pool_names: RefCell::new(None),
-        tree_bare_census: RefCell::new(std::collections::HashMap::new()),
-        entry_closure_sources: RefCell::new(HashMap::new()),
+        module_graph_facts,
         both_closure_edges: RefCell::new(None),
         #[cfg(test)]
-        scratch_underlay: RefCell::new(None),
-        #[cfg(test)]
-        underlay_identity: RefCell::new(None),
+        import_expansions: std::cell::Cell::new(0),
         pool_module_names: std::cell::OnceCell::new(),
         pool_path_lookup: std::cell::OnceCell::new(),
-        acquired_syntax: Default::default(),
+        acquired_syntax,
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
     }
-}
-
-pub(crate) fn typed_module_content_key(
-    index: &MultiEntryIndex,
-    resolved: &Rc<v1_compiler_resolve::ResolvedModule>,
-    mod_name: &str,
-    interface_hash_by_name: &std::collections::HashMap<String, String>,
-    closure_names: &std::collections::HashSet<&str>,
-    closure_path_to_authored_name: &HashMap<String, &str>,
-    include_reference_derived_term: bool,
-) -> Result<String, String> {
-    let file = &resolved.module.span.file;
-    let source_hash = index
-        .source_hash_by_file
-        .borrow()
-        .get(file)
-        .cloned()
-        .ok_or_else(|| {
-            format!(
-                "typed-module content key refused: no source hash recorded for '{file}' \
-                 (module '{mod_name}') — every reconciled module must pass the parse loop \
-                 in this process before its typed result is keyed"
-            )
-        })?;
-    let mut import_hashes: im::Vector<String> = im::Vector::new();
-    for import in resolved.resolved_imports.iter() {
-        let hash = interface_hash_by_name
-            .get(&import.module_path)
-            .cloned()
-            .ok_or_else(|| {
-                format!(
-                    "typed-module content key refused: direct import '{}' of module \
-                     '{mod_name}' has no interface hash yet — imports must be typechecked \
-                     (or cache-served) before their dependents are keyed",
-                    import.module_path
-                )
-            })?;
-        import_hashes.push_back(hash);
-    }
-    // Stripped (no `import` line) modules resolve their dependencies through the corpus-wide
-    // bare-name census instead — real cross-module dependencies that `resolved_imports` above
-    // cannot see (PR #6848, namespace wave 1: 815/2301 modules). Without this term a stripped
-    // dependent's content key is invariant under a provider's export-surface change, which is
-    // cache impurity (gunbc.design_argument::fail_closed/recurring-failure-modes: key on declared-input content). The
-    // reference-only targets come from the SAME `selection_adjacency` authority affected-set
-    // selection already consumes (gunbc.design_argument::single_authority: no second edge producer), strict-tier only
-    // (Qualified + UniqueBare — an AmbiguousBare homonym is not a declared dependency).
-    let file_rel = workspace_relative_repo_path(file);
-    if include_reference_derived_term {
-        for dep_path in index
-            .module_graph_facts
-            .reference_only_direct_import_paths(&file_rel)
-        {
-            // The loader is deliberately import-only (build_module_graph_facts_live_uncached):
-            // selection_adjacency's reference-derived edges are census-wide and tuned for the
-            // affected-set consumer's tolerance of an over-connected false positive, not as a
-            // hard dependency authority. A target this resolve's closure never loaded cannot
-            // have influenced this compile's typed result, so it is not a term in this key —
-            // mirroring module_schedule_batches's existing dangling-edge tolerance, not an
-            // absorbing fallback (gunbc.design_argument::fail_closed): the exclusion is structurally forced, not a
-            // substitute for a precision we failed to compute.
-            let Some(dep_authored) = closure_path_to_authored_name.get(dep_path.as_str()) else {
-                continue;
-            };
-            if !closure_names.contains(dep_authored) {
-                continue;
-            }
-            let hash = interface_hash_by_name
-                .get(*dep_authored)
-                .cloned()
-                .ok_or_else(|| {
-                    format!(
-                        "typed-module content key refused: reference-derived dependency \
-                     '{dep_authored}' (path '{dep_path}') of stripped module '{mod_name}' has \
-                     no interface hash yet — its bare-name dependencies must be typechecked \
-                     (or cache-served) before it is keyed"
-                    )
-                })?;
-            import_hashes.push_back(hash);
-        }
-    }
-    fn structural_from_wire(hex: String) -> Rc<crate::std_content_hash::Fnv1a64Structural> {
-        fnv1a64_structural_hex_digest(hex).unwrap_or_else(|| {
-            panic!("typed-module content key refused: reconcile digest is not a valid fnv1a64 structural wire form")
-        })
-    }
-    Ok(typed_module_key(
-        module_key(
-            structural_from_wire(source_hash),
-            Rc::new(
-                import_hashes
-                    .iter()
-                    .cloned()
-                    .map(|h| structural_from_wire(h))
-                    .collect(),
-            ),
-        ),
-        structural_from_wire(transform_content_digest()),
-    )
-    .digest
-    .clone())
-}
-
-/// An override takes precedence. An external executor gets the floor and an
-/// unreadable budget refuses. A declared-only or Darwin budget is degraded.
-pub(crate) fn typed_module_cache_cap_derivation() -> Result<(usize, String, bool), String> {
-    use crate::gunbc_host_memory_policy as policy;
-
-    let requested = std::env::var("GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES")
-        .ok()
-        .and_then(|raw| raw.trim().parse::<usize>().ok())
-        .unwrap_or_default();
-    // Values above the signed DAG range are already above the entry ceiling.
-    let cap = policy::typed_cache_override(i64::try_from(requested).unwrap_or(i64::MAX));
-    if cap > 0 {
-        return Ok((
-            cap as usize,
-            "env override GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES".into(),
-            false,
-        ));
-    }
-    let resolution = crate::memory_governor::read_host_budget_resolution();
-    let source_label = resolution.label();
-    use crate::memory_governor::{HostBudgetResolution, HostBudgetSourceExt};
-    use crate::v1_rt::HostBudgetJoin;
-    let (budget_bytes, degraded) = match &resolution {
-        HostBudgetResolution::ExternallyBounded { .. } => {
-            eprintln!(
-                "[floor-drain] host_memory_budget source=externally_bounded executor={source_label}"
-            );
-            // External containment supplies no byte reading. Use the policy floor.
-            return Ok((policy::typed_cache_floor() as usize, source_label, false));
-        }
-        HostBudgetResolution::Local(HostBudgetJoin::Unreadable { reason }) => {
-            return Err(format!(
-                "HostBudgetUnreadable: no modeled host memory source answered ({reason}). \
-                 The typed-module cache cap bounds the memory used to RESOLVE the corpus, so an \
-                 unknown budget cannot be defaulted — the previous default was the ceiling, which \
-                 OOM-killed this process rather than refusing, and the MemAvailable arm that \
-                 replaced it substituted the MACHINE's memory for this slot's and was SIGKILLed \
-                 at rc=137 instead. Configure the executor to expose a cgroup memory limit; \
-                 GUNBC_MEMORY_BUDGET_BYTES may only request a lower planning ceiling \
-                 (dag/gunbc/host/host_budget_source.dag)."
-            ));
-        }
-        HostBudgetResolution::Local(HostBudgetJoin::Resolved {
-            effective_bytes,
-            source,
-            ..
-        }) => (*effective_bytes, source.is_degraded()),
-        HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified {
-            requested_bytes, ..
-        }) => (*requested_bytes, true),
-    };
-    let cap = policy::typed_cache_from_bytes(i64::try_from(budget_bytes).unwrap_or(i64::MAX));
-    Ok((cap as usize, source_label, degraded))
-}
-
-/// The typed-cache cap for `index`, sampled exactly ONCE for this index's
-/// lifetime (a run-start fact, never re-read per insert). On first call, if
-/// the budget source is degraded — a real reading, but of the MACHINE rather
-/// than of a bound on this process — emits a typed, counted
-/// `[floor-drain] degraded_budget_source` diagnostic. An honesty arm, not a
-/// widened failure: the cap derives from a source the platform genuinely has,
-/// it is simply named so the degraded case is observable and prioritizable
-/// rather than silent.
-///
-/// Since the meminfo arms were deleted this is reachable only where the kernel
-/// has no private-limit mechanism at all (Darwin, `sysctl hw.memsize`). On a
-/// kernel that HAS cgroups, a missing limit is a missing bound and the
-/// derivation refuses instead of degrading — that path used to answer with the
-/// host's MemAvailable and got `main_wet` SIGKILLed at rc=137.
-pub(crate) fn typed_module_cache_cap(index: &MultiEntryIndex) -> Result<usize, String> {
-    index
-        .typed_module_cache_cap
-        .get_or_init(|| {
-            let (cap, source, degraded) = typed_module_cache_cap_derivation()?;
-            if degraded {
-                eprintln!(
-                    "[floor-drain] degraded_budget_source: cap={cap} source={source} \
-                     (this kernel has no private-limit mechanism, so the reading is host-shared)"
-                );
-            }
-            Ok(cap)
-        })
-        .clone()
 }
 
 pub fn resolve_entry_with_index(
@@ -1606,7 +1091,8 @@ pub fn resolve_entry_with_index(
     ),
     String,
 > {
-    resolve_entry_with_parse_cache(index, entry_file)
+    resolve_entry_with_index_typed(index, entry_file)
+        .map_err(|refusal| refusal.message().to_owned())
 }
 
 /// Why an entry did not resolve, split by what the refusal says about the claim.
@@ -1629,10 +1115,6 @@ pub enum EntryResolveRefusal {
     },
 }
 
-/// Why `resolved_graph_from_sources_with_index` refused. `Diagnostics` is the corpus's own
-/// parse, resolve, type or ownership errors; every other refusal reaching it as a `String`
-/// (`?` through `From<String>`) is infrastructure, so an unclassified cause fails toward
-/// "no observation" and never toward a finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ResolveFailure {
     Diagnostics(String),
@@ -1684,9 +1166,25 @@ pub fn resolve_entry_with_index_typed(
     ),
     EntryResolveRefusal,
 > {
-    entry_source_from_index_or_disk(&index.source_files, entry_file)
-        .map_err(|message| EntryResolveRefusal::EntryMissing { message })?;
-    resolve_entry_with_parse_cache_typed(index, entry_file).map_err(EntryResolveRefusal::from)
+    let sources = load_sources_for_entry_with_pool(index, entry_file)?;
+    let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+        crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
+    ));
+    Rc::make_mut(&mut options).analyze_equality_key_census = true;
+    let (sources, resolved) = super::provider_acquire::compile_in_closed_pool(
+        sources,
+        options,
+        &|module| {
+            if index.source_files.contains_key(module) {
+                super::provider_acquire::PoolAnswer::Holds
+            } else {
+                super::provider_acquire::PoolAnswer::Lacks
+            }
+        },
+        &|module| provider_closure_of(index, module),
+    )?;
+    let entry = super::demand_acquire::resolved_entry(sources, resolved)?;
+    Ok((entry.graph, entry.source_indices))
 }
 
 impl From<ResolveFailure> for EntryResolveRefusal {
@@ -1698,400 +1196,7 @@ impl From<ResolveFailure> for EntryResolveRefusal {
     }
 }
 
-/// Cumulative per-worker stage attribution across every entry resolve this thread
-/// has run (the per-entry slot folded in at each reset, plus the live slot). Read by
-/// `claim_batch`'s `[assembly-split]` receipt, which — unlike `claim_executor`'s
-/// discovery summary — has no per-entry receipt list to sum.
-pub fn resolve_stage_totals() -> ResolveStageNanos {
-    let mut total = RESOLVE_STAGE_TOTAL.with(|t| *t.borrow());
-    total.accumulate(&resolve_stage_slot_snapshot());
-    total
-}
-
-pub(crate) fn resolve_stage_slot_reset() {
-    let carried = resolve_stage_slot_snapshot();
-    RESOLVE_STAGE_TOTAL.with(|t| t.borrow_mut().accumulate(&carried));
-    RESOLVE_STAGE_SLOT.with(|s| s.set(ResolveStageNanos::default()));
-}
-
-pub(crate) fn resolve_stage_slot_add(update: impl FnOnce(&mut ResolveStageNanos)) {
-    RESOLVE_STAGE_SLOT.with(|s| {
-        let mut v = s.get();
-        update(&mut v);
-        s.set(v);
-    });
-}
-
-pub(crate) fn resolve_stage_slot_snapshot() -> ResolveStageNanos {
-    RESOLVE_STAGE_SLOT.with(|s| s.get())
-}
-
-pub(crate) fn resolve_entry_with_parse_cache(
-    index: &MultiEntryIndex,
-    entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
-    resolve_entry_with_parse_cache_typed(index, entry_file).map_err(ResolveFailure::into_message)
-}
-
-pub(crate) fn resolve_entry_with_parse_cache_typed(
-    index: &MultiEntryIndex,
-    entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    ResolveFailure,
-> {
-    resolve_stage_slot_reset();
-    let (sources, load_nanos) =
-        nanos_net_of_pool_parse(|| load_sources_for_entry_with_pool(index, entry_file));
-    let sources = sources?;
-    resolve_stage_slot_add(|s| s.load += load_nanos);
-    resolved_graph_from_sources_with_index(index, sources, ResolvedGraphMemoShare::Memoize)
-        .map(|(graph, si, _compile_clean_diags)| (graph, si))
-}
-
-/// Parse one via-index source into the per-file parse memo. Annotation binding cannot
-/// refuse (std.source_annotation attaches every comment to its gap), so a cached entry is
-/// complete whichever path installed it.
-pub(crate) fn via_index_parse_one_source(
-    index: &MultiEntryIndex,
-    source: &Rc<v1_compiler_compile::SourceFile>,
-) -> ParseCacheEntry {
-    let cached = index.parse_cache.borrow().get(&source.path).cloned();
-    if let Some(entry) = cached {
-        return entry;
-    }
-    let (artifact, nl_index) = super::pool_acquire::artifact_for(&source.path, &source.content);
-    let current_table = index.intern_table.borrow().clone();
-    let single_si: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new({
-        let mut m = HashMap::new();
-        m.insert(source.path.clone(), nl_index.clone());
-        m
-    });
-    let parsed = v1_compiler_parse::parse_with_table(
-        v1_compiler_tokenize::module_tokens(artifact),
-        single_si,
-        current_table,
-    );
-    *index.intern_table.borrow_mut() = parsed.intern_table.clone();
-    let entry = ParseCacheEntry {
-        parse_result: parsed.result.clone(),
-        newline_index: nl_index,
-    };
-    index
-        .parse_cache
-        .borrow_mut()
-        .insert(source.path.clone(), entry.clone());
-    entry
-}
-
-/// The sources-taking core of `resolve_entry_with_parse_cache`: parse → resolve →
-/// normalize → `reconcile_with_typed_cache` → ownership, every stage through the
-/// index's per-module memo tiers (parse/normalize/typed/ownership caches + the
-/// resolved-graph subject memo). Extracted so a whole-tree SOURCE SET — the
-/// compile-clean gate's closure, which has no single entry file — rides the same
-/// cached path as entry-file resolves: one process, ONE typecheck universe, so the
-/// floor's gate compile and batch-2's witness resolves share every module's
-/// content-keyed typecheck instead of double-paying it (typecheck investigation,
-/// PR #6766).
-///
-/// Failure semantics: collect-then-refuse per stage — a stage gathers ALL of its
-/// diagnostics before refusing (parse errors across every file, resolve/normalize/
-/// typecheck/ownership across every module), so a multi-error tree reports its full
-/// failing-stage set in one run, never one error per run. Hardness predicates:
-/// typecheck refusals use `is_interpreter_blocking_diagnostic` and the
-/// other stages use `is_error_diagnostic` — both reduce
-/// to the `00_core.dag` interpreter-blocking authority on every class those stages
-/// can produce (`ComplexityUnknown`, the sole class where the predicates differ, is
-/// only produced by complexity analysis, which does not run on this path).
-pub(crate) fn resolved_graph_from_sources_with_index(
-    index: &MultiEntryIndex,
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    memo_share: ResolvedGraphMemoShare,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-        Rc<im::Vector<Rc<ErrorNode>>>,
-    ),
-    ResolveFailure,
-> {
-    resolved_graph_from_sources_with_index_typed(index, sources, memo_share)
-}
-
-pub(crate) fn resolved_graph_from_sources_with_index_typed(
-    index: &MultiEntryIndex,
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    memo_share: ResolvedGraphMemoShare,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-        Rc<im::Vector<Rc<ErrorNode>>>,
-    ),
-    ResolveFailure,
-> {
-    index
-        .module_graph_facts
-        .selection
-        .admit_pool_names(|| reference_pool_names_for_index(index))?;
-    let subject = subject_digest_for_closure(&sources);
-    // In-process share tier (resolved_graph_memo): always on. Every value in it was computed by
-    // this process, so a hit is an in-run judgment.
-    if let Some((graph, si, compile_clean_diags)) = index.resolved_graph_memo.borrow().get(&subject)
-    {
-        return Ok((graph.clone(), si.clone(), compile_clean_diags.clone()));
-    }
-
-    let mut modules: Vec<Rc<Node>> = Vec::new();
-    let mut si_map: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-    let mut parse_error_msgs: Vec<String> = Vec::new();
-
-    let parse_started = std::time::Instant::now();
-    for source in &sources {
-        note_source_hash(index, source);
-        let entry = via_index_parse_one_source(index, source);
-        let parse_result = entry.parse_result.clone();
-        let nl_index = entry.newline_index.clone();
-
-        si_map.insert(nl_index.file.clone(), nl_index.clone());
-        if let Some(err) = &parse_result.error {
-            // Collect-then-refuse: gather every file's parse error before refusing,
-            // so a multi-file parse red reports its full set in one run.
-            let span = diagnostic_to_span(err.diagnostic.clone());
-            let loc = format_error_loc(&span.file, span.start, &si_map);
-            parse_error_msgs.push(format!(
-                "{}: error: {}",
-                loc,
-                diagnostic_to_message(err.diagnostic.clone())
-            ));
-            continue;
-        }
-        if let Some(module) = &parse_result.module {
-            modules.push(module.clone());
-        }
-    }
-    if !parse_error_msgs.is_empty() {
-        return Err(ResolveFailure::Diagnostics(parse_error_msgs.join("\n")));
-    }
-
-    let source_indices = Rc::new(si_map);
-    let global_table = index.intern_table.borrow().clone();
-    resolve_stage_slot_add(|s| s.parse += parse_started.elapsed().as_nanos());
-
-    let resolve_started = std::time::Instant::now();
-    let graph =
-        v1_compiler_resolve::resolve_modules(Rc::new(modules.into()), source_indices.clone());
-
-    if graph
-        .diagnostics
-        .iter()
-        .any(|d| is_error_diagnostic(d.diagnostic.clone()))
-    {
-        return Err(ResolveFailure::Diagnostics(format_error_nodes(
-            &graph.diagnostics,
-            &source_indices,
-        )));
-    }
-    resolve_stage_slot_add(|s| s.resolve += resolve_started.elapsed().as_nanos());
-
-    let normalize_started = std::time::Instant::now();
-    // Per-module memo (normalize_diag_cache): normalize is diagnostics-only — the
-    // authority passes the graph through unchanged (v1.compiler.normalize
-    // `NormalizeResult { graph: graph, .. }`) — and its per-module row
-    // `normalize_module_diagnostics` is a pure function of the parsed module node,
-    // so an entry pays only for modules this process has not normalized before
-    // (resolve-split receipt: normalize was 8% of whole-corpus resolve, recomputed
-    // per entry at zero marginal information).
-    let mut norm_diag_vec: im::Vector<Rc<ErrorNode>> = im::Vector::new();
-    for m in graph.modules.iter() {
-        let key = m.module.span.file.clone();
-        let cached = index.normalize_diag_cache.borrow().get(&key).cloned();
-        let module_diags = match cached {
-            Some(hit) => hit,
-            None => {
-                let computed = v1_compiler_normalize::normalize_module_diagnostics(
-                    m.clone(),
-                    source_indices.clone(),
-                );
-                index
-                    .normalize_diag_cache
-                    .borrow_mut()
-                    .insert(key, computed.clone());
-                computed
-            }
-        };
-        norm_diag_vec.extend(module_diags.iter().cloned());
-    }
-    let norm_diags = Rc::new(norm_diag_vec);
-
-    if norm_diags
-        .iter()
-        .any(|d| is_error_diagnostic(d.diagnostic.clone()))
-    {
-        return Err(ResolveFailure::Diagnostics(format_error_nodes(
-            &norm_diags,
-            &source_indices,
-        )));
-    }
-    resolve_stage_slot_add(|s| s.normalize += normalize_started.elapsed().as_nanos());
-
-    let reconcile_attributed_before = resolve_stage_slot_snapshot().reconcile_attributed_total();
-    let reconcile_started = std::time::Instant::now();
-    let (typed, provider_demands) =
-        reconcile_with_typed_cache(graph.clone(), source_indices.clone(), global_table, index)?;
-    // Assembly `other` is derived only when the exclusive reconcile rows fit inside the
-    // containing reconcile span. A timing overlap is an attribution refusal, never a
-    // saturating clamp to a plausible zero.
-    let reconcile_total = reconcile_started.elapsed().as_nanos();
-    let measured = resolve_stage_slot_snapshot();
-    let reconcile_attributed_after = measured.reconcile_attributed_total();
-    let reconcile_attributed = reconcile_attributed_after
-        .checked_sub(reconcile_attributed_before)
-        .ok_or_else(|| {
-            format!(
-                "assembly attribution refused: NestedSpanAttribution {{ before_nanos: \
-             {reconcile_attributed_before}, after_nanos: {reconcile_attributed_after} }}"
-            )
-        })?;
-    let assembly_other = reconcile_total
-        .checked_sub(reconcile_attributed)
-        .ok_or_else(|| {
-            format!(
-                "assembly attribution refused: OverAttributed {{ sum_exclusive_nanos: \
-             {reconcile_attributed}, parent_span_nanos: {reconcile_total} }}"
-            )
-        })?;
-    resolve_stage_slot_add(|s| s.reconcile_assembly += assembly_other);
-
-    // GENERATED PROVIDERS ARE SETTLED BEFORE THE TYPE VERDICT. A generated reference whose provider
-    // is outside this closure is "needs acquisition", not yet a type error (operator ruling on
-    // option 1b): the model observes every grouped demand against the checked closure and decides.
-    // On Acquire, each acquired module's own closure joins the sources and the whole closure is
-    // checked again; the closure only grows and the model refuses a module it already holds, so the
-    // recursion reaches Complete or a typed refusal. One loop for every caller of this core.
-    let pool = |m: &str| {
-        if index.source_files.contains_key(m) {
-            super::provider_acquire::PoolAnswer::Holds
-        } else {
-            super::provider_acquire::PoolAnswer::Lacks
-        }
-    };
-    match super::provider_acquire::judge_closure(
-        &provider_demands,
-        typed.modules.clone(),
-        typed.diagnostics.clone(),
-        source_indices.clone(),
-        &pool,
-    ) {
-        super::provider_acquire::ClosureProviderStep::Complete => {}
-        super::provider_acquire::ClosureProviderStep::Refused(diagnostics) => {
-            return Err(ResolveFailure::Diagnostics(format_error_nodes(
-                &diagnostics,
-                &source_indices,
-            )));
-        }
-        super::provider_acquire::ClosureProviderStep::Acquire(modules) => {
-            // The acquired provider's closure is built from the source the index already holds -- the
-            // same import walk and reference fixpoint an entry's closure takes -- so no byte is read
-            // from disk here and no read can fail.
-            let extended = super::provider_acquire::extend_with_acquired(
-                sources.clone(),
-                &modules,
-                &|module: &str| provider_closure_of(index, module),
-            )?;
-            let typed_refusal = match extended {
-                super::provider_acquire::Extension::Extended(merged) => {
-                    let acquired =
-                        resolved_graph_from_sources_with_index_typed(index, merged, memo_share)?;
-                    // In-process only: resolved_graph_memo lives on this one MultiEntryIndex, whose
-                    // pool is immutable for the index's lifetime, so the post-acquisition graph is the
-                    // answer for this subject in this run. No persisted or cross-process key is minted.
-                    if memo_share == ResolvedGraphMemoShare::Memoize {
-                        index
-                            .resolved_graph_memo
-                            .borrow_mut()
-                            .insert(subject.clone(), acquired.clone());
-                    }
-                    return Ok(acquired);
-                }
-                super::provider_acquire::Extension::Stalled => {
-                    super::provider_acquire::stalled(&provider_demands, &modules)
-                }
-                super::provider_acquire::Extension::OutsideIndex(outside) => {
-                    return Err(ResolveFailure::Infrastructure(format!(
-                        "generated providers {outside:?} are outside the whole-tree index, whose pool \
-                         holds only what the index itself read"
-                    )));
-                }
-                super::provider_acquire::Extension::Unreadable(failed) => {
-                    super::provider_acquire::unreadable(
-                        &provider_demands,
-                        typed.modules.clone(),
-                        typed.diagnostics.clone(),
-                        source_indices.clone(),
-                        &failed,
-                        &pool,
-                    )
-                }
-            };
-            match typed_refusal {
-                super::provider_acquire::ClosureProviderStep::Refused(diagnostics) => {
-                    return Err(ResolveFailure::Diagnostics(format_error_nodes(
-                        &diagnostics,
-                        &source_indices,
-                    )));
-                }
-                _ => unreachable!("a stalled or unreadable acquisition always refuses"),
-            }
-        }
-    }
-
-    let has_type_errors = typed
-        .diagnostics
-        .iter()
-        .any(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()));
-    if has_type_errors {
-        let msgs: Vec<String> = typed
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format_error_node(d, &source_indices))
-            .collect();
-        return Err(ResolveFailure::Diagnostics(msgs.join("\n")));
-    }
-
-    let compile_clean_diags =
-        compile_clean_diags_from_resolved_stages(&graph.diagnostics, &norm_diags, &typed);
-
-    // Install into the in-process share so same-subject re-resolves skip assembly —
-    // UNLESS this is an Ephemeral gate resolve (the compile-clean whole-tree gate): its
-    // aggregate graph strong-Rc-pins every TypedModule in the tree and is never re-hit by
-    // discovery's per-entry subjects, so memoizing it is the 9.2GB-class resident-retention
-    // leak D0.1 removes (ci-two-tier §5). Per-module typed-cache warming already happened
-    // above, in reconcile, and is unaffected.
-    if memo_share == ResolvedGraphMemoShare::Memoize {
-        index.resolved_graph_memo.borrow_mut().insert(
-            subject.clone(),
-            (
-                typed.clone(),
-                source_indices.clone(),
-                compile_clean_diags.clone(),
-            ),
-        );
-    }
-
-    Ok((typed, source_indices, compile_clean_diags))
-}
-
+#[cfg(test)]
 pub(crate) fn resolved_graph_from_sources(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
 ) -> Result<
@@ -2101,14 +1206,13 @@ pub(crate) fn resolved_graph_from_sources(
     ),
     String,
 > {
-    let result =
-        v1_compiler_compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
-    strict_graph_from_resolved_sources(&sources, &result)
+    strict_graph_from_resolved_sources(&v1_compiler_compile::compile_to_resolved(Rc::new(
+        sources.into(),
+    )))
 }
 
 /// Apply the strict diagnostic gate.
 pub(super) fn strict_graph_from_resolved_sources(
-    _sources: &[Rc<v1_compiler_compile::SourceFile>],
     result: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> Result<
     (
@@ -2117,43 +1221,25 @@ pub(super) fn strict_graph_from_resolved_sources(
     ),
     String,
 > {
-    let has_errors = result
+    let messages: Vec<_> = result
         .diagnostics
         .iter()
-        .any(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()));
-    if has_errors {
-        let si: HashMap<String, Rc<NewlineIndex>> = result
-            .newline_indices
-            .iter()
-            .map(|idx| (idx.file.clone(), idx.clone()))
-            .collect();
-        // THE REFUSAL COUNTS WHAT IT COUNTS. Every line below is a BLOCKING diagnostic -- advisories
-        // are filtered out above and never printed -- and the count heads the list, because the
-        // adjudication that wraps this text reports one blocked PHASE and a reader of
-        // `blocked_phases=1` must not have to infer how many diagnostics block it. Each line names
-        // the owning module beside its location, so a line is attributable without mapping a path.
-        let mut msgs = Vec::new();
-        for d in result.diagnostics.iter() {
-            if !is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
-                continue;
-            }
+        .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        .map(|d| {
             let span = diagnostic_to_span(d.diagnostic.clone());
-            // THE LOCATION IS THE AUTHORITY'S. This built `{file}:{line}:{col}` in host Rust; it
-            // now calls the function emitted from the seed's span authority, which also owns the
-            // unlocated arms (a span for a file with no index, or a `<synthetic>` span, comes back
-            // typed rather than as a bare path). `si` already holds the index; it is handed over.
-            let loc = crate::v1_std_core::render_span_location(span.clone(), Rc::new(si.clone()));
-            msgs.push(format!(
-                "{}: error: [module {}] {}",
-                loc,
+            let loc = crate::v1_std_core::render_span_location(span, result.source_indices.clone());
+            format!(
+                "{loc}: error: [module {}] {}",
                 d.module_name,
                 diagnostic_to_message(d.diagnostic.clone())
-            ));
-        }
+            )
+        })
+        .collect();
+    if !messages.is_empty() {
         return Err(format!(
             "blocking_diagnostics={}\n{}",
-            msgs.len(),
-            msgs.join("\n")
+            messages.len(),
+            messages.join("\n")
         ));
     }
 
@@ -2227,17 +1313,6 @@ pub(crate) fn resolve_entry_file_under_roots(
     ))
 }
 
-#[cfg(test)]
-pub(crate) fn import_closure_repo_paths_for_entry(
-    entry_path: &str,
-    facts: &ModuleGraphFactsLive,
-) -> HashSet<String> {
-    import_closure_live_paths_with_facts(entry_path, facts)
-        .into_iter()
-        .map(|p| workspace_relative_repo_path(&p))
-        .collect()
-}
-
 pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
@@ -2266,7 +1341,6 @@ pub(crate) fn import_resolution_facts_walk(
 ) -> ImportResolutionObservation {
     let abs_importer_roots = pool_roots_abs(importer_roots);
     let mut out = Vec::new();
-    let mut observed_paths: HashSet<String> = HashSet::new();
     let mut read_refusals: Vec<(String, String)> = Vec::new();
     for root in &abs_importer_roots {
         let root_path = Path::new(root);
@@ -2284,7 +1358,6 @@ pub(crate) fn import_resolution_facts_walk(
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            observed_paths.insert(workspace_relative_entry_path(&rel));
             let content = match file.read() {
                 Ok(c) => c,
                 Err(e) => {
@@ -2299,15 +1372,10 @@ pub(crate) fn import_resolution_facts_walk(
     }
     ImportResolutionObservation {
         facts: out,
-        observed_paths,
         read_refusals,
     }
 }
 
-/// THE PER-FILE HALF of `import_resolution_facts`: one importer's `import` lines, each marked
-/// declared or not against the pool's module index. One authority for both demands on it -- the
-/// population walk above maps it over every importer file, and
-/// `cli_run` `dependency_resolution_facts_at` asks it for one.
 pub(crate) fn import_facts_for_file(
     rel: &str,
     content: &str,
@@ -2321,15 +1389,6 @@ pub(crate) fn import_facts_for_file(
             import_module,
         })
         .collect()
-}
-
-#[cfg(test)]
-pub fn import_resolution_facts(
-    pool_roots: &[String],
-    importer_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<ImportResolutionFactRaw> {
-    import_resolution_facts_with_observation(pool_roots, importer_roots, exclude_substrings).facts
 }
 
 pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationFactRaw> {
@@ -2370,22 +1429,7 @@ pub fn reference_edges_as_import_facts(
         .collect()
 }
 
-#[cfg(test)]
-/// Parse a `.dag` module's source text through the real front-end. Returns the module node, or
-/// `None` on a parse error (the whole-tree compile reports such errors loudly; the module graph
-/// simply omits its edges, and the corpus stays green because a syntax-broken file never resolves).
-pub(crate) fn parse_module_node_tolerant(
-    rel: &str,
-    content: &str,
-) -> Option<Rc<crate::v1_std_core::Node>> {
-    parse_module_node_located(rel, content)
-        .ok()
-        .map(|(tree, _)| tree)
-}
-
-/// `parse_module_node_tolerant` that keeps the parse refusal's located cause: `file:line:col:
-/// message` from the `ErrorNode` the parser already computed (gunbc.design_argument::fail_closed, gunbc.design_argument::earliest_unjustified_boundary -- the span is
-/// in hand at the parse and must survive the seam into the closure-load diagnostic).
+/// Preserve the parser's file, line and column through closure-load diagnostics.
 pub(crate) fn parse_module_node_located(
     rel: &str,
     content: &str,
@@ -2468,53 +1512,6 @@ impl ReferencePoolNames {
     }
 }
 
-/// The name index from the POOL'S OWN heads reading (`pool_parse`), which every resolve through
-/// this index already forces. A resolve therefore reads the pool's heads once, not once for the
-/// name index and again for reference edges.
-///
-/// ONE DERIVATION PER INDEX. The index is a function of `pool_parse`, which this index holds for
-/// its life, and it is demanded once per typed resolve (`resolved_graph_from_sources_with_index_typed`
-/// asks the selection to `admit_pool_names` before it resolves anything) -- so its least common
-/// ancestor is the index, and it is derived there once rather than rebuilt from the whole pool's
-/// heads on every demand (measured before the census retirement: ~230ms per rebuild, 3,852 demands
-/// in one whole-pool admission).
-pub(crate) fn reference_pool_names_for_index(
-    index: &MultiEntryIndex,
-) -> Result<Rc<ReferencePoolNames>, String> {
-    if let Some(names) = index.reference_pool_names.borrow().clone() {
-        return Ok(names);
-    }
-    let pool = pool_parse(index)?;
-    let started = std::time::Instant::now();
-    let names = Rc::new(ReferencePoolNames::from_heads_modules(
-        pool.nodes_by_file
-            .iter()
-            .map(|(_, node)| (node.name.clone(), node)),
-    ));
-    super::pre_entry_phase::record(
-        "reference_pool_names_from_census",
-        super::pre_entry_phase::index_scale(),
-        started.elapsed(),
-    );
-    *index.reference_pool_names.borrow_mut() = Some(names.clone());
-    Ok(names)
-}
-
-/// The name index for a consumer that holds no resolve index (the whole-pool selection tier's
-/// affected-set demand): its own heads walk over the roots, into the same derivation.
-///
-/// A ledger row directory whose roster cannot be derived is not a tolerable read miss: a short
-/// pool-name set would silently drop the roster module's names. This wrapper keeps that refusal
-/// fatal for its legacy consumers, while the accounted variant below hands the SAME located
-/// refusal to callers — the review census — that must contain it as an outcome, not die at it.
-pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNames> {
-    reference_pool_names_accounted(pool_roots).unwrap_or_else(|cause| panic!("{cause}"))
-}
-
-/// The same walk, with the roster-derivation refusal carried as a value: `Err(cause)` names the
-/// located failure (`acquire_dir_files`' own words — the path, the reserved identity, the fix).
-/// An accountable consumer turns that into its own typed refusal; nothing here shortens the
-/// pool silently, and nothing here exits the process.
 pub(crate) fn reference_pool_names_accounted(
     pool_roots: &[String],
 ) -> Result<Rc<ReferencePoolNames>, String> {
@@ -2574,151 +1571,6 @@ fn parse_module_heads_tolerant(rel: &str, content: &str) -> Option<Rc<crate::v1_
     reading.module.clone()
 }
 
-const REFERENCE_SELECTION_EXCLUDE: &[String] = &[];
-
-/// THE SELECTION TIER OF THE MODULE GRAPH, produced on demand at the grain it is demanded.
-///
-/// Two demands, one producer (`reference_edges_for_file`): the whole-pool adjacency and its
-/// unaccounted set are built once, the first time an affected-set consumer asks
-/// (`selection_adjacency`, `reference_unaccounted`); a single file's strict reference targets are
-/// produced when the resolve path asks for that file, and memoized per file. Both are the same
-/// function of (file bytes, pool name index), so a per-file answer equals the whole-pool row for
-/// that file by construction rather than by a second producer agreeing with the first.
-pub struct ReferenceSelectionTier {
-    roots: Vec<String>,
-    import_edges: Vec<ImportResolutionFactRaw>,
-    nodes: Vec<ModuleDeclarationFactRaw>,
-    module_to_path: HashMap<String, String>,
-    whole: std::cell::OnceCell<(HashMap<String, Vec<String>>, HashSet<String>)>,
-    per_file: RefCell<HashMap<String, Vec<String>>>,
-    names: std::cell::OnceCell<Rc<ReferencePoolNames>>,
-}
-
-impl ReferenceSelectionTier {
-    pub(crate) fn new(
-        roots: Vec<String>,
-        import_edges: Vec<ImportResolutionFactRaw>,
-        nodes: &[ModuleDeclarationFactRaw],
-    ) -> Self {
-        let module_to_path = nodes
-            .iter()
-            .map(|n| (n.module.clone(), workspace_relative_repo_path(&n.path)))
-            .collect();
-        ReferenceSelectionTier {
-            roots,
-            import_edges,
-            nodes: nodes.to_vec(),
-            module_to_path,
-            whole: std::cell::OnceCell::new(),
-            per_file: RefCell::new(HashMap::new()),
-            names: std::cell::OnceCell::new(),
-        }
-    }
-
-    /// A tier whose whole-pool answer is supplied rather than produced (synthetic fixtures).
-    #[cfg(test)]
-    pub(crate) fn supplied(adjacency: HashMap<String, Vec<String>>) -> Self {
-        let tier = ReferenceSelectionTier::new(Vec::new(), Vec::new(), &[]);
-        let _ = tier.whole.set((adjacency, HashSet::new()));
-        tier
-    }
-
-    fn whole(&self) -> &(HashMap<String, Vec<String>>, HashSet<String>) {
-        self.whole.get_or_init(|| {
-            let started = std::time::Instant::now();
-            let mut selection_edges = self.import_edges.clone();
-            selection_edges.extend(reference_edges_as_import_facts(
-                &reference_resolution_facts(&self.roots, &self.roots, REFERENCE_SELECTION_EXCLUDE),
-                /* strict */ true,
-            ));
-            let adjacency = build_import_adjacency(&selection_edges, &self.nodes);
-            let unaccounted = reference_accounting_refusals(
-                &self.roots,
-                &self.roots,
-                REFERENCE_SELECTION_EXCLUDE,
-            )
-            .into_iter()
-            .map(|r| workspace_relative_repo_path(&r.path))
-            .collect();
-            super::pre_entry_phase::record(
-                "selection_tier_whole_pool",
-                super::pre_entry_phase::index_scale(),
-                started.elapsed(),
-            );
-            (adjacency, unaccounted)
-        })
-    }
-
-    /// Admit the pool name index a resolve index already derives from its census reading
-    /// (`reference_pool_names_for_index`), before any per-file demand. Called at the head of
-    /// every resolve through an index, where a census refusal can still refuse the resolve.
-    pub(crate) fn admit_pool_names(
-        &self,
-        produce: impl FnOnce() -> Result<Rc<ReferencePoolNames>, String>,
-    ) -> Result<(), String> {
-        if self.whole.get().is_some() || self.names.get().is_some() {
-            return Ok(());
-        }
-        let _ = self.names.set(produce()?);
-        Ok(())
-    }
-
-    /// Strict-tier reference targets of ONE file, as workspace-relative paths. When the whole
-    /// tier has already been produced it is read; otherwise only this file is.
-    pub(crate) fn strict_reference_targets(&self, file_rel: &str) -> Vec<String> {
-        if let Some((adjacency, _)) = self.whole.get() {
-            return adjacency.get(file_rel).cloned().unwrap_or_default();
-        }
-        if let Some(hit) = self.per_file.borrow().get(file_rel) {
-            return hit.clone();
-        }
-        let started = std::time::Instant::now();
-        let targets = self.produce_one(file_rel);
-        super::pre_entry_phase::record(
-            "selection_tier_closure_files",
-            super::pre_entry_phase::PhaseScale::Closure,
-            started.elapsed(),
-        );
-        self.per_file
-            .borrow_mut()
-            .insert(file_rel.to_string(), targets.clone());
-        targets
-    }
-
-    fn produce_one(&self, file_rel: &str) -> Vec<String> {
-        // The whole-pool producer walks the pool roots; a file outside them has no row there,
-        // so it has none here.
-        let abs = workspace_root().join(file_rel);
-        let under_roots = pool_roots_abs(&self.roots)
-            .iter()
-            .any(|r| abs.starts_with(Path::new(r)));
-        if !under_roots || !abs.is_file() {
-            return Vec::new();
-        }
-        let content = std::fs::read_to_string(&abs).ok();
-        // The resolve path admitted the census-derived index; a consumer that reached here without
-        // one walks the roots itself, into the same derivation.
-        let names = match self.names.get() {
-            Some(n) => n.clone(),
-            None => reference_pool_names(&self.roots),
-        };
-        let FileReferenceEdges::Edges(edges) =
-            reference_edges_for_file(file_rel, content.as_deref(), &names)
-        else {
-            return Vec::new();
-        };
-        let mut out: Vec<String> = Vec::new();
-        for fact in reference_edges_as_import_facts(&edges, /* strict */ true) {
-            if let Some(path) = self.module_to_path.get(&fact.import_module) {
-                if !out.contains(path) {
-                    out.push(path.clone());
-                }
-            }
-        }
-        out
-    }
-}
-
 /// One file's answer from the reference-edge producer.
 pub(crate) enum FileReferenceEdges {
     /// The file's reference edges, every tier (`reference_edges_as_import_facts` filters).
@@ -2727,11 +1579,6 @@ pub(crate) enum FileReferenceEdges {
     Unaccounted(String),
 }
 
-/// ONE FILE'S FREE NAMES, read from its FULL parse by the one structural walk
-/// (`collect_node_refs`). Two consumers: the reference-edge producer below, and the bare-provider
-/// gate (`cli_run::parsed_bare_candidates`), which before this read the same file with a byte
-/// scanner that had no grammar -- `response {` in a service operation read as a reference to any
-/// top-level `fn response` in the pool.
 pub(crate) struct ParsedFileReferences {
     pub(crate) bare: std::collections::HashSet<String>,
     pub(crate) chains: Vec<Vec<String>>,
@@ -2742,13 +1589,14 @@ pub(crate) struct ParsedFileReferences {
     /// return or field type in `inferred: Resolved`. Kept apart from `bare` so the reference-edge
     /// producer's population is unchanged by this reader.
     pub(crate) authored_types: std::collections::HashSet<String>,
+    /// A cast needs the declaration carrying its representation at run time.
+    /// A primitive return annotation alone makes no such read.
+    pub(crate) cast_targets: BTreeSet<String>,
     /// The module paths the file's `import` lines name, as the parser read them.
     pub(crate) imports: Vec<String>,
-    /// The names this module binds for itself (`module_self_bound_names`): a bare occurrence of
-    /// one is bound by that declaration and is never a reference out.
-    pub(crate) self_declared: BTreeSet<String>,
     pub(crate) module_declared: BTreeSet<String>,
-    /// The full paths a runtime key row this module declares lists (`declared_key_row_chains`),
+    pub(crate) declared_keys: Vec<Rc<crate::v1_compiler_infer::RealizationEdge>>,
+    /// The full paths a runtime key row this module declares lists,
     /// split into segments: dependency edges no expression in the file spells.
     pub(crate) declared_key_chains: Vec<Vec<String>>,
 }
@@ -2793,9 +1641,11 @@ service client.Reader {
 fn raw_parse_authored_type_names(
     node: &Rc<crate::v1_std_core::Node>,
     out: &mut std::collections::HashSet<String>,
+    casts: &mut BTreeSet<String>,
 ) {
     if matches!(&*node.expr_data, crate::v1_std_core::ExprData::ExprCast) {
         for ty in node.children.iter().skip(1) {
+            casts.insert(ty.name.clone());
             raw_type_names(ty, out);
         }
     }
@@ -2829,7 +1679,7 @@ fn raw_parse_authored_type_names(
         .chain(node.body.iter())
         .chain(node.transport.iter());
     for child in slots {
-        raw_parse_authored_type_names(child, out);
+        raw_parse_authored_type_names(child, out, casts);
     }
 }
 
@@ -2907,20 +1757,12 @@ pub(super) fn parsed_file_references_in_tree(
     // file's newline index rides beside the tree; a missing index would leave those names unbound
     // and let them resolve as references.
     let file_indices = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
-    // THIS PRODUCER ANSWERS BEFORE ANY SUBJECT IS PREPARED, so it has no declaration index to
-    // classify against and cannot decide DeclaredElsewhere / NamesNothingKnown: every unbound
-    // name classifies as a reference, and the consumer's census decides what it names.
-    let mut scratch_tally: BTreeMap<ExprVarClass, usize> = BTreeMap::new();
-    let mut scratch_unclassified: Vec<String> = Vec::new();
     let mut classify = ExprVarClassification {
-        decl_index: None,
-        module_exists: Some(module_exists),
+        module_exists,
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
-        tally: &mut scratch_tally,
-        unclassified: &mut scratch_unclassified,
+        tally: BTreeMap::new(),
         module: self_module.to_string(),
-        value_refs: std::collections::BTreeSet::new(),
         occurrences: 0,
         free_reference_edges: 0,
         bound_occurrences_suppressed: 0,
@@ -2950,100 +1792,59 @@ pub(super) fn parsed_file_references_in_tree(
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
-    raw_parse_authored_type_names(tree, &mut authored_types);
+    let mut cast_targets = BTreeSet::new();
+    raw_parse_authored_type_names(tree, &mut authored_types, &mut cast_targets);
     let imports = parsed_import_paths(tree);
+    let declared_keys = declared_row_keys(tree, self_module);
+    let declared_key_chains = declared_keys
+        .iter()
+        .filter(|edge| crate::v1_compiler_infer::runtime_key_reader_designates((*edge).clone()))
+        .map(|edge| edge.name.split('.').map(str::to_string).collect())
+        .collect();
     Ok(ParsedFileReferences {
         bare,
         chains,
         positions,
         authored_types,
+        cast_targets,
         imports,
-        self_declared: module_self_bound_names(tree),
         module_declared: super::collect_module_decl_names(tree).into_iter().collect(),
-        declared_key_chains: declared_key_row_chains(tree, self_module),
+        declared_keys,
+        declared_key_chains,
     })
 }
 
 /// A RUNTIME KEY ROW IS A REFERENCE SITE. `v1.compiler.infer` `runtime_key_readers` names the rows
 /// (`DeclaredKeyRow`) whose string elements a host reads BY NAME at execution -- an ingress entry's
 /// `*_served_handlers`, the witness frame's host reads -- and `runtime_key_reader_designates`
-/// decides which elements name a declaration: a key spelled by its full path. Such a key is a
+/// decides which elements name a foreign module. A key spelled by its full path is a
 /// dependency edge exactly like a qualified reference, and nothing else in the file carries it:
 /// when an entry's only mention of its handler module is the key, a closure built from references
 /// alone omits the module, and the host refuses its own launch (the fabric storage unit after
 /// #18431 removed the import that had carried the edge). Both predicates are the realization
 /// audit's own, so the module this edge loads is the one that audit then requires to declare the
 /// key, and a key whose module no root holds is still refused there, by name.
-fn declared_key_row_chains(
+fn declared_row_keys(
     tree: &Rc<crate::v1_std_core::Node>,
     self_module: &str,
-) -> Vec<Vec<String>> {
-    let mut chains = Vec::new();
-    for reader in crate::v1_compiler_infer::runtime_key_readers().iter() {
-        let crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
-            name,
-            reader_module,
-            row_name,
-        } = &**reader
-        else {
-            continue;
-        };
-        if reader_module != self_module {
-            continue;
-        }
-        for item in tree.children.iter() {
-            if item.module_item_kind
-                != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
-                || &item.name != row_name
-            {
-                continue;
-            }
-            for key in crate::v1_compiler_infer::runtime_key_declared_row_keys(item.clone()).iter()
-            {
-                let edge = Rc::new(crate::v1_compiler_infer::RealizationEdge {
-                    reader: name.clone(),
-                    name: key.clone(),
-                    span: item.span.clone(),
-                });
-                if crate::v1_compiler_infer::runtime_key_reader_designates(edge) {
-                    chains.push(key.split('.').map(str::to_string).collect());
-                }
-            }
-        }
-    }
-    chains
+) -> Vec<Rc<crate::v1_compiler_infer::RealizationEdge>> {
+    crate::v1_compiler_infer_demand_key::declared_row_keys(
+        self_module.to_owned(),
+        tree.children.clone(),
+    )
+    .iter()
+    .cloned()
+    .collect()
 }
 
-/// THE PER-FILE HALF: one file's reference edges, from that file's own full parse and the pool
-/// name index. ONE authority for both demands on it -- the whole-pool producer below maps it over
-/// every importer file for the affected-set consumers, and the resolve path asks it only for the
-/// files of the closure it compiles (`ModuleGraphFactsLive::reference_only_direct_import_paths`),
-/// so a `gunbc run` no longer full-parses the pool to read the edges of a few modules.
 pub(crate) fn reference_edges_for_file(
     rel: &str,
     content: Option<&str>,
     names: &ReferencePoolNames,
 ) -> FileReferenceEdges {
-    reference_edges_for_file_on_demand(rel, content, || names)
-}
-
-/// The same per-file answer with the pool name index DEMANDED rather than supplied. An unreadable
-/// file is decided from its own bytes and never builds the whole-pool heads index. EVERY readable
-/// file, import-bearing or not, answers its reference edges: an `import` line declares some of a
-/// module's dependencies, not all of them (`v2.std.artifact` imports three modules and reaches
-/// `v2.std.refinement` only by qualified reference), so imports never own a file's edge set.
-pub(crate) fn reference_edges_for_file_on_demand<
-    R: std::ops::Deref<Target = ReferencePoolNames>,
->(
-    rel: &str,
-    content: Option<&str>,
-    names: impl FnOnce() -> R,
-) -> FileReferenceEdges {
     let Some(content) = content else {
         return FileReferenceEdges::Unaccounted("unreadable".to_string());
     };
-    let names = names();
-    let names: &ReferencePoolNames = &names;
     let Some(self_module) = extract_module_path(content) else {
         return FileReferenceEdges::Unaccounted("no-module-line".to_string());
     };
@@ -3126,17 +1927,16 @@ pub(crate) fn reference_edges_for_file_on_demand<
             if mods.contains(&self_module) {
                 continue;
             }
-            // On-chain unique → UniqueBare. Census-unique off-chain → UniqueBare, because
-            // UniqueBinding still accepts that name on the compile path (dropping it is an
-            // undercount). Homonyms with no unique on-chain binder → no UniqueBare (proximity
-            // deleted); two or more on-chain → AmbiguousBare.
-            match pick_importless_bare(&self_module, mods) {
-                ImportlessBarePick::None => {}
-                ImportlessBarePick::Unique(m) => upgrade(m.clone(), RefEdgeResolution::UniqueBare),
-                ImportlessBarePick::Ambiguous(winners) => {
+            use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::*;
+            match pick_importless_bare(&self_module, mods.iter().map(String::as_str)).as_ref() {
+                ModulePathBindingMiss => {}
+                ModulePathBindingHit { owner } => {
+                    upgrade(owner.clone(), RefEdgeResolution::UniqueBare)
+                }
+                ModulePathBindingAmbiguous { owners } => {
                     if std::env::var("REFAMBIG_DUMP").is_ok() {
                         let is_witness = rel.contains("/test/");
-                        let cands: Vec<String> = winners.iter().map(|s| (*s).clone()).collect();
+                        let cands: Vec<&str> = owners.iter().map(String::as_str).collect();
                         eprintln!(
                             "REFAMBIG\t{}\t{}\t{}\t{}",
                             if is_witness { "witness" } else { "compile" },
@@ -3145,7 +1945,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
                             cands.join(",")
                         );
                     }
-                    for t in winners {
+                    for t in owners.iter() {
                         upgrade(t.clone(), RefEdgeResolution::AmbiguousBare);
                     }
                 }
@@ -3373,17 +2173,6 @@ pub(crate) enum TypedModuleClass {
 }
 
 impl TypedModuleClass {
-    pub(crate) const ALL: [TypedModuleClass; 8] = [
-        TypedModuleClass::TypeEnv,
-        TypedModuleClass::TypeEnvCache,
-        TypedModuleClass::FuncEnv,
-        TypedModuleClass::Interface,
-        TypedModuleClass::ModuleItemRegistry,
-        TypedModuleClass::Items,
-        TypedModuleClass::ModuleNodes,
-        TypedModuleClass::OccurrenceTransport,
-    ];
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             TypedModuleClass::TypeEnv => "type_env",
@@ -3595,11 +2384,6 @@ mod entry_resolve_refusal_tests {
         ));
     }
 
-    /// An entry that is not a file never reached its subject (`EntryMissing`); an entry that
-    /// exists is never classified missing, whatever its closure then says. The closure's own
-    /// name/type refusal is exercised end to end through `claim_batch` (exit 1, FAIL line), not
-    /// here: a resolve in a bare unit test is refused by the host memory budget, which would make
-    /// a `ClosureDiagnostics` assertion pass for the wrong reason.
     #[test]
     fn a_non_file_entry_is_missing_and_an_existing_entry_is_not() {
         let dir = scratch("split");
@@ -3641,15 +2425,24 @@ mod entry_resolve_refusal_tests {
             resolve_entry_with_index_typed(&index, &entry("adir.dag")),
             Err(EntryResolveRefusal::EntryMissing { .. })
         ));
-        for existing in ["ok.dag", "bad.dag"] {
-            assert!(
-                !matches!(
-                    resolve_entry_with_index_typed(&index, &entry(existing)),
-                    Err(EntryResolveRefusal::EntryMissing { .. })
-                ),
-                "{existing} exists and must not be classified missing"
-            );
-        }
+        resolve_entry_with_index_typed(&index, &entry("ok.dag")).expect("valid entry");
+        let refusal = resolve_entry_with_index_typed(&index, &entry("bad.dag")).unwrap_err();
+        assert!(
+            matches!(&refusal, EntryResolveRefusal::ClosureDiagnostics { message }
+                if message.contains("bad.dag") && message.contains("zz_no_such_name")),
+            "{refusal:?}"
+        );
+        fs::remove_file(entry("ok.dag")).unwrap();
+        assert!(matches!(
+            resolve_entry_with_index_typed(&index, &entry("ok.dag")),
+            Err(EntryResolveRefusal::EntryMissing { message }) if message.contains("ok.dag")
+        ));
+        fs::write(entry("late.dag"), "module k.late\nfn f() -> Int { 1 }\n").unwrap();
+        assert!(matches!(
+            resolve_entry_with_index_typed(&index, &entry("late.dag")),
+            Err(EntryResolveRefusal::ResolveInfrastructure { message })
+                if message.contains("late.dag") && message.contains("no provenance")
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 }
@@ -3666,12 +2459,8 @@ pub(crate) fn provider_closure_of(
         .get(module)
         .cloned()
         .ok_or(super::provider_acquire::ClosureOfError::OutsideIndex)?;
-    let walked = resolve_transitively(
-        vec![provider],
-        &index.source_files,
-        &index.module_graph_facts,
-    )
-    .map_err(super::provider_acquire::ClosureOfError::Closure)?;
+    let walked = resolve_transitively(provider, index)
+        .map_err(super::provider_acquire::ClosureOfError::Closure)?;
     extend_sources_to_both_closure_fixpoint(walked, index)
         .map_err(super::provider_acquire::ClosureOfError::Closure)
 }

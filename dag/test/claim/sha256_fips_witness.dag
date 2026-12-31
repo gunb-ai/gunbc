@@ -41,3 +41,19 @@ test fn sha256_of_the_448_bit_message_is_the_published_two_block_value() -> Bool
 test fn sha256_of_a_one_octet_change_is_a_different_digest() -> Bool {
   extdeps.crypto.sha2.sha256_hex(message: ascii(s: "abd")) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 }
+
+test fn an_escaped_sha256sum_line_is_refused() -> Bool {
+  let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  match extdeps.tools.sha256sum.sha256sum_digest_from_line(path: "witness" as std.types.NonEmptyStr, success: true, line: join(["\\", hex, "  a\\nb"], "")) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => r == "sha256sum printed no sha256 digest"
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: _ } => false
+  }
+}
+
+test fn a_plain_sha256sum_line_gives_its_digest() -> Bool {
+  let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  match extdeps.tools.sha256sum.sha256sum_digest_from_line(path: "witness" as std.types.NonEmptyStr, success: true, line: join([hex, "  a"], "")) {
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => d.hex == hex
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
+  }
+}

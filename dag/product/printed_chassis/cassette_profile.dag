@@ -8,7 +8,16 @@ type DesignObligation = ExactAssemblyRevision | MountingCoordinates | UndersideK
  | PowerPinoutAndEnable | ManagementDependencies | ThermalAndAirflow | CableSweptVolumes
  | ComponentMassAndPlacement | StructuralJointsAndCreep | EarthAndMainsEnclosure
  | PrinterSegmentation | CoolerLoadAndTransport
-type CassetteProfile {id:std.types.NonEmptyStr,requested_hardware:std.types.NonEmptyStr,outline:BoardOutline,mounting:product.printed_chassis.board_mechanical_reference.BoardMountingReference,power:PowerArchitecture,retain:std.types.List<RetainedSubsystem>,open:std.types.List<DesignObligation>}
+type SocketRelief {
+ along_min:std.measure.Micrometer,along_max:std.measure.Micrometer,
+ depth_min:std.measure.Micrometer,depth_max:std.measure.Micrometer
+}
+type BearingStrip {
+ from_left:std.measure.Micrometer,from_rear:std.measure.Micrometer,
+ width:std.measure.Micrometer,depth:std.measure.Micrometer,
+ below_pcb:std.claim_evidence.RecordedFact<std.measure.Micrometer>
+}
+type CassetteProfile {bearings:std.types.List<BearingStrip>,relief:std.types.List<SocketRelief>,id:std.types.NonEmptyStr,requested_hardware:std.types.NonEmptyStr,outline:BoardOutline,mounting:product.printed_chassis.board_mechanical_reference.BoardMountingReference,power:PowerArchitecture,retain:std.types.List<RetainedSubsystem>,open:std.types.List<DesignObligation>}
 fn board_grid_tiles(project:CassetteProfile,usable_tile_um:std.measure.Micrometer) -> Int? {
  let a=product.printed_chassis.bed_partition.AxisPrintAllowance {bed_um:usable_tile_um,brim_each_side_um:std.measure.micrometer(count: 0),edge_clearance_each_side_um:std.measure.micrometer(count: 0),outer_low_um:std.measure.micrometer(count: 0),outer_high_um:std.measure.micrometer(count: 0),internal_low_um:std.measure.micrometer(count: 0),internal_high_um:std.measure.micrometer(count: 0)}
  match project.outline {

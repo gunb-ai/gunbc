@@ -49,8 +49,12 @@ fn roadmap_rendered_ghost_count_with(pairs: gunbc.roadmap.roadmap_authority.Clos
   }
 }
 
+fn roadmap_rendered_ghost_count_from_render(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender, doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
+  roadmap_rendered_ghost_count_with(pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(render: render), doc: doc)
+}
+
 fn roadmap_rendered_ghost_count(doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
-  roadmap_rendered_ghost_count_with(pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(), doc: doc)
+  roadmap_rendered_ghost_count_from_render(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render(), doc: doc)
 }
 
 fn ghost_probe_document_over(base: gunbc.roadmap.roadmap_document.RoadmapDocument, ghost: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
@@ -64,8 +68,8 @@ fn ghost_probe_document_over(base: gunbc.roadmap.roadmap_document.RoadmapDocumen
   }
 }
 
-fn ghost_probe_document(ghost: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
-  ghost_probe_document_over(base: gunbc.roadmap.roadmap_authority.roadmap_authority(), ghost: ghost)
+fn ghost_probe_document(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender, ghost: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  ghost_probe_document_over(base: gunbc.roadmap.roadmap_authority.roadmap_authority_document_over(render: render), ghost: ghost)
 }
 
 fn roadmap_ghost_probe_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
@@ -82,9 +86,13 @@ fn roadmap_ghost_node_red_probe_count_with(pairs: gunbc.roadmap.roadmap_authorit
   roadmap_rendered_ghost_count_with(pairs: pairs, doc: ghost_probe_document_over(base: base, ghost: roadmap_ghost_probe_node()))
 }
 
-fn roadmap_ghost_node_red_probe_count() -> Int {
+fn roadmap_ghost_node_red_probe_count_from_render(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender) -> Int {
   roadmap_ghost_node_red_probe_count_with(
-    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(), base: gunbc.roadmap.roadmap_authority.roadmap_authority())
+    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(render: render), base: gunbc.roadmap.roadmap_authority.roadmap_authority_document_over(render: render))
+}
+
+fn roadmap_ghost_node_red_probe_count() -> Int {
+  roadmap_ghost_node_red_probe_count_from_render(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render())
 }
 
 fn roadmap_altered_copy_probe_node() -> gunbc.roadmap.roadmap_model.RoadmapNode? {
@@ -112,9 +120,13 @@ fn roadmap_altered_copy_red_probe_count_with(pairs: gunbc.roadmap.roadmap_author
   }
 }
 
-fn roadmap_altered_copy_red_probe_count() -> Int {
+fn roadmap_altered_copy_red_probe_count_from_render(render: gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender) -> Int {
   roadmap_altered_copy_red_probe_count_with(
-    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(), base: gunbc.roadmap.roadmap_authority.roadmap_authority())
+    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(render: render), base: gunbc.roadmap.roadmap_authority.roadmap_authority_document_over(render: render))
+}
+
+fn roadmap_altered_copy_red_probe_count() -> Int {
+  roadmap_altered_copy_red_probe_count_from_render(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render())
 }
 
 fn plan_edges(

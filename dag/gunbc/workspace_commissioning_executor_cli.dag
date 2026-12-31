@@ -6,9 +6,9 @@ fn workspace_executor_cli_refused(reason: String) -> gunbc.cli_wire.CliWireRespo
 }
 
 fn workspace_executor_cli_main() -> gunbc.cli_wire.CliWireResponse {
-  match extdeps.shell.shell.Env.Get(name: "GUNBC_MICROVM_SLOT").value {
-    Present { value: slot } => match extdeps.shell.shell.Env.Get(name: "GUNBC_WORKSPACE_EXECUTOR_ACTION").value {
-      Present { value: action } => match extdeps.shell.shell.Env.Get(name: "GUNBC_WORKSPACE_EXECUTOR_ACTOR").value {
+  match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_MICROVM_SLOT") {
+    Present { value: slot } => match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_WORKSPACE_EXECUTOR_ACTION") {
+      Present { value: action } => match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_WORKSPACE_EXECUTOR_ACTOR") {
         Present { value: actor } => if slot == "" || !std.content_hash.content_hash_validate_lower_hex_length(text: actor, expected_hex_digits: 32) {
           workspace_executor_cli_refused(reason: "executor slot or invocation argument is invalid")
         } else if action == "prepare" || action == "rearm" {
@@ -18,7 +18,7 @@ fn workspace_executor_cli_main() -> gunbc.cli_wire.CliWireResponse {
             gunbc.workspace_commissioning_executor_submission.WorkspaceExecutorPrepared { directive } => gunbc.cli_wire.CliWirePrintable { bytes: concat(directive, "\n"), exit: std.process.ExitSuccess }
             gunbc.workspace_commissioning_executor_submission.WorkspaceExecutorPreparationRefused { reason } => workspace_executor_cli_refused(reason: reason)
           }
-        } else { match extdeps.shell.shell.Env.Get(name: "GUNBC_WORKSPACE_EXECUTOR_CONTROLLER").value {
+        } else { match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_WORKSPACE_EXECUTOR_CONTROLLER") {
           Present { value: controller } => if !std.content_hash.content_hash_validate_lower_hex_length(text: controller, expected_hex_digits: 32) {
             workspace_executor_cli_refused(reason: "controller invocation argument is invalid")
           } else if action == "bind" {

@@ -210,8 +210,7 @@ fn print_claimed_project(claim:ClaimedPrinterStart) -> std.process.ProcessExit {
 
 fn start_authorized(claims:PrinterStartClaims,evidence:gunbc.fleet.printer_start_evidence_store.StartEvidenceStore,printer:product.placement_supply.PhysicalAssetIdentity,path:String,digest:String,version:std.types.NonEmptyStr,credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource,authorization:std.scoped_authorization.ScopedAuthorization<String>,request:std.scoped_authorization.AuthorizationRequest<String>,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
 
- let host=extdeps.tools.hostname.os.Hostname.ReadShort()
- if !host.success || std.algebra.trim(s:host.value)!=(gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {return std.process.exit_failure(reason:"Printer start host mismatch")}
+ if !gunbc.fleet.printer_federation.on_printer_lan_host() {return std.process.exit_failure(reason:"Printer start host mismatch")}
  let session = match gunbc.fleet.fleet_printer_access.read_existing_printer_session(printer:printer,version:version,credential_source:credential_source) {
   gunbc.fleet.fleet_printer_access.PrinterSessionReady {session:s} => s
   gunbc.fleet.fleet_printer_access.PrinterSessionRefused {cause:c} => return std.process.exit_failure(reason:concat("Post-decision printer credential could not be acquired; nothing uploaded or started: ",c as String))

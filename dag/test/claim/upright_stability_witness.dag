@@ -1,0 +1,49 @@
+module test.claim.upright_stability_witness
+
+fn passes(v:product.printed_chassis.lateral_policy.Verdict) -> Bool {
+ match v {
+  product.printed_chassis.lateral_policy.Indeterminate {reason:_}=>false
+  product.printed_chassis.lateral_policy.Screened {tip_push_mn:_,tip_acceleration_um_s2:_,required_slip_resistance_mn:_,utilization_permille:_,positive_static_reactions:_,passes_tipping:t}=>t
+ }
+}
+test fn both_partial_loads_clear_provisional_tipping_limit() -> Bool {
+ let m=product.printed_chassis.component_mass.board_planning_mass
+ passes(v:product.printed_chassis.upright_stability.screen(board:product.printed_chassis.component_mass.lower_mass(m:m))) && passes(v:product.printed_chassis.upright_stability.screen(board:product.printed_chassis.component_mass.upper_mass(m:m)))
+}
+fn sample(x:Int,z:Int,push:std.nat.Nat,accel:std.nat.Nat,factor:Int) -> product.printed_chassis.lateral_policy.Verdict {
+ let h=std.measure.micrometer(count:100000)
+ let load=product.printed_chassis.placed_mass_model.placed_load_screen(case:product.printed_chassis.placed_mass_model.LoadScenario {
+  components:[product.printed_chassis.placed_mass_model.PlacedMass {id:"fixture",mass:std.measure.gram(count:1000),at:product.printed_chassis.assembly_geometry.placed(x:x,y:100000,z:z)}],
+  support:product.printed_chassis.placed_mass_model.SupportRectangle {half_x_um:h,half_z_um:h},push_height_um:h
+ })
+ product.printed_chassis.lateral_policy.evaluate(load:load,demand:product.printed_chassis.lateral_policy.Demand {push:std.measure.millinewton(count:push),acceleration:std.measure.micrometre_per_second_squared(count:accel),factor_percent:factor})
+}
+test fn simultaneous_loads_consume_one_restoring_budget() -> Bool {
+ passes(v:sample(x:0,z:0,push:5000,accel:0,factor:100))
+ && passes(v:sample(x:0,z:0,push:0,accel:5000000,factor:100))
+ && !passes(v:sample(x:0,z:0,push:5000,accel:5000000,factor:100))
+ && !passes(v:sample(x:0,z:0,push:5000,accel:0,factor:200))
+ && !passes(v:sample(x:0,z:0,push:1,accel:0,factor:99))
+}
+test fn outside_base_or_unloaded_corner_blocks_screen() -> Bool {
+ !passes(v:sample(x:100001,z:0,push:1,accel:0,factor:100))
+ && !passes(v:sample(x:60000,z:60000,push:1,accel:0,factor:100))
+}
+test fn slip_demand_rounds_up_combined_force() -> Bool {
+ match sample(x:0,z:0,push:1000,accel:1000001,factor:150) {
+  product.printed_chassis.lateral_policy.Indeterminate {reason:_}=>false
+  product.printed_chassis.lateral_policy.Screened {tip_push_mn:_,tip_acceleration_um_s2:_,required_slip_resistance_mn:f,utilization_permille:_,positive_static_reactions:_,passes_tipping:_}=>f==3001
+ }
+}
+test fn short_cooler_side_foot_exceeds_budget_with_light_board() -> Bool {
+ let current=product.printed_chassis.upright_rack.shoe_design
+ let initial=product.printed_chassis.upright_rack.ShoeDesign {
+  width:std.measure.micrometer(count:160000),back_reach:std.measure.micrometer(count:38000),
+  depth:current.depth,spine_height:current.spine_height,floor:current.floor
+ }
+ let load=product.printed_chassis.upright_stability.trial_load(board:product.printed_chassis.component_mass.lower_mass(m:product.printed_chassis.component_mass.board_planning_mass),shoe:initial)
+ match product.printed_chassis.lateral_policy.evaluate(load:product.printed_chassis.placed_mass_model.placed_load_screen(case:load),demand:product.printed_chassis.upright_stability.provisional) {
+  product.printed_chassis.lateral_policy.Indeterminate {reason:_}=>false
+  product.printed_chassis.lateral_policy.Screened {tip_push_mn:_,tip_acceleration_um_s2:_,required_slip_resistance_mn:_,utilization_permille:u,positive_static_reactions:_,passes_tipping:t}=>!t && u>=1000
+ }
+}

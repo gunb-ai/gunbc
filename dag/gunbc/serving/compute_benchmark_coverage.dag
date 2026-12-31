@@ -1,0 +1,521 @@
+module gunbc.serving.compute_benchmark_coverage
+
+
+type Precision
+  = PrecisionNamed { name: std.types.NonEmptyStr }
+  | PrecisionUnconfirmed
+  | PartAbsent
+
+type ModelPrecision {
+  weights: Precision
+  kv_cache: Precision
+  embeddings: Precision
+  drafter: Precision
+}
+
+type DraftUse = DraftsOneRequestOnly | DraftUseUnread
+
+type CardReadings {
+  cold_watts: std.nat.Nat?
+  decode_watts: std.nat.Nat?
+  hottest: std.nat.Nat
+  megahertz: std.nat.Nat
+  power_limited_percent: std.nat.Nat
+  heat_limited_percent: std.nat.Nat?
+}
+
+type SetupAccess = AccessGranted | AccessNotGranted | SetupOutOfService
+
+type ServingSetup {
+  name: std.types.NonEmptyStr
+  model: std.types.NonEmptyStr
+  precision: ModelPrecision
+  drafting: DraftUse
+  engine: gunbc.serving.benchmark_engine.EngineKind
+  configuration: gunbc.serving.benchmark_engine.EngineConfiguration
+  power_limits: std.types.List<std.nat.Nat>
+  memory: gunbc.serving.setup_memory.SetupMemory
+  access: SetupAccess
+}
+
+type SpeedWorkload {
+  prompts: std.types.List<std.measure.TokenCount>
+  middle: std.measure.TokenCount
+  prompt_band: std.measure.Permille
+  widths: std.types.List<std.nat.Nat>
+  new_text: std.measure.TokenCount
+  output: std.measure.TokenCount
+  long_output: std.measure.TokenCount
+  together_floor: std.nat.Nat
+  rounds_per_width: std.nat.Nat
+}
+
+type ConfigurationEvidence
+  = ReadLive { declared_only: std.types.List<String> }
+  | WrittenAfterwards
+
+type ExcludedRun {
+  setup: std.types.NonEmptyStr
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  path: String
+  reason: String
+}
+
+type SpeedRun {
+  setup: std.types.NonEmptyStr
+  card: CardReadings?
+  after_another: Bool
+  output: std.measure.TokenCount
+  evidence: ConfigurationEvidence
+  requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>
+}
+
+type CellStanding
+  = CellMeasured { output: std.measure.TokenCount, evidence: ConfigurationEvidence, cold: gunbc.serving.compute_benchmark.ColdRead, cached: gunbc.serving.compute_benchmark.ResumedRead, resumed: gunbc.serving.compute_benchmark.ResumedRead, decode: gunbc.serving.compute_benchmark.DecodeFigure, returned: gunbc.serving.compute_benchmark.ResumedRead?, card: CardReadings? }
+  | CellRunRefused { output: std.measure.TokenCount, gaps: std.types.List<gunbc.serving.compute_benchmark.ComputeGap> }
+  | CellExceedsSeats { seats: std.nat.Nat }
+  | CellExceedsEngineLimit { needed: std.measure.TokenCount, available: std.measure.TokenCount }
+  | CellAwaitsRun
+  | CellNotNeeded
+  | CellAwaitsAccess
+  | CellOutOfService
+
+type SavedCell {
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  archive: String
+  standing: CellStanding
+}
+
+type RawArchive {
+  name: String
+  sha256: String
+}
+
+type FigureSource = NoFigure | Unpublished | InArchive { name: String }
+
+type Figure {
+  standing: CellStanding
+  source: FigureSource
+}
+
+type SavedSetup {
+  setup: std.types.NonEmptyStr
+  configuration: String
+  cells: std.types.List<SavedCell>
+}
+
+type BenchmarkResults {
+  date: String
+  archives: std.types.List<RawArchive>
+  setups: std.types.List<SavedSetup>
+}
+
+type CoverageCell {
+  setup: ServingSetup
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  memory: gunbc.serving.setup_memory.MemoryFit
+  standing: CellStanding
+  source: FigureSource
+}
+
+data speed_workload_v1: SpeedWorkload = SpeedWorkload {
+  prompts: [std.measure.token_count(count: 6300), std.measure.token_count(count: 25100), std.measure.token_count(count: 47000), std.measure.token_count(count: 100400)],
+  middle: std.measure.token_count(count: 47000),
+  prompt_band: std.measure.permille(count: 20),
+  widths: [1, 2, 4],
+  new_text: std.measure.token_count(count: 2000),
+  output: std.measure.token_count(count: 512),
+  long_output: std.measure.token_count(count: 2048),
+  together_floor: 50,
+  rounds_per_width: 2,
+}
+
+fn named(name: String) -> Precision { PrecisionNamed { name: name as std.types.NonEmptyStr } }
+
+data qwen4_compact_int8: ModelPrecision = ModelPrecision { weights: named(name: "mixed 1.5 to 4-bit, experts average 2.1"), kv_cache: named(name: "int8"), embeddings: named(name: "IQ4_NL, 4-bit"), drafter: named(name: "dense part fp32, experts unread") }
+
+data flash_next_iq3_s_q4_0: ModelPrecision = ModelPrecision { weights: named(name: "IQ3_S, mixed about 3.5-bit"), kv_cache: named(name: "q4_0, 4-bit"), embeddings: named(name: "IQ4_NL, 4-bit"), drafter: PrecisionUnconfirmed }
+
+fn q4_lite_configuration(seats: std.nat.Nat) -> gunbc.serving.benchmark_engine.EngineConfiguration {
+  gunbc.serving.benchmark_engine.configured(model: "Qwen4-35B-A3B-Compact.strata", version: "strata-q4-lite-serve-0", context: 229376, seats: seats, kv_cache: "int8")
+}
+
+fn strata_configuration(version: String, seats: std.nat.Nat) -> gunbc.serving.benchmark_engine.EngineConfiguration {
+  gunbc.serving.benchmark_engine.configured(model: "qwen3.8-flash-next-iq3_s", version: version, context: 229376, seats: seats, kv_cache: "q4_0")
+}
+
+fn memory_unread(name: String) -> gunbc.serving.setup_memory.SetupMemory {
+  gunbc.serving.setup_memory.SetupMemoryUnread { reason: concat("read the engine's load log and the card's memory at load for ", name) as std.types.NonEmptyStr }
+}
+
+fn qwen4_setup(name: String, memory: gunbc.serving.setup_memory.SetupMemory, seats: std.nat.Nat, power_limit: std.nat.Nat, access: SetupAccess) -> ServingSetup {
+  ServingSetup {
+    name: name as std.types.NonEmptyStr, model: "Qwen4-35B-A3B-Compact" as std.types.NonEmptyStr, precision: qwen4_compact_int8, drafting: DraftsOneRequestOnly,
+    engine: gunbc.serving.benchmark_engine.StrataQ4LiteEngine, configuration: q4_lite_configuration(seats: seats), power_limits: [power_limit], memory: memory, access: access,
+  }
+}
+
+fn flash_next_iq3_s_setup(name: String, version: String, seats: std.nat.Nat, power_limits: std.types.List<std.nat.Nat>) -> ServingSetup {
+  ServingSetup {
+    name: name as std.types.NonEmptyStr, model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, precision: flash_next_iq3_s_q4_0, drafting: DraftsOneRequestOnly,
+    engine: gunbc.serving.benchmark_engine.StrataEngine, configuration: strata_configuration(version: version, seats: seats), power_limits: power_limits, memory: memory_unread(name: name), access: AccessGranted,
+  }
+}
+
+data john_v100_16: ServingSetup = qwen4_setup(name: "john V100 16 GB", memory: gunbc.serving.setup_memory.john_v100_16_memory, seats: 4, power_limit: 150, access: AccessGranted)
+data john_v100_32: ServingSetup = qwen4_setup(name: "john V100 32 GB", memory: gunbc.serving.setup_memory.john_v100_32_memory, seats: 4, power_limit: 100, access: AccessGranted)
+data john_p100: ServingSetup = qwen4_setup(name: "john P100", memory: gunbc.serving.setup_memory.john_p100_memory, seats: 4, power_limit: 125, access: AccessGranted)
+data john_three_cards: ServingSetup = flash_next_iq3_s_setup(name: "john V100 16 GB + P100 + V100 32 GB", version: "0.1.49.1", seats: 4, power_limits: [150, 125, 100])
+
+data john_setups: std.types.List<ServingSetup> = [john_v100_16, john_v100_32, john_p100, john_three_cards]
+
+data flash_next_nvfp4_fp8: ModelPrecision = ModelPrecision { weights: named(name: "NVFP4, 4-bit"), kv_cache: named(name: "fp8"), embeddings: PrecisionUnconfirmed, drafter: PrecisionUnconfirmed }
+
+data srv1_blackwell: ServingSetup = ServingSetup {
+  name: "srv1 RTX PRO 6000 Blackwell Max-Q" as std.types.NonEmptyStr, model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, precision: flash_next_nvfp4_fp8, drafting: DraftUseUnread,
+  engine: gunbc.serving.benchmark_engine.VllmEngine,
+  configuration: gunbc.serving.benchmark_engine.configured(model: "local-inference-lab--Qwen3.8-Flash-Next-NVFP4-MXFP8-CSF-QAD@dc5b8ab2fa14bc4fecd6886273b7ebc6095662e2", version: "0.1.dev22105+g5009fa56b", context: 744477, seats: 16, kv_cache: "fp8"),
+  power_limits: [300], memory: memory_unread(name: "srv1 RTX PRO 6000 Blackwell Max-Q"), access: AccessGranted,
+}
+
+data ken_three_t10: ServingSetup = flash_next_iq3_s_setup(name: "ken 3x T10", version: "0.1.49.1", seats: 4, power_limits: [100, 100, 100])
+data dan_r9700: ServingSetup = flash_next_iq3_s_setup(name: "dan R9700", version: "0.1.38", seats: 1, power_limits: [210])
+data srv3_ada: ServingSetup = qwen4_setup(name: "srv3 RTX 2000 Ada", memory: memory_unread(name: "srv3 RTX 2000 Ada"), seats: 2, power_limit: 40, access: AccessGranted)
+data srv4_ada: ServingSetup = qwen4_setup(name: "srv4 RTX 2000 Ada", memory: memory_unread(name: "srv4 RTX 2000 Ada"), seats: 2, power_limit: 30, access: AccessGranted)
+
+data dan_t10: ServingSetup = qwen4_setup(name: "dan T10", memory: memory_unread(name: "dan T10"), seats: 2, power_limit: 100, access: AccessGranted)
+data lionel_t10: ServingSetup = qwen4_setup(name: "lionel T10", memory: memory_unread(name: "lionel T10"), seats: 2, power_limit: 100, access: AccessGranted)
+
+data fleet_setups: std.types.List<ServingSetup> = concat(john_setups, [
+  srv1_blackwell, dan_r9700, ken_three_t10,
+  dan_t10,
+  srv3_ada, srv4_ada,
+  lionel_t10,
+])
+
+fn tokens(t: std.measure.TokenCount) -> std.nat.Nat { std.measure.token_count_value(t: t) }
+
+fn context_needed(workload: SpeedWorkload, prompt: std.measure.TokenCount, width: std.nat.Nat) -> std.nat.Nat {
+  width * (tokens(t: prompt) + workload.rounds_per_width * (tokens(t: workload.new_text) + tokens(t: workload.output)))
+}
+
+fn phase_of(run: SpeedRun, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest> {
+  gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: run.requests, phase: phase))
+}
+
+fn at_prompt(run: SpeedRun, prompt: std.measure.TokenCount, band: std.measure.Permille) -> Bool {
+  let observed = gunbc.serving.compute_benchmark.at_percent(values: map(phase_of(run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), q => q.prompt), percent: 50)
+  let slack = tokens(t: prompt) * std.measure.permille_count(p: band) / 1000
+  observed + slack >= tokens(t: prompt) && observed <= tokens(t: prompt) + slack
+}
+
+fn adds(run: SpeedRun, new_text: std.nat.Nat) -> Bool {
+  count(run.requests) > 0 && all(filter(run.requests, r => r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), r => tokens(t: r.delta_tokens) == new_text)
+}
+
+fn cell_standing(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.List<SpeedRun>, prompt: std.measure.TokenCount, width: std.nat.Nat) -> CellStanding {
+  let needed = context_needed(workload: workload, prompt: prompt, width: width)
+  if width > setup.configuration.seats { CellExceedsSeats { seats: setup.configuration.seats } }
+  else if needed > tokens(t: setup.configuration.context) { CellExceedsEngineLimit { needed: std.measure.token_count(count: needed), available: setup.configuration.context } }
+  else {
+    let here = filter(runs, r => r.setup == setup.name && !r.after_another && at_prompt(run: r, prompt: prompt, band: workload.prompt_band)
+      && any(phase_of(run: r, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), q => q.active == width))
+    let unmeasured = match setup.access { AccessGranted => CellAwaitsRun, AccessNotGranted => CellAwaitsAccess, SetupOutOfService => CellOutOfService }
+    match first(filter(here, r => adds(run: r, new_text: 0))) {
+      std.optional.Absent => unmeasured
+      std.optional.Present { value: repeat } => match first(filter(here, r => adds(run: r, new_text: tokens(t: workload.new_text)))) {
+        std.optional.Absent => unmeasured
+        std.optional.Present { value: extended } => {
+          let gaps = concat(gunbc.serving.compute_benchmark.run_gaps(requests: repeat.requests), gunbc.serving.compute_benchmark.run_gaps(requests: extended.requests))
+          if count(gaps) > 0 { CellRunRefused { output: repeat.output, gaps: gaps } } else {
+            let own = fn(run) { filter(phase_of(run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), q => q.active == width) }
+            CellMeasured {
+              output: repeat.output,
+              evidence: repeat.evidence,
+              cold: gunbc.serving.compute_benchmark.cold_read_at(requests: phase_of(run: repeat, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), active: width),
+              cached: gunbc.serving.compute_benchmark.resumed_read(requests: own(repeat)),
+              resumed: gunbc.serving.compute_benchmark.resumed_read(requests: own(extended)),
+              decode: gunbc.serving.compute_benchmark.decode_figure(requests: own(repeat), floor: workload.together_floor),
+              returned: match first(filter(runs, r => r.setup == setup.name && r.after_another && at_prompt(run: r, prompt: prompt, band: workload.prompt_band) && any(own(r), q => q.active == width))) {
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: back } => std.optional.Present { value: gunbc.serving.compute_benchmark.resumed_read(requests: own(back)) }
+              },
+              card: repeat.card,
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+type PlanPoint {
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+}
+
+fn widest(setup: ServingSetup, workload: SpeedWorkload) -> std.nat.Nat {
+  gunbc.serving.compute_benchmark.at_percent(values: filter(workload.widths, w => w <= setup.configuration.seats), percent: 100)
+}
+
+fn longest(setup: ServingSetup, workload: SpeedWorkload, width: std.nat.Nat) -> std.measure.TokenCount {
+  std.measure.token_count(count: gunbc.serving.compute_benchmark.at_percent(values: map(filter(workload.prompts, p => context_needed(workload: workload, prompt: p, width: width) <= tokens(t: setup.configuration.context)), p => tokens(t: p)), percent: 100))
+}
+
+fn first_points(setup: ServingSetup, workload: SpeedWorkload) -> std.types.List<PlanPoint> {
+  let short = std.measure.token_count(count: gunbc.serving.compute_benchmark.at_percent(values: map(workload.prompts, p => tokens(t: p)), percent: 0))
+  let most = widest(setup: setup, workload: workload)
+  [PlanPoint { prompt: short, width: 1 }, PlanPoint { prompt: longest(setup: setup, workload: workload, width: 1), width: 1 }, PlanPoint { prompt: short, width: most }, PlanPoint { prompt: longest(setup: setup, workload: workload, width: most), width: most }]
+}
+
+fn cell_at(cells: std.types.List<CoverageCell>, point: PlanPoint) -> CoverageCell? {
+  first(filter(cells, c => c.prompt == point.prompt && c.width == point.width))
+}
+
+fn cell_rates(c: CoverageCell) -> std.types.List<std.nat.Nat> {
+  match c.standing {
+    CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: x, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: d, returned: _, card: _ } =>
+      [std.measure.milli_tokens_per_second_count(r: x), std.measure.milli_tokens_per_second_count(r: d.aggregate)]
+    _ => []
+  }
+}
+
+fn apart(a: std.nat.Nat, b: std.nat.Nat) -> Bool { a * 10 > b * 11 || b * 10 > a * 11 }
+
+fn rates_differ(a: std.types.List<std.nat.Nat>, b: std.types.List<std.nat.Nat>) -> Bool {
+  fold(a, init: { at: 0, differ: false }, f: (acc, x) => { at: acc.at + 1, differ: acc.differ || match get(xs: b, index: acc.at) { std.optional.Present { value: y } => apart(a: x, b: y), std.optional.Absent => false } }).differ
+}
+
+fn heat_limited(c: CoverageCell) -> Bool {
+  match c.standing {
+    CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: std.optional.Present { value: r } } => match r.heat_limited_percent { std.optional.Present { value: p } => p > 0, std.optional.Absent => false }
+    _ => false
+  }
+}
+
+fn spills(c: CoverageCell) -> Bool { match c.memory { gunbc.serving.setup_memory.OverflowsCard { short: _ } => true, _ => false } }
+
+fn warrants_middle(cells: std.types.List<CoverageCell>, setup: ServingSetup, workload: SpeedWorkload) -> Bool {
+  let width = widest(setup: setup, workload: workload)
+  let ends = fn(w) {
+    let found = flat_map(filter(first_points(setup: setup, workload: workload), p => p.width == w), p => match cell_at(cells: cells, point: p) { std.optional.Present { value: c } => [c], std.optional.Absent => [] })
+    let rates = filter(map(found, c => cell_rates(c: c)), r => count(r) > 0)
+    let changed = match get(xs: rates, index: 0) { std.optional.Absent => false, std.optional.Present { value: a } => any(rates, b => rates_differ(a: a, b: b)) }
+    changed || any(found, c => heat_limited(c: c)) || (any(found, c => spills(c: c)) && any(found, c => !spills(c: c)))
+  }
+  ends(1) || ends(width)
+}
+
+fn planned(cells: std.types.List<CoverageCell>, setup: ServingSetup, workload: SpeedWorkload) -> std.types.List<PlanPoint> {
+  let basis = first_points(setup: setup, workload: workload)
+  if warrants_middle(cells: cells, setup: setup, workload: workload) { concat(basis, [PlanPoint { prompt: workload.middle, width: 1 }]) } else { basis }
+}
+
+fn is_measured(s: CellStanding) -> Bool {
+  match s {
+    CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: _ } => true
+    _ => false
+  }
+}
+
+fn figure_at(saved: std.types.List<SavedCell>, prompt: std.measure.TokenCount, width: std.nat.Nat, local: CellStanding) -> Figure {
+  let own = Figure { standing: local, source: if is_measured(s: local) { Unpublished } else { NoFigure } }
+  match first(filter(saved, c => c.prompt == prompt && c.width == width)) {
+    std.optional.Present { value: c } => if local == CellAwaitsRun || local == c.standing { Figure { standing: c.standing, source: InArchive { name: c.archive } } } else { own }
+    std.optional.Absent => own
+  }
+}
+
+fn setup_coverage(setup: ServingSetup, workload: SpeedWorkload, saved: std.types.List<SavedCell>, runs: std.types.List<SpeedRun>) -> std.types.List<CoverageCell> {
+  let cells = flat_map(workload.prompts, p => map(workload.widths, w => {
+    let figure = figure_at(saved: saved, prompt: p, width: w, local: cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: w))
+    CoverageCell { setup: setup, prompt: p, width: w, memory: gunbc.serving.setup_memory.memory_fit(memory: setup.memory, held_tokens: std.measure.token_count(count: context_needed(workload: workload, prompt: p, width: w))), standing: figure.standing, source: figure.source }
+  }))
+  let plan = planned(cells: cells, setup: setup, workload: workload)
+  map(cells, c => if c.standing == CellAwaitsRun && !any(plan, p => p.prompt == c.prompt && p.width == c.width) {
+    CoverageCell { setup: c.setup, prompt: c.prompt, width: c.width, memory: c.memory, standing: CellNotNeeded, source: c.source }
+  } else { c })
+}
+
+fn precision_text(p: Precision) -> String {
+  match p {
+    PrecisionNamed { name: n } => n as String
+    PrecisionUnconfirmed => "unknown"
+    PartAbsent => "none"
+  }
+}
+
+fn rate_text(r: std.measure.MilliTokensPerSecond) -> String { to_string((std.measure.milli_tokens_per_second_count(r: r) + 500) / 1000) }
+
+fn seconds_text(m: std.measure.Microsecond) -> String {
+  let hundredths = (std.measure.microsecond_count(m: m) + 5000) / 10000
+  let part = hundredths % 100
+  join([to_string(hundredths / 100), ".", if part < 10 { "0" } else { "" }, to_string(part), " s"], "")
+}
+
+fn resumed_text(r: gunbc.serving.compute_benchmark.ResumedRead) -> String {
+  match r {
+    gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: m, first_token_p95: _ } => seconds_text(m: m)
+    gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: n, missed: k } => join(["cache missed ", to_string(k), " of ", to_string(n)], "")
+  }
+}
+
+fn mib_text(b: std.measure.ByteSize) -> String { to_string(std.measure.byte_size_count(b: b) / 1048576) }
+
+fn memory_columns(s: ServingSetup, held: std.measure.TokenCount, fit: gunbc.serving.setup_memory.MemoryFit) -> std.types.List<String> {
+  match s.memory {
+    gunbc.serving.setup_memory.SetupMemoryUnread { reason: _ } => ["unknown", "", "", "", "", "", "", "", ""]
+    gunbc.serving.setup_memory.CachedOnCard { card: c, parts: ps, cache_per_token: k } => [
+      mib_text(b: c.total),
+      mib_text(b: gunbc.serving.serving_host_memory.serving_bytes_total(xs: [c.driver_reserved, c.engine_reserve])),
+      mib_text(b: gunbc.serving.setup_memory.kind_total(parts: ps, kind: gunbc.serving.setup_memory.WeightsPart)),
+      mib_text(b: gunbc.serving.setup_memory.kind_total(parts: ps, kind: gunbc.serving.setup_memory.RequestStatePart)),
+      mib_text(b: gunbc.serving.setup_memory.kind_total(parts: ps, kind: gunbc.serving.setup_memory.DraftModelPart)),
+      mib_text(b: gunbc.serving.setup_memory.kind_total(parts: ps, kind: gunbc.serving.setup_memory.WorkingPart)),
+      mib_text(b: gunbc.serving.setup_memory.cache_needed(cache_per_token: k, held_tokens: held)),
+      match fit { gunbc.serving.setup_memory.FitsOnCard { spare: b } => mib_text(b: b), _ => "0" },
+      match fit { gunbc.serving.setup_memory.OverflowsCard { short: b } => mib_text(b: b), _ => "0" },
+    ]
+  }
+}
+
+fn draft_text(d: DraftUse, width: std.nat.Nat) -> String {
+  match d {
+    DraftsOneRequestOnly => if width == 1 { "on" } else { "off" }
+    DraftUseUnread => "unknown"
+  }
+}
+
+fn together(d: gunbc.serving.compute_benchmark.DecodeFigure) -> Bool { d.rounds_counted > 0 }
+
+fn reply_limit(c: CoverageCell) -> std.measure.TokenCount? {
+  match c.standing {
+    CellMeasured { output: o, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: _ } => std.optional.Present { value: o }
+    _ => std.optional.Absent
+  }
+}
+
+fn total_rate(c: CoverageCell) -> std.nat.Nat? {
+  match c.standing {
+    CellMeasured { output: _, evidence: _, cold: _, cached: k, resumed: _, decode: d, returned: _, card: _ } => match k {
+      gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: _, missed: _ } => std.optional.Absent
+      gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: _, first_token_p95: _ } => if together(d: d) { std.optional.Present { value: std.measure.milli_tokens_per_second_count(r: d.every_round) } } else { std.optional.Absent }
+    }
+    _ => std.optional.Absent
+  }
+}
+
+fn kept_text(cells: std.types.List<CoverageCell>, c: CoverageCell) -> String {
+  match first(filter(cells, b => b.width == c.width && b.setup.name == c.setup.name)) {
+    std.optional.Absent => ""
+    std.optional.Present { value: shortest } => match total_rate(c: shortest) {
+     std.optional.Absent => if !is_measured(s: c.standing) { "" } else { "no comparable baseline" }
+     std.optional.Present { value: base } => match total_rate(c: c) {
+      std.optional.Absent => ""
+      std.optional.Present { value: r } => if reply_limit(c: shortest) != reply_limit(c: c) { "reply limits differ" } else if base == 0 { "" } else { concat(to_string((r * 100 + base / 2) / base), "%") }
+     }
+    }
+  }
+}
+
+fn watts_text(w: std.nat.Nat?) -> String { match w { std.optional.Present { value: n } => to_string(n), std.optional.Absent => "not recorded" } }
+
+fn energy_text(w: std.nat.Nat?, rate: std.measure.MilliTokensPerSecond) -> String {
+  let r = std.measure.milli_tokens_per_second_count(r: rate)
+  match w {
+    std.optional.Absent => ""
+    std.optional.Present { value: n } => if r == 0 { "" } else {
+      let thousandths = (n * 10000000 + r * 18) / (r * 36)
+      let part = thousandths % 1000
+      join([to_string(thousandths / 1000), ".", if part < 10 { "00" } else if part < 100 { "0" } else { "" }, to_string(part)], "")
+    }
+  }
+}
+
+fn card_columns(s: CellStanding) -> std.types.List<String> {
+  match s {
+    CellMeasured { output: _, evidence: _, cold: c, cached: _, resumed: _, decode: d, returned: _, card: card } => match card {
+      std.optional.Present { value: r } => [
+        watts_text(w: r.cold_watts), watts_text(w: r.decode_watts),
+        match c {
+          gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: x, first_token_median: _, first_token_p95: _ } => energy_text(w: r.cold_watts, rate: x)
+          _ => ""
+        },
+        if together(d: d) { energy_text(w: r.decode_watts, rate: d.aggregate) } else { "" },
+        to_string(r.hottest), to_string(r.megahertz), concat(to_string(r.power_limited_percent), "%"), match r.heat_limited_percent { std.optional.Present { value: p } => concat(to_string(p), "%"), std.optional.Absent => "not recorded" }]
+      std.optional.Absent => ["not recorded", "", "", "", "", "", "", ""]
+    }
+    _ => ["", "", "", "", "", "", "", ""]
+  }
+}
+
+fn evidence_text(e: ConfigurationEvidence) -> String {
+  match e {
+    WrittenAfterwards => "written afterwards"
+    ReadLive { declared_only: names } => if count(names) == 0 { "read live" } else { concat("read live except ", join(names, ", ")) }
+  }
+}
+
+data excluded_runs: std.types.List<ExcludedRun> = [ExcludedRun {
+  setup: srv1_blackwell.name, prompt: std.measure.token_count(count: 6300), width: 4,
+  path: "compute_excluded/srv1-RTX-PRO-6000-Blackwell-Max-Q-p6300-n4-o2048.jsonl",
+  reason: "engine stalled 20 s while its cache stored an earlier conversation",
+}]
+
+fn excluded_text(c: CoverageCell) -> String {
+  join(map(filter(excluded_runs, x => x.setup == c.setup.name && x.prompt == c.prompt && x.width == c.width), x => join([x.reason, ": ", x.path], "")), "; ")
+}
+
+fn source_text(s: FigureSource) -> String {
+  match s {
+    NoFigure => ""
+    Unpublished => "unpublished"
+    InArchive { name: n } => n
+  }
+}
+
+fn archives_text(results: BenchmarkResults) -> String {
+  join(concat(["\n\nPublished ", results.date, "\n"], map(results.archives, a => join([a.name, " sha256 ", a.sha256, "\n"], ""))), "")
+}
+
+fn standing_columns(s: CellStanding) -> std.types.List<String> {
+  let blank = fn(why) { [why, "", "", "", "", "", "", "", "", ""] }
+  match s {
+    CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: r, decode: d, returned: back, card: _ } => [
+      evidence_text(e: e),
+      match c {
+        gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: x, first_token_median: _, first_token_p95: _ } => rate_text(r: x)
+        gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: _ } => "cache was warm"
+        gunbc.serving.compute_benchmark.ColdReadOnlyAt { active: n } => join(["only read ", to_string(n), " at once"], "")
+      },
+      resumed_text(r: k), resumed_text(r: r), match back { std.optional.Present { value: x } => resumed_text(r: x), std.optional.Absent => "not measured" }, rate_text(r: d.per_request_median), if together(d: d) { rate_text(r: d.aggregate) } else { join(["replies overlapped only ", to_string(d.together_percent), "%"], "") },
+      rate_text(r: d.every_round), join([to_string(d.rounds_counted), " of ", to_string(d.rounds)], ""), to_string(tokens(t: o)),
+    ]
+    CellRunRefused { output: _, gaps: g } => blank(join(["run refused, gaps: ", to_string(count(g))], ""))
+    CellExceedsSeats { seats: n } => blank(join(["only ", to_string(n), " seats"], ""))
+    CellExceedsEngineLimit { needed: n, available: a } => blank(join(["needs ", to_string(tokens(t: n)), " tokens, engine set to ", to_string(tokens(t: a))], ""))
+    CellAwaitsRun => blank("not run yet")
+    CellNotNeeded => blank("not needed so far")
+    CellAwaitsAccess => blank("no access yet")
+    CellOutOfService => blank("out of service")
+  }
+}
+
+data table_header: std.types.List<String> = [
+  "Setup", "Model", "Weights", "KV cache", "Embeddings", "Draft model", "Engine", "Prompt", "Requests",
+  "Card MiB", "Reserved", "Weights MiB", "Per-request state", "Draft model MiB", "Working memory", "Conversations need", "Spare", "Weights moved to system memory",
+  "Configuration", "Cold read tok/s", "Cached first token", "New text first token", "First token after another conversation", "Decode each tok/s", "Decode total tok/s", "Decode total over every round", "Rounds counted", "Reply limit", "Decode kept vs shortest prompt", "Drafting", "Watts reading", "Watts decoding", "kWh per 1M tokens read", "kWh per 1M tokens decoded", "Hottest C", "MHz, slowest card", "Power limited, worst card", "Heat limited, worst card", "Discarded attempts", "Raw data",
+]
+
+fn table_line(columns: std.types.List<String>) -> String { join(["| ", join(columns, " | "), " |"], "") }
+
+fn coverage_table(cells: std.types.List<CoverageCell>, workload: SpeedWorkload) -> String {
+  join(concat([table_line(columns: table_header), table_line(columns: map(table_header, h => "---"))], map(cells, c => table_line(columns: concat([
+    c.setup.name as String, c.setup.model as String, precision_text(p: c.setup.precision.weights), precision_text(p: c.setup.precision.kv_cache), precision_text(p: c.setup.precision.embeddings),
+    precision_text(p: c.setup.precision.drafter), gunbc.serving.benchmark_engine.engine_label(kind: c.setup.engine), to_string(tokens(t: c.prompt)), to_string(c.width),
+  ], concat(memory_columns(s: c.setup, held: std.measure.token_count(count: context_needed(workload: workload, prompt: c.prompt, width: c.width)), fit: c.memory),
+    concat(standing_columns(s: c.standing), concat([kept_text(cells: cells, c: c), draft_text(d: c.setup.drafting, width: c.width)], concat(card_columns(s: c.standing), [excluded_text(c: c), source_text(s: c.source)])))))))), "\n")
+}

@@ -852,77 +852,173 @@ fn formal_rhs_from_node_otherwise(node: v2.std.node.Node) -> v2.std.witness.Witn
   }
 }
 
-fn formal_production_from_node(node: v2.std.node.Node) -> v2.std.witness.Witness<FormalProduction> {
-  match node.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      match v2.std.node_query.find_named_child(root: node, name: ^formal_production_lhs_node_projection) {
-        v2.std.diagnostic.Accepted { value: lhs_node, diagnostics: _ } =>
-          match v2.std.node_query.find_named_child(root: node, name: ^formal_production_rhs_node_projection) {
-            v2.std.diagnostic.Accepted { value: rhs_node, diagnostics: _ } =>
-              match formal_nonterminal_from_node(node: lhs_node) {
-                v2.std.witness.Holds { value: lhs } =>
-                  match formal_rhs_from_node(node: rhs_node) {
-                    v2.std.witness.Holds { value: rhs } =>
-                      v2.std.witness.Holds {
-                        value: FormalProduction { lhs: lhs, rhs: rhs }
-                      }
-                    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
-                  }
-                v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
-              }
-            v2.std.diagnostic.Rejected { diagnostics: _ } =>
-              v2.std.witness.Violates {
-                diagnostic: v2.std.diagnostic.Diagnostic {
-                  reason: ^grammar_relation_production_not_found,
-                  at: v2.std.diagnostic.node_locus(node: node),
-                  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-                }
-              }
-          }
-        v2.std.diagnostic.Rejected { diagnostics: _ } =>
-          v2.std.witness.Violates {
-            diagnostic: v2.std.diagnostic.Diagnostic {
-              reason: ^grammar_relation_production_not_found,
-              at: v2.std.diagnostic.node_locus(node: node),
-              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-            }
-          }
-      }
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => formal_production_from_node_otherwise(node: node)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => formal_production_from_node_otherwise(node: node)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => formal_production_from_node_otherwise(node: node)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => formal_production_from_node_otherwise(node: node)
-    v2.std.node.ComputationNode { behavior: _ } => formal_production_from_node_otherwise(node: node)
-  }
+type FormalProductionReading
+  = NoFormalProduction
+  | ReadFormalProduction { production: FormalProduction }
+  | UnreadableFormalProduction { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+
+fn grammar_relation_ambiguous_child_diagnostics(root: v2.std.node.Node) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.node_query.ambiguous_child_diagnostic(root: root)
+  )
 }
 
-fn formal_production_from_node_otherwise(node: v2.std.node.Node) -> v2.std.witness.Witness<FormalProduction> {
-  v2.std.witness.Violates {
-    diagnostic: v2.std.diagnostic.Diagnostic {
-      reason: ^grammar_relation_production_not_found,
+fn grammar_relation_production_formal_side_missing_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
+      reason: ^grammar_relation_production_formal_side_missing,
       at: v2.std.diagnostic.node_locus(node: node),
       correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    }
+  )
+}
+
+fn grammar_relation_production_formal_sides_on_non_conj_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
+      reason: ^grammar_relation_production_formal_sides_on_non_conj_node,
+      at: v2.std.diagnostic.node_locus(node: node),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    }
+  )
+}
+
+fn formal_production_reading_from_sides(
+  node: v2.std.node.Node,
+  lhs_node: v2.std.node.Node,
+  rhs_node: v2.std.node.Node
+) -> v2.std.grammar.FormalProductionReading {
+  match node.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.grammar.formal_nonterminal_from_node(node: lhs_node) {
+        v2.std.witness.Holds { value: lhs } =>
+          match v2.std.grammar.formal_rhs_from_node(node: rhs_node) {
+            v2.std.witness.Holds { value: rhs } =>
+              v2.std.grammar.ReadFormalProduction {
+                production: v2.std.grammar.FormalProduction { lhs: lhs, rhs: rhs }
+              }
+            v2.std.witness.Violates { diagnostic: d } =>
+              v2.std.grammar.UnreadableFormalProduction {
+                diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d)
+              }
+          }
+        v2.std.witness.Violates { diagnostic: d } =>
+          v2.std.grammar.UnreadableFormalProduction {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d)
+          }
+      }
+    _ => v2.std.grammar.UnreadableFormalProduction {
+      diagnostics: v2.std.grammar.grammar_relation_production_formal_sides_on_non_conj_diagnostic(node: node)
     }
   }
 }
 
-fn grammar_relation_row_production_from_node(row: v2.std.node.Node) -> v2.std.witness.Witness<FormalProduction> {
-  match v2.std.node_query.find_named_child(root: row, name: ^grammar_relation_field_production) {
-    v2.std.diagnostic.Accepted { value: production_node, diagnostics: _ } =>
-      formal_production_from_node(node: production_node)
-    v2.std.diagnostic.Rejected { diagnostics: nd } =>
-      v2.std.witness.Violates {
-        diagnostic: v2.std.diagnostic.Diagnostic {
-          reason: ^grammar_relation_production_not_found,
-          at: v2.std.diagnostic.node_locus(node: row),
-          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-        }
+fn formal_production_reading_from_node(node: v2.std.node.Node) -> v2.std.grammar.FormalProductionReading {
+  match v2.std.node_query.named_child_lookup(root: node, name: ^formal_production_lhs_node_projection) {
+    v2.std.node_query.NamedChildAmbiguous =>
+      v2.std.grammar.UnreadableFormalProduction {
+        diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: node)
+      }
+    v2.std.node_query.NamedChildFound { target: lhs_node } =>
+      match v2.std.node_query.named_child_lookup(root: node, name: ^formal_production_rhs_node_projection) {
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.UnreadableFormalProduction {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: node)
+          }
+        v2.std.node_query.NamedChildFound { target: rhs_node } =>
+          v2.std.grammar.formal_production_reading_from_sides(node: node, lhs_node: lhs_node, rhs_node: rhs_node)
+        v2.std.node_query.NamedChildMissing =>
+          v2.std.grammar.UnreadableFormalProduction {
+            diagnostics: v2.std.grammar.grammar_relation_production_formal_side_missing_diagnostic(node: node)
+          }
+      }
+    v2.std.node_query.NamedChildMissing =>
+      match v2.std.node_query.named_child_lookup(root: node, name: ^formal_production_rhs_node_projection) {
+        v2.std.node_query.NamedChildFound { target: _ } =>
+          v2.std.grammar.UnreadableFormalProduction {
+            diagnostics: v2.std.grammar.grammar_relation_production_formal_side_missing_diagnostic(node: node)
+          }
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.UnreadableFormalProduction {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: node)
+          }
+        v2.std.node_query.NamedChildMissing => v2.std.grammar.NoFormalProduction
       }
   }
 }
 
-fn grammar_relation_row_emitted_fixture(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  v2.std.node_query.find_named_child(root: row, name: ^grammar_relation_field_emitted)
+type GrammarRelationRowReading
+  = RowReadingRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+  | RowReadingOk {
+      production: std.optional.Optional<FormalProduction>,
+      emitted: std.optional.Optional<v2.std.node.Node>,
+      tokens: std.optional.Optional<std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>>
+    }
+
+fn grammar_relation_row_reading_tokens(
+  row: v2.std.node.Node,
+  production: std.optional.Optional<FormalProduction>,
+  emitted: std.optional.Optional<v2.std.node.Node>
+) -> v2.std.grammar.GrammarRelationRowReading {
+  match v2.std.node_query.named_child_lookup(root: row, name: ^grammar_relation_field_tokens) {
+    v2.std.node_query.NamedChildAmbiguous =>
+      v2.std.grammar.RowReadingRefused {
+        diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: row)
+      }
+    v2.std.node_query.NamedChildMissing =>
+      v2.std.grammar.RowReadingOk { production: production, emitted: emitted, tokens: std.optional.Absent }
+    v2.std.node_query.NamedChildFound { target: tokens_target } =>
+      match v2.std.compilers.target_model.concrete_syntax_token_list_from_node(list_node: tokens_target) {
+        v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
+          v2.std.grammar.RowReadingOk {
+            production: production,
+            emitted: emitted,
+            tokens: std.optional.Present { value: tokens }
+          }
+        v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+          v2.std.grammar.RowReadingRefused { diagnostics: diagnostics }
+      }
+  }
+}
+
+fn grammar_relation_row_reading_emitted(
+  row: v2.std.node.Node,
+  production: std.optional.Optional<FormalProduction>
+) -> v2.std.grammar.GrammarRelationRowReading {
+  match v2.std.node_query.named_child_lookup(root: row, name: ^grammar_relation_field_emitted) {
+    v2.std.node_query.NamedChildAmbiguous =>
+      v2.std.grammar.RowReadingRefused {
+        diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: row)
+      }
+    v2.std.node_query.NamedChildMissing =>
+      v2.std.grammar.grammar_relation_row_reading_tokens(row: row, production: production, emitted: std.optional.Absent)
+    v2.std.node_query.NamedChildFound { target: emitted_node } =>
+      v2.std.grammar.grammar_relation_row_reading_tokens(
+        row: row,
+        production: production,
+        emitted: std.optional.Present { value: emitted_node }
+      )
+  }
+}
+
+fn grammar_relation_row_reading(row: v2.std.node.Node) -> v2.std.grammar.GrammarRelationRowReading {
+  match v2.std.node_query.named_child_lookup(root: row, name: ^grammar_relation_field_production) {
+    v2.std.node_query.NamedChildAmbiguous =>
+      v2.std.grammar.RowReadingRefused {
+        diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: row)
+      }
+    v2.std.node_query.NamedChildFound { target: production_node } =>
+      match v2.std.grammar.formal_production_reading_from_node(node: production_node) {
+        v2.std.grammar.ReadFormalProduction { production: production } =>
+          v2.std.grammar.grammar_relation_row_reading_emitted(row: row, production: std.optional.Present { value: production })
+        v2.std.grammar.NoFormalProduction =>
+          v2.std.grammar.grammar_relation_row_reading_emitted(row: row, production: std.optional.Absent)
+        v2.std.grammar.UnreadableFormalProduction { diagnostics: diagnostics } =>
+          v2.std.grammar.RowReadingRefused { diagnostics: diagnostics }
+      }
+    v2.std.node_query.NamedChildMissing =>
+      v2.std.grammar.grammar_relation_row_reading_emitted(row: row, production: std.optional.Absent)
+  }
 }
 
 fn grammar_relation_rules_formal_productions_step(
@@ -932,10 +1028,13 @@ fn grammar_relation_rules_formal_productions_step(
   v2.std.diagnostic.bind_outcome(
     o: acc,
     f: fn(productions) {
-      match grammar_relation_row_production_from_node(row: row) {
-        v2.std.witness.Holds { value: production } =>
+      match v2.std.grammar.grammar_relation_row_reading(row: row) {
+        v2.std.grammar.RowReadingOk { production: std.optional.Present { value: production }, emitted: _, tokens: _ } =>
           v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: productions, item: production))
-        v2.std.witness.Violates { diagnostic: _ } => v2.std.diagnostic.outcome_accepted(value: productions)
+        v2.std.grammar.RowReadingOk { production: std.optional.Absent, emitted: _, tokens: _ } =>
+          v2.std.diagnostic.outcome_accepted(value: productions)
+        v2.std.grammar.RowReadingRefused { diagnostics: diagnostics } =>
+          v2.std.diagnostic.Rejected { diagnostics: diagnostics }
       }
     }
   )
@@ -1013,12 +1112,21 @@ fn formal_productions_from_catalog_node(node: v2.std.node.Node) -> v2.std.diagno
             f: fn(productions) {
               match edge.label {
                 v2.std.node.Positional =>
-                  match formal_production_from_node(node: edge.target) {
-                    v2.std.witness.Holds { value: production } =>
+                  match v2.std.grammar.formal_production_reading_from_node(node: edge.target) {
+                    v2.std.grammar.ReadFormalProduction { production: production } =>
                       v2.std.diagnostic.outcome_accepted(
                         value: std.algebra.list_snoc_item(xs: productions, item: production)
                       )
-                    v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.outcome_rejected(d)
+                    v2.std.grammar.NoFormalProduction =>
+                      v2.std.diagnostic.outcome_rejected(
+                        v2.std.diagnostic.Diagnostic {
+                          reason: ^grammar_relation_production_not_found,
+                          at: v2.std.diagnostic.node_locus(node: edge.target),
+                          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+                        }
+                      )
+                    v2.std.grammar.UnreadableFormalProduction { diagnostics: diagnostics } =>
+                      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
                   }
                 v2.std.node.Authored { name: _ } => v2.std.diagnostic.outcome_accepted(value: productions)
                 v2.std.node.StructuralLabel { label: _ } => v2.std.diagnostic.outcome_accepted(value: productions)
@@ -1046,10 +1154,14 @@ fn formal_productions_from_catalog_node_otherwise(node: v2.std.node.Node) -> v2.
 }
 
 fn grammar_relation_rules_formal_productions(rules: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<FormalProduction>> {
-  match v2.std.node_query.find_named_child(root: rules, name: ^grammar_relation_rules_formal_productions) {
-    v2.std.diagnostic.Accepted { value: catalog, diagnostics: _ } =>
+  match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+    v2.std.node_query.NamedChildFound { target: catalog } =>
       formal_productions_from_catalog_node(node: catalog)
-    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+    v2.std.node_query.NamedChildAmbiguous =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+      }
+    v2.std.node_query.NamedChildMissing =>
       grammar_relation_rules_formal_productions_from_rows(rules: rules)
   }
 }
@@ -2791,55 +2903,112 @@ fn grammar_relation_row_backward_selection(
   }
 }
 
-fn grammar_relation_row_emitted_reverse_parse_matches(
+type GrammarRelationRowWithReading {
   row: v2.std.node.Node,
+  production: std.optional.Optional<FormalProduction>,
+  emitted: std.optional.Optional<v2.std.node.Node>
+}
+
+fn backward_row_matches_emitted(
   productions: std.types.List<FormalProduction>,
-  emitted: v2.std.node.Node
+  emitted: v2.std.node.Node,
+  production_opt: std.optional.Optional<FormalProduction>,
+  emitted_opt: std.optional.Optional<v2.std.node.Node>
 ) -> Bool {
   if emitted_shape_supported_for_lhs_exact(child: emitted) {
-    match grammar_relation_row_production_from_node(row: row) {
-      v2.std.witness.Holds { value: production } =>
+    match production_opt {
+      std.optional.Present { value: production } =>
         formal_production_matches_lhs_exact_child(
           productions: productions,
           lhs: production.lhs.identity,
           child: emitted,
           candidate: production
         )
-      v2.std.witness.Violates { diagnostic: _ } => false
+      std.optional.Absent => false
     }
   } else {
-    match grammar_relation_row_emitted_fixture(row: row) {
-      v2.std.diagnostic.Accepted { value: row_emitted, diagnostics: _ } => v2.std.node.node_equal_ignoring_provenance(a: row_emitted, b: emitted)
-      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    match emitted_opt {
+      std.optional.Present { value: row_emitted } =>
+        v2.std.node.node_equal_ignoring_provenance(a: row_emitted, b: emitted)
+      std.optional.Absent => false
     }
   }
 }
 
+fn backward_row_match_step(
+  acc: BackwardRowSelection,
+  productions: std.types.List<FormalProduction>,
+  emitted: v2.std.node.Node,
+  entry: GrammarRelationRowWithReading
+) -> v2.std.grammar.BackwardRowSelection {
+  match entry {
+    v2.std.grammar.GrammarRelationRowWithReading { row: row, production: production_opt, emitted: emitted_opt } =>
+      if v2.std.grammar.backward_row_matches_emitted(
+        productions: productions,
+        emitted: emitted,
+        production_opt: production_opt,
+        emitted_opt: emitted_opt
+      ) {
+        match acc {
+          v2.std.grammar.BackwardRowNone => v2.std.grammar.BackwardRowOne { row: row }
+          v2.std.grammar.BackwardRowOne { row: _ } => v2.std.grammar.BackwardRowMany
+          v2.std.grammar.BackwardRowMany => v2.std.grammar.BackwardRowMany
+        }
+      } else {
+        acc
+      }
+  }
+}
+
+fn backward_rows_from_reading_step(
+  acc: v2.std.diagnostic.Outcome<std.types.List<GrammarRelationRowWithReading>>,
+  edge: v2.std.node.Edge
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.grammar.GrammarRelationRowWithReading>> {
+  match acc {
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+    v2.std.diagnostic.Accepted { value: rows, diagnostics: _ } =>
+      match edge.label {
+        v2.std.node.Authored { name: name } =>
+          if name == ^grammar_relation_rules_formal_productions {
+            v2.std.diagnostic.outcome_accepted(value: rows)
+          } else {
+            match v2.std.grammar.grammar_relation_row_reading(row: edge.target) {
+              v2.std.grammar.RowReadingRefused { diagnostics: diagnostics } =>
+                v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+              v2.std.grammar.RowReadingOk { production: production, emitted: emitted, tokens: _ } =>
+                v2.std.diagnostic.outcome_accepted(
+                  value: std.algebra.list_snoc_item(xs: rows, item: v2.std.grammar.GrammarRelationRowWithReading {
+                    row: edge.target,
+                    production: production,
+                    emitted: emitted
+                  })
+                )
+            }
+          }
+        v2.std.node.Positional => v2.std.diagnostic.outcome_accepted(value: rows)
+        v2.std.node.StructuralLabel { label: _ } => v2.std.diagnostic.outcome_accepted(value: rows)
+      }
+  }
+}
+
+fn backward_productions_from_read_rows(rows: std.types.List<GrammarRelationRowWithReading>) -> std.types.List<v2.std.grammar.FormalProduction> {
+  fold(
+    rows,
+    init: std.algebra.Empty,
+    f: fn(acc, entry) {
+      match entry {
+        v2.std.grammar.GrammarRelationRowWithReading { row: _, production: std.optional.Present { value: production }, emitted: _ } =>
+          std.algebra.list_snoc_item(xs: acc, item: production)
+        _ => acc
+      }
+    }
+  )
+}
 type BackwardRowSelection
   = BackwardRowNone
   | BackwardRowOne { row: v2.std.node.Node }
   | BackwardRowMany
-
-fn backward_row_select_step(
-  acc: BackwardRowSelection,
-  productions: std.types.List<FormalProduction>,
-  emitted: v2.std.node.Node,
-  row: v2.std.node.Node
-) -> BackwardRowSelection {
-  if grammar_relation_row_emitted_reverse_parse_matches(
-    row: row,
-    productions: productions,
-    emitted: emitted
-  ) {
-    match acc {
-      BackwardRowNone => BackwardRowOne { row: row }
-      BackwardRowOne { row: _ } => BackwardRowMany
-      BackwardRowMany => BackwardRowMany
-    }
-  } else {
-    acc
-  }
-}
 
 type GrammarRelationRowBackwardAnswer
   = GrammarRelationRowBackwardSelected { row: v2.std.node.Node }
@@ -2847,6 +3016,20 @@ type GrammarRelationRowBackwardAnswer
   | GrammarRelationRowBackwardNotFound
   | GrammarRelationRowBackwardDerivationRefused { diagnostic: v2.std.diagnostic.Diagnostic }
   | GrammarRelationRowBackwardRulesUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+
+fn backward_selection_from_rows(
+  rows: std.types.List<GrammarRelationRowWithReading>,
+  productions: std.types.List<FormalProduction>,
+  emitted: v2.std.node.Node
+) -> v2.std.grammar.BackwardRowSelection {
+  fold(
+    rows,
+    init: v2.std.grammar.BackwardRowNone,
+    f: fn(acc, entry) {
+      v2.std.grammar.backward_row_match_step(acc: acc, productions: productions, emitted: emitted, entry: entry)
+    }
+  )
+}
 
 fn grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
@@ -2895,43 +3078,155 @@ fn grammar_relation_row_backward_answer_from_selection(
 }
 
 fn grammar_relation_row_reverse_parse_answer(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> GrammarRelationRowBackwardAnswer {
-  match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
-    v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } =>
-      match rules.kind {
-        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-          v2.std.grammar.grammar_relation_row_backward_answer_from_selection(
-            selection: fold(
-              rules.children,
-              init: BackwardRowNone,
-              f: fn(acc, edge) {
-                match edge.label {
-                  v2.std.node.Authored { name: n } =>
-                    if n == ^grammar_relation_rules_formal_productions {
-                      acc
-                    } else {
-                      v2.std.grammar.backward_row_select_step(
-                        acc: acc,
-                        productions: productions,
-                        emitted: emitted,
-                        row: edge.target
-                      )
-                    }
-                  v2.std.node.Positional => acc
-                  v2.std.node.StructuralLabel { label: _ } => acc
-                }
+  match rules.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match fold(
+        rules.children,
+        init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty),
+        f: v2.std.grammar.backward_rows_from_reading_step
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+        v2.std.diagnostic.Accepted { value: rows, diagnostics: _ } =>
+          match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+            v2.std.node_query.NamedChildFound { target: catalog } =>
+              match v2.std.grammar.formal_productions_from_catalog_node(node: catalog) {
+                v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+                  v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+                v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } =>
+                  v2.std.grammar.grammar_relation_row_backward_answer_from_selection(
+                    selection: v2.std.grammar.backward_selection_from_rows(rows: rows, productions: productions, emitted: emitted),
+                    productions: productions,
+                    emitted: emitted
+                  )
               }
-            ),
-            productions: productions,
-            emitted: emitted
-          )
-        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => GrammarRelationRowBackwardNotFound
-        v2.std.node.TypeNode { connective: v2.std.node.Disj } => GrammarRelationRowBackwardNotFound
-        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => GrammarRelationRowBackwardNotFound
-        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => GrammarRelationRowBackwardNotFound
-        v2.std.node.ComputationNode { behavior: _ } => GrammarRelationRowBackwardNotFound
+            v2.std.node_query.NamedChildAmbiguous =>
+              v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+                diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+              }
+            v2.std.node_query.NamedChildMissing =>
+              v2.std.grammar.grammar_relation_row_backward_answer_from_selection(
+                selection: v2.std.grammar.backward_selection_from_rows(rows: rows, productions: v2.std.grammar.backward_productions_from_read_rows(rows: rows), emitted: emitted),
+                productions: v2.std.grammar.backward_productions_from_read_rows(rows: rows),
+                emitted: emitted
+              )
+          }
       }
-    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
-      GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+        v2.std.node_query.NamedChildFound { target: catalog } =>
+          match v2.std.grammar.formal_productions_from_catalog_node(node: catalog) {
+            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+              v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.grammar.GrammarRelationRowBackwardNotFound
+          }
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+          }
+        v2.std.node_query.NamedChildMissing =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
+              d: v2.std.diagnostic.Diagnostic {
+                reason: ^grammar_relation_production_not_found,
+                at: v2.std.diagnostic.node_locus(node: rules),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+              }
+            )
+          }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+        v2.std.node_query.NamedChildFound { target: catalog } =>
+          match v2.std.grammar.formal_productions_from_catalog_node(node: catalog) {
+            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+              v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.grammar.GrammarRelationRowBackwardNotFound
+          }
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+          }
+        v2.std.node_query.NamedChildMissing =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
+              d: v2.std.diagnostic.Diagnostic {
+                reason: ^grammar_relation_production_not_found,
+                at: v2.std.diagnostic.node_locus(node: rules),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+              }
+            )
+          }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+        v2.std.node_query.NamedChildFound { target: catalog } =>
+          match v2.std.grammar.formal_productions_from_catalog_node(node: catalog) {
+            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+              v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.grammar.GrammarRelationRowBackwardNotFound
+          }
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+          }
+        v2.std.node_query.NamedChildMissing =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
+              d: v2.std.diagnostic.Diagnostic {
+                reason: ^grammar_relation_production_not_found,
+                at: v2.std.diagnostic.node_locus(node: rules),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+              }
+            )
+          }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+        v2.std.node_query.NamedChildFound { target: catalog } =>
+          match v2.std.grammar.formal_productions_from_catalog_node(node: catalog) {
+            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+              v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.grammar.GrammarRelationRowBackwardNotFound
+          }
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+          }
+        v2.std.node_query.NamedChildMissing =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
+              d: v2.std.diagnostic.Diagnostic {
+                reason: ^grammar_relation_production_not_found,
+                at: v2.std.diagnostic.node_locus(node: rules),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+              }
+            )
+          }
+      }
+    v2.std.node.ComputationNode { behavior: _ } =>
+      match v2.std.node_query.named_child_lookup(root: rules, name: ^grammar_relation_rules_formal_productions) {
+        v2.std.node_query.NamedChildFound { target: catalog } =>
+          match v2.std.grammar.formal_productions_from_catalog_node(node: catalog) {
+            v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+              v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: diagnostics }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.grammar.GrammarRelationRowBackwardNotFound
+          }
+        v2.std.node_query.NamedChildAmbiguous =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.grammar.grammar_relation_ambiguous_child_diagnostics(root: rules)
+          }
+        v2.std.node_query.NamedChildMissing =>
+          v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
+              d: v2.std.diagnostic.Diagnostic {
+                reason: ^grammar_relation_production_not_found,
+                at: v2.std.diagnostic.node_locus(node: rules),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+              }
+            )
+          }
+      }
   }
 }
 
@@ -2939,20 +3234,32 @@ type GrammarRelationForwardRowSelection
   = GrammarRelationForwardRowNone
   | GrammarRelationForwardRowOne { row: v2.std.node.Node }
   | GrammarRelationForwardRowMany
+  | GrammarRelationForwardRowUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 fn grammar_relation_forward_row_select_merge(
   acc: GrammarRelationForwardRowSelection,
   row: v2.std.node.Node,
-  matches: Bool
-) -> GrammarRelationForwardRowSelection {
-  if matches {
-    match acc {
-      GrammarRelationForwardRowNone => GrammarRelationForwardRowOne { row: row }
-      GrammarRelationForwardRowOne { row: _ } => GrammarRelationForwardRowMany
-      GrammarRelationForwardRowMany => GrammarRelationForwardRowMany
-    }
-  } else {
-    acc
+  matches: v2.std.diagnostic.Outcome<Bool>
+) -> v2.std.grammar.GrammarRelationForwardRowSelection {
+  match matches {
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } =>
+      match acc {
+        v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: _ } => acc
+        v2.std.grammar.GrammarRelationForwardRowNone => v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics }
+        v2.std.grammar.GrammarRelationForwardRowOne { row: _ } => v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics }
+        v2.std.grammar.GrammarRelationForwardRowMany => v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics }
+      }
+    v2.std.diagnostic.Accepted { value: matched, diagnostics: _ } =>
+      if matched {
+        match acc {
+          v2.std.grammar.GrammarRelationForwardRowNone => v2.std.grammar.GrammarRelationForwardRowOne { row: row }
+          v2.std.grammar.GrammarRelationForwardRowOne { row: _ } => v2.std.grammar.GrammarRelationForwardRowMany
+          v2.std.grammar.GrammarRelationForwardRowMany => v2.std.grammar.GrammarRelationForwardRowMany
+          v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: _ } => acc
+        }
+      } else {
+        acc
+      }
   }
 }
 
@@ -2962,8 +3269,8 @@ fn grammar_relation_forward_row_select_skip_catalog_edge(name: v2.std.node.Symbo
 
 fn grammar_relation_row_forward_select(
   rules: v2.std.node.Node,
-  row_matches: fn(v2.std.node.Node) -> Bool
-) -> GrammarRelationForwardRowSelection {
+  row_matches: fn(v2.std.node.Node) -> v2.std.diagnostic.Outcome<Bool>
+) -> v2.std.grammar.GrammarRelationForwardRowSelection {
   match rules.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(
@@ -3002,6 +3309,8 @@ fn grammar_relation_forward_row_selection_outcome_row(
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match selection {
     GrammarRelationForwardRowOne { row: row } => v2.std.diagnostic.outcome_accepted(value: row)
+    v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics } =>
+      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
     GrammarRelationForwardRowMany =>
       v2.std.diagnostic.outcome_rejected(
         v2.std.diagnostic.Diagnostic {
@@ -3027,7 +3336,20 @@ fn grammar_relation_forward_row_selection_outcome_emitted(
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match selection {
     GrammarRelationForwardRowOne { row: row } =>
-      v2.std.node_query.find_named_child(root: row, name: ^grammar_relation_field_emitted)
+      match v2.std.grammar.grammar_relation_row_reading(row: row) {
+        v2.std.grammar.RowReadingRefused { diagnostics: diagnostics } =>
+          v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+        v2.std.grammar.RowReadingOk { production: _, emitted: std.optional.Present { value: emitted }, tokens: _ } =>
+          v2.std.diagnostic.outcome_accepted(value: emitted)
+        v2.std.grammar.RowReadingOk { production: _, emitted: std.optional.Absent, tokens: _ } =>
+          v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
+            reason: ^named_child_missing,
+            at: v2.std.diagnostic.node_locus(node: row),
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+          })
+      }
+    v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics } =>
+      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
     GrammarRelationForwardRowMany =>
       v2.std.diagnostic.outcome_rejected(
         v2.std.diagnostic.Diagnostic {
@@ -3047,25 +3369,83 @@ fn grammar_relation_forward_row_selection_outcome_emitted(
   }
 }
 
-fn grammar_relation_row_token_spine_classes(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
-  v2.std.diagnostic.bind_outcome(
-    o: v2.std.node_query.find_named_child(root: row, name: ^grammar_relation_field_tokens),
-    f: fn(tokens_root) {
-      v2.std.diagnostic.bind_outcome(
-        o: v2.std.compilers.target_model.concrete_syntax_token_list_from_node(list_node: tokens_root),
-        f: fn(tokens) {
-          let classes = fold(
-            tokens,
-            init: std.algebra.Empty,
-            f: fn(acc, t) {
-              std.algebra.list_append(left: acc, right: [v2.std.compilers.target_model.concrete_syntax_token_class(token: t)])
-            }
+type GrammarRelationForwardTokenSpineAnswer
+  = ForwardSpineFound { emitted: v2.std.node.Node }
+  | ForwardSpineNotFound
+  | ForwardSpineAmbiguous { diagnostic: v2.std.diagnostic.Diagnostic }
+  | ForwardSpineUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+
+fn grammar_relation_row_forward_token_spine_row_selection(
+  frontier: std.types.List<v2.std.node.Symbol>,
+  rules: v2.std.node.Node
+) -> v2.std.grammar.GrammarRelationForwardRowSelection {
+  v2.std.grammar.grammar_relation_row_forward_select(
+    rules: rules,
+    row_matches: fn(row) {
+      match v2.std.grammar.grammar_relation_row_reading(row: row) {
+        v2.std.grammar.RowReadingRefused { diagnostics: diagnostics } =>
+          v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+        v2.std.grammar.RowReadingOk { production: _, emitted: _, tokens: std.optional.Absent } =>
+          v2.std.diagnostic.outcome_accepted(value: false)
+        v2.std.grammar.RowReadingOk { production: _, emitted: _, tokens: std.optional.Present { value: tokens } } =>
+          v2.std.diagnostic.outcome_accepted(
+            value: std.algebra.zip_eq(
+              a: frontier,
+              b: fold(
+                tokens,
+                init: std.algebra.Empty,
+                f: fn(acc, token) {
+                  std.algebra.list_append(
+                    left: acc,
+                    right: [v2.std.compilers.target_model.concrete_syntax_token_class(token: token)]
+                  )
+                }
+              ),
+              eq: fn(x, y) { x == y }
+            )
           )
-          v2.std.diagnostic.outcome_accepted(value: classes)
-        }
-      )
+      }
     }
   )
+}
+
+fn grammar_relation_row_forward_token_spine_answer(
+  frontier: std.types.List<v2.std.node.Symbol>,
+  rules: v2.std.node.Node
+) -> v2.std.grammar.GrammarRelationForwardTokenSpineAnswer {
+  match rules.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.grammar.grammar_relation_row_forward_token_spine_row_selection(
+        frontier: frontier,
+        rules: rules
+      ) {
+        v2.std.grammar.GrammarRelationForwardRowOne { row: row } =>
+          match v2.std.grammar.grammar_relation_row_reading(row: row) {
+            v2.std.grammar.RowReadingRefused { diagnostics: diagnostics } =>
+              v2.std.grammar.ForwardSpineUnreadable { diagnostics: diagnostics }
+            v2.std.grammar.RowReadingOk { production: _, emitted: std.optional.Present { value: emitted }, tokens: _ } =>
+              v2.std.grammar.ForwardSpineFound { emitted: emitted }
+            v2.std.grammar.RowReadingOk { production: _, emitted: std.optional.Absent, tokens: _ } =>
+              v2.std.grammar.ForwardSpineNotFound
+          }
+        v2.std.grammar.GrammarRelationForwardRowMany =>
+          v2.std.grammar.ForwardSpineAmbiguous {
+            diagnostic: v2.std.diagnostic.Diagnostic {
+              reason: ^parse_tree_to_emitted_node_ambiguous_row,
+              at: v2.std.diagnostic.node_locus(node: rules),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+            }
+          }
+        v2.std.grammar.GrammarRelationForwardRowNone => v2.std.grammar.ForwardSpineNotFound
+        v2.std.grammar.GrammarRelationForwardRowUnreadable { diagnostics: diagnostics } =>
+          v2.std.grammar.ForwardSpineUnreadable { diagnostics: diagnostics }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.grammar.ForwardSpineNotFound
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.grammar.ForwardSpineNotFound
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.grammar.ForwardSpineNotFound
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.grammar.ForwardSpineNotFound
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.grammar.ForwardSpineNotFound
+  }
 }
 
 fn grammar_relation_row_forward_token_spine_selection(
@@ -3076,15 +3456,9 @@ fn grammar_relation_row_forward_token_spine_selection(
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       grammar_relation_forward_row_selection_outcome_emitted(
         rules: rules,
-        selection: grammar_relation_row_forward_select(
-          rules: rules,
-          row_matches: fn(row) {
-            match grammar_relation_row_token_spine_classes(row: row) {
-              v2.std.diagnostic.Rejected { diagnostics: _ } => false
-              v2.std.diagnostic.Accepted { value: spine, diagnostics: _ } =>
-                std.algebra.zip_eq(a: frontier, b: spine, eq: fn(x, y) { x == y })
-            }
-          }
+        selection: v2.std.grammar.grammar_relation_row_forward_token_spine_row_selection(
+          frontier: frontier,
+          rules: rules
         )
       )
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => grammar_relation_row_forward_token_spine_selection_otherwise(rules: rules)
@@ -3102,101 +3476,6 @@ fn grammar_relation_row_forward_token_spine_selection_otherwise(rules: v2.std.no
       at: v2.std.diagnostic.node_locus(node: rules),
       correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
-  )
-}
-
-fn grammar_node_carries_surface_identity(node: v2.std.node.Node, surface_identity: v2.std.node.Symbol) -> Bool {
-  match node.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == surface_identity
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      fold(node.children, init: false, f: fn(acc, e) {
-        if acc {
-          acc
-        } else {
-          match e.label {
-            v2.std.node.Authored { name: n } =>
-              (n == surface_identity)
-                || grammar_node_carries_surface_identity(
-                  node: e.target,
-                  surface_identity: surface_identity
-                )
-            v2.std.node.StructuralLabel { label: _ } =>
-              grammar_node_carries_surface_identity(
-                node: e.target,
-                surface_identity: surface_identity
-              )
-            v2.std.node.Positional =>
-              grammar_node_carries_surface_identity(
-                node: e.target,
-                surface_identity: surface_identity
-              )
-          }
-        }
-      })
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
-    v2.std.node.ComputationNode { behavior: _ } => false
-  }
-}
-
-fn grammar_relation_row_surface_identity_matches(row: v2.std.node.Node, surface_identity: v2.std.node.Symbol) -> Bool {
-  match grammar_relation_row_emitted_fixture(row: row) {
-    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
-      grammar_node_carries_surface_identity(node: emitted, surface_identity: surface_identity)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
-fn grammar_relation_row_forward_production_selection_not_found_diagnostic(
-  surface_identity: v2.std.node.Symbol
-) -> v2.std.diagnostic.Diagnostic {
-  v2.std.diagnostic.Diagnostic {
-    reason: ^grammar_relation_row_forward_production_not_found,
-    at: v2.std.diagnostic.node_locus(
-      node: v2.std.node.Node {
-        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: surface_identity } },
-        children: [],
-        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
-      }
-    ),
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-  }
-}
-
-fn grammar_relation_row_forward_production_selection(
-  rules: v2.std.node.Node,
-  surface_identity: v2.std.node.Symbol
-) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match rules.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      grammar_relation_forward_row_selection_outcome_row(
-        rules: rules,
-        selection: grammar_relation_row_forward_select(
-          rules: rules,
-          row_matches: fn(row) {
-            grammar_relation_row_surface_identity_matches(
-              row: row,
-              surface_identity: surface_identity
-            )
-          }
-        ),
-        none_reason: ^grammar_relation_row_forward_production_not_found,
-        many_reason: ^grammar_relation_row_forward_production_ambiguous
-      )
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => grammar_relation_row_forward_production_selection_otherwise(surface_identity: surface_identity)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => grammar_relation_row_forward_production_selection_otherwise(surface_identity: surface_identity)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => grammar_relation_row_forward_production_selection_otherwise(surface_identity: surface_identity)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => grammar_relation_row_forward_production_selection_otherwise(surface_identity: surface_identity)
-    v2.std.node.ComputationNode { behavior: _ } => grammar_relation_row_forward_production_selection_otherwise(surface_identity: surface_identity)
-  }
-}
-
-fn grammar_relation_row_forward_production_selection_otherwise(surface_identity: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  v2.std.diagnostic.outcome_rejected(
-    grammar_relation_row_forward_production_selection_not_found_diagnostic(
-      surface_identity: surface_identity
-    )
   )
 }
 

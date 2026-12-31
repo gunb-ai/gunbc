@@ -1,0 +1,24 @@
+2026-12-27 ~01:20-01:30Z, read over ssh. Load: openssl speed -multi 124 rsa2048, nice 19. Work = signatures per second over all processes.
+EPYC 7702P (john, host-ba61f9), package energy counter intel-rapl:0, 4 s window. Script epyc-clock-sweep.sh. Cut off by its ssh time limit during the 1500 MHz step, so that step has no reading; settings confirmed restored (boost 1, max 2000000).
+  boost on,  max 2000 MHz: 180 W, 2409 MHz average, 51 C, 77869 sign/s
+  boost off, max 2000 MHz: 141 W, 1999 MHz, 50 C, 64812 sign/s
+  boost off, max 1800 MHz: 132 W, 1795 MHz, 49 C, 57154 sign/s
+  idle (0.0 % busy, five 8 s samples): 69 W
+EPYC 7702P (ken, host-e2d4b7), its normal work, six 8 s samples, boost on: 93 W at 5.9 % busy, 98 W at 6.9 %, 77 W at 3.1 %, 70 W at 2.0 %, 111 W at 10.8 %; busiest core 3325-3350 MHz.
+EPYC 7702P, 2026-12-27 02:14:58Z, script epyc-one-point.sh: package energy counter over 6 s, limit 2000 MHz, boost off, 124 openssl processes, about 10 s in all, so the temperatures had not settled.
+  ken (host-e2d4b7): 124 W, 1999 MHz, 42 C, CPU fan 2000 rpm at 20 % duty. Before the load: 60 W at 1500 MHz, idle, 37 C.
+  dan (host-6ce85c): 138 W, 1998 MHz, 50 C. Before the load: 79 W at 1500 MHz with 32.6 threads busy, 45 C. Its CPU fan read 3500 rpm at the end: dan's board runs that fan zone on automatic, 30 to 32 % duty minutes later.
+Altra M128 (john-tok, host-c7692b) at its 1500 MHz cap, hwmon apm_xgene CPU+IO power: 23+8 W before, then 24+7, 33+8, 42+7, 43+7, 45+8 W over 9 s of full load. Still rising at the end (the sensor averages), so 53 W is a lower bound for full load.
+Lightly loaded, same hour: sam 31 W, bobo 24 W, john-tok 25 W (CPU+IO). john's cards 128 W, ken's 134 W, lionel's 38 W (low-power state), all idle.
+john's cards while serving, with limits 150/125/100 W: single readings of 208 W and 136 W. A power limit bounds an average, not each instant.
+lionel (2x Opteron 6376): no working CPU power counter; 115 W design power each, 2300 MHz nominal, steps 2100/1800/1600/1400.
+
+Tesla T10 (lionel, host-c33c42, card 0), 100 W limit, ~01:55Z. Script t10-clock-speed.sh: Qwen4-35B-A3B-Compact, one request at a time, 1938 new prompt tokens and 130 output tokens each, order normal, 1000, 800, 1000, normal; card 53-61 C throughout, all fans on. Watts are averages while busy.
+  normal clocks:      493 and 481 prompt tok/s, 48.2 and 45.8 output tok/s, 96 and 97 W (peaks 104 and 106 W), 1417 and 1363 MHz
+  ceiling 1000 MHz:   361 and 360 prompt tok/s, 41.1 and 37.5 output tok/s, 72 and 74 W (peaks 83 and 84 W), 990 MHz
+  ceiling 800 MHz:    300 prompt tok/s, 30.5 output tok/s, 67 W (peak 76 W), 795 MHz
+Short runs on a cool card: they say nothing about hours of continuous use, where heat limits the normal clock.
+
+Second circuit (srv1-srv4, butch), 2026-12-27 01:23Z, normal work, CPU+IO from hwmon apm_xgene averaged over ~12 s, busy cores from /proc/stat:
+  srv1 34 W at 22.9 busy cores (2.0 GHz cap), cards 335-524 W; srv2 34 W at 14.7 (2.0); srv3 37 W at 32.2 (1.5), cards 13 W; srv4 44 W at 44.3 (1.5), cards 38 W; butch 25 W at 0.7 (1.6).
+  So about 0.40-0.45 W per busy core at 1.5 GHz and 0.44-0.68 W at 2.0 GHz, above a 24 W idle base. This replaces the ~0.2 W inferred from the 9 s openssl run on john-tok, whose sensor had not settled.

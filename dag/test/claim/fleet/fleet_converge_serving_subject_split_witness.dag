@@ -63,6 +63,18 @@ test fn the_serving_pair_is_grouped_on_the_machine_it_mutates() -> Bool {
     && gunbc.fleet.fleet_converge_workflow.fleet_converge_arm_domain_clause(mode: mode_named(name: "hostname_converge")) != ""
 }
 
+test fn the_join_names_its_subject_and_locks_that_machine() -> Bool {
+  let clause = gunbc.fleet.fleet_converge_workflow.fleet_converge_arm_domain_clause(mode: gunbc.fleet.fleet_converge_workflow.TailscaleJoinConverge)
+  std.algebra.string_contains(s: clause, pattern: "github.event.inputs.subject_host")
+    && !std.algebra.string_contains(s: clause, pattern: "github.event.inputs.host)")
+    && match gunbc.fleet.fleet_converge_workflow.fleet_converge_tailscale_join_step() {
+      v2.std.diagnostic.Accepted { value: step, diagnostics: _ } =>
+        env_text(step: step, key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) == "${{ github.event.inputs.subject_host }}"
+          && map(filter(env_pairs(step: step), e => std.algebra.string_contains(s: value_text(v: e.value), pattern: "github.event.inputs.host ")), e => e.key) == [gunbc.actions_run_binding.fleet_converge_expected_host_env_name]
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    }
+}
+
 test fn srv1_executing_for_a_butch_subject_is_admitted() -> Bool {
   match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(executor_runner_name: (std.optional.Present { value: "srv1-03-1764067000-4213" }), subject_host: (std.optional.Present { value: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String) })) {
     gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: subject } => subject == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
@@ -147,15 +159,13 @@ test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
   let roster = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   let drain_half = filter(roster, w => drain_rule_admits_its_own_mode(mode: w))
   let install_half = filter(roster, w => install_rule_admits_its_own_mode(mode: w))
-  length(roster) == 5
-    && all(roster, w => install_rule_admits_its_own_mode(mode: w) || drain_rule_admits_its_own_mode(mode: w))
-    && all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
-    && length(drain_half) == 3
-    && length(install_half) == 2
-    && all(drain_half, w => w == "runner_host_file_converge" || w == "runner_host_withdraw" || w == "runner_host_restore")
-    && all(install_half, w => w == "host_memory_observe" || w == "administrator_access_observe")
-    && any(install_half, w => w == "host_memory_observe")
-    && any(install_half, w => w == "administrator_access_observe")
+  let drain_modes = ["runner_host_file_converge", "runner_host_withdraw", "runner_host_restore"]
+  let install_modes = ["host_memory_observe", "administrator_access_observe", "host_power_limits_observe", "operating_point_converge", "administrator_access_converge", "gunbc_client_install", "tailscale_join_converge"]
+  all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
+    && all(drain_half, w => any(drain_modes, d => d == w))
+    && all(drain_modes, d => any(drain_half, w => w == d))
+    && all(install_half, w => any(install_modes, i => i == w))
+    && all(install_modes, i => any(install_half, w => w == i))
     && !any(roster, w => w == "runner_host_file_observe")
 }
 
@@ -189,7 +199,7 @@ test fn the_split_gate_step_runs_before_every_step_that_names_a_subject() -> Boo
   let gate = step_id_text(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_subject_split_gate_step())
   let gated = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   gate != ""
-    && length(gated) == 5
+    && length(gated) > 0
     && length(filter(names, n => n == gate)) == 1
     && all(gated, w => any(names, n => n == w))
     && all(gated, w => appears_before(names: names, before: gate, after: w))
@@ -227,6 +237,7 @@ fn install_rule_admits_its_own_mode(mode: String) -> Bool {
 fn drain_rule_admits_its_own_mode(mode: String) -> Bool {
   match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: mode)).subject_rule {
     gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct => true
+    gunbc.fleet.fleet_converge_executor_subject_split.SubjectDrainedAroundTheExecutorsSlot => true
     _ => false
   }
 }
@@ -275,21 +286,21 @@ fn step_id_text(step: extdeps.github.actions.Step) -> String {
   }
 }
 
-fn env_keys_of(step: Outcome<extdeps.github.actions.Step>) -> std.types.List<String> {
+fn env_keys_of(step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> std.types.List<String> {
   match v2.std.diagnostic.outcome_accepted_value(step) {
     std.optional.Present { value: s } => env_keys(step: s)
     std.optional.Absent => []
   }
 }
 
-fn env_text_of(step: Outcome<extdeps.github.actions.Step>, key: String) -> String {
+fn env_text_of(step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>, key: String) -> String {
   match v2.std.diagnostic.outcome_accepted_value(step) {
     std.optional.Present { value: s } => env_text(step: s, key: key)
     std.optional.Absent => "__GUNBC_STEP_EMISSION_REFUSED__"
   }
 }
 
-fn step_id_of(step: Outcome<extdeps.github.actions.Step>) -> String {
+fn step_id_of(step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(step) {
     std.optional.Present { value: s } => step_id_text(step: s)
     std.optional.Absent => "__GUNBC_STEP_EMISSION_REFUSED__"

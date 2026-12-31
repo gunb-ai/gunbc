@@ -1,0 +1,368 @@
+module test.claim.repository_source_cutover_judgment_witness
+
+
+data switched_revision: std.types.NonEmptyStr = "cc9f1a2"
+
+data comparison_revision: std.types.NonEmptyStr = "aa51b03"
+
+data other_revision: std.types.NonEmptyStr = "ff00aa1"
+
+data switched_snapshot: std.types.NonEmptyStr = "beef1a2"
+
+data comparison_snapshot: std.types.NonEmptyStr = "cafe3b4"
+
+data switched_tree: std.types.NonEmptyStr = "tree-of-the-switched-revision"
+
+data comparison_tree: std.types.NonEmptyStr = "tree-of-the-comparison-revision"
+
+data other_tree: std.types.NonEmptyStr = "tree-of-another-revision"
+
+data emitting_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity = "slice-of-the-emitting-binary" as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+
+data old_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity = "slice-of-the-old-compiler" as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+
+data asked_label: std.types.NonEmptyStr = "//test/claim/planning/piece_witness:the_roots_are_the_pieces_nothing_needs"
+
+data other_label: std.types.NonEmptyStr = "//test/claim/planning/piece_witness:a_name_is_one_line"
+
+fn held_answer(label: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 } }
+}
+
+fn answer(input: std.types.NonEmptyStr, answer: std.types.NonEmptyStr, exit: Int, by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.WorkAnswer {
+  gunbc.repository_source_cutover_run.WorkAnswer { input: input, answer: answer, exit: exit, answered_by: by }
+}
+
+fn present(answer: gunbc.repository_source_cutover_run.WorkAnswer) -> std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer> {
+  std.optional.Present { value: answer }
+}
+
+fn absent() -> std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer> {
+  std.optional.Absent
+}
+
+fn complete_work(by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.CutoverWork {
+  gunbc.repository_source_cutover_run.CutoverWork {
+    file_route: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "file:src/v1/stage0/src/main.rs", answer: "sha:main-rs", exit: 0, by: by)),
+    text_route: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "text:docs/index.md", answer: "sha:index-md", exit: 0, by: by)),
+    cli: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "cli:gunbc --version", answer: "sha:cli-version", exit: 0, by: by)),
+    evaluator: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "eval:1 + 1", answer: "2", exit: 0, by: by)),
+    build_client: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "build-client:one-unit", answer: "sha:client-reply", exit: 0, by: by)),
+    remote_compile: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "remote-compile:core", answer: "sha:artifact", exit: 0, by: by)),
+    claims: std.optional.Present { value: [gunbc.repository_source_cutover_run.ClaimRequest { asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0 }] },
+    carried: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)],
+  }
+}
+
+fn clean_heal() -> gunbc.heal_check.HealCheckOutcome {
+  gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [] }
+}
+
+fn accepted_run() -> gunbc.repository_source_cutover_run.CutoverRun {
+  gunbc.repository_source_cutover_run.CutoverRun {
+    switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: test.claim.repository_source_cutover_judgment_witness.switched_snapshot, snapshot_tree: test.claim.repository_source_cutover_judgment_witness.switched_tree, checkout_slice: test.claim.repository_source_cutover_judgment_witness.emitting_slice, binary_slice: test.claim.repository_source_cutover_judgment_witness.emitting_slice, heal: test.claim.repository_source_cutover_judgment_witness.clean_heal(), work: test.claim.repository_source_cutover_judgment_witness.complete_work(by: test.claim.repository_source_cutover_judgment_witness.emitting_slice) },
+    comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: test.claim.repository_source_cutover_judgment_witness.comparison_snapshot, snapshot_tree: test.claim.repository_source_cutover_judgment_witness.comparison_tree, work: test.claim.repository_source_cutover_judgment_witness.complete_work(by: test.claim.repository_source_cutover_judgment_witness.old_slice) },
+  }
+}
+
+fn declared() -> gunbc.repository_source_cutover_run.CutoverDeclaredPair {
+  gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: test.claim.repository_source_cutover_judgment_witness.switched_revision, switched_tree: test.claim.repository_source_cutover_judgment_witness.switched_tree, comparison_revision: test.claim.repository_source_cutover_judgment_witness.comparison_revision, comparison_tree: test.claim.repository_source_cutover_judgment_witness.comparison_tree }
+}
+
+fn arm_of(run: gunbc.repository_source_cutover_run.CutoverRun) -> String {
+  test.claim.repository_source_cutover_judgment_witness.arm_of_pair(run: run, declared: test.claim.repository_source_cutover_judgment_witness.declared())
+}
+
+fn arm_of_pair(run: gunbc.repository_source_cutover_run.CutoverRun, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair) -> String {
+  match gunbc.repository_source_cutover_run.cutover_run_verdict(run: run, declared: declared) {
+    gunbc.repository_source_cutover_run.CutoverAccepted => "accepted"
+    gunbc.repository_source_cutover_run.Refused { cause } => gunbc.repository_source_cutover_run.cutover_refusal_arm(cause: cause)
+  }
+}
+
+fn with_switched(run: gunbc.repository_source_cutover_run.CutoverRun, switched: gunbc.repository_source_cutover_run.CutoverSwitched) -> gunbc.repository_source_cutover_run.CutoverRun {
+  gunbc.repository_source_cutover_run.CutoverRun { switched: switched, comparison: run.comparison }
+}
+
+fn with_comparison(run: gunbc.repository_source_cutover_run.CutoverRun, comparison: gunbc.repository_source_cutover_run.CutoverComparison) -> gunbc.repository_source_cutover_run.CutoverRun {
+  gunbc.repository_source_cutover_run.CutoverRun { switched: run.switched, comparison: comparison }
+}
+
+fn switched_with_work(run: gunbc.repository_source_cutover_run.CutoverRun, work: gunbc.repository_source_cutover_run.CutoverWork) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let s = run.switched
+  test.claim.repository_source_cutover_judgment_witness.with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: s.snapshot_commit, snapshot_tree: s.snapshot_tree, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: s.heal, work: work })
+}
+
+fn comparison_with_work(run: gunbc.repository_source_cutover_run.CutoverRun, work: gunbc.repository_source_cutover_run.CutoverWork) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let c = run.comparison
+  test.claim.repository_source_cutover_judgment_witness.with_comparison(run: run, comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: c.snapshot_commit, snapshot_tree: c.snapshot_tree, work: work })
+}
+
+fn switched_with_heal(run: gunbc.repository_source_cutover_run.CutoverRun, heal: gunbc.heal_check.HealCheckOutcome) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let s = run.switched
+  test.claim.repository_source_cutover_judgment_witness.with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: s.snapshot_commit, snapshot_tree: s.snapshot_tree, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: heal, work: s.work })
+}
+
+fn switched_with_slices(run: gunbc.repository_source_cutover_run.CutoverRun, checkout: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity, binary: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let s = run.switched
+  test.claim.repository_source_cutover_judgment_witness.with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: s.snapshot_commit, snapshot_tree: s.snapshot_tree, checkout_slice: checkout, binary_slice: binary, heal: s.heal, work: s.work })
+}
+
+fn switched_answer_at(run: gunbc.repository_source_cutover_run.CutoverRun, kind: gunbc.repository_source_cutover_run.CutoverWorkKind, value: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>) -> gunbc.repository_source_cutover_run.CutoverRun {
+  test.claim.repository_source_cutover_judgment_witness.switched_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with(work: run.switched.work, kind: kind, answer: value))
+}
+
+fn comparison_answer_at(run: gunbc.repository_source_cutover_run.CutoverRun, kind: gunbc.repository_source_cutover_run.CutoverWorkKind, value: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>) -> gunbc.repository_source_cutover_run.CutoverRun {
+  test.claim.repository_source_cutover_judgment_witness.comparison_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with(work: run.comparison.work, kind: kind, answer: value))
+}
+
+fn switched_claims(run: gunbc.repository_source_cutover_run.CutoverRun, requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> gunbc.repository_source_cutover_run.CutoverRun {
+  test.claim.repository_source_cutover_judgment_witness.switched_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.switched.work, requests: test.claim.repository_source_cutover_judgment_witness.some_requests(requests: requests), carried: test.claim.repository_source_cutover_judgment_witness.carried_by(requests: requests)))
+}
+
+fn comparison_claims(run: gunbc.repository_source_cutover_run.CutoverRun, requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> gunbc.repository_source_cutover_run.CutoverRun {
+  test.claim.repository_source_cutover_judgment_witness.comparison_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.comparison.work, requests: test.claim.repository_source_cutover_judgment_witness.some_requests(requests: requests), carried: test.claim.repository_source_cutover_judgment_witness.carried_by(requests: requests)))
+}
+
+fn report_of(run: gunbc.repository_source_cutover_run.CutoverRun) -> String {
+  test.claim.repository_source_cutover_judgment_witness.report_of_pair(run: run, declared: test.claim.repository_source_cutover_judgment_witness.declared())
+}
+
+fn report_of_pair(run: gunbc.repository_source_cutover_run.CutoverRun, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair) -> String {
+  match gunbc.repository_source_cutover_run.cutover_run_verdict(run: run, declared: declared) {
+    gunbc.repository_source_cutover_run.CutoverAccepted => "accepted"
+    gunbc.repository_source_cutover_run.Refused { cause } => gunbc.repository_source_cutover_run.cutover_refusal_report(cause: cause)
+  }
+}
+
+fn switched_snapshot_of(run: gunbc.repository_source_cutover_run.CutoverRun, commit: std.types.NonEmptyStr, tree: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let s = run.switched
+  test.claim.repository_source_cutover_judgment_witness.with_switched(run: run, switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: commit, snapshot_tree: tree, checkout_slice: s.checkout_slice, binary_slice: s.binary_slice, heal: s.heal, work: s.work })
+}
+
+fn comparison_snapshot_of(run: gunbc.repository_source_cutover_run.CutoverRun, commit: std.types.NonEmptyStr, tree: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let c = run.comparison
+  test.claim.repository_source_cutover_judgment_witness.with_comparison(run: run, comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: commit, snapshot_tree: tree, work: c.work })
+}
+
+fn some_requests(requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> std.optional.Optional<std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>> {
+  std.optional.Present { value: requests }
+}
+
+fn carried_by(requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer> {
+  fold(requests, init: [], f: (acc, request) => concat(acc, request.answers))
+}
+
+fn run_with_claims_on_both_sides(switched_requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>, comparison_requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> gunbc.repository_source_cutover_run.CutoverRun {
+  let base = test.claim.repository_source_cutover_judgment_witness.accepted_run()
+  let sw = base.switched
+  let co = base.comparison
+  gunbc.repository_source_cutover_run.CutoverRun {
+    switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: sw.snapshot_commit, snapshot_tree: sw.snapshot_tree, checkout_slice: sw.checkout_slice, binary_slice: sw.binary_slice, heal: sw.heal, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: sw.work, requests: test.claim.repository_source_cutover_judgment_witness.some_requests(requests: switched_requests), carried: test.claim.repository_source_cutover_judgment_witness.carried_by(requests: switched_requests)) },
+    comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: co.snapshot_commit, snapshot_tree: co.snapshot_tree, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: co.work, requests: test.claim.repository_source_cutover_judgment_witness.some_requests(requests: comparison_requests), carried: test.claim.repository_source_cutover_judgment_witness.carried_by(requests: comparison_requests)) },
+  }
+}
+
+fn request(asked: std.types.NonEmptyStr, answers: std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>, exit: Int) -> gunbc.repository_source_cutover_run.ClaimRequest {
+  gunbc.repository_source_cutover_run.ClaimRequest { asked: asked, answers: answers, exit: exit }
+}
+
+fn changed_verdict_answer(label: std.types.NonEmptyStr, verdict: gunbc.target_invocation.ClaimRouteVerdict) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: verdict, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 } }
+}
+
+fn blocked_answer(label: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: 84522, budget_steps: 72300 } }
+}
+
+fn unjudged_answer(label: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsUnjudged }
+}
+
+test fn the_accepted_run_is_accepted() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.accepted_run()) == "accepted"
+}
+
+test fn a_switched_receipt_whose_snapshot_is_not_the_declared_revision_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_snapshot_of(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), commit: test.claim.repository_source_cutover_judgment_witness.other_revision, tree: test.claim.repository_source_cutover_judgment_witness.other_tree)) == "snapshot-tree-differs"
+}
+
+test fn a_comparison_receipt_whose_snapshot_is_not_the_declared_revision_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.comparison_snapshot_of(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), commit: test.claim.repository_source_cutover_judgment_witness.other_revision, tree: test.claim.repository_source_cutover_judgment_witness.other_tree)) == "snapshot-tree-differs"
+}
+
+test fn a_snapshot_tree_line_names_the_snapshot_and_both_trees() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.report_of(run: test.claim.repository_source_cutover_judgment_witness.switched_snapshot_of(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), commit: test.claim.repository_source_cutover_judgment_witness.other_revision, tree: test.claim.repository_source_cutover_judgment_witness.other_tree)) == join(["the switched receipt was emitted from ", test.claim.repository_source_cutover_judgment_witness.other_revision, ", whose tree ", test.claim.repository_source_cutover_judgment_witness.other_tree, " is not the tree of the declared revision ", test.claim.repository_source_cutover_judgment_witness.switched_revision, " (", test.claim.repository_source_cutover_judgment_witness.switched_tree, ")"], "")
+}
+
+test fn a_run_that_asked_for_no_claims_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: test.claim.repository_source_cutover_judgment_witness.report_of(run: run), pattern: "did not run the claims")
+}
+
+test fn a_comparison_run_that_asked_for_no_claims_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: test.claim.repository_source_cutover_judgment_witness.report_of(run: run), pattern: "comparison did not run the claims")
+}
+
+test fn the_two_sides_named_differently_with_one_tree_are_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.comparison_snapshot_of(run: test.claim.repository_source_cutover_judgment_witness.switched_snapshot_of(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), commit: test.claim.repository_source_cutover_judgment_witness.other_revision, tree: test.claim.repository_source_cutover_judgment_witness.switched_tree), commit: test.claim.repository_source_cutover_judgment_witness.switched_revision, tree: test.claim.repository_source_cutover_judgment_witness.switched_tree)
+  let one_tree = gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: test.claim.repository_source_cutover_judgment_witness.other_revision, switched_tree: test.claim.repository_source_cutover_judgment_witness.switched_tree, comparison_revision: test.claim.repository_source_cutover_judgment_witness.switched_revision, comparison_tree: test.claim.repository_source_cutover_judgment_witness.switched_tree }
+  test.claim.repository_source_cutover_judgment_witness.arm_of_pair(run: run, declared: one_tree) == "declared-trees-equal" && test.claim.repository_source_cutover_judgment_witness.report_of_pair(run: run, declared: one_tree) == join(["the run declares one tree on both sides: ", test.claim.repository_source_cutover_judgment_witness.other_revision, " and ", test.claim.repository_source_cutover_judgment_witness.switched_revision, " both have tree ", test.claim.repository_source_cutover_judgment_witness.switched_tree], "")
+}
+
+test fn a_checkout_carrying_another_binary_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_with_slices(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), checkout: test.claim.repository_source_cutover_judgment_witness.emitting_slice, binary: test.claim.repository_source_cutover_judgment_witness.old_slice)) == "slice-differs"
+}
+
+test fn a_heal_that_refuses_to_emit_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_with_heal(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), heal: gunbc.heal_check.HealNotEmittable { cause: "the build slice is not the checkout's" })) == "heal-not-emittable"
+}
+
+test fn a_repairable_heal_finding_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.switched_with_heal(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), heal: gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [gunbc.heal_check.MirrorDrifted { basename: "main.rs" }] })
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "heal-findings" && test.claim.repository_source_cutover_judgment_witness.report_of(run: run) == "heal reported 1 finding(s), the first is a drifted mirror of main.rs"
+}
+
+test fn an_unverifiable_heal_finding_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.switched_with_heal(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), heal: gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [gunbc.heal_check.HandMaintainedUnverifiable { basename: "main.rs", cause: "no home recorded" }] })
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "heal-findings" && test.claim.repository_source_cutover_judgment_witness.report_of(run: run) == "heal reported 1 finding(s), the first is a hand-maintained file that cannot be checked: main.rs (no home recorded)"
+}
+
+test fn a_kind_the_switched_side_never_ran_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.Evaluator, value: test.claim.repository_source_cutover_judgment_witness.absent())) == "work-kind-missing"
+}
+
+test fn a_kind_the_comparison_side_never_ran_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.comparison_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.BuildClient, value: test.claim.repository_source_cutover_judgment_witness.absent())) == "work-kind-missing"
+}
+
+test fn an_answer_from_another_binary_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.BuildClient, value: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "build-client:one-unit", answer: "sha:client-reply", exit: 0, by: test.claim.repository_source_cutover_judgment_witness.old_slice)))) == "answered-by-other-binary"
+}
+
+test fn a_kind_given_another_input_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.comparison_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.RemoteCompile, value: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "remote-compile:another-unit", answer: "sha:artifact", exit: 0, by: test.claim.repository_source_cutover_judgment_witness.old_slice)))) == "work-input-differs"
+}
+
+test fn a_kind_that_answered_another_way_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.TextRoute, value: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "text:docs/index.md", answer: "sha:something-else", exit: 0, by: test.claim.repository_source_cutover_judgment_witness.emitting_slice)))) == "work-answer-differs"
+}
+
+test fn a_failing_kind_on_the_switched_side_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.FileRoute, value: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "file:src/v1/stage0/src/main.rs", answer: "sha:main-rs", exit: 1, by: test.claim.repository_source_cutover_judgment_witness.emitting_slice)))) == "work-exit-non-zero"
+}
+
+test fn a_failing_kind_on_the_comparison_side_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.comparison_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: gunbc.repository_source_cutover_run.Cli, value: test.claim.repository_source_cutover_judgment_witness.present(test.claim.repository_source_cutover_judgment_witness.answer(input: "cli:gunbc --version", answer: "sha:cli-version", exit: 2, by: test.claim.repository_source_cutover_judgment_witness.old_slice)))) == "work-exit-non-zero"
+}
+
+test fn a_label_only_the_switched_side_asked_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0), test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.other_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.other_label)], exit: 0)])) == "label-asked-on-one-side-only"
+}
+
+test fn a_label_only_the_comparison_side_asked_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0), test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.other_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.other_label)], exit: 0)])) == "label-asked-on-one-side-only"
+}
+
+test fn a_label_asked_and_never_answered_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [], exit: 2)])) == "label-not-answered"
+}
+
+test fn an_answer_for_a_label_nobody_asked_for_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.other_label)], exit: 0)])) == "label-not-asked-for"
+}
+
+test fn a_label_answered_twice_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label), test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0)])) == "label-answered-twice"
+}
+
+test fn an_answer_nobody_asked_for_on_the_comparison_side_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.other_label)], exit: 0)])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "label-not-asked-for" && std.algebra.string_contains(s: test.claim.repository_source_cutover_judgment_witness.report_of(run: run), pattern: test.claim.repository_source_cutover_judgment_witness.other_label as String)
+}
+
+test fn a_label_that_read_one_way_before_and_another_after_names_both_verdicts() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [gunbc.repository_source_cutover_run.ClaimAnswer { label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 } }], exit: 0)])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "verdict-differs" && test.claim.repository_source_cutover_judgment_witness.report_of(run: run) == join([test.claim.repository_source_cutover_judgment_witness.asked_label, " read held before the switch and did-not-hold after"], "")
+}
+
+test fn a_label_over_its_budget_on_the_comparison_side_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.blocked_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0)])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "over-eval-step-budget" && std.algebra.string_contains(s: test.claim.repository_source_cutover_judgment_witness.report_of(run: run), pattern: "comparison side put")
+}
+
+test fn a_label_left_unjudged_on_the_comparison_side_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.unjudged_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0)])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "budget-unjudged" && std.algebra.string_contains(s: test.claim.repository_source_cutover_judgment_witness.report_of(run: run), pattern: test.claim.repository_source_cutover_judgment_witness.asked_label as String)
+}
+
+test fn a_held_label_whose_command_failed_on_the_comparison_side_is_refused() -> Bool {
+  let run = test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 3)])
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "held-with-non-zero-exit" && std.algebra.string_contains(s: test.claim.repository_source_cutover_judgment_witness.report_of(run: run), pattern: "comparison side held")
+}
+
+test fn a_label_that_fell_on_one_side_only_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.comparison_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.changed_verdict_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold)], exit: 1)])) == "verdict-differs"
+}
+
+test fn a_label_that_fell_on_both_sides_is_refused() -> Bool {
+  let fell = test.claim.repository_source_cutover_judgment_witness.changed_verdict_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold)
+  let fell_before = test.claim.repository_source_cutover_judgment_witness.changed_verdict_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold)
+  let both = [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [fell], exit: 1)]
+  let both_before = [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [fell_before], exit: 1)]
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.run_with_claims_on_both_sides(switched_requests: both, comparison_requests: both_before)) == "label-not-held"
+}
+
+test fn a_label_unobserved_on_both_sides_is_refused() -> Bool {
+  let unobserved = test.claim.repository_source_cutover_judgment_witness.changed_verdict_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimUnobserved)
+  let unobserved_before = test.claim.repository_source_cutover_judgment_witness.changed_verdict_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimUnobserved)
+  let both = [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [unobserved], exit: 2)]
+  let both_before = [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [unobserved_before], exit: 2)]
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.run_with_claims_on_both_sides(switched_requests: both, comparison_requests: both_before)) == "label-not-held"
+}
+
+test fn a_label_over_its_budget_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.blocked_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 1)])) == "over-eval-step-budget"
+}
+
+test fn a_label_left_unjudged_against_the_budget_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.unjudged_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 0)])) == "budget-unjudged"
+}
+
+test fn a_held_label_whose_command_failed_is_refused() -> Bool {
+  test.claim.repository_source_cutover_judgment_witness.arm_of(run: test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: [test.claim.repository_source_cutover_judgment_witness.request(asked: test.claim.repository_source_cutover_judgment_witness.asked_label, answers: [test.claim.repository_source_cutover_judgment_witness.held_answer(label: test.claim.repository_source_cutover_judgment_witness.asked_label)], exit: 1)])) == "held-with-non-zero-exit"
+}
+
+test fn the_refusal_for_a_kind_never_run_says_what_its_answer_is() -> Bool {
+  all(gunbc.repository_source_cutover_run.cutover_work_kinds, k => {
+    let run = if k == gunbc.repository_source_cutover_run.Claims { test.claim.repository_source_cutover_judgment_witness.switched_claims(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), requests: []) } else { test.claim.repository_source_cutover_judgment_witness.switched_answer_at(run: test.claim.repository_source_cutover_judgment_witness.accepted_run(), kind: k, value: test.claim.repository_source_cutover_judgment_witness.absent()) }
+    let line = test.claim.repository_source_cutover_judgment_witness.report_of(run: run)
+    test.claim.repository_source_cutover_judgment_witness.arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: line, pattern: gunbc.repository_source_cutover_run.cutover_work_kind_answer_meaning(kind: k) as String)
+  })
+}
+
+test fn every_refusal_of_the_accepted_run_reads_as_a_line() -> Bool {
+  let causes = [
+    gunbc.repository_source_cutover_run.SliceDiffers { checkout: "a" as std.types.NonEmptyStr, binary: "b" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.DeclaredTreesEqual { switched: "a" as std.types.NonEmptyStr, comparison: "b" as std.types.NonEmptyStr, tree: "c" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side: gunbc.repository_source_cutover_run.Switched, snapshot: "a" as std.types.NonEmptyStr, snapshot_tree: "b" as std.types.NonEmptyStr, declared: "c" as std.types.NonEmptyStr, declared_tree: "d" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.HealNotEmittable { cause: "no" },
+    gunbc.repository_source_cutover_run.HealFindings { findings: [gunbc.heal_check.MirrorDrifted { basename: "main.rs" }] },
+    gunbc.repository_source_cutover_run.WorkKindMissing { side: gunbc.repository_source_cutover_run.Comparison, kind: gunbc.repository_source_cutover_run.Claims },
+    gunbc.repository_source_cutover_run.AnsweredByOtherBinary { side: gunbc.repository_source_cutover_run.Switched, kind: gunbc.repository_source_cutover_run.Cli, answered_by: "a" as std.types.NonEmptyStr, expected: "b" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.WorkInputDiffers { kind: gunbc.repository_source_cutover_run.Cli, switched: "a" as std.types.NonEmptyStr, comparison: "b" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.WorkExitNonZero { side: gunbc.repository_source_cutover_run.Switched, kind: gunbc.repository_source_cutover_run.Cli, exit: 1 },
+    gunbc.repository_source_cutover_run.WorkAnswerDiffers { kind: gunbc.repository_source_cutover_run.Cli, switched: "a" as std.types.NonEmptyStr, comparison: "b" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.LabelAskedOnOneSideOnly { side: gunbc.repository_source_cutover_run.Switched, label: test.claim.repository_source_cutover_judgment_witness.asked_label },
+    gunbc.repository_source_cutover_run.LabelNotAnswered { side: gunbc.repository_source_cutover_run.Switched, label: test.claim.repository_source_cutover_judgment_witness.asked_label },
+    gunbc.repository_source_cutover_run.LabelNotAskedFor { side: gunbc.repository_source_cutover_run.Switched, answer_carried: test.claim.repository_source_cutover_judgment_witness.other_label },
+    gunbc.repository_source_cutover_run.LabelAnsweredTwice { side: gunbc.repository_source_cutover_run.Switched, label: test.claim.repository_source_cutover_judgment_witness.asked_label, count: 2 },
+    gunbc.repository_source_cutover_run.LabelNotHeld { side: gunbc.repository_source_cutover_run.Comparison, label: test.claim.repository_source_cutover_judgment_witness.asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold },
+    gunbc.repository_source_cutover_run.VerdictDiffers { label: test.claim.repository_source_cutover_judgment_witness.asked_label, switched: gunbc.target_invocation.ClaimHeld, comparison: gunbc.target_invocation.ClaimDidNotHold },
+    gunbc.repository_source_cutover_run.OverEvalStepBudget { side: gunbc.repository_source_cutover_run.Switched, label: test.claim.repository_source_cutover_judgment_witness.asked_label, eval_steps: 84522, budget_steps: 72300 },
+    gunbc.repository_source_cutover_run.BudgetUnjudged { side: gunbc.repository_source_cutover_run.Switched, label: test.claim.repository_source_cutover_judgment_witness.asked_label },
+    gunbc.repository_source_cutover_run.HeldWithNonZeroExit { side: gunbc.repository_source_cutover_run.Switched, label: test.claim.repository_source_cutover_judgment_witness.asked_label, exit: 1 },
+  ]
+  all(causes, c => count(gunbc.repository_source_cutover_run.cutover_refusal_report(cause: c)) > 4) && all(causes, c => count(gunbc.repository_source_cutover_run.cutover_refusal_arm(cause: c)) > 4)
+}

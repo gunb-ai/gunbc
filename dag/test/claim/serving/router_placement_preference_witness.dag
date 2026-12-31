@@ -1,0 +1,86 @@
+module test.claim.serving.router_placement_preference_witness
+
+
+fn reading(tokens: std.nat.Nat) -> product.fabric.serving_throughput.ServingThroughput {
+  product.fabric.serving_throughput.ThroughputOperatorReading {
+    tokens_per_second: std.measure.tokens_per_second(count: tokens),
+    at_concurrency: 1,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr },
+  }
+}
+
+fn measured(preference: gunbc.serving.router_placement_preference.PlacementPreference) -> Int {
+  match preference {
+    gunbc.serving.router_placement_preference.PreferenceMeasured { tokens_per_kilojoule: n } => n as Int
+    gunbc.serving.router_placement_preference.PreferenceUndecided => 0 - 1
+  }
+}
+
+fn row_named(name: String) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => filter(rs, r => r.name == name)
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => []
+  }
+}
+
+fn row_layers(name: String, layers: std.types.List<String>) -> Bool {
+  let rows = row_named(name: name)
+  count(rows) == 1 && all(rows, r => gunbc.serving.served_layers.served_layer_names(variant: r.variant) == layers)
+}
+
+test fn preference_is_tokens_per_kilojoule() -> Bool {
+  measured(preference: gunbc.serving.router_placement_preference.preference_from(throughput: reading(tokens: 30), watts: std.optional.Present { value: 40 })) == 750
+    && measured(preference: gunbc.serving.router_placement_preference.preference_from(throughput: reading(tokens: 13), watts: std.optional.Present { value: 30 })) == 433
+}
+
+test fn a_missing_reading_is_undecided_and_never_a_number() -> Bool {
+  measured(preference: gunbc.serving.router_placement_preference.preference_from(throughput: reading(tokens: 30), watts: std.optional.Absent)) == 0 - 1
+    && measured(preference: gunbc.serving.router_placement_preference.preference_from(throughput: reading(tokens: 30), watts: std.optional.Present { value: 0 })) == 0 - 1
+    && measured(preference: gunbc.serving.router_placement_preference.preference_from(throughput: product.fabric.serving_throughput.ThroughputUnread, watts: std.optional.Present { value: 40 })) == 0 - 1
+}
+
+test fn shipped_rows_declare_every_layer_they_answer() -> Bool {
+  row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/nvfp4", "flash-next/nvfp4/fp8"])
+    && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/iq3_s"])
+    && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String, layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite", "qwen4-35b-a3b/q4_lite/int8"])
+}
+
+test fn srv1_is_placed_before_every_other_row() -> Bool {
+  let srv1 = row_named(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String)
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => {
+      let others = filter(rs, r => !starts_with(s: r.name, prefix: "srv1-"))
+      count(srv1) == 1 && count(others) > 0 && all(srv1, s => measured(preference: s.preference) > 0 && all(others, o => measured(preference: s.preference) > measured(preference: o.preference)))
+    }
+  }
+}
+
+test fn a_reading_taken_over_two_cards_is_shared_between_them() -> Bool {
+  let profile = gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile
+  match gunbc.serving.serving_replica_profile.replica_figures_resolved(p: profile) {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => {
+      let one_card = measured(preference: gunbc.serving.router_placement_preference.placement_preference(profile: profile))
+      let whole = measured(preference: gunbc.serving.router_placement_preference.preference_from(throughput: f.throughput, watts: gunbc.serving.router_placement_preference.cards_power(cards: profile.gpu)))
+      one_card > 0 && one_card * 2 <= whole && whole <= one_card * 2 + 8
+    }
+  }
+}
+
+fn tier_of_weights(weights: gunbc.serving.served_layers.ServedWeights) -> std.nat.Nat {
+  gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: std.optional.Present { value: gunbc.serving.served_layers.ServedVariant { family: gunbc.serving.served_layers.FlashNextFamily, weights: weights, kv_cache: std.optional.Absent } }))
+}
+
+test fn srv1_weights_are_the_fastest_tier_and_undeclared_weights_are_not() -> Bool {
+  tier_of_weights(weights: gunbc.serving.served_layers.WeightsNvfp4) == 0
+    && tier_of_weights(weights: gunbc.serving.served_layers.WeightsIq3S) == 1
+    && tier_of_weights(weights: gunbc.serving.served_layers.WeightsQ4Lite) == 1
+    && gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: std.optional.Absent)) == 1
+}
+
+test fn a_charge_is_the_rounded_score_loss_and_never_negative() -> Bool {
+  gunbc.serving.router_card_turns.loss_percent(score_centi: 5920, reference_centi: 6795) == 13
+    && gunbc.serving.router_card_turns.loss_percent(score_centi: 6795, reference_centi: 5920) == 0
+    && gunbc.serving.router_card_turns.loss_percent(score_centi: 6795, reference_centi: 0) == 0
+}

@@ -5,8 +5,8 @@ use super::{
     compile_not_executed, demand_acquire, new_multi_entry_index_shell, pre_entry_phase,
     primary_root_subject_closure, process_workspace_root, render_target_name, repo_relative_path,
     try_build_module_index, try_build_module_index_primary_precedence, try_process_shared_index,
-    try_process_shared_index_for_pool, AnchoredEntryRefusal, CompileDisposition, CompileRequest,
-    CompileRun, CompileSubject, IndexResidency, TargetEmission,
+    try_process_shared_index_for_pool, CompileDisposition, CompileRequest, CompileRun,
+    CompileSubject, IndexResidency, TargetEmission,
 };
 use crate::v1_compiler_compile::{self, ResolvedPipelineResult, SourceFile};
 use crate::v1_std_core::NewlineIndex;
@@ -26,13 +26,13 @@ pub(super) struct PreparedEmission<'a> {
 pub(super) struct PreparationFailure<'a> {
     subject: &'a CompileSubject,
     started: Instant,
-    pub(super) phase: &'static str,
+    pub(super) phase: String,
     pub(super) cause: String,
 }
 
 impl PreparationFailure<'_> {
     pub(super) fn into_run(self) -> CompileRun {
-        compile_not_executed(self.subject, self.started, self.phase, self.cause)
+        compile_not_executed(self.subject, self.started, &self.phase, self.cause)
     }
 }
 
@@ -43,7 +43,7 @@ pub(super) fn prepare(
     let source_roots: &[String] = &request.source_roots;
     let primary_precedence = request.primary_precedence;
     let started = Instant::now();
-    let stopped = |phase, cause| {
+    let stopped_owned = |phase: String, cause: String| {
         pre_entry_phase::print_compile_transaction_receipt(&request.subject.label(), started);
         Err(PreparationFailure {
             subject: &request.subject,
@@ -52,6 +52,7 @@ pub(super) fn prepare(
             cause,
         })
     };
+    let stopped = |phase: &'static str, cause: String| stopped_owned(phase.to_string(), cause);
     if let Err(cause) = request.names_at_least_one_target() {
         return stopped("target-admission", cause);
     }
@@ -152,40 +153,9 @@ pub(super) fn prepare(
     let options = v1_compiler_compile::default_compile_pipeline_options();
     let (sources, resolved) = match &request.subject {
         CompileSubject::Entry(entry_path) => {
-            // The entry is a FILE, so it is anchored against the workspace root directly rather
-            // than through `anchor_source_root`, which asserts a directory and panics on a path.
-            // THE SAME ONE PATH THE RUN USES: the anchored file is the one compiled, and a working
-            // folder that holds another file of the same spelling refuses instead of choosing one.
             let entry_abs = match anchored_entry_path(entry_path, &process_workspace_root()) {
                 Ok(anchored) => anchored.read,
-                // The missing entry keeps this route's own words, naming the path as it was given.
-                Err(AnchoredEntryRefusal::Missing { .. }) => {
-                    return stopped(
-                        "entry-read",
-                        format!(
-                            "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
-                        ),
-                    )
-                }
-                // AN ENTRY OUTSIDE THE WORKSPACE ROOT IS REFUSED HERE, WHERE THE PATH IS STILL A
-                // CLI ARGUMENT: the alternative is a panic four frames down in module-graph keying,
-                // and `--entry` is an input, not a broken invariant. The containment rule is
-                // `entry_anchor`'s, anchored on the process root only -- fail-closed, without the
-                // widened arm that would key another checkout's file into this tree. The phase and
-                // the words are the ones entry_admission_tests asserts.
-                Err(AnchoredEntryRefusal::Outside { typed, root }) => {
-                    return stopped(
-                        "entry-admission",
-                        format!(
-                            "entry file is outside the workspace root: {typed} is not under {} \
-                 (--entry names a path inside the repository; a fixture written elsewhere, \
-                 such as /tmp, cannot be keyed into the module graph -- write it under a \
-                 source root and delete it afterwards)",
-                            root.display()
-                        ),
-                    )
-                }
-                Err(refusal) => return stopped("entry-read", refusal.to_string()),
+                Err(refusal) => return stopped_owned(refusal.phase, refusal.text),
             };
             if let Some(cause) = source_roots
                 .iter()
@@ -200,7 +170,7 @@ pub(super) fn prepare(
             };
             match demand_acquire::demand_acquired_entry_resolved(
                 source_roots,
-                &entry_abs.to_string_lossy(),
+                &entry_abs,
                 duplicates,
                 options,
             ) {

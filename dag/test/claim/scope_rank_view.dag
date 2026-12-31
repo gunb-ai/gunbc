@@ -3,13 +3,23 @@ module test.claim.scope_rank_view
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
+test fn both_owners_resolve_their_own_bare_call_in_one_closure() -> Bool {
+  test.fixture.resolved_call_target_home.authority_answers_at_its_own_site() == 1
+    && test.fixture.resolved_call_target_rival.the_rival_declares_the_other_body()
+}
+
+test fn reversing_the_calls_preserves_both_owners() -> Bool {
+  test.fixture.resolved_call_target_rival.the_rival_declares_the_other_body()
+    && test.fixture.resolved_call_target_home.authority_answers_at_its_own_site() == 1
+}
+
 test fn scope_rank_polarity_column_partitions_every_slot() -> Bool {
   gunbc.scope_rank_view.scope_rank_polarity_arm_total() == gunbc.scope_rank_view.scope_rank_slot_count()
 }
 
 test fn the_slots_do_not_share_one_polarity() -> Bool {
-  (gunbc.scope_rank_view.scope_rank_lowest_rank_slots() |> count) > 0
-    && (gunbc.scope_rank_view.scope_rank_highest_rank_slots() |> count) > 0
+  (gunbc.scope_rank_view.scope_rank_lowest_rank_slots() |> any(s => s.slot_name == "type_items"))
+    && (gunbc.scope_rank_view.scope_rank_highest_rank_slots() |> any(s => s.slot_name == "fn_nodes bare slot"))
 }
 
 test fn every_slot_names_what_would_discriminate_its_polarity() -> Bool {

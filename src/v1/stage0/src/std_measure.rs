@@ -1150,7 +1150,7 @@ pub fn rpm_count(r: RevolutionsPerMinute) -> i64 {
     measure_count(r)
 }
 
-pub type MoneyAmount<S> = Rc<Measure<Currency, S, i64>>;
+pub type MoneyAmount<S> = Rc<Measure<crate::std_measure::Currency, S, i64>>;
 
 pub type MoneyAmountMicro = MoneyAmount<Micro>;
 

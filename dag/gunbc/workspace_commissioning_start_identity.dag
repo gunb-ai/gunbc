@@ -9,7 +9,7 @@ fn workspace_commissioning_submitter_path(instance: String) -> String {
 }
 
 fn workspace_commissioning_snapshotted_submitter() -> std.types.NonEmptyStr? {
-  match extdeps.shell.shell.Env.Get(name: "CREDENTIALS_DIRECTORY").value {
+  match gunbc.environment_value.environment_value_trimmed(name: "CREDENTIALS_DIRECTORY") {
     Present { value: directory } => {
       let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", workspace_commissioning_submitter_credential_id as String], ""))
       if read.success && std.content_hash.content_hash_validate_lower_hex_length(text: read.content, expected_hex_digits: 32) {

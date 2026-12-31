@@ -1,0 +1,179 @@
+module test.claim.fleet.fleet_dimm_slots_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data altrad8ud_rows: std.types.List<gunbc.fleet.fleet_dimm_slots.HostDimmSlots> = [
+  gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots, gunbc.fleet.fleet_dimm_slots.srv2_dimm_slots, gunbc.fleet.fleet_dimm_slots.srv3_dimm_slots, gunbc.fleet.fleet_dimm_slots.srv4_dimm_slots,
+  gunbc.fleet.fleet_dimm_slots.bobo_dimm_slots, gunbc.fleet.fleet_dimm_slots.butch_dimm_slots, gunbc.fleet.fleet_dimm_slots.john_tok_dimm_slots, gunbc.fleet.fleet_dimm_slots.sam_dimm_slots,
+]
+
+data h11ssl_rows: std.types.List<gunbc.fleet.fleet_dimm_slots.HostDimmSlots> = [gunbc.fleet.fleet_dimm_slots.dan_dimm_slots, gunbc.fleet.fleet_dimm_slots.john_dimm_slots, gunbc.fleet.fleet_dimm_slots.ken_dimm_slots]
+
+fn named_slots(board: gunbc.fleet.fleet_dimm_slots.BoardDimmSlots) -> std.types.List<std.types.NonEmptyStr> {
+  match board {
+    gunbc.fleet.fleet_dimm_slots.BoardSlotsNamed { slots: s } => s
+    gunbc.fleet.fleet_dimm_slots.BoardSlotsUnread { read_obligation: _ } => [] as std.types.List<std.types.NonEmptyStr>
+  }
+}
+
+fn with_slots(s: gunbc.fleet.fleet_dimm_slots.HostDimmSlots, slots: std.types.List<gunbc.fleet.fleet_dimm_slots.SlotContents>) -> gunbc.fleet.fleet_dimm_slots.HostDimmSlots {
+  gunbc.fleet.fleet_dimm_slots.HostDimmSlots { host: s.host, board: s.board, read_on: s.read_on, slots: slots }
+}
+
+fn seen_empty(slot: std.types.NonEmptyStr) -> gunbc.fleet.fleet_dimm_slots.SlotContents {
+  gunbc.fleet.fleet_dimm_slots.slot_seen_empty(slot: slot, seen: "a designed look into the slot" as std.types.NonEmptyStr)
+}
+
+fn slots_without(s: gunbc.fleet.fleet_dimm_slots.HostDimmSlots, slot: String) -> std.types.List<gunbc.fleet.fleet_dimm_slots.SlotContents> {
+  s.slots.filter(c => gunbc.fleet.fleet_dimm_slots.slot_name(c: c) != slot)
+}
+
+test fn w_every_altrad8ud_slot_is_answered_once_and_a_dropped_one_is_named() -> Bool {
+  let board = named_slots(board: gunbc.fleet.fleet_dimm_slots.altrad8ud_board_slots)
+  let short = gunbc.fleet.fleet_dimm_slots.slots_not_answered_once(s: with_slots(s: gunbc.fleet.fleet_dimm_slots.srv2_dimm_slots, slots: slots_without(s: gunbc.fleet.fleet_dimm_slots.srv2_dimm_slots, slot: "H1")), board: board)
+  board.length() == 8
+    && altrad8ud_rows.all(s => gunbc.fleet.fleet_dimm_slots.slots_not_answered_once(s: s, board: board).length() == 0 && s.slots.length() == board.length())
+    && short.length() == 1
+    && short.all(h => (h as String) == "H1")
+}
+
+test fn w_every_h11ssl_slot_is_answered_once_and_a_doubled_one_is_named() -> Bool {
+  let board = named_slots(board: gunbc.fleet.fleet_dimm_slots.h11ssl_board_slots)
+  let doubled = gunbc.fleet.fleet_dimm_slots.slots_not_answered_once(s: with_slots(s: gunbc.fleet.fleet_dimm_slots.ken_dimm_slots, slots: concat(gunbc.fleet.fleet_dimm_slots.ken_dimm_slots.slots, [seen_empty(slot: "A1" as std.types.NonEmptyStr)])), board: board)
+  h11ssl_rows.all(s => gunbc.fleet.fleet_dimm_slots.slots_not_answered_once(s: s, board: board).length() == 0 && s.slots.length() == board.length())
+    && doubled.length() == 1
+    && doubled.all(h => (h as String) == "A1")
+}
+
+fn observes_sticks(o: product.installed_bom_reconcile.HostDimmObservation, count: Int) -> Bool {
+  match o {
+    product.installed_bom_reconcile.DimmSlotsObserved { host: _, slots: s } => s.length() == count
+    product.installed_bom_reconcile.DimmPopulationObserved { host: _, rows: _ } => false
+    product.installed_bom_reconcile.DimmObservationAbsent { host: _, cause: _ } => false
+  }
+}
+
+fn is_no_observation(o: product.installed_bom_reconcile.HostDimmObservation, naming: String) -> Bool {
+  match o {
+    product.installed_bom_reconcile.DimmObservationAbsent { host: _, cause: c } => std.algebra.string_contains(s: c as String, pattern: naming)
+    product.installed_bom_reconcile.DimmSlotsObserved { host: _, slots: _ } => false
+    product.installed_bom_reconcile.DimmPopulationObserved { host: _, rows: _ } => false
+  }
+}
+
+test fn w_an_unread_slot_withholds_the_observation_and_one_seen_empty_does_not() -> Bool {
+  let dan = gunbc.fleet.fleet_dimm_slots.dan_dimm_slots
+  is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: dan), naming: "H1")
+    && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: with_slots(s: dan, slots: concat(slots_without(s: dan, slot: "H1"), [seen_empty(slot: "H1" as std.types.NonEmptyStr)]))), count: 7)
+}
+
+fn accounted_for(s: gunbc.fleet.fleet_dimm_slots.HostDimmSlots) -> Bool { count(gunbc.fleet.fleet_dimm_slots.slots_not_accounted_for(s: s)) == 0 }
+
+test fn w_a_slot_that_no_reading_mentions_is_not_accounted_for() -> Bool {
+  let bobo = gunbc.fleet.fleet_dimm_slots.bobo_dimm_slots
+  let one_missing = with_slots(s: bobo, slots: slots_without(s: bobo, slot: "C1"))
+  is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: one_missing), naming: "C1")
+    && map(gunbc.fleet.fleet_dimm_slots.slots_not_accounted_for(s: one_missing), l => l as String) == ["C1"]
+    && map(gunbc.fleet.fleet_dimm_slots.slots_not_accounted_for(s: gunbc.fleet.fleet_dimm_slots.dan_dimm_slots), l => l as String) == ["H1"]
+}
+
+test fn w_the_slots_read_as_empty_on_the_three_half_filled_machines_are_accounted_for() -> Bool {
+  accounted_for(s: gunbc.fleet.fleet_dimm_slots.bobo_dimm_slots) && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.bobo_dimm_slots), count: 4)
+    && accounted_for(s: gunbc.fleet.fleet_dimm_slots.butch_dimm_slots) && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.butch_dimm_slots), count: 4)
+    && accounted_for(s: gunbc.fleet.fleet_dimm_slots.sam_dimm_slots) && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.sam_dimm_slots), count: 2)
+    && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots), count: 8)
+}
+
+test fn w_the_observation_itself_refuses_a_slot_that_is_missing_doubled_or_not_on_the_board() -> Bool {
+  let srv1 = gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots
+  is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: with_slots(s: srv1, slots: slots_without(s: srv1, slot: "G1"))), naming: "G1")
+    && is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: with_slots(s: srv1, slots: concat(srv1.slots, [seen_empty(slot: "A1" as std.types.NonEmptyStr)]))), naming: "A1")
+    && is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: with_slots(s: srv1, slots: concat(srv1.slots, [seen_empty(slot: "J9" as std.types.NonEmptyStr)]))), naming: "J9")
+    && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: srv1), count: 8)
+}
+
+fn with_first_stick_at(s: gunbc.fleet.fleet_dimm_slots.HostDimmSlots, locator: String) -> gunbc.fleet.fleet_dimm_slots.HostDimmSlots {
+  with_slots(s: s, slots: concat(map(s.slots.take(n: 1), c => match c {
+    gunbc.fleet.fleet_dimm_slots.StickRead { stick: k, as_read: r } => gunbc.fleet.fleet_dimm_slots.StickRead {
+      stick: product.installed_bom_reconcile.ObservedDimmSlot { locator: locator as product.installed_bom_reconcile.DimmSlotLocator, identity: k.identity, serial: k.serial }, as_read: r,
+    }
+    _ => c
+  }), s.slots.skip(n: 1)))
+}
+
+test fn w_lionels_sixteen_sticks_sit_in_the_slots_its_board_manual_names_and_a_firmware_name_is_refused() -> Bool {
+  let lionel = gunbc.fleet.fleet_dimm_slots.lionel_dimm_slots
+  named_slots(board: gunbc.fleet.fleet_dimm_slots.h8dg6_board_slots).length() == 16
+    && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: lionel), count: 16)
+    && is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: with_first_stick_at(s: lionel, locator: "P1_DIMM1A")), naming: "P1_DIMM1A")
+    && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: with_first_stick_at(s: lionel, locator: "P1-1A")), count: 16)
+}
+
+fn read_parts(s: gunbc.fleet.fleet_dimm_slots.HostDimmSlots) -> std.types.List<String> {
+  flat_map(s.slots, c => match c {
+    gunbc.fleet.fleet_dimm_slots.StickRead { stick: _, as_read: r } => [join([r.slot as String, r.part as String], " ")]
+    _ => [] as std.types.List<String>
+  })
+}
+
+test fn w_the_part_as_read_stays_beside_the_catalogue_row_and_another_part_is_refused() -> Bool {
+  let srv1 = gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots
+  let wrong = with_slots(s: srv1, slots: concat(slots_without(s: srv1, slot: "H1"), [gunbc.fleet.fleet_dimm_slots.stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "M393A8K40B22-CWD" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "030323CE" as std.types.NonEmptyStr)]))
+  read_parts(s: srv1).any(p => p == "DDR4_A1 M393A8G40D40-CRB")
+    && read_parts(s: gunbc.fleet.fleet_dimm_slots.dan_dimm_slots).any(p => p == "DIMMA1 36ASF2G72PZ-2G1A2")
+    && gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots.all(s => gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: s).length() == 0)
+    && is_no_observation(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: wrong), naming: "DDR4_H1 read M393A8K40B22-CWD and not M393A8G40D40-CRB0Q")
+    && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: srv1), count: 8)
+}
+
+fn srv1_with_h1_read_as(part: String) -> gunbc.fleet.fleet_dimm_slots.HostDimmSlots {
+  let srv1 = gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots
+  with_slots(s: srv1, slots: concat(slots_without(s: srv1, slot: "H1"), [gunbc.fleet.fleet_dimm_slots.stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: part as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "a designed serial" as std.types.NonEmptyStr)]))
+}
+
+fn h1_is_reported(part: String, saying: String) -> Bool {
+  let found = gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: srv1_with_h1_read_as(part: part))
+  found.length() == 1 && found.all(f => (f as String) == saying)
+}
+
+test fn w_a_part_that_only_contains_another_an_empty_read_and_a_shortened_one_are_reported() -> Bool {
+  h1_is_reported(part: "M393A8G40D40-CRB0QX", saying: "DDR4_H1 read M393A8G40D40-CRB0QX and not M393A8G40D40-CRB0Q;")
+    && h1_is_reported(part: "M393A8G40D40", saying: "DDR4_H1 read M393A8G40D40 and not M393A8G40D40-CRB0Q;")
+    && h1_is_reported(part: "CRB0Q", saying: "DDR4_H1 read CRB0Q and not M393A8G40D40-CRB0Q;")
+    && h1_is_reported(part: "", saying: "DDR4_H1 read no part number;")
+    && gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: srv1_with_h1_read_as(part: "M393A8G40D40-CRB0Q")).length() == 0
+    && gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: srv1_with_h1_read_as(part: "M393A8G40D40-CRB")).length() == 0
+}
+
+test fn w_a_spelling_that_stands_for_two_catalogue_rows_is_reported_and_each_real_one_stands_for_one() -> Bool {
+  let real = gunbc.fleet.fleet_dimm_slots.firmware_part_spellings
+  let both = concat(real, [gunbc.fleet.fleet_dimm_slots.PartSpelling { read_as: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8k40b22_cwd_catalog, because: "a designed second meaning" as std.types.NonEmptyStr }])
+  let found = gunbc.fleet.fleet_dimm_slots.sticks_misread(s: srv1_with_h1_read_as(part: "M393A8G40D40-CRB"), spellings: both)
+  found.length() == 8
+    && found.any(f => (f as String) == "DDR4_H1 read M393A8G40D40-CRB, which stands for more than one catalogue row (M393A8G40D40-CRB0Q, M393A8K40B22-CWD);")
+    && std.list.duplicated_by_key(xs: map(real, p => p.read_as as String), key: k => k).length() == 0
+    && real.all(p => (p.read_as as String) != (p.catalog.part_number as String) && gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots.any(s => read_parts(s: s).any(r => std.algebra.string_contains(s: r, pattern: join([" ", p.read_as as String], "")))))
+}
+
+test fn w_srv2s_odd_stick_refuses_and_the_expected_part_in_its_place_confirms() -> Bool {
+  let srv2 = gunbc.fleet.fleet_dimm_slots.srv2_dimm_slots
+  let mended = with_slots(s: srv2, slots: concat(slots_without(s: srv2, slot: "H1"), [gunbc.fleet.fleet_dimm_slots.stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "a designed serial" as std.types.NonEmptyStr)]))
+  let expectation = gunbc.fleet.fleet_physical_inventory.srv2_dimm_expectation
+  !product.installed_bom_reconcile.dimm_verdict_is_confirmed(verdict: product.installed_bom_reconcile.dimm_reconcile_verdict(expectation: expectation, observation: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: srv2)))
+    && product.installed_bom_reconcile.dimm_verdict_is_confirmed(verdict: product.installed_bom_reconcile.dimm_reconcile_verdict(expectation: expectation, observation: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: mended)))
+}
+
+fn serials(rows: std.types.List<gunbc.fleet.fleet_dimm_slots.HostDimmSlots>) -> std.types.List<String> {
+  flat_map(flat_map(rows, s => gunbc.fleet.fleet_dimm_slots.sticks_read(s: s)), k => match k.serial {
+    Present { value: v } => [v as String]
+    Absent => [] as std.types.List<String>
+  })
+}
+
+test fn w_no_stick_is_in_two_slots_and_a_copied_one_is_named() -> Bool {
+  let copied = std.list.duplicated_by_key(xs: serials(rows: concat(gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots, [with_slots(s: gunbc.fleet.fleet_dimm_slots.sam_dimm_slots, slots: [gunbc.fleet.fleet_dimm_slots.stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDAD" as std.types.NonEmptyStr)])])), key: s => s)
+  std.list.duplicated_by_key(xs: serials(rows: gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots), key: s => s).length() == 0
+    && copied.length() == 1
+    && copied.all(s => s == "0303FDAD")
+}

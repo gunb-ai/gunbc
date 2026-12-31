@@ -64,13 +64,13 @@ type RoadmapCarrierScopedRun
   = RoadmapCarrierScopedMintRefused { detail: String }
   | RoadmapCarrierScopedRan { judged: Bool, sweep: RoadmapCarrierSweep, root: String, torn_down: Bool }
 
-fn roadmap_carrier_run_in_scratch(scratch: RoadmapEventCarrierScratch, body: fn(RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
+fn roadmap_carrier_run_in_scratch(scratch: RoadmapEventCarrierScratch, body: fn(test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
   let judged = body(scratch)
   let sweep = roadmap_event_carrier_sweep(scratch: scratch)
   RoadmapCarrierScopedRan { judged: judged, sweep: sweep, root: scratch.path, torn_down: roadmap_carrier_teardown_is_complete(scratch: scratch, sweep: sweep) }
 }
 
-fn roadmap_event_carrier_run_scoped(template: std.types.NonEmptyStr, body: fn(RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
+fn roadmap_event_carrier_run_scoped(template: std.types.NonEmptyStr, body: fn(test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
   match roadmap_event_carrier_mint_scratch(template: template) {
     RoadmapEventCarrierMintRefused { detail: detail, arm: _arm } => RoadmapCarrierScopedMintRefused { detail: detail }
     RoadmapEventCarrierMinted { scratch: scratch } => roadmap_carrier_run_in_scratch(scratch: scratch, body: body)
@@ -409,8 +409,8 @@ fn roadmap_carrier_entries_of(directory: String) -> RoadmapCarrierEntryScan {
   if run.exit_code != 0 {
     EntryScanUnreadable { diagnostic: join(["ls of ", directory, " exited ", "\{run.exit_code}", ": ", run.stderr], "") }
   } else {
-    let lines = filter(split(s: run.stdout, delimiter: "\n"), l => trim(s: l) != "" && !starts_with(s: trim(s: l), prefix: "total "))
-    let entries = map(lines, l => extdeps.tools.ls.ls_long_entry_of_line(line: trim(s: l)))
+    let lines = filter(split(s: run.stdout, delimiter: "\n"), l => std.algebra.trim(s: l) != "" && !starts_with(s: std.algebra.trim(s: l), prefix: "total "))
+    let entries = map(lines, l => extdeps.tools.ls.ls_long_entry_of_line(line: std.algebra.trim(s: l)))
     if count(filter(entries, e => stem_entry_is_unclassifiable(entry: e))) > 0 {
       EntryScanUnreadable { diagnostic: join(["the listing of ", directory, " printed a line that is neither a block total nor a parsable entry"], "") }
     } else {

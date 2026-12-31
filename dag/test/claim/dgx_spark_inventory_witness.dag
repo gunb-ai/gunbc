@@ -68,7 +68,7 @@ test fn w_distinct_physical_identities_cover_the_derived_population() -> Bool {
       match product.inventory.sum_inventory_balances(ledgers: ledgers) {
         product.inventory.InventoryPopulationRepeatedLot { repetition: _ } => false
         product.inventory.InventoryPopulationSummed { balance: b } =>
-          unique(xs: gunbc.fleet.fleet_physical_inventory.dgx_spark_asset_identities, eq: product.placement_supply.physical_asset_identity_eq)
+          std.algebra.unique(xs: gunbc.fleet.fleet_physical_inventory.dgx_spark_asset_identities, eq: product.placement_supply.physical_asset_identity_eq)
             && gunbc.fleet.fleet_physical_inventory.dgx_spark_asset_identities.length() == b.received && b.received == b.owned
       }
     }
@@ -109,8 +109,8 @@ test fn w_receipt_serials_do_not_fabricate_installation_provenance() -> Bool {
   match product.inventory.admit_ledger_evidence(evidence: gunbc.fleet.fleet_physical_inventory.dgx_spark_procurement_ledgers) {
     product.inventory.AllLedgersAdmitted { ledgers: ledgers } =>
       serials.length() == 6 && gunbc.fleet.fleet_physical_inventory.dgx_spark_serialized_assets.length() == 6
-        && unique(xs: serials, eq: (a, b) => a == b)
-        && unique(xs: map(gunbc.fleet.fleet_physical_inventory.dgx_spark_serialized_assets, asset => asset.identity), eq: product.placement_supply.physical_asset_identity_eq)
+        && std.algebra.unique(xs: serials, eq: (a, b) => a == b)
+        && std.algebra.unique(xs: map(gunbc.fleet.fleet_physical_inventory.dgx_spark_serialized_assets, asset => asset.identity), eq: product.placement_supply.physical_asset_identity_eq)
         && fold(gunbc.fleet.fleet_physical_inventory.dgx_spark_serialized_assets, init: true, f: fn(acc, asset) {
           let registered = fold(gunbc.fleet.fleet_physical_inventory.dgx_spark_asset_identities, init: false, f: fn(found, id) {
             found || product.placement_supply.physical_asset_identity_eq(a: id, b: asset.identity)

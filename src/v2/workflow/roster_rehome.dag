@@ -109,7 +109,12 @@ fn rehome_pair_verdict_over(row: RehomeRow, from: v2.compiler.module_file_read.H
           } else {
             match row.representation {
               std.optional.Present { value: _ } => RehomePairSame
-              std.optional.Absent => rehome_contracts_verdict(a: rehome_contract_of(read: from, name: row.name), b: rehome_contract_of(read: to, name: row.name))
+              std.optional.Absent =>
+                if v2.std.node.content_hash(n: fb.declaration) != v2.std.node.content_hash(n: tb.declaration) {
+                  RehomePairRefused { reason: RehomeSignatureDiffers }
+                } else {
+                  rehome_contracts_verdict(a: rehome_contract_of(read: from, name: row.name), b: rehome_contract_of(read: to, name: row.name))
+                }
             }
           }
       }
@@ -133,17 +138,21 @@ fn rehome_sole_binding(read: v2.compiler.module_file_read.HomeModuleRead, name: 
 }
 
 type RehomeContract
-  = RehomeContractRead { node: v2.std.node.Node, identities: std.types.List<String> }
+  = RehomeContractRead { identities: std.types.List<String> }
   | RehomeContractUnestablished { cause: String }
 
 fn rehome_contracts_verdict(a: RehomeContract, b: RehomeContract) -> RehomePairVerdict {
   match a {
     RehomeContractUnestablished { cause: c } => RehomePairRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
-    RehomeContractRead { node: an, identities: ai } =>
+    RehomeContractRead { identities: ai } =>
       match b {
         RehomeContractUnestablished { cause: c } => RehomePairRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
-        RehomeContractRead { node: bn, identities: bi } =>
-          if v2.std.node.content_hash(n: an) == v2.std.node.content_hash(n: bn) && v2.workflow.roster_import_sweep.roster_join(xs: ai, sep: ",") == v2.workflow.roster_import_sweep.roster_join(xs: bi, sep: ",") { RehomePairSame } else { RehomePairRefused { reason: RehomeSignatureDiffers } }
+        RehomeContractRead { identities: bi } =>
+          if std.algebra.zip_eq(a: ai, b: bi, eq: fn(x, y) { x == y }) {
+            RehomePairSame
+          } else {
+            RehomePairRefused { reason: RehomeSignatureDiffers }
+          }
       }
   }
 }
@@ -151,27 +160,17 @@ fn rehome_contracts_verdict(a: RehomeContract, b: RehomeContract) -> RehomePairV
 fn rehome_contract_of(read: v2.compiler.module_file_read.HomeModuleRead, name: String) -> RehomeContract {
   match read {
     v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: c } => RehomeContractUnestablished { cause: c }
-    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: imported, bindings: _, tree: _ } => rehome_contract_in(home: h, name: name, root: root, imported: imported)
-  }
-}
-
-fn rehome_contract_in(home: String, name: String, root: v2.std.node.Node, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> RehomeContract {
-  let bindings = v2.compiler.lexical_scope.module_root_bindings(root: root)
-  let matches = rehome_root_bindings_named(bindings: bindings, name: name)
-  match matches {
-    std.algebra.Cons { head: decl, tail: std.algebra.Empty } => {
+    v2.compiler.module_file_read.HomeModuleParsed { home, file: _, root, imported, bindings, tree: _ } => {
       let collected = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: root, imported: std.algebra.list_map(xs: imported, f: fn(b) { b.binding }))
       if !std.algebra.is_empty(xs: collected.unreadable_roots) {
         RehomeContractUnestablished { cause: "unreadable-reference-root " + home }
       } else {
         match rehome_identities(sites: rehome_sites_under(sites: collected.sites, name: name), home: home, imported: imported, bindings: bindings) {
-          RehomeIdentitiesRead { identities: ids } => RehomeContractRead { node: decl.declaration, identities: ids }
+          RehomeIdentitiesRead { identities: ids } => RehomeContractRead { identities: ids }
           RehomeIdentityUndecided { spelled: sp, head: h } => RehomeContractUnestablished { cause: "undecided-reference " + rehome_head_text(head: h) + " " + sp + " in " + home + "." + name }
         }
       }
     }
-    std.algebra.Empty => RehomeContractUnestablished { cause: "no-root-declaration " + home + "." + name }
-    _ => RehomeContractUnestablished { cause: "several-root-declarations " + home + "." + name }
   }
 }
 
@@ -255,7 +254,7 @@ fn rehome_text(path: String, text: String, prepared: v2.compiler.parse.PreparedG
 
 fn rehome_parsed(text: String, tokens: std.types.List<v2.std.compilers.lexing.Token>, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RehomeRow, pair: RehomePairVerdict, closures: std.types.List<v2.workflow.roster_import_sweep.RosterHomeClosure>) -> RehomeOutcome {
   let old_qn = row.from_home + "." + row.name
-  let bound_old = std.algebra.fold_list(xs: imported, empty: [], cons: fn(acc, b) { if v2.workflow.roster_import_sweep.roster_qn_text(qn: b.target) == old_qn { std.algebra.list_snoc_item(xs: acc, item: b) } else { acc } })
+  let bound_old = imported |> filter(b => v2.workflow.roster_import_sweep.roster_qn_text(qn: b.target) == old_qn)
   let uses = rehome_qualified_uses(parse_root: parse_root, spans: spans, qualified_name: old_qn)
   if std.algebra.is_empty(xs: bound_old) && std.algebra.is_empty(xs: uses) {
     RehomeClean
@@ -953,8 +952,16 @@ fn rehome_control_contracts(prepared: v2.compiler.parse.PreparedGrammar, lex: v2
       b: "module c.b\n\nimport c.m { Mystery }\n\ntype Token {\n  value: Mystery\n}\n", same: true)
 }
 
+fn rehome_control_pair(a: String, b: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RehomePairVerdict {
+  rehome_pair_verdict_over(
+    row: RehomeRow { name: "Token", from_home: "c.a", to_home: "c.b", representation: std.optional.Absent },
+    from: v2.compiler.module_file_read.home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex),
+    to: v2.compiler.module_file_read.home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex),
+  )
+}
+
 fn rehome_contract_refuses_case(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, a: String, b: String) -> String {
-  match rehome_contracts_verdict(a: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
+  match rehome_control_pair(a: a, b: b, prepared: prepared, lex: lex) {
     RehomePairSame => "CONTROL-FAIL rehome contract " + name + ": two declarations sharing an unresolved reference compared equal\n"
     RehomePairRefused { reason: RehomeContractUnestablishedRefusal { cause: _ } } => ""
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome contract " + name + ": refused for the wrong reason: " + rehome_refusal_text(r: r) + "\n"
@@ -962,7 +969,7 @@ fn rehome_contract_refuses_case(name: String, prepared: v2.compiler.parse.Prepar
 }
 
 fn rehome_contract_case(name: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, a: String, b: String, same: Bool) -> String {
-  match rehome_contracts_verdict(a: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: v2.compiler.module_file_read.home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
+  match rehome_control_pair(a: a, b: b, prepared: prepared, lex: lex) {
     RehomePairSame => if same { "" } else { "CONTROL-FAIL rehome contract " + name + ": different declarations compared equal\n" }
     RehomePairRefused { reason: RehomeSignatureDiffers } => if same { "CONTROL-FAIL rehome contract " + name + ": identical declarations compared different\n" } else { "" }
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome contract " + name + ": " + rehome_refusal_text(r: r) + "\n"

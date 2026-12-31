@@ -1,0 +1,31 @@
+module product.printed_chassis.upright_print
+
+fn selection() -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
+ let parts=product.printed_chassis.upright_rack.review()
+ let shoes=map(product.printed_chassis.upright_rack.altra().shoes,z=>product.printed_chassis.upright_rack.tag(prefix:"Shoe-",i:z))
+ let mount=product.printed_chassis.upright_rack.tag(prefix:"Fan-",i:product.printed_chassis.upright_rack.rail_x+3*product.printed_chassis.upright_rack.pitch)
+ product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:product.printed_chassis.printable_assembly.PrintableAssembly {
+  root:product.printed_chassis.printable_assembly.UprightAltra,package:product.printed_chassis.printable_assembly.printed_assembly_root_wire(root:product.printed_chassis.printable_assembly.UprightAltra),
+  schema:"gunbc.upright-review.v1",readme:"Unloaded fit trial only. Use a continuous flat shelf. Never carry by the tiles. Check rear fan overhang and disconnect power before servicing.",
+  parts:parts,required_keepouts:["Compute"],assembly_members:map(filter(parts,p=>p.id!="Compute"),p=>p.id),
+  interfaces:[
+   product.printed_chassis.assembly_geometry.mechanical_interface(id:"rear-fan",members:[mount,"F140","G140"],fastener:product.printed_chassis.assembly_geometry.M4FanThroughBolt,quantity:2,status:product.printed_chassis.assembly_geometry.Unresolved,requirement:"Check diagonal bolts, pin fit, length and nut clearance."),
+   product.printed_chassis.assembly_geometry.mechanical_interface(id:"existing-rail",members:concat(shoes,["Compute"]),fastener:product.printed_chassis.assembly_geometry.LocatingSleeveNoRetention,quantity:count(shoes),status:product.printed_chassis.assembly_geometry.Unresolved,requirement:"Verify rail passage and stops with empty tray. Test lift and lateral restraint separately.")
+  ],
+  presentation:[
+   extdeps.languages.json.emit.json_kv(key:"stability",value:product.printed_chassis.upright_stability.report()),
+   extdeps.languages.json.emit.json_kv(key:"assembly_steps",value:extdeps.languages.json.emit.json_array(elements:map([
+    "Seat keys vertically. Fit shoes and rear stop. Slide in empty tray from front, then add front stop.",
+    "Check PSU saddle and two removable straps clear intake and connectors. Fit fan and guard at rear.",
+    "Route DC through guides and removable front channel. Lift covers and remove crossing section and front stop before extraction."
+   ],s=>product.printed_chassis.printable_assembly.text(s:s))))
+  ]
+ }}
+}
+fn main() -> gunbc.cli_wire.CliWireResponse {
+ let root=product.printed_chassis.printable_assembly.UprightAltra
+ match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:root) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>product.printed_chassis.review_realization.bundle_for(a:a)
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}=>gunbc.cli_wire.CliWirePrintable {bytes:r,exit:std.process.exit_failure(reason:r)}
+ }
+}

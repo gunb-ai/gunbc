@@ -85,10 +85,15 @@ fn file_sha(path: String) -> String? {
 fn tree_files(root: String) -> std.types.List<String>? {
   let listed = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root as std.types.FilePath)
   if !listed.success { return none }
-  let rows = split(s: listed.stdout, delimiter: "\n").filter(r => r != "")
-  if !all(rows, r => starts_with(s: r, prefix: "f\t") && count(split(s: r, delimiter: "\t")) == 5) { return none }
-  let names = rows.map(r => gunbc.process_hold_identity.text_at(xs: split(s: r, delimiter: "\t"), i: 2))
-  if any(names, n => n == "") { none } else { Present { value: names } }
+  match extdeps.shell.file_listing_records(output: listed.stdout) {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => none
+    extdeps.shell.FileListingRecords { records: records } =>
+      if any(records, r => r.kind != "f") {
+        none
+      } else {
+        Present { value: records.map(r => r.path as String) }
+      }
+  }
 }
 
 fn file_lines(root: String, names: std.types.List<String>) -> std.types.List<String> {

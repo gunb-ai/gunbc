@@ -1,0 +1,122 @@
+module gunbc.fleet.fleet_fan_boot_gate
+
+
+type FleetFanBootAdmission
+  = FansReadyForPowerOn
+  | FansNotReadyForPowerOn { cause: std.types.NonEmptyStr }
+
+fn megarac_fans_written(
+  control: product.fleet_fan_policy.FleetFanControl,
+  session: gunbc.machine_intake.megarac_session.MegaRacSessionFiles,
+) -> std.types.NonEmptyStr?
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "megarac_fans_converged")]
+{
+  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_write_plan(control: control) {
+    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanPwmRefused { duty } =>
+      std.optional.Present { value: join(["the management controller takes no fan duty of ", std.nat.nat_to_decimal_string(std.measure.percent_count(p: duty)), " %"], "") as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanWritesReady { manager_body, pwm_body } => {
+      let manager = extdeps.bmc.megarac.megarac.Media.SetFanManagerStatus(
+        bmc_host: session.bmc_host,
+        cookie_jar: session.cookie_jar,
+        csrf_header_file: session.csrf_header_file,
+        json_body: manager_body,
+        max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
+      )
+      if manager.success == false {
+        std.optional.Present { value: "the management controller refused the change of its fan manager" as std.types.NonEmptyStr }
+      } else {
+        match pwm_body {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: body } => {
+            let duty = extdeps.bmc.megarac.megarac.Media.SetFanSpeed(
+              bmc_host: session.bmc_host,
+              cookie_jar: session.cookie_jar,
+              csrf_header_file: session.csrf_header_file,
+              json_body: body,
+              max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
+            )
+            if duty.success { std.optional.Absent } else { std.optional.Present { value: "the management controller refused the fan duty" as std.types.NonEmptyStr } }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn admission_of_standing(standing: gunbc.fleet.fleet_fan_converge.FleetFanConvergenceStanding) -> FleetFanBootAdmission {
+  match standing {
+    gunbc.fleet.fleet_fan_converge.FleetFanConverged { evidence: _ } => FansReadyForPowerOn
+    gunbc.fleet.fleet_fan_converge.FleetFanDiverged { host: _, observed: _ } => FansNotReadyForPowerOn { cause: "the fans read back a different control than the one written" }
+    gunbc.fleet.fleet_fan_converge.FleetFanUnobservable { host: _, cause } => FansNotReadyForPowerOn { cause: cause }
+    gunbc.fleet.fleet_fan_converge.FleetFanRefused { host: _, cause } => FansNotReadyForPowerOn { cause: cause }
+  }
+}
+
+fn megarac_fans_converged(
+  subject: gunbc.machine_intake.fan_observe.FanObserveHost,
+  policy: product.fleet_fan_policy.FleetFanPolicy,
+  session: gunbc.machine_intake.megarac_session.MegaRacSessionFiles,
+) -> FleetFanBootAdmission
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "megarac_boot_admission")]
+{
+  let before = gunbc.fleet.fleet_fan_megarac_reader.megarac_fan_observation_read(subject: subject, attempt: 1, session: session)
+  let decision = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: policy, subject: subject, observed: before)
+  let refused = match decision.outcome {
+    gunbc.fleet.fleet_fan_converge.FleetFanRefuse { cause } => std.optional.Present { value: cause }
+    gunbc.fleet.fleet_fan_converge.FleetFanNoop { deciding: _ } => std.optional.Absent
+    gunbc.fleet.fleet_fan_converge.FleetFanApply { deciding: _ } => megarac_fans_written(control: policy.control, session: session)
+  }
+  match refused {
+    std.optional.Present { value: cause } => FansNotReadyForPowerOn { cause: cause }
+    std.optional.Absent => admission_of_standing(standing: gunbc.fleet.fleet_fan_converge.fleet_fan_standing(
+      decision: decision,
+      readback: gunbc.fleet.fleet_fan_megarac_reader.megarac_fan_observation_read(subject: subject, attempt: 2, session: session),
+    ))
+  }
+}
+
+fn megarac_boot_admission(
+  host: product.host_identity.HostIdentity,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  password_file: std.types.NonEmptyStr,
+) -> FleetFanBootAdmission
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "fleet_fan_boot_admission")]
+{
+  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: host as std.types.NonEmptyStr)) {
+    gunbc.machine_intake.fan_observe.FanObserveRefused { cause } => FansNotReadyForPowerOn { cause: gunbc.machine_intake.fan_observe.fan_observe_refusal_text(cause: cause) }
+    gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: subject } =>
+      if subject.observation.endpoint != observation.endpoint {
+        FansNotReadyForPowerOn { cause: "the controller that starts this machine is not the one its fans are set on" }
+      } else {
+        match gunbc.machine_intake.megarac_session.megarac_in_session(
+          bmc_host: subject.observation.endpoint.host,
+          username: subject.account,
+          password_file: password_file,
+          use: fn(session) { megarac_fans_converged(subject: subject, policy: product.fleet_fan_policy.fleet_fan_policy, session: session) },
+        ) {
+          gunbc.machine_intake.megarac_session.MegaRacSessionRan { value: admission } => admission
+          gunbc.machine_intake.megarac_session.MegaRacSessionNotClean { cause } => FansNotReadyForPowerOn { cause: cause }
+        }
+      }
+  }
+}
+
+fn fleet_fan_boot_admission(
+  host: product.host_identity.HostIdentity,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  password_file: std.types.NonEmptyStr,
+) -> FleetFanBootAdmission
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_boot_handoff"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.megarac_fan_actuation_witness", decl_name: "refusal"),
+  ]
+{
+  match gunbc.fleet.fleet_fan_converge.fleet_fan_route_obligation(host: host) {
+    std.optional.Present { value: owed } => FansNotReadyForPowerOn { cause: owed }
+    std.optional.Absent => match observation.identity.firmware.family {
+      extdeps.bmc.endpoint.AmiMegaRac => megarac_boot_admission(host: host, observation: observation, password_file: password_file)
+      extdeps.bmc.endpoint.OpenBmc => FansReadyForPowerOn
+      extdeps.bmc.endpoint.SupermicroAten => FansReadyForPowerOn
+    }
+  }
+}

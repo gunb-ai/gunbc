@@ -59,7 +59,7 @@ fn set_gpu_limit(target: GpuCapTarget) -> String? {
   effect_refusal(what: join(["nvidia-smi -pl ", to_string(std.measure.watt_count(w: target.cap)), " on ", target.uuid as String], ""), exit_code: r.exit_code, stdout: r.stdout)
 }
 
-fn cap_milliwatts(cap: std.measure.Watt) -> Nat {
+fn cap_milliwatts(cap: std.measure.Watt) -> std.nat.Nat {
   std.measure.watt_count(w: cap) * 1000
 }
 
@@ -85,14 +85,22 @@ type GpuCapOutcome
   | GpuCapNotConverged { cause: String }
 
 type GpuCapPorts {
-  observe: fn(GpuCapProbe) -> GpuCapReading
+  observe: fn(gunbc.fleet.gpu_power_cap_converge.GpuCapProbe) -> gunbc.fleet.gpu_power_cap_converge.GpuCapReading
   set_persistence: fn(std.types.NonEmptyStr) -> String?
-  set_limit: fn(GpuCapTarget) -> String?
+  set_limit: fn(gunbc.fleet.gpu_power_cap_converge.GpuCapTarget) -> String?
+  against_a_raise: fn() -> std.types.List<String>
 }
 
 type GpuCapRun {
   outcome: GpuCapOutcome
   writes: std.types.List<String>
+}
+
+fn against_this_limit(standing: std.measure.Milliwatt, cap: std.measure.Watt, ports: GpuCapPorts) -> std.types.List<String> {
+  if cap_milliwatts(cap: cap) <= std.measure.milliwatt_count(w: standing) { [] as std.types.List<String> } else {
+    let against_a_raise = ports.against_a_raise
+    against_a_raise()
+  }
 }
 
 fn converge_gpu_cap_over(uuid: std.types.NonEmptyStr, cap: std.measure.Watt, ports: GpuCapPorts) -> GpuCapRun {
@@ -102,9 +110,12 @@ fn converge_gpu_cap_over(uuid: std.types.NonEmptyStr, cap: std.measure.Watt, por
   let before = observe(GpuCapProbe { uuid: uuid, round: 0 })
   match before {
     GpuCapUnread { cause } => GpuCapRun { outcome: GpuCapNotConverged { cause: concat("before applying, the device could not be read: ", cause) }, writes: [] }
-    GpuCapRead { limit: _, persistence: _ } =>
+    GpuCapRead { limit: standing, persistence: _ } =>
+      let against = against_this_limit(standing: standing, cap: cap, ports: ports)
       if reading_holds(reading: before, cap: cap) { GpuCapRun { outcome: GpuCapAlreadyConverged, writes: [] } }
-      else {
+      else if against.length() > 0 {
+        GpuCapRun { outcome: GpuCapNotConverged { cause: join(["the card stands at ", to_string(std.measure.milliwatt_count(w: standing)), " mW and this would raise it: ", join(against, "; "), "; nothing was written"], "") }, writes: [] }
+      } else {
         match set_persistence(uuid) {
           std.optional.Present { value: cause } => GpuCapRun { outcome: GpuCapNotConverged { cause: cause }, writes: ["persistence"] }
           std.optional.Absent =>
@@ -126,11 +137,12 @@ fn converge_gpu_cap_over(uuid: std.types.NonEmptyStr, cap: std.measure.Watt, por
   }
 }
 
-fn host_gpu_cap_ports() -> GpuCapPorts {
+fn host_gpu_cap_ports(host: product.host_identity.HostIdentity) -> GpuCapPorts {
   GpuCapPorts {
     observe: fn(p) { observe_gpu_cap(uuid: p.uuid) },
     set_persistence: fn(u) { set_gpu_persistence(uuid: u) },
     set_limit: fn(t) { set_gpu_limit(target: t) },
+    against_a_raise: fn() { gunbc.fleet.circuit_power_plan.plan_against_a_raise(point: gunbc.fleet.circuit_power_plan.host_point(host: host)) },
   }
 }
 
@@ -239,7 +251,7 @@ fn gpu_power_cap_converge_cli_over(resolution: gunbc.hostname_allocation.HostSel
           admissions: gunbc.serving.gpu_power_state_policy.gpu_cap_admissions_on(host: identity),
           candidates: gunbc.serving.gpu_power_cap_pricing.priced_candidates_on(host: identity),
           ask: ask,
-          ports: host_gpu_cap_ports(),
+          ports: host_gpu_cap_ports(host: identity),
         )
         let boot_refusal = gpu_cap_boot_unit_refusal(host: identity, ask: ask)
         let boot_lines = match boot_refusal {

@@ -13,15 +13,6 @@ use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
-pub fn content_hash_cross_family_eq_v1_seed_bridge_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Seed-retained hand-Rust backstop (reviews 45323/45331/45353/45359; same wall-after-grounding class as numeric-tower CrossRepresentationEquality in src/v1/stage0/src/v1_interpreter.rs cross_representation_numeric_straddle). cross_family_content_hash_straddle refuses bare `==`/`!=` when both operands are ContentHash values (Value::Variant type_name ContentHash) with mismatched family tags (Fnv1a64 vs Sha256Hash vs Sha1Hash vs Sha512Hash), because the substrate still derives PartialEq on coproducts and a cross-variant compare would fabricate `false` (gunbc.design_argument::fail_closed). Scoped by coproduct type_name, not variant-name homonyms alone (review 45353). DELETE SCAFFOLD — not a second digest concept; R0 safety backstop only until Phase B of feature:content-hash-family-grounded lands. CENSUS SHRINK — eval_binop Eq/Ne path in v1_interpreter.rs only; Value::eq stays infallible for map keys (same split as numeric tower). WITNESS — UNWITNESSED as of 2026-08-11 (gunbc#8146, review 51178). The witness WAS src/v1/tests/src/cross_representation_equality_test.rs cross_family_content_hash_bare_eq_refuses and cross_family_content_hash_homonym_variant_names_do_not_trigger_guard (discriminating RED if guard removed or over-broad); that module was deleted by the v1 Rust test-suite cutover. Two facts keep this from reading as a regression this PR caused: the suite was gated by cargo test --no-run, so those assertions had not executed since that gate landed — the receipt was already nominal — and the guard itself is untouched and still live in v1_interpreter.rs eval_binop. What is gone is the proof, not the backstop. DISSOLVE-ON: re-establish both assertions as a floor witness through compile_dag_diagnostic_census (naming the expected refusal, since a bare false cannot separate the guard firing from an unrelated earlier failure), OR land Phase B, which makes union-level == a typecheck refusal and retires the R0 backstop and this row together. EXPLICIT DEFERRAL — dissolves when Phase B makes ContentHash union-level `==`/`!=` a typecheck refusal (substrate coproduct eq-suppression) or when union carriers re-ground to family-specific types zero reachable sites; LANE model↔realization fork (DESIGN open thread, same row as CrossRepresentationEquality); ROADMAP docs/plans/compiler-guarantee-recovery-gap-analysis.md Cross-representation `==` full class (R0 backstop today, R3 primitive-grounding ceiling) plus gunbc.design_argument::single_authority dissolve-on feature:content-hash-family-grounded Phase B.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -234,10 +225,11 @@ pub fn content_hash_combine_preimage(
     left: Rc<Fnv1a64Structural>,
     right: Rc<Fnv1a64Structural>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(left.digest.clone(), "\x00".to_string()),
-        right.digest.clone(),
-    )
+    [
+        ([(left.digest.clone()).as_str(), "\x00"].concat()).as_str(),
+        (right.digest.clone()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn content_hash_combine_structural(
@@ -451,16 +443,14 @@ pub fn sha512_digest_wire_form(digest: Rc<Sha512Digest>) -> String {
 }
 
 pub fn identity_frame(label: String, value: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(label, ":".to_string()),
-                (v1_rt::string_length(&value)).to_string(),
-            ),
-            ":".to_string(),
-        ),
-        value.clone(),
-    )
+    [
+        (label).as_str(),
+        ":",
+        ((v1_rt::string_length(&value)).to_string()).as_str(),
+        ":",
+        (value).as_str(),
+    ]
+    .concat()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

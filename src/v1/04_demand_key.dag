@@ -48,3 +48,385 @@ fn demand_key_rows_of_module(m: v1.compiler.infer_items.TypedModule) -> List<Dem
     }
   )
 }
+
+type SourceDemand {
+  module_path: String
+  decl_name: String?
+}
+
+type OperationSourceDemand {
+  path: String
+  service: String?
+}
+
+type DeclarationReads {
+  sources: List<SourceDemand>
+  operations: List<OperationSourceDemand>
+  wire: List<SourceDemand>
+}
+
+fn module_demand(owner: String) -> SourceDemand {
+  SourceDemand { module_path: owner, decl_name: none }
+}
+
+fn declaration_demand(owner: String, member: String) -> SourceDemand {
+  SourceDemand { module_path: owner, decl_name: Present { value: member } }
+}
+
+fn declared_demand(declaration: std.decl_ref.DeclarationRef) -> SourceDemand {
+  declaration_demand(owner: declaration.module_path as String, member: declaration.decl_name as String)
+}
+
+fn checked_reference(node: v1.std.core.Node) -> List<SourceDemand> {
+  match node.declaration {
+    Present { value: declaration } =>
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: declaration) { [] }
+      else { [declared_demand(declaration: declaration)] }
+    Absent =>
+      if node.connective != v1.std.core.Disj { [] }
+      else {
+        match v1.std.core.declaration_provenance_of(item: node) {
+          std.coercion.KernelMinted { minted_name: minted } =>
+            match v1.compiler.infer.kernel_mint_parent_identity(minted_name: minted) {
+              std.target_representation.VariantParentIdentified { key: std.target_representation.VariantParentDeclaration { declaration: owner } } =>
+                [declared_demand(declaration: owner)]
+              _ => []
+            }
+          _ => []
+        }
+      }
+  }
+}
+
+fn checked_reads(node: v1.std.core.Node) -> List<SourceDemand> {
+  let result = match node.inferred {
+    Present { value: v1.std.core.Resolved { node: ty } } => checked_reference(node: ty)
+    _ => []
+  }
+  let calls = match node.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match v1.std.core.call_semantics_target(cs: cs) {
+        v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: member } =>
+          [declaration_demand(owner: owner, member: member)]
+        _ => []
+      }
+    _ => []
+  }
+  concat(checked_reference(node: node), concat(result, calls))
+}
+
+fn builtin_result_reads(result: v1.std.core.Node) -> List<SourceDemand> {
+  if result.inferred != none || result.connective != v1.std.core.NoConnective {
+    []
+  } else {
+    let owner = v1.compiler.infer_env.qualified_all_but_last(name: result.name)
+    if owner == "" { [] } else {
+      concat([declaration_demand(owner: owner, member: v1.std.core.qualified_last_segment(name: result.name))],
+        result.children |> flat_map(child => builtin_result_reads(result: child)))
+    }
+  }
+}
+
+fn kernel_reads(items: List<v1.std.core.Node>, cast_targets: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<SourceDemand> {
+  let aliases = items |> filter(item => item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration)
+    |> flat_map(item => v1.compiler.infer.realization_row_edges(item: item, source_indices: source_indices))
+    |> filter(edge => edge.reader == "alias_rhs_expansion" || edge.reader == "where_refinement_chain")
+    |> map(edge => edge.name)
+  let carriers = fold(concat(cast_targets, aliases), init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
+  std.kernel_spelling.kernel_spelling_rows |> flat_map(row =>
+    match map_get(carriers, row.spelling) {
+      Absent => []
+      Present { value: _ } => match std.kernel_spelling.kernel_declaration_home(kernel: row) {
+        std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: declaration } => [declared_demand(declaration: declaration)]
+        _ => []
+      }
+    })
+}
+
+fn operation_reads(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<OperationSourceDemand> {
+  v1.compiler.infer.operation_reference_literals(n: item, source_indices: source_indices, acc: []) |> flat_map(literal =>
+    match v1.compiler.infer.realization_record_string_field(record: literal, field_name: "path", source_indices: source_indices) {
+      Absent => []
+      Present { value: path } => [OperationSourceDemand {
+        path: path,
+        service: v1.compiler.infer.realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices)
+      }]
+    })
+}
+
+fn wire_candidate_keys(owner: String, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<SourceDemand> {
+  if item.module_item_kind != v1.std.core.ModuleItemDataValue {
+    []
+  } else {
+    let exact = match v1.compiler.infer_types.wire_row_target(item: item, source_indices: source_indices) {
+      Present { value: target } => [declaration_demand(owner: target.module_path, member: target.decl_name)]
+      Absent => []
+    }
+    if item.name != "wire_contract" { exact } else {
+      let end = string_length(s: owner)
+      let start = end - string_length(s: "_contracts")
+      let own = list_push(acc: exact, item: module_demand(owner: owner))
+      if start >= 0 && substring(s: owner, start: start, end: end) == "_contracts" {
+        list_push(acc: own, item: module_demand(owner: substring(s: owner, start: 0, end: start)))
+      } else { own }
+    }
+  }
+}
+
+fn rest_declaration_reads(service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<SourceDemand> {
+  if service.module_item_kind != v1.std.core.ModuleItemService { [] } else {
+    let transports = service.children |> flat_map(op =>
+      match v1.compiler.infer_service.service_operation_rest_transport(op: op, service: service, source_indices: source_indices) {
+        Present { value: t } => [t]
+        Absent => []
+      })
+    if count(transports) == 0 { [] } else {
+      let method = if any(transports, t => v1.std.core.transport_method(t: t, source_indices: source_indices) != none) {
+        [v1.compiler.infer_service.rest_http_method_declaration]
+      } else { [] }
+      let format = if any(transports, t => v1.std.core.transport_response_format(t: t, source_indices: source_indices) != none) {
+        [v1.compiler.infer_service.rest_wire_format_declaration]
+      } else { [] }
+      let tls = if any(transports, t => v1.std.core.transport_tls(t: t, source_indices: source_indices) != none) {
+        [v1.compiler.infer_service.rest_tls_posture_declaration]
+      } else { [] }
+      let auth = if v1.std.core.service_config_auth(n: service, source_indices: source_indices) != none {
+        [v1.compiler.infer_service.rest_auth_scheme_declaration]
+      } else { [] }
+      concat([v1.compiler.infer_queries.rest_result_carrier_declaration], concat(concat(method, format), concat(tls, auth)))
+        |> map(d => declared_demand(declaration: d))
+    }
+  }
+}
+
+fn declaration_reads(owner: String, items: List<v1.std.core.Node>, callees: List<String>, cast_targets: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclarationReads {
+  let results = callees |> flat_map(name => match v1.compiler.infer_method.builtin_signature(name: name) {
+    Present { value: signature } => builtin_result_reads(result: signature.returns)
+    Absent => []
+  })
+  let kernels = kernel_reads(items: items, cast_targets: cast_targets, source_indices: source_indices)
+  let rest = items |> flat_map(item => rest_declaration_reads(service: item, source_indices: source_indices))
+  let coproducts = items |> filter(item => item.connective == v1.std.core.Disj)
+  let sidecar = if coproducts |> count == 0 { [] } else { [module_demand(owner: concat(owner, "_contracts"))] }
+  let wire = if coproducts |> count == 0 { [] } else {
+    list_push(acc: coproducts |> map(item => declaration_demand(owner: owner, member: item.name)), item: module_demand(owner: owner))
+  }
+  DeclarationReads {
+    sources: concat(concat(results, kernels), concat(rest, sidecar)),
+    operations: items |> flat_map(item => operation_reads(item: item, source_indices: source_indices)),
+    wire: wire
+  }
+}
+
+type KeyReader {
+  reader: String
+  row: String
+}
+
+fn key_readers(owner: String) -> List<KeyReader> {
+  v1.compiler.infer.runtime_key_readers |> flat_map(reader => match reader {
+    v1.compiler.infer.DeclaredKeyRow { name: name, reader_module: reader_module, row_name: row_name } =>
+      if owner == reader_module { [KeyReader { reader: name, row: row_name }] } else { [] }
+    _ => []
+  })
+}
+
+fn declared_row_keys(owner: String, items: List<v1.std.core.Node>) -> List<v1.compiler.infer.RealizationEdge> {
+  key_readers(owner: owner) |> flat_map(reader =>
+    items |> filter(item => item.module_item_kind == v1.std.core.ModuleItemDataValue && item.name == reader.row)
+      |> flat_map(item => v1.compiler.infer.runtime_key_declared_row_keys(row: item)
+        |> map(key => v1.compiler.infer.RealizationEdge { reader: reader.reader, name: key, span: item.span })))
+}
+
+fn visible_reads(owner: String, imports: List<v1.std.core.Node>, first_visit: Bool, local_names: Map<String, List<Int>>, references: List<String>, forwarded: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<SourceDemand> {
+  let own = references |> flat_map(name =>
+    match v1.std.core.module_path_segments(path: name) |> first {
+      Absent => []
+      Present { value: head } => match map_get(local_names, head) {
+        Present { value: _ } => [declaration_demand(owner: owner, member: head)]
+        Absent => []
+      }
+    })
+  let unmatched = references |> filter(name => map_get(local_names, name) == none && !contains(s: name, sub: "."))
+  let pending = concat(forwarded, unmatched)
+  let ancestors = v1.compiler.infer.realization_dotted_prefix_walk(name: owner, pos: 0, length: string_length(s: owner), acc: [])
+  let visible = concat(ancestors, imports |> filter(i => v1.std.core.import_is_all(n: i)) |> map(i => i.name))
+  let inherited = visible |> flat_map(path =>
+    list_push(acc: pending |> map(member => declaration_demand(owner: path, member: member)), item: module_demand(owner: path)))
+  let named = if first_visit {
+    imports |> flat_map(i =>
+      let names = if v1.std.core.import_is_all(n: i) { [] } else { v1.std.core.import_specific_names_at(n: i, source_indices: source_indices) }
+      list_push(acc: names |> map(member => declaration_demand(owner: i.name, member: member)), item: module_demand(owner: i.name)))
+  } else { [] }
+  concat(own, concat(inherited, named))
+}
+
+type ModuleSelection {
+  bindings: Map<String, List<Int>>
+  requested: Map<String, Bool>
+  pending: List<String>
+  expanded: Map<Int, Bool>
+}
+
+type DeclarationBatch {
+  selection: ModuleSelection
+  indices: List<Int>
+  forwarded: List<String>
+}
+
+fn empty_selection() -> ModuleSelection {
+  ModuleSelection { bindings: empty_map(), requested: empty_map(), pending: [], expanded: empty_map() }
+}
+
+fn request_members(selection: ModuleSelection, names: List<String>) -> ModuleSelection {
+  fold(names, init: selection, f: (acc, name) =>
+    match map_get(acc.requested, name) {
+      Present { value: _ } => acc
+      Absent => ModuleSelection {
+        bindings: acc.bindings, expanded: acc.expanded,
+        requested: map_insert(acc.requested, name, true),
+        pending: list_push(acc.pending, name)
+      }
+    })
+}
+
+fn bind_module_headers(selection: ModuleSelection, owner: String, items: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ModuleSelection {
+  let bindings = fold(items |> enumerate, init: selection.bindings, f: (index, pair) =>
+    fold(v1.compiler.resolve.get_declared_names(item: pair.second, source_indices: source_indices), init: index, f: (acc, name) =>
+      let entries = match map_get(acc, name) {
+        Present { value: existing } => existing
+        Absent => []
+      }
+      map_insert(acc, name, list_push(entries, pair.first))))
+  request_members(selection: ModuleSelection {
+      bindings: bindings, requested: selection.requested, pending: selection.pending, expanded: selection.expanded
+    }, names: key_readers(owner: owner) |> map(reader => reader.row))
+}
+
+fn next_declaration_batch(selection: ModuleSelection) -> DeclarationBatch {
+  let newly_reached = selection.pending |> flat_map(name =>
+    match map_get(selection.bindings, name) {
+      Present { value: indices } => indices
+      Absent => []
+    }) |> filter(i => map_get(selection.expanded, i) == none)
+  let initial: Map<Int, Bool> = empty_map()
+  let batch = fold(newly_reached, init: initial, f: (acc, index) => map_insert(acc, index, true))
+  DeclarationBatch {
+    selection: ModuleSelection {
+      bindings: selection.bindings, requested: selection.requested, pending: [],
+      expanded: fold(newly_reached, init: selection.expanded, f: (acc, index) => map_insert(acc, index, true))
+    },
+    indices: map_keys(batch) |> sort_by(i => i),
+    forwarded: selection.pending |> filter(name => map_get(selection.bindings, name) == none)
+  }
+}
+
+fn declaration_was_selected(selection: ModuleSelection, name: String) -> Bool {
+  match map_get(selection.bindings, name) {
+    Present { value: indices } => indices |> all(i => map_get(selection.expanded, i) != none)
+    Absent => false
+  }
+}
+
+fn declaration_was_excluded(selection: ModuleSelection, name: String) -> Bool {
+  map_get(selection.bindings, name) != none && !declaration_was_selected(selection: selection, name: name)
+}
+
+fn needs_generated_provider(selection: ModuleSelection, name: String) -> Bool {
+  map_get(selection.requested, name) == none
+    && (map_get(selection.bindings, name) == none || declaration_was_excluded(selection: selection, name: name))
+}
+
+fn project_declarations(selection: ModuleSelection, items: List<v1.std.core.Node>) -> List<v1.std.core.Node> {
+  items |> enumerate |> filter(pair => map_get(selection.expanded, pair.first) != none) |> map(pair => pair.second)
+}
+
+fn named_roots(scope: v1.compiler.infer.DeclarationScope) -> List<SourceDemand> {
+  match scope {
+    v1.compiler.infer.EveryDeclaration => []
+    v1.compiler.infer.ReachableFrom { requested: requested } => requested |> map(declaration => declared_demand(declaration: declaration))
+  }
+}
+
+type WireDemands {
+  wanted: Map<String, Bool>
+  candidates: Map<String, List<SourceDemand>>
+}
+
+type WireBatch {
+  index: WireDemands
+  sources: List<SourceDemand>
+}
+
+fn empty_wire_demands() -> WireDemands {
+  WireDemands { wanted: empty_map(), candidates: empty_map() }
+}
+
+fn wire_key(target: SourceDemand) -> String {
+  let owner = demand_key_segment(s: target.module_path)
+  match target.decl_name {
+    Absent => owner
+    Present { value: name } => concat(owner, demand_key_segment(s: name))
+  }
+}
+
+fn index_wire_candidate(batch: WireBatch, target: SourceDemand, row: SourceDemand) -> WireBatch {
+  let key = wire_key(target: target)
+  if map_get(batch.index.wanted, key) != none {
+    WireBatch { index: batch.index, sources: list_push(batch.sources, row) }
+  } else {
+    let previous = match map_get(batch.index.candidates, key) {
+      Present { value: rows } => rows
+      Absent => []
+    }
+    WireBatch {
+      index: WireDemands {
+        wanted: batch.index.wanted,
+        candidates: map_insert(batch.index.candidates, key, list_push(previous, row))
+      },
+      sources: batch.sources
+    }
+  }
+}
+
+fn request_wire_target(batch: WireBatch, target: SourceDemand) -> WireBatch {
+  let key = wire_key(target: target)
+  if map_get(batch.index.wanted, key) != none { batch } else {
+    let rows = match map_get(batch.index.candidates, key) {
+      Present { value: candidates } => candidates
+      Absent => []
+    }
+    WireBatch {
+      index: WireDemands {
+        wanted: map_insert(batch.index.wanted, key, true),
+        candidates: batch.index.candidates
+      },
+      sources: concat(batch.sources, rows)
+    }
+  }
+}
+
+fn wire_reads(index: WireDemands, owner: String, headers: List<v1.std.core.Node>, targets: List<SourceDemand>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> WireBatch {
+  let registered = fold(headers, init: WireBatch { index: index, sources: [] }, f: (batch, item) =>
+    fold(wire_candidate_keys(owner: owner, item: item, source_indices: source_indices), init: batch, f: (acc, key) =>
+      index_wire_candidate(batch: acc, target: key, row: declaration_demand(owner: owner, member: item.name))))
+  fold(targets, init: registered, f: (batch, key) => request_wire_target(batch: batch, target: key))
+}
+
+type OperationKey {
+  name: String
+  span: std.types.SourceSpan
+}
+
+fn service_operation_keys(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<OperationKey> {
+  if item.module_item_kind != v1.std.core.ModuleItemService { [] } else {
+    let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+    let names = if authored == item.name { [authored] } else { [authored, item.name] }
+    item.children |> flat_map(op =>
+      let operation = v1.std.core.authored_name_at(source_indices: source_indices, node: op)
+      if operation == "" { [] } else {
+        names |> filter(service => service != "") |> map(service =>
+          OperationKey { name: concat(service, ".", operation), span: op.span })
+      })
+  }
+}

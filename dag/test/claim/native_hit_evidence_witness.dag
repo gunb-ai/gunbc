@@ -1,0 +1,62 @@
+module test.claim.native_hit_evidence_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn verdict(consumer: gunbc.native_hit_evidence.NativeProductConsumer, binary: Bool, identity: Bool, workspace: Bool) -> gunbc.native_hit_evidence.NativeHitVerdict {
+  gunbc.native_hit_evidence.native_hit_verdict(consumer: consumer, binary_present: binary, parse_identity_present: identity, workspace_present: workspace)
+}
+
+test fn missing_executable_precedes_every_other_gap() -> Bool {
+  let consumers = [gunbc.native_hit_evidence.CliProduct, gunbc.native_hit_evidence.SelfHostCalibration, gunbc.native_hit_evidence.NativeProgramRun]
+  consumers |> all(c =>
+    verdict(consumer: c, binary: false, identity: false, workspace: false) == gunbc.native_hit_evidence.BinaryAbsent
+      && verdict(consumer: c, binary: false, identity: true, workspace: true) == gunbc.native_hit_evidence.BinaryAbsent)
+}
+
+test fn a_bare_executable_can_only_run_the_program() -> Bool {
+  verdict(consumer: gunbc.native_hit_evidence.NativeProgramRun, binary: true, identity: false, workspace: false) == gunbc.native_hit_evidence.UsableNativeHit
+    && verdict(consumer: gunbc.native_hit_evidence.CliProduct, binary: true, identity: false, workspace: false) == gunbc.native_hit_evidence.ParseIdentityAbsent
+    && verdict(consumer: gunbc.native_hit_evidence.SelfHostCalibration, binary: true, identity: false, workspace: false) == gunbc.native_hit_evidence.CalibrationWorkspaceAbsent
+}
+
+test fn the_workspace_and_the_parse_identity_are_independent() -> Bool {
+  let cli = gunbc.native_hit_evidence.CliProduct
+  let calibration = gunbc.native_hit_evidence.SelfHostCalibration
+  verdict(consumer: cli, binary: true, identity: true, workspace: false) == gunbc.native_hit_evidence.UsableNativeHit
+    && verdict(consumer: cli, binary: true, identity: false, workspace: true) == gunbc.native_hit_evidence.ParseIdentityAbsent
+    && verdict(consumer: calibration, binary: true, identity: true, workspace: false) == gunbc.native_hit_evidence.CalibrationWorkspaceAbsent
+    && verdict(consumer: calibration, binary: true, identity: false, workspace: true) == gunbc.native_hit_evidence.UsableNativeHit
+}
+
+fn admitted(consumer: gunbc.native_hit_evidence.NativeProductConsumer) -> Bool {
+  match gunbc.native_hit_evidence.native_hit_consumer_refusal(consumer: consumer, binary_present: true, parse_identity_present: true, workspace_present: true) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn a_complete_restore_reaches_all_three_live_checks() -> Bool {
+  admitted(consumer: gunbc.native_hit_evidence.CliProduct)
+    && admitted(consumer: gunbc.native_hit_evidence.SelfHostCalibration)
+    && admitted(consumer: gunbc.native_hit_evidence.NativeProgramRun)
+}
+
+fn refusal_names(consumer: gunbc.native_hit_evidence.NativeProductConsumer, binary: Bool, reason: String, check: String) -> Bool {
+  match gunbc.native_hit_evidence.native_hit_consumer_refusal(consumer: consumer, binary_present: binary, parse_identity_present: false, workspace_present: false) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: reason)
+        && std.algebra.string_contains(s: text, pattern: check)
+        && std.algebra.string_contains(s: text, pattern: "Unbind GUNBC_NATIVE_CACHE_ROOT")
+  }
+}
+
+test fn refusal_identifies_the_missing_evidence_and_the_live_check() -> Bool {
+  refusal_names(consumer: gunbc.native_hit_evidence.NativeProgramRun, binary: false,
+    reason: "cause=NativeProductHitLacksExecutable consumer=native_program_run missing=binary_absent", check: "native_program_spawn")
+    && refusal_names(consumer: gunbc.native_hit_evidence.CliProduct, binary: true,
+      reason: "cause=NativeProductHitLacksEvidence consumer=cli_product missing=parse_compiler_identity_absent_from_emitted_inputs", check: "cli_door_live_gate")
+    && refusal_names(consumer: gunbc.native_hit_evidence.SelfHostCalibration, binary: true,
+      reason: "cause=RuntimeCalibrationSuiteNotRun consumer=self_host_calibration missing=calibration_evidence_absent", check: "runtime_calibration_suite")
+}

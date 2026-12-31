@@ -159,7 +159,28 @@ fn redfish_message_id_is_password_change_required(id: String) -> Bool {
   starts_with(s: id, prefix: "Base.") && ends_with(s: id, suffix: ".PasswordChangeRequired")
 }
 
-fn redfish_message_id_if_password_change_required(message: extdeps.languages.json.emit.JsonValue) -> Optional<String> {
+data bmc_password_change_message_keys: List<String> = ["PasswordChangeRequired"]
+
+data bmc_dmtf_base_1_19_0_refusal_message_keys: List<String> = ["AccessDenied", "InsufficientPrivilege", "PropertyValueFormatError", "PropertyValueIncorrect", "PropertyValueNotInList", "StringValueTooLong", "PasswordChangeRequired", "ResourceNotFound", "ServiceTemporarilyUnavailable", "InternalError", "NoValidSession", "SessionLimitExceeded"]
+
+fn redfish_message_id_matches_registry(id: String, accepted_keys: List<String>) -> Optional<String> {
+  if starts_with(s: id, prefix: "Base.") {
+    fold(accepted_keys, init: std.optional.Absent, f: fn(acc, k) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => if ends_with(s: id, suffix: concat(".", k)) {
+          std.optional.Present { value: k }
+        } else {
+          std.optional.Absent
+        }
+      }
+    })
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn redfish_message_id_if_password_change_required(message: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<String> {
   match extdeps.languages.json.parse.json_field_string(obj: message, key: "MessageId") {
     extdeps.languages.json.parse.FieldRead { value: id } =>
       if redfish_message_id_is_password_change_required(id: id) {
@@ -172,7 +193,7 @@ fn redfish_message_id_if_password_change_required(message: extdeps.languages.jso
   }
 }
 
-fn redfish_extended_info_message_id(holder: extdeps.languages.json.emit.JsonValue) -> RedfishExtendedInfoScan {
+fn redfish_extended_info_message_id(holder: extdeps.languages.json.emit.JsonValue, accepted_keys: List<String>) -> RedfishExtendedInfoScan {
   match extdeps.languages.json.parse.json_field(obj: holder, key: "@Message.ExtendedInfo") {
     extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
@@ -180,7 +201,15 @@ fn redfish_extended_info_message_id(holder: extdeps.languages.json.emit.JsonValu
           match fold(elements, init: std.optional.Absent, f: fn(acc, m) {
             match acc {
               std.optional.Present { value: found } => acc
-              std.optional.Absent => redfish_message_id_if_password_change_required(message: m)
+              std.optional.Absent => match extdeps.languages.json.parse.json_field_string(obj: m, key: "MessageId") {
+                extdeps.languages.json.parse.FieldRead { value: id } =>
+                  match extdeps.bmc.redfish.redfish_message_id_matches_registry(id: id, accepted_keys: accepted_keys) {
+                    std.optional.Present { value: _ } => std.optional.Present { value: id }
+                    std.optional.Absent => std.optional.Absent
+                  }
+                extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+                extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+              }
             }
           }) {
             std.optional.Present { value: found } => RedfishExtendedInfoNamesTheMessage { message_id: found }
@@ -197,12 +226,41 @@ fn redfish_extended_info_message_id(holder: extdeps.languages.json.emit.JsonValu
   }
 }
 
+fn redfish_reviewed_refusal_message_key(body: String) -> Optional<String> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => std.optional.Absent
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.bmc.redfish.redfish_extended_info_message_id(holder: doc, accepted_keys: extdeps.bmc.redfish.bmc_dmtf_base_1_19_0_refusal_message_keys) {
+        extdeps.bmc.redfish.RedfishExtendedInfoNamesTheMessage { message_id: id } =>
+          extdeps.bmc.redfish.redfish_message_id_matches_registry(id: id, accepted_keys: extdeps.bmc.redfish.bmc_dmtf_base_1_19_0_refusal_message_keys)
+        extdeps.bmc.redfish.RedfishExtendedInfoHoldsNothing { scanned: _ } => extdeps.bmc.redfish.redfish_reviewed_refusal_message_key_in_error_object(doc: doc)
+        RedfishExtendedInfoAbsent => extdeps.bmc.redfish.redfish_reviewed_refusal_message_key_in_error_object(doc: doc)
+        extdeps.bmc.redfish.RedfishExtendedInfoUnreadable { cause: _ } => std.optional.Absent
+      }
+  }
+}
+
+fn redfish_reviewed_refusal_message_key_in_error_object(doc: extdeps.languages.json.emit.JsonValue) -> Optional<String> {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "error") {
+    extdeps.languages.json.parse.FieldRead { value: err } =>
+      match extdeps.bmc.redfish.redfish_extended_info_message_id(holder: err, accepted_keys: extdeps.bmc.redfish.bmc_dmtf_base_1_19_0_refusal_message_keys) {
+        extdeps.bmc.redfish.RedfishExtendedInfoNamesTheMessage { message_id: id } =>
+          extdeps.bmc.redfish.redfish_message_id_matches_registry(id: id, accepted_keys: extdeps.bmc.redfish.bmc_dmtf_base_1_19_0_refusal_message_keys)
+        extdeps.bmc.redfish.RedfishExtendedInfoHoldsNothing { scanned: _ } => std.optional.Absent
+        RedfishExtendedInfoAbsent => std.optional.Absent
+        extdeps.bmc.redfish.RedfishExtendedInfoUnreadable { cause: _ } => std.optional.Absent
+      }
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+  }
+}
+
 fn redfish_password_change_verdict(body: String) -> RedfishPasswordChangeVerdict {
   match extdeps.languages.json.parse.parse_json_document(s: body) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       RedfishResponseBodyUnreadable { cause: join(["the response body did not parse as a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") as std.types.NonEmptyStr }
     extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
-      match redfish_extended_info_message_id(holder: doc) {
+      match extdeps.bmc.redfish.redfish_extended_info_message_id(holder: doc, accepted_keys: extdeps.bmc.redfish.bmc_password_change_message_keys) {
         RedfishExtendedInfoNamesTheMessage { message_id: message_id } =>
           RedfishPasswordChangeRequired { message_id: message_id }
         RedfishExtendedInfoHoldsNothing { scanned: _ } =>
@@ -227,7 +285,7 @@ fn redfish_password_change_verdict(body: String) -> RedfishPasswordChangeVerdict
 fn redfish_password_change_verdict_in_error_object(doc: extdeps.languages.json.emit.JsonValue) -> RedfishPasswordChangeVerdict {
   match extdeps.languages.json.parse.json_field(obj: doc, key: "error") {
     extdeps.languages.json.parse.FieldRead { value: err } =>
-      match redfish_extended_info_message_id(holder: err) {
+      match extdeps.bmc.redfish.redfish_extended_info_message_id(holder: err, accepted_keys: extdeps.bmc.redfish.bmc_password_change_message_keys) {
         RedfishExtendedInfoNamesTheMessage { message_id: message_id } =>
           RedfishPasswordChangeRequired { message_id: message_id }
         RedfishExtendedInfoHoldsNothing { scanned: _ } => RedfishPasswordChangeNotIndicated

@@ -10,7 +10,7 @@
 //     the file and line that read it;
 //   * a module stored off the path its header declares REFUSES, naming both paths;
 //   * a run reads NO source file outside its declared import closure, witnessed by the read-set
-//     receipt `gunbc.design_ruling::seed_read_set_receipt_is_admitted` admits as a seed fact;
+//     receipt `gunbc.design_ruling.seed_read_set_receipt_is_admitted` admits as a seed fact;
 //   * POSITIVE CONTROLS, one per route the retirement leaves: an import-closed claim still selects
 //     and HOLDS, so none of the refusals above is a refusal that fires on everything; and a bare
 //     TYPE declared by an ANCESTOR module still binds, the ancestor having been located by the
@@ -122,8 +122,8 @@ fn run_members(
 ) -> Result<Vec<v1_compiler::cli_run::ClaimRouteMember>, String> {
     std::env::set_current_dir(workspace_root()).expect("enter workspace");
     let roots = v1_compiler::cli_run::witness_layer_roots();
-    v1_compiler::cli_run::run_claim_route(
-        &roots,
+    v1_compiler::cli_run::run_claims(
+        &v1_compiler::cli_run::DemandAcquisition::for_claims(&roots)?,
         &[v1_compiler::cli_run::ClaimSelectionScope {
             module_segments: package.split('.').map(|s| s.to_string()).collect(),
             beneath: true,

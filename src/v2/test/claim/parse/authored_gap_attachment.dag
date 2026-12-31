@@ -6,13 +6,13 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data gap_source: String = "// banner above the header\nmodule zqx.vgap\n\nfn zqx_f(a: Int, b: Int) -> Int \{\n  let x = zqx_g(\n    a,\n    // between the arguments\n    b\n  )\n  // between the statements\n  x\n\}\n\nfn zqx_g(p: Int, q: Int) -> Int \{\n  p\n\}\n// after the last item\n"
 
 fn authored(source: String) -> Optional<v2.compiler.parse.AuthoredParseArtifact> {
-  let lm = dag_language_model()
+  let lm = v2.extdeps.languages.dag.dag_language_model()
   match v2.compiler.tokenize.lex_walk_artifact(source: std.host_text.chars(text: source), file: ^zqx_vgap, rules: v2.extdeps.languages.dag.dag_lex_rules()) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       match v2.compiler.parse.parse_module_authored(artifact: artifact, grammar: lm.grammar, annotation_text: fn(t) { extdeps.languages.dag.syntax.strip_line_comment_delimiter(lexeme: t) }) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: a, diagnostics: _ } => optional_present(value: a)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => std.optional.optional_present(value: a)
       }
   }
 }
@@ -22,7 +22,7 @@ fn scope_text(a: v2.compiler.parse.AuthoredParseArtifact, source: String, scope:
     std.source_annotation.FileScope => "<file>"
     std.source_annotation.ErasedSourceRegion { extent: e } => substring(s: source, start: e.start, end: e.end)
     std.source_annotation.OccurrenceScope { occurrence: id } =>
-      match span_index_extent(index: v2.compiler.parse.parse_artifact_span_index(artifact: v2.compiler.parse.authored_parse_semantic(artifact: a)), id: id) {
+      match v2.std.provenance.span_index_extent(index: v2.compiler.parse.parse_artifact_span_index(artifact: v2.compiler.parse.authored_parse_semantic(artifact: a)), id: id) {
         Present { value: recorded } =>
           match recorded {
             SourceExtentKnown { locus: l } =>
@@ -49,20 +49,20 @@ fn optional_scope_text(a: v2.compiler.parse.AuthoredParseArtifact, source: Strin
 }
 
 fn row_text(row: std.source_annotation.SourceAnnotationDebt) -> String {
-  std.coercion.unicode_scalar_unfold(s: row.text)
+  row.text
 }
 
 fn row_with_text(rows: std.types.List<std.source_annotation.SourceAnnotationDebt>, text: String) -> Optional<std.source_annotation.SourceAnnotationDebt> {
-  fold_list(xs: rows, empty: optional_absent(), cons: fn(found, row) {
+  std.algebra.fold_list(xs: rows, empty: std.optional.optional_absent(), cons: fn(found, row) {
     match found {
       Present { value: _ } => found
-      Absent => if row_text(row: row) == text { optional_present(value: row) } else { found }
+      Absent => if row_text(row: row) == text { std.optional.optional_present(value: row) } else { found }
     }
   })
 }
 
 fn row_texts(rows: std.types.List<std.source_annotation.SourceAnnotationDebt>) -> std.types.List<String> {
-  fold_list(xs: rows, empty: [], cons: fn(acc, row) { list_snoc_item(xs: acc, item: row_text(row: row)) })
+  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: row_text(row: row)) })
 }
 
 fn row_scope(row: std.source_annotation.SourceAnnotationDebt) -> std.source_annotation.AnnotationScope {
@@ -90,7 +90,7 @@ fn gap_texts(source: String, text: String) -> std.types.List<String> {
 }
 
 fn nth_text(xs: std.types.List<String>, i: Int) -> String {
-  match list_at_optional(xs: xs, index: i) {
+  match std.algebra.list_at_optional(xs: xs, index: i) {
     Present { value: t } => t
     Absent => "<missing>"
   }

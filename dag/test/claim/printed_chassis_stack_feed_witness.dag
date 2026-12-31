@@ -67,23 +67,63 @@ test fn station_placement_decides_what_a_pop_lifts() -> Bool {
   && product.printed_chassis.power_cassette.units_lifted_to_pop(station: station(placement_top: false), node_count: 4, node_index_from_bottom: 3) == 0
 }
 
-fn plan(top: Bool, front: Bool, allowance: std.nat.Nat) -> product.printed_chassis.harness_census.HarnessPlan {
-  product.printed_chassis.harness_census.HarnessPlan { node_count: 4, station: station(placement_top: top), inlet: if front { product.printed_chassis.harness_census.InletAtFront } else { product.printed_chassis.harness_census.InletAtRear }, inputs_populated: 2, fan:product.printed_chassis.harness_census.FanHarnessPlan {fans:3,cable_length:extdeps.fans.arctic.arctic_p8_cable_length,sharing:extdeps.fans.arctic.arctic_p8_pwm_sharing,rated_current:extdeps.fans.arctic.arctic_p8_rated_current,header_run:std.measure.millimeter(count:(std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d)/2-product.printed_chassis.cassette.rear_plate_z)/1000+allowance),pst_link_run:std.measure.millimeter(count:100)}, ethernet_per_node: 2, switch_level_from_bottom: 4, service_allowance: std.measure.millimeter(count: allowance) }
+fn header_run(allowance: std.nat.Nat) -> std.measure.Millimeter? {
+  match std.checked_arithmetic.checked_int_to_nat(n: (std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d) / 2 - product.printed_chassis.cassette.rear_plate_z) / 1000 + allowance) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: millimetres } => std.optional.Present { value: std.measure.millimeter(count: millimetres) }
+  }
+}
+
+fn plan(top: Bool, front: Bool, allowance: std.nat.Nat) -> product.printed_chassis.harness_census.HarnessPlan? {
+  match header_run(allowance: allowance) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: run } => std.optional.Present { value: product.printed_chassis.harness_census.HarnessPlan { node_count: 4, station: station(placement_top: top), inlet: if front { product.printed_chassis.harness_census.InletAtFront } else { product.printed_chassis.harness_census.InletAtRear }, inputs_populated: 2, fan:product.printed_chassis.harness_census.FanHarnessPlan {fans:3,cable_length:extdeps.fans.arctic.arctic_p8_cable_length,sharing:extdeps.fans.arctic.arctic_p8_pwm_sharing,rated_current:extdeps.fans.arctic.arctic_p8_rated_current,header_run: run,pst_link_run:std.measure.millimeter(count:100)}, ethernet_per_node: 2, switch_level_from_bottom: 4, service_allowance: std.measure.millimeter(count: allowance) } }
+  }
+}
+
+fn census(top: Bool, front: Bool, allowance: std.nat.Nat) -> product.printed_chassis.harness_census.HarnessCensus? {
+  match plan(top: top, front: front, allowance: allowance) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: p } => match product.printed_chassis.harness_census.harness_census(plan: p) {
+      product.printed_chassis.harness_census.HarnessCensusReady { census: c } => std.optional.Present { value: c }
+      product.printed_chassis.harness_census.HarnessCensusUnposed => std.optional.Absent
+    }
+  }
+}
+
+fn disconnects(top: Bool, front: Bool, allowance: std.nat.Nat, node: std.nat.Nat) -> std.nat.Nat? {
+  match plan(top: top, front: front, allowance: allowance) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: p } => std.optional.Present { value: product.printed_chassis.harness_census.disconnect_sets_to_pop(plan: p, node: node) }
+  }
 }
 
 test fn the_census_counts_every_cable_and_prices_the_fan_lead() -> Bool {
-  let c = product.printed_chassis.harness_census.harness_census(plan: plan(top: false, front: false, allowance: 100))
-  let tight = product.printed_chassis.harness_census.harness_census(plan: plan(top: false, front: false, allowance: 150))
-  c.cable_count == 32 && count(c.runs) == 20 && std.measure.millimeter_count(m: c.total_length) > 0
-  && c.fan_header_extension_needed && tight.fan_header_extension_needed
-  && product.printed_chassis.harness_census.disconnect_sets_to_pop(plan: plan(top: true, front: false, allowance: 100), node: 0) == 5
-  && product.printed_chassis.harness_census.disconnect_sets_to_pop(plan: plan(top: false, front: false, allowance: 100), node: 0) == 4
+  match census(top: false, front: false, allowance: 100) {
+    std.optional.Absent => false
+    std.optional.Present { value: c } => match census(top: false, front: false, allowance: 150) {
+      std.optional.Absent => false
+      std.optional.Present { value: tight } => match disconnects(top: true, front: false, allowance: 100, node: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: popped_top } => match disconnects(top: false, front: false, allowance: 100, node: 0) {
+          std.optional.Absent => false
+          std.optional.Present { value: popped_bottom } => c.cable_count == 32 && count(c.runs) == 20 && std.measure.millimeter_count(m: c.total_length) > 0
+            && c.fan_header_extension_needed && tight.fan_header_extension_needed
+            && popped_top == 5 && popped_bottom == 4
+        }
+      }
+    }
+  }
 }
 
 test fn inlet_placement_moves_copper_rather_than_removing_it() -> Bool {
-  let rear = product.printed_chassis.harness_census.harness_census(plan: plan(top: false, front: false, allowance: 100))
-  let front = product.printed_chassis.harness_census.harness_census(plan: plan(top: false, front: true, allowance: 100))
-  role_length(c: rear, pigtail: true) > role_length(c: front, pigtail: true) && role_length(c: front, pigtail: false) > role_length(c: rear, pigtail: false)
+  match census(top: false, front: false, allowance: 100) {
+    std.optional.Absent => false
+    std.optional.Present { value: rear } => match census(top: false, front: true, allowance: 100) {
+      std.optional.Absent => false
+      std.optional.Present { value: front } => role_length(c: rear, pigtail: true) > role_length(c: front, pigtail: true) && role_length(c: front, pigtail: false) > role_length(c: rear, pigtail: false)
+    }
+  }
 }
 
 fn role_length(c: product.printed_chassis.harness_census.HarnessCensus, pigtail: Bool) -> std.nat.Nat {

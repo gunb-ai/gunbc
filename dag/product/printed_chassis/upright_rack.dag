@@ -1,0 +1,221 @@
+module product.printed_chassis.upright_rack
+
+type RackDesign {pitch:std.measure.Micrometer,play:std.measure.Micrometer,peg:std.measure.Micrometer,provisional_cooler_projection:std.measure.Micrometer}
+data trial:RackDesign=RackDesign {
+ pitch:std.measure.micrometer(count:30000),
+ play:std.measure.micrometer(count:300),
+ peg:std.measure.micrometer(count:10000),
+ provisional_cooler_projection:std.measure.micrometer(count:180000)
+}
+data pitch:Int=um(m:trial.pitch)
+data tile:Int=4*pitch
+data rear:Int=2*pitch
+data rail_x:Int=pitch+pitch/2
+data play:Int=um(m:trial.play)
+data peg:Int=um(m:trial.peg)
+fn um(m:std.measure.Micrometer) -> Int {std.measure.micrometer_count(m:m) as Int}
+fn box(w:Int,h:Int,d:Int,x:Int,y:Int,z:Int) -> product.printed_chassis.assembly_geometry.Primitive {product.printed_chassis.assembly_geometry.block(w:w,h:h,d:d,x:x,y:y,z:z)}
+fn pin(x:Int,z:Int) -> product.printed_chassis.assembly_geometry.Primitive {box(w:peg,h:8000,d:peg,x:x,y: -4000,z:z)}
+fn component(plane:product.printed_chassis.assembly_geometry.PrintPlane,id:String,x:Int,z:Int,adds:std.types.List<product.printed_chassis.assembly_geometry.Primitive>,cuts:std.types.List<product.printed_chassis.assembly_geometry.Primitive>,note:String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ product.printed_chassis.assembly_geometry.part(id:id,name:id,kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.FixedFrame,adds:adds,cuts:cuts,x:x,y:0,z:z,ex:0,ey:30000,ez:0,plane:plane,notes:note)
+}
+fn grid(i:Int) -> Int {i*pitch+pitch/2}
+fn indices(n:Int) -> std.types.List<Int> {std.nat.nat_range_inclusive(lo:0,hi:n-1)}
+fn tag(prefix:String,i:Int) -> String {concat(prefix,to_string(i))}
+fn joint(across:Bool,edge:Int,gap:Int) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
+ let t=10000+2*gap
+ let head=16000+2*gap
+ let a=edge+2000
+ let b=edge+7000
+ if across {[box(w:6000+2*gap,h:10000+4*gap,d:t,x:a,y: -5000,z:0),box(w:6000+2*gap,h:10000+4*gap,d:head,x:b,y: -5000,z:0)]}
+ else {[box(w:t,h:10000+4*gap,d:6000+2*gap,x:0,y: -5000,z:a),box(w:head,h:10000+4*gap,d:6000+2*gap,x:0,y: -5000,z:b)]}
+}
+fn deck(i:Int,j:Int,nx:Int,nz:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let r=tile/2
+ let holes=flat_map(indices(n:4),a=>map(indices(n:4),b=>box(w:peg+2*play,h:14000,d:peg+2*play,x:grid(i:a)-r,y: -5000,z:grid(i:b)-r)))
+ let keys=concat(if i+1<nx {joint(across:true,edge:r,gap:0)} else {[]},if j+1<nz {joint(across:false,edge:r,gap:0)} else {[]})
+ let seats=concat(if i>0 {joint(across:true,edge:0-r,gap:play)} else {[]},if j>0 {joint(across:false,edge:0-r,gap:play)} else {[]})
+ component(plane:product.printed_chassis.assembly_geometry.LayOnXZ,id:tag(prefix:"Deck-",i:j*nx+i),x:i*tile+r,z:j*tile+r,adds:concat([box(w:tile,h:10000,d:tile,x:0,y: -5000,z:0)],keys),cuts:concat(holes,seats),note:"Assemble on a continuous flat shelf. Keys register in plane only. Never lift the populated deck.")
+}
+fn rail_low() -> Int {0-um(m:product.printed_chassis.tray_panel_features.rail_foot_height_um)}
+fn rail_high() -> Int {um(m:product.printed_chassis.tray_panel_features.rail_wall_center_um)+um(m:product.printed_chassis.tray_panel_features.rail_wall_height_um)/2}
+type ShoeDesign {
+ width:std.measure.Micrometer, depth:std.measure.Micrometer, back_reach:std.measure.Micrometer,
+ spine_height:std.measure.Micrometer, floor:std.measure.Micrometer
+}
+data shoe_design:ShoeDesign=ShoeDesign {
+ width:std.measure.micrometer(count:172000),depth:std.measure.micrometer(count:54000),
+ back_reach:std.measure.micrometer(count:28000),spine_height:std.measure.micrometer(count:105000),
+ floor:std.measure.micrometer(count:4000)
+}
+fn tray_edge_y() -> Int {um(m:shoe_design.floor)+um(m:product.printed_chassis.tray_panel_features.side_rail_overhang_um())}
+fn seat_x() -> Int {rail_x+rail_low()+um(m:product.printed_chassis.tray.panel_t)+um(m:product.printed_chassis.board_seat.seat_post_height)}
+fn shoe(z:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let w=um(m:shoe_design.width)
+ let d=um(m:shoe_design.depth)
+ let back=um(m:shoe_design.back_reach)
+ let h=um(m:shoe_design.spine_height)
+ let t=um(m:shoe_design.floor)
+ let lo=rail_low()-play
+ let hi=rail_high()+play
+ let lip=um(m:product.printed_chassis.tray_panel_features.side_rail_overhang_um())-um(m:product.printed_chassis.tray_panel_features.rail_wall_offset_um)+um(m:product.printed_chassis.tray_panel_features.rail_wall_width_um)/2+play
+ let inner=rail_low()+um(m:product.printed_chassis.tray.panel_t)+play
+ component(plane:product.printed_chassis.assembly_geometry.LayOnXY,id:tag(prefix:"Shoe-",i:z),x:rail_x,z:z,adds:[
+ pin(x:0,z:0-pitch/2),pin(x:0,z:pitch/2),
+ box(w:w,h:t,d:d,x:w/2-back,y:t/2,z:0),
+ box(w:6000,h:h,d:d,x:lo-3000,y:h/2,z:0),
+ product.printed_chassis.assembly_geometry.prism(outline:[product.printed_chassis.assembly_geometry.ProfileVertex {u:0-back,v:t/2},product.printed_chassis.assembly_geometry.ProfileVertex {u:lo-5000,v:t/2},product.printed_chassis.assembly_geometry.ProfileVertex {u:lo-5000,v:h-5000}],axis:std.euclidean_geometry.Axis3Z,length:d,x:0,y:0,z:0),
+ box(w:w-back-15000,h:t,d:d,x:(w-back+15000)/2,y:t+t/2-500,z:0),
+ box(w:6000,h:lip+5000,d:d,x:hi+3000,y:t-1000+(lip+5000)/2,z:0),
+ box(w:hi-inner+1000,h:4000,d:d,x:(hi+inner+1000)/2,y:t+2000+lip,z:0)],cuts:[],
+ note:"Slide along the existing rail from the front. Check wall, seams, handle and underside before loading. Print on end after checking peg supports.")
+}
+data saddle_floor:std.measure.Micrometer=std.measure.micrometer(count:8000)
+data provisional_loom_height:std.measure.Micrometer=std.measure.micrometer(count:17000)
+data provisional_branch_offset:std.measure.Micrometer=std.measure.micrometer(count:23000)
+data provisional_socket_approach:std.measure.Micrometer=std.measure.micrometer(count:35000)
+data supply_depth:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.depth)
+data supply_height:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.width)
+data supply_width:Int=um(m:extdeps.power.corsair_rm_e.rps0215_case.height)
+fn supply_center_z() -> Int {rear+supply_depth/2+20000}
+fn harness_x(b:Bay) -> Int {b.power_x+3*pitch/2}
+fn guide_x(b:Bay,k:Int,offset:Int) -> Int {harness_x(b:b)+if k==4 {offset} else {0}}
+fn guide_z(b:Bay,k:Int) -> Int {b.channel_z-k*pitch}
+fn power(x:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let z=supply_center_z()
+ let floor=um(m:saddle_floor)
+ let d=supply_depth+10000
+ let slots=[-60000,60000]
+ let feet=flat_map([-45000,45000],s=>[pin(x:0,z:s),pin(x:3*pitch,z:s)])
+ let lips=flat_map([-1,1],s=>map([10000,82000],x0=>box(w:12000,h:10000,d:4000,x:x0,y:floor+4000,z:s*(supply_depth/2+play+2000))))
+ let shelf=product.printed_chassis.assembly_geometry.part(id:"PSU-L",name:"RM750e saddle",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,
+ adds:concat([box(w:112000,h:floor,d:d,x:45000,y:floor/2,z:0),
+ box(w:6000,h:supply_height+10000,d:d,x:0,y:floor-1000+(supply_height+10000)/2,z:0),
+ box(w:5000,h:10000,d:d,x:3000+supply_width+play+2500,y:floor+4000,z:0)],
+ concat(feet,concat(lips,map(slots,s=>box(w:5000,h:18000,d:18000,x:3000+supply_width+play+2500,y:floor+8000,z:s))))),
+ cuts:flat_map(slots,s=>[box(w:10000,h:4000,d:14000,x:0,y:floor+supply_height+4000,z:s),box(w:10000,h:4000,d:14000,x:3000+supply_width+play+2500,y:floor+13000,z:s)]),
+ x:x,y:0,z:z,ex:50000,ey:0,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXY,notes:"RPS0215 per Corsair CP-9020295-NA dimensions. Intake faces +X. Check end lips and two strap paths against vents and connectors before use.")
+ let body=product.printed_chassis.assembly_geometry.part(id:"RPS0215",name:"RM750e",kind:product.printed_chassis.assembly_geometry.Purchased,scope:product.printed_chassis.assembly_geometry.Cassette,adds:[box(w:supply_width,h:supply_height,d:supply_depth,x:3000+supply_width/2,y:floor+supply_height/2,z:0)],cuts:[],x:x,y:0,z:z,ex:0,ey:60000,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXY,notes:"Check intake, rear switch, AC cord, exhaust and modular connector release.")
+ [shelf,body]
+}
+fn duct(i:Int,z:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let x=i*tile+tile/2
+ let sides=[-1,1]
+ let walls=flat_map(sides,s=>map(sides,k=>box(w:40000,h:30000,d:4000,x:k*39000,y:18000,z:s*18000)))
+ let pan=component(plane:product.printed_chassis.assembly_geometry.LayOnXY,id:tag(prefix:"Cable-",i:i),x:x,z:z,adds:concat([pin(x: -45000,z:0),pin(x:45000,z:0),box(w:118000,h:4000,d:40000,x:0,y:2000,z:0)],walls),cuts:[],note:"Route DC across the front below the pull. Leave exits uncovered for large branches. Check bend radii and service slack.")
+ let lid=component(plane:product.printed_chassis.assembly_geometry.TopOnXZ,id:tag(prefix:"Cover-",i:i),x:x,z:z,adds:concat([box(w:118000,h:3000,d:50000,x:0,y:34500,z:0)],flat_map(sides,s=>map(sides,k=>box(w:40000,h:8000,d:3000,x:k*39000,y:30000,z:s*(21500+play))))),cuts:[box(w:38000,h:6000,d:34000,x:0,y:34500,z: -10000)],note:"Point notch toward rear. Lift off before disconnect. Invert to print.")
+ [pan,lid]
+}
+fn guide(x:Int,z:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let sides=[-1,1]
+ component(plane:product.printed_chassis.assembly_geometry.LayOnYZ,id:tag(prefix:"Guide-",i:z),x:x,z:z,adds:concat([box(w:44000,h:4000,d:24000,x:0,y:2000,z:0)],flat_map(sides,s=>[pin(x:s*pitch/2,z:0),box(w:4000,h:32000,d:24000,x:s*20000,y:19000,z:0)])),
+ cuts:map(sides,s=>box(w:8000,h:4000,d:14000,x:s*20000,y:29000,z:0)),note:"Loosely retain the modular loom with a removable strap. Leave slack for connector release and service.")
+}
+fn p14_bank() -> product.printed_chassis.rear_cooling.RearFanBank {
+ let c=product.printed_chassis.rear_cooling.p14_candidate
+ product.printed_chassis.rear_cooling.RearFanBank {fan:c,count:1,plate_edge_um:product.printed_chassis.rear_cooling.rear_plate_edge(fan:c),centres_x_um:[0]}
+}
+fn fan_height() -> Int {um(m:p14_bank().plate_edge_um)/2+8000}
+fn fan(x:Int,z:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let pattern=extdeps.fans.arctic.arctic_p14_mounting_pattern
+ let offset=um(m:pattern.hole_pitch)/2
+ let edge=um(m:p14_bank().plate_edge_um)
+ let cy=fan_height()
+ let holes=flat_map([-1,1],a=>map([-1,1],b=>product.printed_chassis.assembly_geometry.round(diameter:um(m:pattern.hole_clearance_diameter),length:40000,axis:std.euclidean_geometry.Axis3Z,x:a*offset,y:cy+b*offset,z:0)))
+ component(plane:product.printed_chassis.assembly_geometry.LayOnXY,id:tag(prefix:"Fan-",i:x),x:x,z:z,adds:concat([box(w:edge,h:edge,d:5000,x:0,y:cy,z: -9500),box(w:edge,h:10000,d:24000,x:0,y:5000,z:0)],map([-1,1],s=>pin(x:s*2*pitch,z:0))),
+ cuts:concat(holes,[product.printed_chassis.assembly_geometry.round(diameter:um(m:pattern.frame_edge)-6000,length:40000,axis:std.euclidean_geometry.Axis3Z,x:0,y:cy,z:0)]),
+ note:"Repeat across rear for a fan wall. Verify P14, guard, fasteners, I/O clearance, airflow and temperatures with the installed cooler.")
+}
+fn fan_set(x:Int,z:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let bank=p14_bank()
+ let depth=um(m:extdeps.fans.arctic.arctic_p14_frame_depth)
+ let guard=product.printed_chassis.rear_fan_assembly.guard(bank:bank)
+ let fan_body=product.printed_chassis.rear_fan_assembly.fan_body(bank:bank)
+ let face=z-12000
+ [fan(x:x,z:z),rear_piece(p:fan_body,x:x,z:face-depth/2),
+  rear_piece(p:guard,x:x,z:face-depth-um(m:product.printed_chassis.rear_fan_assembly.rear_guard_spacing_um)-um(m:product.printed_chassis.rear_fan_assembly.rear_guard_thickness_um)/2)]
+}
+fn rear_piece(p:product.printed_chassis.assembly_geometry.AssemblyPart,x:Int,z:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ product.printed_chassis.assembly_geometry.part(id:p.id,name:p.name,kind:p.kind,scope:product.printed_chassis.assembly_geometry.FixedFrame,adds:p.adds,cuts:p.cuts,
+ x:x,y:fan_height(),z:z,ex:0,ey:0,ez: -40000,plane:p.print_plane,notes:p.notes)
+}
+fn card_post(x:Int,z:Int,height:Int,bracket:Bool) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let seat=if bracket {[box(w:6000,h:10000,d:24000,x:16000,y:height+3000,z:0)]} else {[]}
+ let cuts=if bracket {[product.printed_chassis.assembly_geometry.round(diameter:3600,length:20000,axis:std.euclidean_geometry.Axis3Y,x:8000,y:height,z:0)]} else {[]}
+ component(plane:product.printed_chassis.assembly_geometry.LayOnXZ,id:if bracket {"GPU-flange"} else {"GPU-tip"},x:x,z:z,
+ adds:concat([pin(x:0,z:0),pin(x: -30000,z:0),box(w:54000,h:8000,d:24000,x: -15000,y:4000,z:0),
+ box(w:14000,h:height-10000,d:18000,x: -6000,y:(height-2000)/2,z:0),
+ box(w:34000,h:6000,d:24000,x:2000,y:height-3000,z:0)],seat),cuts:cuts,
+ note:"Concept only. Confirm connector seating, flange hole, lower tab, load land and cooler clearance. Split tall posts before slicing.")
+}
+type Bay {columns:Int,rows:Int,power_x:Int,channel_z:Int,shoes:std.types.List<Int>}
+fn ceil_units(span:Int,unit:Int) -> Int {(span+unit-1)/unit}
+fn bay(layout:product.printed_chassis.cassette_layout.CassetteLayout,projection:Int) -> Bay {
+ let depth=um(m:layout.tray_depth)
+ let power_x=tile*ceil_units(span:rail_x+projection+15000,unit:tile)+pitch/2
+ let channel=grid(i:ceil_units(span:rear+depth+60000,unit:pitch))
+ let n=depth/(2*pitch)
+ Bay {columns:ceil_units(span:power_x+130000,unit:tile),rows:ceil_units(span:channel+30000,unit:tile),power_x:power_x,channel_z:channel,
+ shoes:map(indices(n:n),i=>rear+pitch+2*pitch*i)}
+}
+fn foundation(b:Bay) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let xs=indices(n:b.columns)
+ let base=flat_map(xs,i=>map(indices(n:b.rows),j=>deck(i:i,j:j,nx:b.columns,nz:b.rows)))
+ let rails=map(b.shoes,z=>shoe(z:z))
+ concat(base,concat(rails,flat_map(xs,i=>duct(i:i,z:b.channel_z))))
+}
+fn prototype(b:Bay,offset:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let guides=map([2,4],k=>guide(x:guide_x(b:b,k:k,offset:offset),z:guide_z(b:b,k:k)))
+ let cooling=fan_set(x:rail_x+3*pitch,z:pitch/2)
+ concat(foundation(b:b),concat(power(x:b.power_x),concat(guides,cooling)))
+}
+fn altra() -> Bay {bay(layout:product.printed_chassis.cassette.printed_configuration_layout,projection:um(m:trial.provisional_cooler_projection))}
+
+fn stop(z:Int,face:Int) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ component(plane:product.printed_chassis.assembly_geometry.LayOnYZ,id:tag(prefix:"Stop-",i:z),x:rail_x,z:z,adds:[pin(x:0,z:0),box(w:26000,h:16000,d:10000,x:0,y:8000,z:0),box(w:20000,h:12000,d:if face>0 {face} else {0-face},x:0,y:10000,z:face/2)],cuts:[],note:"Drop in after seating. Pull the front stop and remove the cable section before extraction. Peg retention unqualified.")
+}
+fn compute(layout:product.printed_chassis.cassette_layout.CassetteLayout) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let depth=um(m:layout.tray_depth)
+ let end=rear+depth
+ let front=grid(i:ceil_units(span:end+6000-pitch/2,unit:pitch))
+ let height=um(m:layout.tray_width)
+ let t=um(m:product.printed_chassis.tray.panel_t)
+ let foot=um(m:product.printed_chassis.tray_panel_features.rail_foot_height_um)
+ let wall=um(m:product.printed_chassis.tray_panel_features.rail_wall_width_um)
+ let edge=tray_edge_y()
+ let ref=product.printed_chassis.assembly_geometry.part(id:"Compute",name:"Tray and lower rail envelope",kind:product.printed_chassis.assembly_geometry.Clearance,scope:product.printed_chassis.assembly_geometry.Cassette,
+ adds:[box(w:t,h:height,d:depth,x:t/2-foot,y:edge+height/2,z:0),
+ box(w:foot,h:um(m:product.printed_chassis.tray_panel_features.rail_foot_width_um),d:depth,x:0-foot/2,y:edge+um(m:product.printed_chassis.tray_panel_features.rail_foot_inset_um),z:0),
+ box(w:um(m:product.printed_chassis.tray_panel_features.rail_wall_height_um),h:wall,d:depth,x:um(m:product.printed_chassis.tray_panel_features.rail_wall_center_um),y:edge-um(m:product.printed_chassis.tray_panel_features.rail_wall_offset_um),z:0)],cuts:[],
+ x:rail_x,y:0,z:rear+depth/2,ex:0,ey:0,ez:60000,plane:product.printed_chassis.assembly_geometry.LayOnYZ,notes:"PCIe up. Lower edge section only. Check handle, posts, seam tabs, rear attachments and installed hardware separately.")
+ [ref,stop(z:rear-pitch/2,face:pitch/2-play),stop(z:front,face:end+play-front)]
+}
+fn adjusted_review(offset:Int) -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ concat(prototype(b:altra(),offset:offset),compute(layout:product.printed_chassis.cassette.printed_configuration_layout))
+}
+fn review() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {adjusted_review(offset:0)}
+fn render(items:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> gunbc.cli_wire.CliWireResponse {
+ let parts=extdeps.languages.json.emit.json_array(elements:map(items,p=>product.printed_chassis.printable_assembly.part_json(p:p)))
+ gunbc.cli_wire.CliWirePrintable {bytes:extdeps.languages.json.emit.serialize_json(v:parts),exit:std.process.ExitSuccess}
+}
+fn main() -> gunbc.cli_wire.CliWireResponse {render(items:review())}
+fn fit_sample() -> gunbc.cli_wire.CliWireResponse {render(items:fit_parts())}
+fn fit_parts() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+ let b=altra()
+ concat([deck(i:0,j:0,nx:b.columns,nz:b.rows),deck(i:0,j:1,nx:b.columns,nz:b.rows),
+ deck(i:1,j:0,nx:b.columns,nz:b.rows),deck(i:1,j:1,nx:b.columns,nz:b.rows),
+ shoe(z:rear+pitch),shoe(z:rear+3*pitch),stop(z:rear-pitch/2,face:pitch/2-play)],duct(i:0,z:grid(i:7)))
+}
+fn card_study() -> gunbc.cli_wire.CliWireResponse {
+ let x=rail_x+4*pitch
+ render(items:concat(review(),[card_post(x:x,z:grid(i:2),height:140000,bracket:true),card_post(x:x,z:grid(i:9),height:135000,bracket:false)]))
+}
+fn collins() -> gunbc.cli_wire.CliWireResponse {
+ match product.printed_chassis.cassette_layout.layout_for(profile:product.printed_chassis.cassette_profiles.mt_collins_profile,edge_margin:product.printed_chassis.cassette_layout.tray_margin) {
+ product.printed_chassis.cassette_layout.LayoutNeedsBoardOutline=>gunbc.cli_wire.CliWirePrintable {bytes:"",exit:std.process.exit_failure(reason:"Mt Collins needs a measured outline")}
+ product.printed_chassis.cassette_layout.LayoutKnown {layout:l}=>{
+ let b=bay(layout:l,projection:um(m:trial.provisional_cooler_projection))
+ render(items:concat(foundation(b:b),compute(layout:l)))
+ }
+ }
+}

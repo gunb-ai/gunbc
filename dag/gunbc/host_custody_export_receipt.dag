@@ -44,6 +44,7 @@ type HostCustodyExportReceiptDecodeRefusal
   | ReceiptWireDigestNotSha256
   | ReceiptWireVersionNotIdentity
   | ReceiptWireGenerationStandingMismatch
+  | ReceiptWireHostRefused { refusal: gunbc.hostname_allocation.ObservedHostIdentityRefusal }
 
 type HostCustodyExportReceiptDecode
   = HostCustodyExportReceiptDecoded { receipt: HostCustodyExportReceipt }
@@ -61,6 +62,8 @@ fn host_custody_export_receipt_decode_refusal_text(cause: HostCustodyExportRecei
     ReceiptWireDigestNotSha256 => "digest is not a Sha256DigestHex"
     ReceiptWireVersionNotIdentity => "version is not an SmResolvedVersionIdentity"
     ReceiptWireGenerationStandingMismatch => "generation_standing mismatch"
+    gunbc.host_custody_export_receipt.ReceiptWireHostRefused { refusal: refusal } =>
+      gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: refusal)
   }
 }
 
@@ -253,15 +256,22 @@ fn host_custody_export_receipt_decode_fields(lines: std.types.List<String>) -> H
                 match std.content_hash.sha256_hex_digest(hex: receipt_wire_value(lines: lines, key: "content_sha256")) {
                   std.optional.Absent => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireDigestNotSha256 }
                   std.optional.Present { value: d } =>
-                    HostCustodyExportReceiptDecoded {
-                      receipt: HostCustodyExportReceipt {
-                        sm_version: identity,
-                        host: host_text as product.host_identity.HostIdentity,
-                        placement: placement_text as std.types.NonEmptyStr,
-                        reader: reader_text as std.types.NonEmptyStr,
-                        publisher: publisher_text as std.types.NonEmptyStr,
-                        content_sha256: d.hex,
-                      },
+                    match gunbc.hostname_allocation.observed_host_identity(observed: host_text) {
+                      gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: refusal } =>
+                        gunbc.host_custody_export_receipt.HostCustodyExportReceiptDecodeRefused {
+                          cause: gunbc.host_custody_export_receipt.ReceiptWireHostRefused { refusal: refusal },
+                        }
+                      gunbc.hostname_allocation.ObservedHostIdentityResolved { host: host } =>
+                        gunbc.host_custody_export_receipt.HostCustodyExportReceiptDecoded {
+                          receipt: gunbc.host_custody_export_receipt.HostCustodyExportReceipt {
+                            sm_version: identity,
+                            host: host,
+                            placement: placement_text as std.types.NonEmptyStr,
+                            reader: reader_text as std.types.NonEmptyStr,
+                            publisher: publisher_text as std.types.NonEmptyStr,
+                            content_sha256: d.hex,
+                          },
+                        }
                     }
                 }
             }

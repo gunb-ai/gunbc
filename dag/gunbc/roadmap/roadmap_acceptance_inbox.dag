@@ -73,7 +73,7 @@ fn roadmap_acceptance_inbox(
   match history {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       AcceptanceInboxProjectionRefused { detail: detail }
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events } =>
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } =>
       match retired {
         gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: detail } =>
           AcceptanceInboxProjectionRefused { detail: detail }
@@ -95,7 +95,7 @@ fn roadmap_acceptance_inbox(
                     parents: edges
                       |> filter(e => e.child == n.node)
                       |> map(e => inbox_parent_state(parent: e.parent, accepted: accepted_set, withheld: withheld_set)),
-                    prior: inbox_prior_reading(events: events, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)),
+                    prior: inbox_prior_reading(events: replay.events, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)),
                   }),
               }
             }
@@ -105,5 +105,6 @@ fn roadmap_acceptance_inbox(
 }
 
 fn roadmap_acceptance_inbox_on_authority() -> AcceptanceInbox {
-  roadmap_acceptance_inbox(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(), retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load())
+  let render = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()
+  roadmap_acceptance_inbox(history: render.history, retired: render.retired)
 }

@@ -1502,6 +1502,40 @@ mod compiler_tests {
     }
 
     #[test]
+    fn dag_artifact_keeps_a_projected_copy_apart_from_its_declaration() {
+        let result = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let src = |path: &str, content: &str| std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: path.to_string(), content: content.to_string() });
+                let consumer = src("fx/consumer.dag", "module fx.consumer\n\nfn is_whole(field: fx.decl.Field) -> Bool {\n  match field {\n    fx.decl.Whole => true\n    fx.decl.Named { label: _ } => false\n  }\n}\n");
+                let decl = src("fx/decl.dag", "module fx.decl\n\ntype Field\n  = Whole\n  | Named { label: fx.names.Name }\n");
+                let names = src("fx/names.dag", "module fx.names\n\nfn name_ok(s: String) -> Bool {\n  true\n}\n\ntype Name = String where name_ok\n");
+                let emitted = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![consumer, decl, names]), crate::v1_compiler_artifact::RenderTarget::Dag);
+                let artifact = emitted.files.iter().find(|f| f.path == "dag-artifact.json").unwrap_or_else(|| panic!("no dag artifact; diagnostics: {:?}", emitted.diagnostics.iter().map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).collect::<Vec<_>>()));
+                let doc: serde_json::Value = serde_json::from_str(&artifact.content).expect("dag artifact is json");
+                let nodes = &doc["nodes"];
+                let node = |reference: &serde_json::Value| nodes[reference["$ref"].as_str().expect("node reference")].clone();
+                let decl_module = doc["modules"].as_array().expect("modules").iter().find(|m| node(&m["module"])["name"] == "fx.decl").expect("fx.decl module").clone();
+                let field = node(&decl_module["items"][0]);
+                let named = node(&field["children"][1]);
+                let label = node(&named["children"][0]);
+                assert_eq!(label["inferred"]["node"]["$ref"].as_str().map(|r| nodes[r]["name"].clone()), Some(serde_json::Value::from("fx.names.Name")), "fx.decl's own Field item must carry its authored payload reference, not the copy fx.consumer projected and settled: {}", label);
+                let field_copies = nodes.as_object().expect("node table").values().filter(|n| n["name"] == "Field" && n["span"] == field["span"]).count();
+                assert!(field_copies >= 2, "the projected copy of Field shares its declaration's span but not its value, so the table must hold both; found {}", field_copies);
+                let whole = node(&field["children"][0]);
+                assert_eq!(whole["name"], "Whole", "a nullary variant is a declaration, not a reference to its Unit payload type, so it keeps its own node: {}", whole);
+                let consumer_module = doc["modules"].as_array().expect("modules").iter().find(|m| node(&m["module"])["name"] == "fx.consumer").expect("fx.consumer module").clone();
+                let is_whole = node(&consumer_module["items"][0]);
+                let param_type = node(&is_whole["params"][0]["type_expr"]);
+                assert_eq!(param_type["name"], "Field", "the consumer's parameter type is its own projected copy of Field: {}", param_type);
+                assert_ne!(is_whole["params"][0]["type_expr"]["$ref"], decl_module["items"][0]["$ref"], "the consumer's projected copy and the declaring item are distinct values, so they hold distinct ids: {}", param_type);
+            })
+            .expect("failed to spawn thread")
+            .join();
+        result.expect("dag_artifact_keeps_a_projected_copy_apart_from_its_declaration panicked");
+    }
+
+    #[test]
     fn if_join_admits_a_transparent_alias_of_its_other_branch() {
         let result = std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -1547,7 +1581,7 @@ mod compiler_tests {
             .stack_size(64 * 1024 * 1024)
             .spawn(|| {
                 let mut srcs: Vec<std::rc::Rc<crate::v1_compiler_compile::SourceFile>> = vec![];
-                for (path, content) in [("dag/extdeps/currency/currency.dag", include_str!("../../../../dag/extdeps/currency/currency.dag")), ("dag/extdeps/external_authority.dag", include_str!("../../../../dag/extdeps/external_authority.dag")), ("dag/extdeps/units/dimensionless.dag", include_str!("../../../../dag/extdeps/units/dimensionless.dag")), ("dag/extdeps/units/iec_80000_13.dag", include_str!("../../../../dag/extdeps/units/iec_80000_13.dag")), ("dag/extdeps/units/iso8601.dag", include_str!("../../../../dag/extdeps/units/iso8601.dag")), ("dag/extdeps/units/iso_80000_3.dag", include_str!("../../../../dag/extdeps/units/iso_80000_3.dag")), ("dag/extdeps/uri.dag", include_str!("../../../../dag/extdeps/uri.dag")), ("dag/extdeps/version.dag", include_str!("../../../../dag/extdeps/version.dag")), ("dag/extdeps/version/semver.dag", include_str!("../../../../dag/extdeps/version/semver.dag")), ("dag/std/algebra.dag", include_str!("../../../../dag/std/algebra.dag")), ("dag/std/checked_arithmetic.dag", include_str!("../../../../dag/std/checked_arithmetic.dag")), ("dag/std/coercion.dag", include_str!("../../../../dag/std/coercion.dag")), ("dag/std/computation.dag", include_str!("../../../../dag/std/computation.dag")), ("dag/std/constructors.dag", include_str!("../../../../dag/std/constructors.dag")), ("dag/std/decimal.dag", include_str!("../../../../dag/std/decimal.dag")), ("dag/std/decl_ref.dag", include_str!("../../../../dag/std/decl_ref.dag")), ("dag/std/dissolution.dag", include_str!("../../../../dag/std/dissolution.dag")), ("dag/std/error_primitives.dag", include_str!("../../../../dag/std/error_primitives.dag")), ("dag/std/induction.dag", include_str!("../../../../dag/std/induction.dag")), ("dag/std/integer.dag", include_str!("../../../../dag/std/integer.dag")), ("dag/std/keyed_roster.dag", include_str!("../../../../dag/std/keyed_roster.dag")), ("dag/std/keyed_row.dag", include_str!("../../../../dag/std/keyed_row.dag")), ("dag/std/literal_elaboration.dag", include_str!("../../../../dag/std/literal_elaboration.dag")), ("dag/std/machine_constraints.dag", include_str!("../../../../dag/std/machine_constraints.dag")), ("dag/std/measure.dag", include_str!("../../../../dag/std/measure.dag")), ("dag/std/nat.dag", include_str!("../../../../dag/std/nat.dag")), ("dag/std/optional.dag", include_str!("../../../../dag/std/optional.dag")), ("dag/std/render_repeat_string_bootstrap.dag", include_str!("../../../../dag/std/render_repeat_string_bootstrap.dag")), ("dag/std/roster_frontier.dag", include_str!("../../../../dag/std/roster_frontier.dag")), ("dag/std/syntax.dag", include_str!("../../../../dag/std/syntax.dag")), ("dag/std/termination.dag", include_str!("../../../../dag/std/termination.dag")), ("dag/std/types.dag", include_str!("../../../../dag/std/types.dag")), ("dag/std/unicode/types.dag", include_str!("../../../../dag/std/unicode/types.dag"))] {
+                for (path, content) in [("dag/extdeps/currency/currency.dag", include_str!("../../../../dag/extdeps/currency/currency.dag")), ("dag/extdeps/external_authority.dag", include_str!("../../../../dag/extdeps/external_authority.dag")), ("dag/extdeps/units/dimensionless.dag", include_str!("../../../../dag/extdeps/units/dimensionless.dag")), ("dag/extdeps/units/iec_80000_13.dag", include_str!("../../../../dag/extdeps/units/iec_80000_13.dag")), ("dag/extdeps/units/iso8601.dag", include_str!("../../../../dag/extdeps/units/iso8601.dag")), ("dag/extdeps/units/iso_80000_3.dag", include_str!("../../../../dag/extdeps/units/iso_80000_3.dag")), ("dag/extdeps/uri.dag", include_str!("../../../../dag/extdeps/uri.dag")), ("dag/extdeps/version.dag", include_str!("../../../../dag/extdeps/version.dag")), ("dag/extdeps/version/semver.dag", include_str!("../../../../dag/extdeps/version/semver.dag")), ("dag/std/algebra.dag", include_str!("../../../../dag/std/algebra.dag")), ("dag/std/checked_arithmetic.dag", include_str!("../../../../dag/std/checked_arithmetic.dag")), ("dag/std/coercion.dag", include_str!("../../../../dag/std/coercion.dag")), ("dag/std/computation.dag", include_str!("../../../../dag/std/computation.dag")), ("dag/std/constructors.dag", include_str!("../../../../dag/std/constructors.dag")), ("dag/std/content_hash.dag", include_str!("../../../../dag/std/content_hash.dag")), ("dag/std/float.dag", include_str!("../../../../dag/std/float.dag")), ("dag/std/host_text.dag", include_str!("../../../../dag/std/host_text.dag")), ("dag/std/integer_interval.dag", include_str!("../../../../dag/std/integer_interval.dag")), ("dag/std/integer_width_construction.dag", include_str!("../../../../dag/std/integer_width_construction.dag")), ("dag/std/decimal.dag", include_str!("../../../../dag/std/decimal.dag")), ("dag/std/decl_ref.dag", include_str!("../../../../dag/std/decl_ref.dag")), ("dag/std/dissolution.dag", include_str!("../../../../dag/std/dissolution.dag")), ("dag/std/error_primitives.dag", include_str!("../../../../dag/std/error_primitives.dag")), ("dag/std/induction.dag", include_str!("../../../../dag/std/induction.dag")), ("dag/std/integer.dag", include_str!("../../../../dag/std/integer.dag")), ("dag/std/keyed_roster.dag", include_str!("../../../../dag/std/keyed_roster.dag")), ("dag/std/keyed_row.dag", include_str!("../../../../dag/std/keyed_row.dag")), ("dag/std/literal_elaboration.dag", include_str!("../../../../dag/std/literal_elaboration.dag")), ("dag/std/machine_constraints.dag", include_str!("../../../../dag/std/machine_constraints.dag")), ("dag/std/measure.dag", include_str!("../../../../dag/std/measure.dag")), ("dag/std/nat.dag", include_str!("../../../../dag/std/nat.dag")), ("dag/std/optional.dag", include_str!("../../../../dag/std/optional.dag")), ("dag/std/render_repeat_string_bootstrap.dag", include_str!("../../../../dag/std/render_repeat_string_bootstrap.dag")), ("dag/std/roster_frontier.dag", include_str!("../../../../dag/std/roster_frontier.dag")), ("dag/std/syntax.dag", include_str!("../../../../dag/std/syntax.dag")), ("dag/std/termination.dag", include_str!("../../../../dag/std/termination.dag")), ("dag/std/types.dag", include_str!("../../../../dag/std/types.dag")), ("dag/std/unicode/types.dag", include_str!("../../../../dag/std/unicode/types.dag"))] {
                     srcs.push(std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: path.to_string(), content: content.to_string() }));
                 }
                 let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(srcs.into_iter().collect()), crate::v1_compiler_artifact::RenderTarget::Rust);
@@ -1575,6 +1609,42 @@ mod compiler_tests {
             .expect("failed to spawn thread")
             .join();
         result.expect("kernel_mint_reachable_without_std_optional_refuses_typed panicked");
+    }
+
+    #[test]
+    fn a_bare_optional_carries_the_declaration_it_resolves_to() {
+        use crate::v1_compiler_compile::SourceFile;
+        let sources = vec![
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/optional.dag".to_string(), content: "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/collision.dag".to_string(), content: "module hom.collision\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/importer.dag".to_string(), content: "module hom.importer\n\ntype HeldChoice\n  = HeldOptional { held: hom.collision.Optional }\n  | HeldNothing\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/plain.dag".to_string(), content: "module hom.plain\n\ntype PlainChoice\n  = PlainHeld { held: Optional<Int> }\n  | PlainNothing\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/user.dag".to_string(), content: "module hom.user\n\nimport hom.importer { HeldChoice }\nimport hom.plain { PlainChoice }\n\nfn pick(h: HeldChoice, p: PlainChoice) -> Int {\n  1\n}\n".to_string() }),
+        ];
+        let receipt = crate::v1_tests_claim_carrier_realization_census::typed_census_from_sources(
+            std::rc::Rc::new(sources.into()),
+        );
+        assert!(!receipt.starts_with("REFUSED"), "{receipt}");
+        let routes = |enclosing: &str| -> Vec<String> {
+            receipt
+                .lines()
+                .skip(1)
+                .map(|l| l.split('\t').collect::<Vec<_>>())
+                .filter(|c| c[1] == enclosing && c[2] == "declaration_field")
+                .map(|c| c[13].to_string())
+                .collect()
+        };
+        let held = routes("HeldChoice");
+        assert!(!held.is_empty() && held.iter().all(|r| r == "carried_declaration:Resolved:hom.collision.Optional"), "the full-path Optional carries its declaration hom.collision.Optional, never the kernel:\n{receipt}");
+        let plain = routes("PlainChoice");
+        assert!(
+            !plain.is_empty()
+                && plain
+                    .iter()
+                    .all(|r| r == "carried_declaration:Resolved:std.optional.Optional"),
+            "a bare Optional carries the declaration std.optional.Optional:\n{receipt}"
+        );
+        assert!(!receipt.contains("LeafAmbiguous:Optional"), "{receipt}");
     }
 
     #[test]
@@ -7750,56 +7820,6 @@ mod compiler_tests {
             with, without,
             "adding a same-leaf Optional elsewhere changed hom.user's emission"
         );
-    }
-
-    // AN UNSTAMPED BARE `Optional` FOLLOWS THE TYPECHECKER'S lookup_binding ORDER: own file, then
-    // the file's named import (followed through re-exports), then the kernel
-    // (v1.compiler.infer_env bare_occurrence_binding). The member references of a coproduct body reach
-    // the emitter from the type environment's copy with no Node.declaration, so the census route is
-    // the emitter's own decision. THE RED is the importer: with the kernel ahead of the named import
-    // (the order direct_import_export_precedence_note states) its payload routes kernel_mint to
-    // std.optional, measured on gunbc#13454 at 57551c4b. The control keeps a module that names
-    // Optional without importing it on the kernel arm.
-    #[test]
-    fn unstamped_bare_optional_follows_the_lookup_binding_order() {
-        use crate::v1_compiler_compile::SourceFile;
-        let sources = vec![
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/optional.dag".to_string(), content: "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/collision.dag".to_string(), content: "module hom.collision\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/importer.dag".to_string(), content: "module hom.importer\n\nimport hom.collision { Optional }\n\ntype HeldChoice\n  = HeldOptional { held: Optional }\n  | HeldNothing\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/plain.dag".to_string(), content: "module hom.plain\n\ntype PlainChoice\n  = PlainHeld { held: Optional<Int> }\n  | PlainNothing\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/user.dag".to_string(), content: "module hom.user\n\nimport hom.importer { HeldChoice }\nimport hom.plain { PlainChoice }\n\nfn pick(h: HeldChoice, p: PlainChoice) -> Int {\n  1\n}\n".to_string() }),
-        ];
-        let receipt = crate::v1_tests_claim_carrier_realization_census::typed_census_from_sources(
-            std::rc::Rc::new(sources.into()),
-        );
-        assert!(!receipt.starts_with("REFUSED"), "{receipt}");
-        let routes = |enclosing: &str| -> Vec<String> {
-            receipt
-                .lines()
-                .skip(1)
-                .map(|l| l.split('\t').collect::<Vec<_>>())
-                .filter(|c| c[1] == enclosing && c[2] == "declaration_field" && c[3] == "Optional")
-                .map(|c| c[13].to_string())
-                .collect()
-        };
-        let held = routes("HeldChoice");
-        assert!(
-            !held.is_empty()
-                && held
-                    .iter()
-                    .all(|r| r == "referencing_module_import:Resolved:hom.collision.Optional"),
-            "the imported Optional must route to the import, never the kernel mint:\n{receipt}"
-        );
-        let plain = routes("PlainChoice");
-        assert!(
-            !plain.is_empty()
-                && plain
-                    .iter()
-                    .all(|r| r == "kernel_mint:Resolved:std.optional.Optional"),
-            "an unimported Optional is the kernel's:\n{receipt}"
-        );
-        assert!(!receipt.contains("LeafAmbiguous:Optional"), "{receipt}");
     }
 
     #[test]

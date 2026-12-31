@@ -56,6 +56,33 @@ test fn digest_standing_admits_the_modeled_prefix_and_refuses_a_mismatch() -> Bo
     && match gunbc.auth.approval_keyring_converge.approval_mac_key_digest_standing(observed_hex: "01f19b2e2c7aaabb", expected_prefix: gunbc.auth.approval_keyring_pins.approval_store_receipt_mac_key_payload_sha256_prefix, role: "store-receipt") { std.process.ExitSuccess => false  _ => true }
 }
 
+test fn digest_mismatch_text_is_our_sentence_with_the_expected_prefix() -> Bool {
+  gunbc.auth.approval_keyring_converge.approval_mac_key_digest_mismatch_text(role: "capability", expected: gunbc.auth.approval_keyring_pins.approval_mac_key_payload_sha256_prefix)
+    == "approval keyring: capability MAC key sha256 prefix mismatch (expected 113a3274bd95)"
+    && gunbc.auth.approval_keyring_converge.approval_mac_key_digest_mismatch_text(role: "submission", expected: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_payload_sha256_prefix)
+    == "approval keyring: submission MAC key sha256 prefix mismatch (expected 01f19b2e2c7a)"
+}
+
+test fn digest_unusable_text_is_our_sentence_with_the_role() -> Bool {
+  gunbc.auth.approval_keyring_converge.approval_mac_key_digest_unusable_text(role: "store-receipt")
+    == "approval keyring: store-receipt MAC key digest unusable"
+}
+
+test fn elevated_exec_refused_text_is_our_sentence_with_the_step() -> Bool {
+  gunbc.auth.approval_keyring_converge.keyring_elevated_exec_refused_text(step: "store-root-mkdir")
+    == "approval keyring: store-root-mkdir refused"
+}
+
+test fn elevated_exec_exit_text_is_our_sentence_with_the_step_and_exit_code() -> Bool {
+  gunbc.auth.approval_keyring_converge.keyring_elevated_exec_exit_text(step: "claim-store-root-mkdir", exit_code: 3)
+    == "approval keyring: claim-store-root-mkdir exit=3"
+}
+
+test fn install_file_refused_text_is_our_sentence_with_both_step_names() -> Bool {
+  gunbc.auth.approval_keyring_converge.keyring_install_file_refused_text(step: "capability-key", st: "compare")
+    == "approval keyring: capability-key refused at step compare"
+}
+
 test fn keyring_mkdir_is_install_not_a_local_sudo() -> Bool {
   match std.algebra.list_head(xs: gunbc.auth.approval_keyring_converge.keyring_mkdir_argv()) {
     std.optional.Present { value: w } => w == "install"

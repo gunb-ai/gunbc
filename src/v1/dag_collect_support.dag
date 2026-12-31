@@ -6,26 +6,81 @@ module v1.compiler.dag_collect_support
 
 type DagCollectSlot {
   key: String
-  fp: String
   node: v1.std.core.Node
   seq: Int
 }
 
+type DagCollectTable {
+  buckets: Map<String, List<DagCollectSlot>>
+  size: Int
+}
+
 type DagCollectAcc {
-  seen: Map<String, String>
   order: List<v1.std.core.Node>
-  collision_errors: List<v1.std.core.ErrorNode>
 }
 
-fn dag_collect_slot_seq(slots: Map<String, DagCollectSlot>) -> Int {
-  slots |> count
+type DagNodeIdEntry {
+  node: v1.std.core.Node
+  id: String
 }
 
-fn dag_collect_pack_slots(slots: Map<String, DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> DagCollectAcc {
-  let ordered_slots = slots |> map_values |> sort_by(s => s.seq)
-  let order = ordered_slots |> map(s => s.node)
-  let seen = ordered_slots |> fold(init: empty_map(), f: (acc, s) => map_insert(acc, s.key, s.fp))
-  DagCollectAcc { seen: seen, order: order, collision_errors: collision_errors }
+type DagNodeIds {
+  buckets: Map<String, List<DagNodeIdEntry>>
+}
+
+fn dag_collect_pack_slots(slots: DagCollectTable) -> DagCollectAcc {
+  let ordered_slots = slots.buckets |> map_values |> flat_map(bucket => bucket) |> sort_by(s => s.seq)
+  DagCollectAcc { order: ordered_slots |> map(s => s.node) }
+}
+
+fn dag_node_lists_value_eq(a: List<v1.std.core.Node>, b: List<v1.std.core.Node>) -> Bool {
+  rc_vec_ptr_eq(a, b) || (
+    (a |> count) == (b |> count)
+      && a |> enumerate |> all(pair => match get(xs: b, index: pair.first) {
+        Present { value: other } => dag_node_value_eq(a: pair.second, b: other)
+        Absent => false
+      }))
+}
+
+fn dag_optional_node_value_eq(a: v1.std.core.Node?, b: v1.std.core.Node?) -> Bool {
+  match a {
+    Absent => b == none
+    Present { value: x } => match b {
+      Present { value: y } => dag_node_value_eq(a: x, b: y)
+      Absent => false
+    }
+  }
+}
+
+fn dag_inferred_value_eq(a: v1.std.core.InferredNode?, b: v1.std.core.InferredNode?) -> Bool {
+  match a {
+    Present { value: v1.std.core.Resolved { node: x } } => match b {
+      Present { value: v1.std.core.Resolved { node: y } } => dag_node_value_eq(a: x, b: y)
+      _ => false
+    }
+    _ => a == b
+  }
+}
+
+fn dag_node_value_eq(a: v1.std.core.Node, b: v1.std.core.Node) -> Bool {
+  rc_ptr_eq(a, b) || (
+    a.span == b.span && a.name == b.name && a.ident == b.ident && a.ident_span == b.ident_span
+      && a.connective == b.connective && a.return_cardinality == b.return_cardinality
+      && a.is_self_recursive == b.is_self_recursive && a.has_non_tail_self_call == b.has_non_tail_self_call
+      && (a.children |> count) == (b.children |> count) && (a.params |> count) == (b.params |> count)
+      && (a.uses |> count) == (b.uses |> count) && (a.properties |> count) == (b.properties |> count)
+      && (a.body == none) == (b.body == none) && (a.transport == none) == (b.transport == none)
+      && (a.type_annotation == none) == (b.type_annotation == none)
+      && dag_inferred_value_eq(a: a.inferred, b: b.inferred)
+      && (rc_ptr_eq(a.expr_data, b.expr_data) || a.expr_data == b.expr_data)
+      && a.match_pattern == b.match_pattern
+      && dag_optional_node_value_eq(a: a.type_annotation, b: b.type_annotation)
+      && dag_node_lists_value_eq(a: a.params, b: b.params)
+      && dag_node_lists_value_eq(a: a.uses, b: b.uses)
+      && dag_node_lists_value_eq(a: a.properties, b: b.properties)
+      && dag_optional_node_value_eq(a: a.transport, b: b.transport)
+      && dag_optional_node_value_eq(a: a.body, b: b.body)
+      && dag_node_lists_value_eq(a: a.children, b: b.children))
 }
 
 fn json_quote(s: String) -> String {

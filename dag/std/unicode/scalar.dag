@@ -6,9 +6,9 @@ type NotUnicodeScalar
   | CodePointOutOfRange { code_point: Int }
 
 fn scalar_of_code_point(cp: Int) -> std.error_primitives.Result<std.types.Char, NotUnicodeScalar> {
-  if std.unicode.types.unicode_scalar(code_point: cp) {
+  if std.types.unicode_scalar(code_point: cp) {
     std.error_primitives.Ok { value: cp }
-  } else if (cp >= std.unicode.types.unicode_surrogate_first_code_point) && (cp <= std.unicode.types.unicode_surrogate_last_code_point) {
+  } else if (cp >= std.types.unicode_surrogate_first_code_point) && (cp <= std.types.unicode_surrogate_last_code_point) {
     std.error_primitives.Err { value: SurrogateCodePoint { code_point: cp } }
   } else {
     std.error_primitives.Err { value: CodePointOutOfRange { code_point: cp } }

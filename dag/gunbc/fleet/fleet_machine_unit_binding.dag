@@ -115,13 +115,13 @@ fn record_standing(b: MachineUnitAdmissionBuild, e: MachineUnitEvidence, inputs:
 
 fn noted(repeated: Bool, s: MachineUnitStanding) -> MachineUnitStanding {
   if repeated {
-    MachineEvidenceRepeated { machine: match s {
-      MachineUnitBound { machine: m, unit: _ } => m
-      MachineUnitRefused { machine: m, cause: _ } => m
-      MachineUnitUnitHeldByAnother { machine: m, holder: _, unit: _ } => m
-      MachineEvidenceRepeated { machine: m } => m
-      MachineUnitCaptureRefused { machine: m, standing: _ } => m
-    } }
+    match s {
+      MachineUnitUnitHeldByAnother { machine: _, holder: _, unit: _ } => s
+      MachineUnitBound { machine: m, unit: _ } => MachineEvidenceRepeated { machine: m }
+      MachineUnitRefused { machine: m, cause: _ } => MachineEvidenceRepeated { machine: m }
+      MachineEvidenceRepeated { machine: m } => MachineEvidenceRepeated { machine: m }
+      MachineUnitCaptureRefused { machine: m, standing: _ } => MachineEvidenceRepeated { machine: m }
+    }
   } else {
     s
   }

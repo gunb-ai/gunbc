@@ -1,9 +1,13 @@
 module gunbc.fleet.machine_board
 
 
+type NonCatalogLayout
+  = SurveyInProgress { layout: extdeps.boards.types.BoardLayout }
+  | DisposedSpark
+
 type MachineBoardStanding
   = MachineBoardCatalogued { catalog: extdeps.boards.types.BaseboardCatalogRow, source: std.decl_ref.DeclarationRef }
-  | MachineBoardUncatalogued { board: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
+  | MachineBoardUncatalogued { physical: NonCatalogLayout, board: std.types.NonEmptyStr, rear_panel: extdeps.boards.types.RearPanel, obligation: std.types.NonEmptyStr }
   | MachineBoardProviderOwned { provider: std.types.NonEmptyStr }
 
 type MachineBoardRow {
@@ -25,11 +29,16 @@ fn identity_stated_board(host: product.host_identity.HostIdentity, decl_name: st
   }
 }
 
-fn uncatalogued(host: product.host_identity.HostIdentity, board: std.types.NonEmptyStr) -> MachineBoardRow {
+fn uncatalogued(physical: NonCatalogLayout, host: product.host_identity.HostIdentity, board: std.types.NonEmptyStr) -> MachineBoardRow {
   MachineBoardRow {
     host: host,
     board: MachineBoardUncatalogued {
+      physical: physical,
       board: board,
+      rear_panel: match physical {
+        SurveyInProgress { layout } => extdeps.boards.types.layout_rear_panel(layout: layout)
+        DisposedSpark => extdeps.boards.types.RearPanelNotRead { obligation: "none while every DGX Spark is sold (gunbc.spark.dgx_procurement)" }
+      },
       obligation: "a BaseboardCatalogRow for the board and a reading of its manual for how each board function is switched off",
     },
   }
@@ -42,17 +51,24 @@ fn provider_owned(host: product.host_identity.HostIdentity) -> MachineBoardRow {
   }
 }
 
+data board_catalogs: std.types.List<extdeps.boards.types.BaseboardCatalogRow> = [
+  extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog,
+  extdeps.boards.gigabyte.gigabyte_mp72_hb0_catalog,
+  extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog,
+]
+
 data machine_board_rows: std.types.List<MachineBoardRow> = [
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, decl_name: "srv1_baseboard", catalog: gunbc.fleet.fleet_intent.srv1_baseboard.catalog),
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, decl_name: "srv2_baseboard", catalog: gunbc.fleet.fleet_intent.srv2_baseboard.catalog),
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, decl_name: "srv3_baseboard", catalog: gunbc.fleet.fleet_intent.srv3_baseboard.catalog),
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, decl_name: "srv4_baseboard", catalog: gunbc.fleet.fleet_intent.srv4_baseboard.catalog),
-  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, board: "Foxconn Ampere Mt. Collins"),
-  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, board: "Foxconn Ampere Mt. Jade"),
-  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9, board: "NVIDIA DGX Spark"),
-  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_6967b0, board: "NVIDIA DGX Spark"),
-  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_f1a125, board: "NVIDIA DGX Spark"),
-  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_8d4987, board: "NVIDIA DGX Spark"),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, board: "Foxconn Ampere Mt. Collins", physical: SurveyInProgress { layout: extdeps.ampere.mt_collins_1u_product_brief.specifications.collins_physical_layout }),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, board: "Foxconn Ampere Mt. Jade", physical: SurveyInProgress { layout: extdeps.ocp.mt_jade.platform.jade_physical_layout }),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9, board: "NVIDIA DGX Spark", physical: DisposedSpark),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_6967b0, board: "NVIDIA DGX Spark", physical: DisposedSpark),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_f1a125, board: "NVIDIA DGX Spark", physical: DisposedSpark),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_8d4987, board: "NVIDIA DGX Spark", physical: DisposedSpark),
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, decl_name: "srv14_baseboard", catalog: gunbc.fleet.fleet_intent.srv14_baseboard.catalog),
   fleet_intent_board(host: gunbc.fleet.fleet_host_identity.operator_host_021171, decl_name: "host_021171_baseboard", catalog: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog),
   provider_owned(host: gunbc.fleet.fleet_host_identity.operator_host_183527),
@@ -66,4 +82,38 @@ data machine_board_rows: std.types.List<MachineBoardRow> = [
   identity_stated_board(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, decl_name: "operator_host_ba61f9", catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog),
   identity_stated_board(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, decl_name: "operator_host_33d28b", catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog),
   identity_stated_board(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, decl_name: "operator_host_c7692b", catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog),
+  identity_stated_board(host: gunbc.fleet.fleet_host_identity.operator_host_2de75a, decl_name: "operator_host_2de75a", catalog: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog),
+  uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, board: "Supermicro H8DG6-F", physical: SurveyInProgress { layout: extdeps.boards.h8dg6_layout.h8_physical_layout }),
 ]
+
+fn machine_board_label(board: MachineBoardStanding) -> std.types.NonEmptyStr? {
+  match board {
+    MachineBoardCatalogued { catalog, source: _ } => std.optional.Present { value: catalog.model_label }
+    MachineBoardUncatalogued { physical: _, board: label, rear_panel: _, obligation: _ } => std.optional.Present { value: label }
+    MachineBoardProviderOwned { provider: _ } => std.optional.Absent
+  }
+}
+
+fn hosts_on_board(board: std.types.NonEmptyStr) -> std.types.List<product.host_identity.HostIdentity> {
+  map(filter(machine_board_rows, r => machine_board_label(board: r.board) == std.optional.Present { value: board }), r => r.host)
+}
+
+fn machine_board_map_named(board: MachineBoardStanding) -> Bool {
+  match board {
+    MachineBoardProviderOwned { provider: _ } => true
+    MachineBoardUncatalogued { physical, board: label, rear_panel: _, obligation: _ } =>
+      match physical {
+        DisposedSpark => label == "NVIDIA DGX Spark"
+        SurveyInProgress { layout } => layout.subject == label && extdeps.boards.types.board_layout_well_formed(layout: layout)
+      }
+    MachineBoardCatalogued { catalog: c, source: _ } =>
+      extdeps.boards.types.board_catalog_well_formed(catalog: c)
+  }
+}
+
+fn machine_board_accounted_for(board: MachineBoardStanding) -> Bool {
+  match board {
+    MachineBoardCatalogued { catalog: c, source: _ } => any(board_catalogs, k => k == c)
+    _ => machine_board_map_named(board: board)
+  }
+}

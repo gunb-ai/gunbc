@@ -8,7 +8,7 @@ fn w_gunbc(labels: std.types.List<String>) -> String? {
   let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
     bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
-    args: concat(gunbc.compute.restricted_compile_units.restricted_compile_claim_command() |> skip(n: 1), labels),
+    args: concat(gunbc.compute.restricted_compile_units.restricted_compile_claim_command() |> skip(n: 1), concat(gunbc.cli_invoke.invocation_words_bare(words: gunbc.gunbc_cli_command.gunbc_test_eval_step_standing_words()), labels)),
   )
   if result.exit_code == 0 { std.optional.Present { value: join([result.stdout, gunbc.compute.restricted_compile_units.restricted_compile_claim_recorded_line(labels: labels), concat("\tExit status: ", to_string(value: result.exit_code))], "\n") } } else { none }
 }
@@ -64,10 +64,10 @@ fn w_module_words(o: gunbc.compute.restricted_compile_serve.RestrictedClaimRunOu
 }
 
 fn w_budget(identity: String) -> String {
-  to_string(value: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: identity)))
+  to_string(value: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: identity)))
 }
 
-test fn the_built_route_judges_each_held_claim_by_the_floors_budget() -> Bool {
+test fn an_explicit_standing_request_judges_each_held_claim() -> Bool {
   let fixture = "dag/test/claim/compute/eval_step_standing_fixture.dag"
   let labels = ["//test/claim/compute/eval_step_standing_fixture:holds_within_its_budget", "//test/claim/compute/eval_step_standing_fixture:holds_over_its_budget"]
   match w_gunbc(labels: labels) {
@@ -87,9 +87,9 @@ test fn the_built_route_judges_a_census_identity_by_its_allowance() -> Bool {
   let label = "//test/claim/action_use_admission_witness:census_fleet_converge_uses_are_modeled_and_executed_exactly"
   let subject = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(extdeps.git.inspect.git.Inspect.Toplevel().path, "/.github/workflows/fleet-converge.yml"))
   let allowance = if !subject.success { "unread" } else {
-    match v2.workflow.required_floor.corpus_census_eval_step_allowance(identity: identity, subject_content: subject.content) {
-      v2.workflow.required_floor.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } => to_string(value: std.measure.eval_step_count_value(s: budget_steps))
-      v2.workflow.required_floor.CensusAllowanceRefused { identity: _, reason: _ } => "refused"
+    match v2.workflow.claim_step_budget.corpus_census_eval_step_allowance(identity: identity, subject_content: subject.content) {
+      v2.workflow.claim_step_budget.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } => to_string(value: std.measure.eval_step_count_value(s: budget_steps))
+      v2.workflow.claim_step_budget.CensusAllowanceRefused { identity: _, reason: _ } => "refused"
     }
   }
   match w_gunbc(labels: [label]) {

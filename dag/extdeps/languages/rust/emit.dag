@@ -27,10 +27,34 @@ data rust_keywords: Map<String, String> = {
   "div": "/"
 }
 
+type RustSequenceUse
+  = RustSequenceValue
+  | RustImmediateTraversal
+  | RustSortWorkspace
+
+type RustSequenceStorage
+  = RustTargetVector
+  | RustOwnedBuffer
+
+fn rust_sequence_storage(demand: RustSequenceUse) -> RustSequenceStorage {
+  match demand {
+    RustSequenceValue => RustTargetVector
+    RustImmediateTraversal => RustOwnedBuffer
+    RustSortWorkspace => RustOwnedBuffer
+  }
+}
+
+fn rust_sequence_buffer(demand: RustSequenceUse) -> String {
+  match rust_sequence_storage(demand: demand) {
+    RustTargetVector => "Vec"
+    RustOwnedBuffer => "std::vec::Vec"
+  }
+}
+
 data rust_container_templates: Map<String, String> = {
-  "list": "Vec<\{0\}>", "set": "BTreeSet<\{0\}>", "pointwise_power": "BTreeSet<\{0\}>",
+  "list": concat(rust_sequence_buffer(demand: RustSequenceValue), "<\{0\}>"), "set": "BTreeSet<\{0\}>", "pointwise_power": "BTreeSet<\{0\}>",
   "optional": "Option<\{0\}>", "map": "HashMap<\{0\}, \{1\}>",
-  "free_monoid": "Vec<\{0\}>",
+  "free_monoid": concat(rust_sequence_buffer(demand: RustSequenceValue), "<\{0\}>"),
   "boolean_algebra": "bool"
 }
 
@@ -246,6 +270,22 @@ fn rust_refusing_int_operator_helper(op: std.syntax.BinOp) -> String? {
 
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
 
+type RustListExtension
+  = RustSingletonElement { element: String }
+  | RustListOperand { operand: String }
+
+fn rust_list_assembly(head: String, extensions: List<RustListExtension>) -> String {
+  let opens = extensions |> reverse |> map(step => match step {
+    RustSingletonElement { element: _ } => "v1_rt::rc_list_push("
+    RustListOperand { operand: _ } => "v1_rt::concat("
+  })
+  let closes = extensions |> map(step => match step {
+    RustSingletonElement { element: e } => concat(", ", e, ")")
+    RustListOperand { operand: xs } => concat(", ", xs, ")")
+  })
+  concat(join(opens, separator: ""), head, join(closes, separator: ""))
+}
+
 type RustHostBridgeShape {
   primitive: std.primitive_projection.PrimitiveIdentity
   bridge_name: String
@@ -303,7 +343,7 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: std.primitive_projection.primitive_identity_slug(name: "record_host_text_chars_conversion"), bridge_name: "record_host_text_chars_conversion", passes_by_ref: false, wraps_result: false },
   { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_is_enabled"), bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false },
   { primitive: std.primitive_projection.primitive_identity_slug(name: "name_resolution_policy_is_namespace_only"), bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "type_ref_hit_ne_bind_measure_active"), bridge_name: "type_ref_hit_ne_bind_measure_active", passes_by_ref: false, wraps_result: false },
+  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_type_lookup_miss"), bridge_name: "resolution_type_lookup_miss", passes_by_ref: false, wraps_result: false },
   { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_pick"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false },
   { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_tie"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false },
   { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_fn_parent_first_hit"), bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false },
@@ -619,10 +659,10 @@ type HigherOrderMethodSpec {
 }
 
 data rust_higher_order_methods: List<HigherOrderMethodSpec> = [
-  { method_name: "filter", inline_template: "\{ let mut __result = Vec::new(); for \{param\} in \{iter\} \{ if \{body\} \{ __result.push(\{param\}); \} \} __result \}", fn_ref_template: "\{iter\}.filter(|__item| (\{arg\})((*__item).clone())).collect::<Vec<_>>()", wraps_in_sharing: true },
+  { method_name: "filter", inline_template: "\{ let mut __result = \{buffer\}::new(); for \{param\} in \{iter\} \{ if \{body\} \{ __result.push(\{param\}); \} \} __result \}", fn_ref_template: "\{iter\}.filter(|__item| (\{arg\})((*__item).clone())).collect::<\{buffer\}<_>>()", wraps_in_sharing: true },
   { method_name: "any", inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
   { method_name: "all", inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
-  { method_name: "flat_map", inline_template: "\{ let mut __result = Vec::new(); for \{param\} in \{iter\} \{ __result.extend(\{inner_iter\}); \} __result \}", fn_ref_template: "\{iter\}.flat_map(\{arg\}).collect::<Vec<_>>()", wraps_in_sharing: true }
+  { method_name: "flat_map", inline_template: "\{ let mut __result = \{buffer\}::new(); for \{param\} in \{iter\} \{ __result.extend(\{inner_iter\}); \} __result \}", fn_ref_template: "\{iter\}.flat_map(\{arg\}).collect::<\{buffer\}<_>>()", wraps_in_sharing: true }
 ]
 
 fn rust_qualified_module_mod_basename(qualified_module: String) -> String {

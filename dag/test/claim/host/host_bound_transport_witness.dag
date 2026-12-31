@@ -48,11 +48,11 @@ test fn a_transport_to_the_swept_host_is_bound_to_it_and_admits_its_boot() -> Bo
       match gunbc.host.host_bound_transport.host_bound_transport_of(transport: t) {
         gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: _ } => false
         gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: b } =>
-          (b.host as String) == "mtcollins1" && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observed_over(bound: b, read: boot_read()) {
+          (b.host as String) == "host-4a10df" && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observed_over(bound: b, read: boot_read()) {
             gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: _ } => false
             gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } =>
-              (e.host == "mtcollins1") && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e })) {
-                gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: _ } => (h as String) == "mtcollins1"
+              (e.host == "host-4a10df") && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e }), host_architecture: extdeps.toolchain.types.Aarch64) {
+                gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: _ } => (h as String) == "host-4a10df"
                 gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
               })
           })
@@ -75,7 +75,7 @@ test fn an_address_no_managed_host_answers_at_or_a_non_host_transport_binds_noth
   }) && (match gunbc.host.host_bound_transport.host_bound_transport_of(transport: gunbc.host.host_effect.LocalShell) {
     gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: _ } => true
     gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: _ } => false
-  }) && (match gunbc.host.host_bound_transport.host_bound_transport_of(transport: (gunbc.host.host_effect.SshShell { ssh_host: "mtcollins1" as std.types.NonEmptyStr })) {
+  }) && (match gunbc.host.host_bound_transport.host_bound_transport_of(transport: (gunbc.host.host_effect.SshShell { ssh_host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr })) {
     gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: _ } => true
     gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: _ } => false
   })
@@ -89,8 +89,8 @@ test fn the_join_is_disjoint_across_hosts() -> Bool {
         std.optional.Absent => false
         std.optional.Present { value: t1 } => {
           let both = [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_4a10df]
-          count(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t2)) == 1 && host_is(found: first(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t2)), want: "srv2")
-            && count(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t1)) == 1 && host_is(found: first(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t1)), want: "mtcollins1")
+          count(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t2)) == 1 && host_is(found: first(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t2)), want: "host-c7e1f9")
+            && count(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t1)) == 1 && host_is(found: first(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t1)), want: "host-4a10df")
         }
       }
   }

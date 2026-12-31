@@ -1,0 +1,580 @@
+module test.claim.roadmap.result_after_a_recorded_failure_witness
+
+test fn a_failed_attempt_that_later_publishes_has_the_publication_as_its_answer() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: std.optional.Present { value: c1.id }, at: "t2")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c2.id, at: "t3")
+  let published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: failed.id, at: "t4")
+  let history = [c1, c2, failed]
+  let appends = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: b, outcome: o } => b == test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id) && o == test.claim.roadmap.roadmap_result_returned_witness.rr_published()
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let reads_published = match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), envelopes: [c1, c2, failed, published] }, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), node_id: test.claim.roadmap.roadmap_result_returned_witness.rr_node(), identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event, claim: _, return_to: _, outcome, recorded_at: _ } => (event as String) == (published.id as String) && outcome == test.claim.roadmap.roadmap_result_returned_witness.rr_published()
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
+  }
+  appends && reads_published
+}
+
+test fn a_second_answer_of_one_attempt_is_quiet_when_it_fails_again_and_refused_when_it_ends() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: std.optional.Present { value: c1.id }, at: "t2")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c2.id, at: "t3")
+  let published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: failed.id, at: "t4")
+  let again = gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "52c56a8" as std.types.NonEmptyStr, cause: "a different verdict" as std.types.NonEmptyStr }
+  let second_failure_writes_nothing = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: again, envelopes: [c1, c2, failed]) {
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id } => (id as String) == (failed.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let second_ending_refused = test.claim.roadmap.roadmap_result_returned_witness.rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }, envelopes: [c1, c2, failed, published]), step: "result-duplicate")
+  let failure_after_ending_refused = test.claim.roadmap.roadmap_result_returned_witness.rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: again, envelopes: [c1, c2, failed, published]), step: "result-duplicate")
+  second_failure_writes_nothing && second_ending_refused && failure_after_ending_refused
+}
+
+fn rr_precheck_failed_at(p: gunbc.roadmap.roadmap_result_returned.ResultReturnPrecheck, step: String) -> Bool {
+  match p {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step: got, reason: _ } } => got == step
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
+  }
+}
+
+fn rr_precheck_settled_with(p: gunbc.roadmap.roadmap_result_returned.ResultReturnPrecheck, event: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match p {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event: recorded } } => (recorded as String) == (event as String)
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
+  }
+}
+
+fn rr_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(),
+    criteria_digest: std.content_hash.content_hash_atom(value: "3502539e920d9e40" as std.types.NonEmptyStr),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_result_returned_witness" as std.types.NonEmptyStr,
+      witness_fn: "test.claim.roadmap.result_after_a_recorded_failure_witness.rr_receipt" as std.types.NonEmptyStr,
+      executed_on: "2026-12-27" as std.types.NonEmptyStr,
+      observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    },
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "result-returned-fixture" as std.types.NonEmptyStr, further_artifacts: [] },
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-12-27" as std.types.NonEmptyStr,
+  }
+}
+
+fn rr_evidence() -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+    node_id: "result-returned-node",
+    attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt,
+    branch: "dispatch/result-returned-node-afeedfacefeedface",
+    modeled_state: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent,
+    worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreeUnobserved { path: "", cause: "no modeled state pointer" },
+    admission_receipt_readable: false,
+    admission_receipt: "",
+    spawn_failure_present: false,
+    spawn_failure: "",
+    provider_events_readable: false,
+    provider_events: "",
+    provider_events_error: "not found",
+    session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
+    validation_summary: "",
+    verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved {
+      reason: "the result-returned fixture has no modeled verification subject",
+    },
+    verification_selection: gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent,
+    verification_source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved {
+      reason: "the result-returned fixture reads no publication subject",
+    },
+    publication_source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "fixture"),
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
+    goal_audit: [],
+    session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+  }
+}
+
+fn rr_progress(handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+  let derived = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_evidence())
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+    node_id: derived.node_id,
+    attempt_key: derived.attempt_key,
+    branch: derived.branch,
+    admission_receipt: derived.admission_receipt,
+    provider: derived.provider,
+    process: derived.process,
+    validation_summary: derived.validation_summary,
+    segments: derived.segments,
+    reconciliation: derived.reconciliation,
+    rounds: derived.rounds,
+    handoff: handoff,
+  }
+}
+
+fn rr_published_handoff() -> gunbc.roadmap.roadmap_submission.CandidateHandoffState {
+  gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: "52c56a8", pr_number: 12210, url: "https://github.com/gunb-ai/gunbc/pull/12210" }
+}
+
+fn rr_awaiting_handoff() -> gunbc.roadmap.roadmap_submission.CandidateHandoffState {
+  gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker
+}
+
+fn rr_pass(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome {
+  gunbc.roadmap.roadmap_result_returned.result_return_for_progress(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), progress: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_progress(handoff: handoff), binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim), envelopes: envelopes, recorded_at: "2026-10-03T10:00:00Z").result
+}
+
+fn rr_pass_already_recorded(result: gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome, event: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match result {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: key, event: recorded } => key == test.claim.roadmap.roadmap_result_returned_witness.rr_attempt && recorded == (event as String)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRecorded { node_id: _, attempt_key: _, event: _, outcome_word: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNotTerminal { node_id: _, attempt_key: _, handoff: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step: _, reason: _ } => false
+  }
+}
+
+fn rr_pass_says_not_terminal(result: gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome, handoff: gunbc.roadmap.roadmap_submission.CandidateHandoffState) -> Bool {
+  match result {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNotTerminal { node_id: _, attempt_key: key, handoff: word } => key == test.claim.roadmap.roadmap_result_returned_witness.rr_attempt && word == gunbc.roadmap.roadmap_submission.candidate_handoff_state_key(state: handoff)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRecorded { node_id: _, attempt_key: _, event: _, outcome_word: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step: _, reason: _ } => false
+  }
+}
+
+fn rr_decision_appends(d: gunbc.roadmap.roadmap_result_returned.ResultReturnDecision, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match d {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: b, outcome: o } => b == test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim) && o == test.claim.roadmap.roadmap_result_returned_witness.rr_published()
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+  }
+}
+
+fn rr_admission_refused_at(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, step: String) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envs) && match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: envs, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim), outcome: outcome) {
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: got, reason: _ } => got == step
+  }
+}
+
+fn rr_unreadable_history_refuses_at(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, step: String) -> Bool {
+  !test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envs) && match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: envs, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim), outcome: outcome) {
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: got, reason: _ } => got == step
+  }
+}
+
+fn rr_decision_refused_at_step(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, step: String) -> Bool {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim), outcome: outcome, envelopes: envs), step: step)
+}
+
+fn rr_handed_back() -> gunbc.roadmap.roadmap_event_log.AttemptResultOutcome {
+  gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the operator took the work back" as std.types.NonEmptyStr }
+}
+
+fn rr_requester_unobserved_at(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, step: String) -> Bool {
+  match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), envelopes: envs }, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim), node_id: "result-returned-node", identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: got, reason: _ } => got == step
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event: _, claim: _, return_to: _, outcome: _, recorded_at: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+  }
+}
+
+fn rr_precheck_of(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_result_returned.ResultReturnPrecheck {
+  gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim), envelopes: envs)
+}
+
+fn rr_history_is_readable(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: filter(envelopes, e => e.event.identity == test.claim.roadmap.roadmap_result_returned_witness.rr_identity())) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+fn rr_look_is_offered(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envelopes) && gunbc.roadmap.roadmap_result_returned.result_return_failed_look_still_worth(envs: envelopes, identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim))
+}
+
+fn rr_look_is_dropped(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envelopes) && !gunbc.roadmap.roadmap_result_returned.result_return_failed_look_still_worth(envs: envelopes, identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim))
+}
+
+fn rr_look_goes_on(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  gunbc.roadmap.roadmap_result_returned.result_return_failed_look_still_worth(envs: envelopes, identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim))
+}
+
+test fn a_lone_failed_result_leaves_the_attempt_owed_and_its_publication_settles_it() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
+  let published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: failed.id, at: "t3")
+  let owed_after_failure = test.claim.roadmap.roadmap_result_returned_witness.rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), envelopes: [c1, failed]), claim: c1.id)
+  let settled_by_publication = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_settled_with(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), envelopes: [c1, failed, published]), event: published.id)
+  owed_after_failure && settled_by_publication
+}
+
+test fn the_pass_looks_at_a_failed_attempt_only_while_that_result_can_still_become_the_answer() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
+  let own_ending = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: failed.id, at: "t3")
+  let other_ending = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: failed.id, at: "t3")
+  let released = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t3")
+  let retired = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "the item is retired" as std.types.NonEmptyStr }, parent: std.optional.Present { value: failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t3")
+  let accepted = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_receipt(), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest }, parent: std.optional.Present { value: failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t3")
+  let a_note = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "still working" as std.types.NonEmptyStr }, parent: std.optional.Present { value: failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t3")
+  let own_ending_dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, own_ending], claim: c1.id)
+  let other_ending_dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, other_ending], claim: c1.id)
+  let release_dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, released], claim: c1.id)
+  let retirement_dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, retired], claim: c1.id)
+  let acceptance_dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, accepted], claim: c1.id)
+  let a_note_offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, failed, a_note], claim: c1.id)
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: std.optional.Present { value: c1.id }, at: "t2")
+  let failed_after_c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c2.id, at: "t4")
+  let ending_of_another_claim = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c2.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: failed_after_c2.id, at: "t3")
+  let ending_of_another_claim_offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, c2, failed_after_c2, ending_of_another_claim], claim: c1.id)
+  let release_over_a_superseded_claim_offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, c2, failed_after_c2, test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: failed_after_c2.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t3")], claim: c1.id)
+  own_ending_dropped && other_ending_dropped && release_dropped && retirement_dropped && acceptance_dropped && a_note_offered && ending_of_another_claim_offered && release_over_a_superseded_claim_offered
+}
+
+test fn an_attempt_with_no_result_under_a_claim_another_attempt_ended_returns_its_own_result() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let other_ending = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: c1.id, at: "t2")
+  let offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, other_ending], claim: c1.id)
+  let own_publication_appends = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_appends(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: [c1, other_ending]), claim: c1.id)
+  let still_working_is_not_terminal = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_pass_says_not_terminal(result: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_pass(envelopes: [c1, other_ending], handoff: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_awaiting_handoff(), claim: c1.id), handoff: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_awaiting_handoff())
+  offered && own_publication_appends && still_working_is_not_terminal
+}
+
+test fn a_failure_recorded_after_another_attempt_ended_the_claim_is_looked_at_and_its_own_publication_appends() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let other_ending = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: c1.id, at: "t2")
+  let our_failure_after = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: other_ending.id, at: "t3")
+  let offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, other_ending, our_failure_after], claim: c1.id)
+  let own_publication_appends = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_appends(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: [c1, other_ending, our_failure_after]), claim: c1.id)
+  offered && own_publication_appends
+}
+
+test fn a_claim_another_attempt_ended_stops_the_look() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let our_failure = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
+  let other_ending = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: our_failure.id, at: "t3")
+  let dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, our_failure, other_ending], claim: c1.id)
+  dropped
+}
+
+test fn a_further_failed_attempt_of_another_attempt_under_the_claim_leaves_the_look_open_until_a_real_ending_arrives() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
+  let other_failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: failed.id, at: "t3")
+  let other_published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: other_failed.id, at: "t4")
+  let released_behind = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: other_failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t4")
+  let further_failure_leaves_the_look_open = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, failed, other_failed], claim: c1.id)
+  let publication_is_still_appended = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: [c1, failed, other_failed]) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: b, outcome: o } => b == test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id) && o == test.claim.roadmap.roadmap_result_returned_witness.rr_published()
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let release_behind_the_further_failure_drops_the_look = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, other_failed, released_behind], claim: c1.id)
+  let ending_behind_the_further_failure_drops_the_look = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, failed, other_failed, other_published], claim: c1.id)
+  further_failure_leaves_the_look_open && publication_is_still_appended && release_behind_the_further_failure_drops_the_look && ending_behind_the_further_failure_drops_the_look
+}
+
+test fn a_release_behind_a_further_failed_attempt_of_another_attempt_keeps_the_older_look_offered() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: std.optional.Present { value: failed.id }, at: "t3")
+  let other_failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c2.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c2.id, at: "t4")
+  let released = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: other_failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t5")
+  let the_history_is_readable = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: [c1, failed, c2, other_failed, released])
+  let release_keeps_the_look_offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, failed, c2, other_failed, released], claim: c1.id)
+  the_history_is_readable && release_keeps_the_look_offered
+}
+
+test fn two_endings_of_one_attempt_are_no_answer_at_all_and_read_as_a_duplicate() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: std.optional.Present { value: c1.id }, at: "t2")
+  let published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: c2.id, at: "t3")
+  let handed_back = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }, parent: published.id, at: "t4")
+  let the_requester_sees_no_answer = test.claim.roadmap.roadmap_result_returned_witness.rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), envelopes: [c1, c2, published, handed_back] }, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), node_id: "result-returned-node", identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt), step: "result-duplicate")
+  the_requester_sees_no_answer
+}
+
+test fn a_handed_back_result_after_a_failure_is_the_attempts_answer() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
+  let handed_back = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_handed_back(), parent: failed.id, at: "t3")
+  let reads_handed_back = test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c1, failed, handed_back], want: handed_back.id, claim: c1.id)
+  let precheck_settles_on_it = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_settled_with(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), envelopes: [c1, failed, handed_back]), event: handed_back.id)
+  reads_handed_back && precheck_settles_on_it
+}
+
+test fn a_release_before_the_failure_leaves_the_look_offered_and_its_publication_admitted() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let released = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: c1.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t2")
+  let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: released.id, at: "t3")
+  let offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, released, failed], claim: c1.id)
+  let own_publication_appends = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_appends(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: [c1, released, failed]), claim: c1.id)
+  offered && own_publication_appends
+}
+
+test fn two_results_of_one_attempt_fail_the_precheck_loudly_at_result_duplicate() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: c1.id, at: "t2")
+  let handed_back = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_handed_back(), parent: published.id, at: "t3")
+  let precheck_is_loud = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), envelopes: [c1, published, handed_back]), step: "result-duplicate")
+  precheck_is_loud
+}
+
+test fn a_result_that_names_another_claim_does_not_close_the_look_for_the_bound_claim() -> Bool {
+  let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: std.optional.Present { value: c1.id }, at: "t2")
+  let lying_failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c2.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c2.id, at: "t3")
+  let released = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: lying_failed.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), at: "t4")
+  let offered = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_offered(envelopes: [c1, c2, lying_failed, released], claim: c1.id)
+  offered
+}
+
+
+
+test fn a_released_claim_still_leaves_a_publication_after_a_failure_read_as_the_answer() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let r = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: f.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t3")
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: r.id, claim: c.id)
+  test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f, r], tip: r.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, r, p], want: p.id, claim: c.id)
+}
+
+test fn a_forked_history_is_refused_by_every_reader_and_the_look_goes_on() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: c.id, claim: c.id)
+  let note = test.claim.roadmap.result_after_a_recorded_failure_witness.between_note(parent: c.id)
+  let envs = [c, p, note]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: c.id, step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: c.id), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_unreadable_history_refuses_at(envs: envs, claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_refused_at_step(envs: envs, claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: c.id)
+}
+
+test fn a_result_under_another_claim_in_a_forked_history_is_refused_by_every_reader_and_the_look_goes_on() -> Bool {
+  let first = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let second = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Present { value: first.id }, at: "t2")
+  let other_result = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: second.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: second.id, at: "t3")
+  let sibling = test.claim.roadmap.result_after_a_recorded_failure_witness.between_note(parent: first.id)
+  let envs = [first, second, other_result, sibling]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: first.id, step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: first.id), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_unreadable_history_refuses_at(envs: envs, claim: first.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_refused_at_step(envs: envs, claim: first.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: first.id)
+}
+
+test fn a_bound_claim_missing_from_the_history_is_refused_by_every_reader_and_the_look_goes_on() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let note = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a note alone on the issue" as std.types.NonEmptyStr }, parent: std.optional.Absent, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t1")
+  let envs = [note]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: c.id, step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: c.id), step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_admission_refused_at(envs: envs, claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_refused_at_step(envs: envs, claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: c.id)
+}
+
+test fn a_history_missing_the_bound_claim_itself_is_refused_by_every_reader_and_the_look_goes_on() -> Bool {
+  let bound = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let note = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a note whose parent is the bound claim" as std.types.NonEmptyStr }, parent: std.optional.Present { value: bound.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t2")
+  let envs = [note]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: bound.id, step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: bound.id), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_unreadable_history_refuses_at(envs: envs, claim: bound.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_refused_at_step(envs: envs, claim: bound.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: bound.id)
+}
+
+test fn a_publication_under_a_claim_that_was_never_read_is_refused_by_every_reader_and_the_look_goes_on() -> Bool {
+  let first = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let second = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Present { value: first.id }, at: "t2")
+  let unread_claim = "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId
+  let orphan = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: second.id, at: "t3")
+  let envs = [first, second, orphan]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: unread_claim, step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: unread_claim), step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_admission_refused_at(envs: envs, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_refused_at_step(envs: envs, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: unread_claim)
+}
+
+test fn a_missing_claim_is_refused_before_an_off_issue_result_is_considered() -> Bool {
+  let first = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let second = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Present { value: first.id }, at: "t2")
+  let elsewhere_claim = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_other_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Absent, at: "t1")
+  let elsewhere_result = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_other_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: elsewhere_claim.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: elsewhere_claim.id, at: "t2")
+  let unread_claim = "1111111111111111" as gunbc.roadmap.roadmap_event_log.RoadmapEventId
+  let envs = [first, second, elsewhere_claim, elsewhere_result]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: unread_claim, step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: unread_claim), step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_admission_refused_at(envs: envs, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_refused_at_step(envs: envs, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: unread_claim)
+}
+
+fn between_claim() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Absent, at: "t1")
+}
+
+fn between_note(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "working on it" as std.types.NonEmptyStr }, parent: std.optional.Present { value: parent }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t3b")
+}
+
+fn between_other_failed(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: parent, at: "t3c")
+}
+
+fn between_failed(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: parent, at: "t3")
+}
+
+fn between_published(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: parent, at: "t4")
+}
+
+fn between_admits(prefix: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, tip: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: prefix) && (
+  match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: prefix, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published()) {
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent } => match parent {
+      std.optional.Present { value: x } => (x as String) == (tip as String)
+      std.optional.Absent => false
+    }
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
+  }
+  )
+
+}
+
+fn between_reads(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, want: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envs) && (
+  match gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), envelopes: envs }, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim), node_id: "result-returned-node", identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved { node: _, attempt: _, event, claim: _, return_to: _, outcome: _, recorded_at: _ } => (event as String) == (want as String)
+    gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: _, reason: _ } => false
+  }
+  )
+
+}
+
+test fn a_publication_directly_after_a_failure_is_admitted_at_the_tip_and_read_as_the_answer() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: f.id, claim: c.id)
+  test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f], tip: f.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, p], want: p.id, claim: c.id)
+}
+
+test fn a_publication_after_a_failure_with_a_note_in_between_is_admitted_at_the_tip_and_read_as_the_answer() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let n = test.claim.roadmap.result_after_a_recorded_failure_witness.between_note(parent: f.id)
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: n.id, claim: c.id)
+  test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f, n], tip: n.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, n, p], want: p.id, claim: c.id)
+}
+
+test fn a_publication_after_a_failure_with_a_second_claim_in_between_is_admitted_at_the_tip_and_read_as_the_answer() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: f.id, at: "t3b")
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: c2.id, claim: c.id)
+  test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f, c2], tip: c2.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, c2, p], want: p.id, claim: c.id)
+}
+
+test fn a_publication_after_a_failure_with_another_attempts_failure_in_between_is_admitted_at_the_tip_and_read_as_the_answer() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: f.id, at: "t3b")
+  let of = test.claim.roadmap.result_after_a_recorded_failure_witness.between_other_failed(parent: c2.id, claim: c2.id)
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: of.id, claim: c.id)
+  test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f, c2, of], tip: of.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, c2, of, p], want: p.id, claim: c.id)
+}
+
+test fn a_release_of_a_later_claim_under_the_failure_leaves_the_older_publication_admitted_and_read() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: f.id, at: "t3b")
+  let r = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: c2.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t3c")
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: r.id, claim: c.id)
+  test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f, c2, r], tip: r.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, c2, r, p], want: p.id, claim: c.id)
+}
+
+fn other_item_claim() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_claim(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_other_identity())
+}
+
+fn other_item_note(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_other_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "work on the other item" as std.types.NonEmptyStr }, parent: std.optional.Present { value: parent }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "o1")
+}
+
+fn between_precheck_is_settled_at(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, want: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envs) && (
+  match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim), envelopes: envs) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event } } => event == (want as String)
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
+  }
+  )
+
+}
+
+fn between_says_already_on_log(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, want: gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envs) && (
+  match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: envs, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: claim), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published()) {
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id } => (id as String) == (want as String)
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
+  }
+  )
+
+}
+
+test fn whatever_the_admission_appends_the_answer_readers_read_it_back_and_a_second_item_in_the_log_changes_nothing() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let n = test.claim.roadmap.result_after_a_recorded_failure_witness.between_note(parent: f.id)
+  let c2 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), parent: f.id, at: "t3b")
+  let of = test.claim.roadmap.result_after_a_recorded_failure_witness.between_other_failed(parent: c2.id, claim: c2.id)
+  let r = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: c2.id }, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t3c")
+  let p_direct = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: f.id, claim: c.id)
+  let p_note = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: n.id, claim: c.id)
+  let p_claim = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: c2.id, claim: c.id)
+  let p_other = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: of.id, claim: c.id)
+  let p_released = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: r.id, claim: c.id)
+  let o_c = test.claim.roadmap.result_after_a_recorded_failure_witness.other_item_claim()
+  let o_n = test.claim.roadmap.result_after_a_recorded_failure_witness.other_item_note(parent: o_c.id)
+  let aside = [o_c, o_n]
+  let direct = test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, p_direct] + aside, want: p_direct.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_precheck_is_settled_at(envs: [c, f, p_direct] + aside, want: p_direct.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_says_already_on_log(envs: [c, f, p_direct] + aside, want: p_direct.id, claim: c.id)
+  let note_in_between = test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, n, p_note] + aside, want: p_note.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_precheck_is_settled_at(envs: [c, f, n, p_note] + aside, want: p_note.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_says_already_on_log(envs: [c, f, n, p_note] + aside, want: p_note.id, claim: c.id)
+  let claim_in_between = test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, c2, p_claim] + aside, want: p_claim.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_precheck_is_settled_at(envs: [c, f, c2, p_claim] + aside, want: p_claim.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_says_already_on_log(envs: [c, f, c2, p_claim] + aside, want: p_claim.id, claim: c.id)
+  let other_failure_in_between = test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, c2, of, p_other] + aside, want: p_other.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_precheck_is_settled_at(envs: [c, f, c2, of, p_other] + aside, want: p_other.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_says_already_on_log(envs: [c, f, c2, of, p_other] + aside, want: p_other.id, claim: c.id)
+  let released_in_between = test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, c2, r, p_released] + aside, want: p_released.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_precheck_is_settled_at(envs: [c, f, c2, r, p_released] + aside, want: p_released.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_says_already_on_log(envs: [c, f, c2, r, p_released] + aside, want: p_released.id, claim: c.id)
+  direct && note_in_between && claim_in_between && other_failure_in_between && released_in_between
+}
+
+test fn a_history_missing_the_failure_event_is_never_read_as_the_answer() -> Bool {
+  let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let f = test.claim.roadmap.result_after_a_recorded_failure_witness.between_failed(parent: c.id, claim: c.id)
+  let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: f.id, claim: c.id)
+  let the_gap_is_refused = test.claim.roadmap.roadmap_result_returned_witness.rr_unobserved_at(o: gunbc.roadmap.roadmap_result_returned.result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), envelopes: [c, p] }, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c.id), node_id: "result-returned-node", identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt), step: "history")
+  let the_gap_is_not_admitted = !test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, p], tip: c.id, claim: c.id)
+  let the_gap_admission_refuses_at_history = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_unreadable_history_refuses_at(envs: [c, p], claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+  the_gap_is_refused && the_gap_is_not_admitted && the_gap_admission_refuses_at_history
+}

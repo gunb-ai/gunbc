@@ -74,7 +74,7 @@ test fn the_claim_line_runs_once_per_module_and_traces_each_run() -> Bool {
   match w_run_both(line: w_line(i: 1), request_file: gunbc.compute.restricted_compile_units.restricted_compile_claims_file(), items: gunbc.compute.restricted_compile_serve.restricted_claim_members_claims_text(members: members)) {
     std.optional.Present { value: ran } =>
       w_reports_words(reports: extdeps.tools.gnu_time.gnu_time_verbose_reports(text: ran.stderr)) == [w_report_words(command: concat(stubbed, a), status: 0), w_report_words(command: concat(stubbed, b), status: 0)]
-        && ran.stdout == concat("test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/a_witness:f //test/claim/a_witness:g\n", "test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/b_witness:h")
+        && ran.stdout == concat("test --source-root dag --source-root src/v2 --hermetic //test/claim/a_witness:f //test/claim/a_witness:g\n", "test --source-root dag --source-root src/v2 --hermetic //test/claim/b_witness:h")
         && any(split(s: ran.stderr, delimiter: "\n"), l => l == extdeps.tools.findutils.xargs_trace_line(command: gunbc.compute.restricted_compile_units.restricted_compile_recorded(command: stubbed), words: a))
         && any(split(s: ran.stderr, delimiter: "\n"), l => l == extdeps.tools.findutils.xargs_trace_line(command: gunbc.compute.restricted_compile_units.restricted_compile_recorded(command: stubbed), words: b))
         && !any(split(s: ran.stdout, delimiter: " "), w => w == "--wet" || w == "--record" || w == "--fixture-store")

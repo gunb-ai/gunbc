@@ -1,5 +1,10 @@
 module test.claim.runner.runner_lost_boot_sweep_run_witness
 
+fn sweep_from_capture(host: std.types.NonEmptyStr, capture: String, observed: gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObservation) -> gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentInput {
+  gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: host, capture: capture, observed: observed, host_architecture: extdeps.toolchain.types.Aarch64)
+}
+
+
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
@@ -11,7 +16,7 @@ fn the_host() -> gunbc.host.managed_host.ManagedHost? { first(gunbc.host.managed
 fn kernel_boot(id: String) -> gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity {
   match extdeps.uuid.uuid_of(text: id) {
     std.optional.Present { value: u } => gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: u }
-    std.optional.Absent => HistoricalAttemptOrdinal { ordinal: id as std.types.NonEmptyStr }
+    std.optional.Absent => gunbc.machine_intake.host_capture_envelope.HistoricalAttemptOrdinal { ordinal: id as std.types.NonEmptyStr }
   }
 }
 
@@ -44,7 +49,7 @@ fn supplied_population(host: gunbc.host.host_control_route.HostControlStanding, 
 }
 
 type SuppliedPopulation
-  = SuppliedPopulationBuilt { standing: CurrentServicePopulationStanding }
+  = SuppliedPopulationBuilt { standing: gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding }
   | SuppliedPopulationMalformedBoot
 
 type SuppliedSweep
@@ -93,56 +98,56 @@ fn observed_on(host: String, id: String) -> gunbc.runner.runner_lost_boot_sweep_
 }
 
 test fn an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot() -> Bool {
-  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: b } => (h as String) == "mtcollins1" && (b.boot_id as String) == capture_boot_id && (b.boot_id as String) != new_boot_id
+  match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: b } => (h as String) == "host-4a10df" && (b.boot_id as String) == capture_boot_id && (b.boot_id as String) != new_boot_id
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
   }
 }
 
 test fn an_authentic_capture_of_an_earlier_boot_refuses() -> Bool {
-  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
+  match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: new_boot_id)) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot") && std.algebra.string_contains(s: c, pattern: new_boot_id)
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   }
 }
 
 test fn a_missing_or_foreign_current_boot_observation_refuses() -> Bool {
-  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
-    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "not mtcollins1")
+  (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "not host-4a10df")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "x" })) {
+  }) && (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "x" })) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "unobserved")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: none)) {
+  }) && (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: none)) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "unobserved")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
 }
 
 test fn an_envelope_that_does_not_establish_runner_host_up_refuses() -> Bool {
-  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.begin_line, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.begin_line, observed: observed_on(host: "host-4a10df", id: capture_boot_id)) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "not a closed envelope")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "1", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  }) && (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "1", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: capture_boot_id)) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "does not establish runner-host-up")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtjade1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
+  }) && (match sweep_from_capture(host: "host-c7e1f9" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-c7e1f9", id: capture_boot_id)) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: "", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  }) && (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: "", observed: observed_on(host: "host-4a10df", id: capture_boot_id)) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
 }
 
 test fn a_missing_envelope_or_blank_input_refuses() -> Bool {
-  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: "/tmp/gunbc_no_such_capture_dir/capture.txt", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "host-4a10df", capture_path: "/tmp/gunbc_no_such_capture_dir/capture.txt", observed: observed_on(host: "host-4a10df", id: capture_boot_id), host_architecture: extdeps.toolchain.types.Aarch64) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "unreadable")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: "", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "host-4a10df", capture_path: "", observed: observed_on(host: "host-4a10df", id: capture_boot_id), host_architecture: extdeps.toolchain.types.Aarch64) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "", capture_path: "x", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "", capture_path: "x", observed: observed_on(host: "host-4a10df", id: capture_boot_id), host_architecture: extdeps.toolchain.types.Aarch64) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
@@ -151,10 +156,10 @@ test fn a_missing_envelope_or_blank_input_refuses() -> Bool {
 test fn a_capture_read_from_a_file_reaches_the_admission() -> Bool {
   let path = "/tmp/gunbc_lbs_capture_pairing.txt"
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"))
-  wrote.success && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: path, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+  wrote.success && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "host-4a10df", capture_path: path, observed: observed_on(host: "host-4a10df", id: capture_boot_id), host_architecture: extdeps.toolchain.types.Aarch64) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: b } => (b.boot_id as String) == capture_boot_id
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
-  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: path, observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "host-4a10df", capture_path: path, observed: observed_on(host: "host-4a10df", id: new_boot_id), host_architecture: extdeps.toolchain.types.Aarch64) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot")
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
@@ -357,7 +362,7 @@ fn plan_after_admission(m: gunbc.host.managed_host.ManagedHost, capture: String,
   std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_boot_capture_plans_exactly_the_stale_registration"),
   std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion"),
 ] {
-  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: m.host as String as std.types.NonEmptyStr, capture: capture, observed: observed) {
+  match sweep_from_capture(host: m.host as String as std.types.NonEmptyStr, capture: capture, observed: observed) {
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => SuppliedPlanNotAdmitted { cause: c }
     gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: b } =>
       match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: h) {
@@ -421,7 +426,7 @@ test fn an_earlier_boot_capture_admits_no_plan_over_a_live_registration() -> Boo
   match mtcollins1_host() {
     std.optional.Absent => false
     std.optional.Present { value: m } =>
-      match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id),
+      match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: new_boot_id),
         report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: capture_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: new_boot_id, index: 0))] }))) {
         SuppliedPlanNotAdmitted { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot")
         _ => false
@@ -433,7 +438,7 @@ test fn an_observed_boot_capture_plans_exactly_the_stale_registration() -> Bool 
   match mtcollins1_host() {
     std.optional.Absent => false
     std.optional.Present { value: m } =>
-      match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
+      match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: capture_boot_id),
         report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] }))) {
         SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection: sel } } =>
           count(sel.subjects) == 1 && (map(sel.subjects, x => gunbc.runner.runner_jit_deregistration.deregistration_name(subject: x).value as String)) == [unit(m: m, id: old_boot_id, index: 0)]
@@ -481,8 +486,8 @@ test fn the_real_observer_route_mints_evidence_the_join_consumes() -> Bool {
     std.optional.Present { value: b } =>
       match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observed_over(bound: b, read: (gunbc.host.host_operation_exec.HostOperationObserved { stdout: concat(new_boot_id, "\n"), success: true, stderr: none })) {
         gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } =>
-          e.host == "mtcollins1"
-            && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e })) {
+          e.host == "host-4a10df"
+            && (match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e })) {
               gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot") && std.algebra.string_contains(s: c, pattern: (e.boot.boot_id as String))
               gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
             })
@@ -496,8 +501,8 @@ test fn the_real_observer_route_reads_over_the_bound_transport_as_its_host() -> 
     std.optional.Absent => false
     std.optional.Present { value: b } =>
       match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: (std.optional.Present { value: b })) {
-        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "boot id read on mtcollins1")
-        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } => e.host == "mtcollins1"
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "boot id read on host-4a10df")
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } => e.host == "host-4a10df"
       }
   }
 }
@@ -524,15 +529,15 @@ test fn the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion()
   match mtcollins1_host() {
     std.optional.Absent => false
     std.optional.Present { value: m } =>
-      match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+      match sweep_from_capture(host: "host-4a10df" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: capture_boot_id)) {
         gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
         gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: b } =>
-          match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
+          match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "host-4a10df", id: capture_boot_id),
             report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] }))) {
             SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection: sel } } => {
               let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_report_lines(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, current: b, selection: sel)
               lines == [
-                join(["lost-boot-sweep-dry-run current-boot host=mtcollins1 boot=", capture_boot_id, " observed=boot-id-over-anchored-transport"], ""),
+                join(["lost-boot-sweep-dry-run current-boot host=host-4a10df boot=", capture_boot_id, " observed=boot-id-over-anchored-transport"], ""),
                 join(["lost-boot-sweep-dry-run runner=", unit(m: m, id: old_boot_id, index: 0), " would-deregister"], ""),
                 join(["lost-boot-sweep-dry-run runner=", unit(m: m, id: capture_boot_id, index: 0), " untouched"], ""),
                 "lost-boot-sweep-dry-run deletion-requests=0",

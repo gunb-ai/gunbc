@@ -175,12 +175,21 @@ fn fleet_verdict_line(verdict: gunbc.fleet.fleet_convergence_verdict.FleetConver
   }
 }
 
+fn bringup_reach_lines(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> std.types.List<String> {
+  let program = gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent)
+  let host = join(["bringup host=", intent.host as String, " "], "")
+  concat(
+    map(program.links, l => concat(host, gunbc.host.bringup_dependency.bringup_link_line(link: l))),
+    map(program.unmet, u => concat(host, gunbc.host.bringup_dependency.unmet_bringup_need_line(unmet: u))),
+  )
+}
+
 data fleet_collect_receipt_path: String = "target/fleet-converge-collect-receipt.txt"
 
 fn collect_fleet_convergence_wet() -> std.process.ProcessExit {
-  let home = match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
-    Absent => ""
-    Present { value: raw } => std.algebra.trim(s: raw)
+  let home = match gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr) {
+    std.optional.Absent => ""
+    std.optional.Present { value: raw } => raw
   }
   let enroll_lines = gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enroll_apply(home: home)
   let collected = map(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, h => collect_host_receipt(host: h as String))
@@ -189,7 +198,7 @@ fn collect_fleet_convergence_wet() -> std.process.ProcessExit {
     receipts: collected_receipts_only(collected: collected),
   )
   let verdict_line = fleet_verdict_line(verdict: verdict)
-  let body = join([enroll_lines, join(map(collected, c => collected_line(c: c)), "\n"), "\n", verdict_line, "\n"], "")
+  let body = join([enroll_lines, join(map(collected, c => collected_line(c: c)), "\n"), "\n", join(flat_map(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => bringup_reach_lines(intent: e)), "\n"), "\n", verdict_line, "\n"], "")
   let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_collect_receipt_path, content: body)
   if w.success {
     std.process.ExitSuccess

@@ -1,0 +1,482 @@
+module test.claim.roadmap.factory_merge_witness
+
+data factory_merge_witness_under_review_head: std.types.CommitSha = "8113efa5f22548d02fa78a5cb7d412d7c0a4f729"
+data factory_merge_witness_older_head: std.types.CommitSha = "20bad911aba5a10978db94d58e8e967328f9f44a"
+
+data factory_merge_witness_other_head: std.types.CommitSha = "5093c34439fc216ce37766572bb9b4d728e063ac"
+
+data factory_merge_witness_shortened_head: std.types.CommitSha = "8113efa5f22"
+
+
+fn checked(name: std.types.NonEmptyStr, head_sha: std.types.CommitSha, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckState) -> gunbc.roadmap.roadmap_factory_merge.MergeCheckReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeCheckReading { name: name, head_sha: head_sha, state: state }
+}
+
+fn guarded_name() -> std.types.NonEmptyStr {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_check_name() {
+    std.optional.Present { value: profile_name } => profile_name
+    std.optional.Absent => "absent-guarded-check" as std.types.NonEmptyStr
+  }
+}
+
+fn clean_checks() -> std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading> {
+  [
+    test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)
+  ]
+}
+
+fn clean_review() -> gunbc.roadmap.roadmap_factory_merge.MergeReviewReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } }
+}
+
+fn changed_file(path: String) -> gunbc.roadmap.roadmap_factory_merge.MergeChangedFile {
+  gunbc.roadmap.roadmap_factory_merge.MergeChangedFile { path: path, previous: std.optional.Absent }
+}
+
+fn renamed_file(path: String, previous: String) -> gunbc.roadmap.roadmap_factory_merge.MergeChangedFile {
+  gunbc.roadmap.roadmap_factory_merge.MergeChangedFile { path: path, previous: std.optional.Present { value: previous } }
+}
+
+fn clean_changed() -> gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag")], named_count: 1 }
+}
+
+fn clean_mergeability() -> gunbc.roadmap.roadmap_factory_merge.MergeMergeabilityReading {
+  gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: extdeps.github.mergeable_state.Mergeable }
+}
+
+fn decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewReading, mergeability: gunbc.roadmap.roadmap_factory_merge.MergeMergeabilityReading, changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading, checks: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading>) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer {
+  gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "main",
+      head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head,
+      draft: false,
+      review: review,
+      checks: checks,
+      mergeability: mergeability,
+      changed: changed,
+    }
+  )
+}
+
+fn clean_answer() -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer {
+  test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks())
+}
+
+fn refused(answer: gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer, rule: String) -> Bool {
+  match answer {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == rule
+    _ => false
+  }
+}
+
+fn waiting(answer: gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer, reason: String) -> Bool {
+  match answer {
+    gunbc.roadmap.roadmap_factory_merge.WaitFor { reason: wait_reason } => wait_reason == reason
+    _ => false
+  }
+}
+
+fn merged_at(answer: gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer, head_sha: std.types.CommitSha) -> Bool {
+  match answer {
+    gunbc.roadmap.roadmap_factory_merge.MergeExactlyThisHead { head_sha: merged_head_sha } => merged_head_sha == head_sha
+    _ => false
+  }
+}
+
+test fn the_clean_reading_merges_exactly_the_judged_head() -> Bool {
+  test.claim.roadmap.factory_merge_witness.merged_at(answer: test.claim.roadmap.factory_merge_witness.clean_answer(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head)
+}
+
+test fn the_switch_off_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOff,
+      base_name: "main",
+      head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head,
+      draft: false,
+      review: test.claim.roadmap.factory_merge_witness.clean_review(),
+      checks: test.claim.roadmap.factory_merge_witness.clean_checks(),
+      mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(),
+      changed: test.claim.roadmap.factory_merge_witness.clean_changed(),
+    }
+  ) {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == "off"
+    _ => false
+  }
+}
+
+test fn an_empty_head_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "main",
+      head_sha: "",
+      draft: false,
+      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: "", verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } },
+      checks: [
+        test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: "", state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess),
+        test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: "", state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess),
+      ],
+      mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: "", state: extdeps.github.mergeable_state.Mergeable },
+      changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: "", files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag")], named_count: 1 },
+    }
+  ) {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == gunbc.roadmap.roadmap_factory_merge.factory_merge_head_refusal_rule
+    _ => false
+  }
+}
+
+test fn a_shortened_head_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "main",
+      head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head,
+      draft: false,
+      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } },
+      checks: [
+        test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)
+      ],
+      mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head, state: extdeps.github.mergeable_state.Mergeable },
+      changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag")], named_count: 1 },
+    }
+  ) {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == gunbc.roadmap.roadmap_factory_merge.factory_merge_head_refusal_rule
+    _ => false
+  }
+}
+
+test fn a_base_other_than_the_default_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "release",
+      head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head,
+      draft: false,
+      review: test.claim.roadmap.factory_merge_witness.clean_review(),
+      checks: test.claim.roadmap.factory_merge_witness.clean_checks(),
+      mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(),
+      changed: test.claim.roadmap.factory_merge_witness.clean_changed(),
+    }
+  ) {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == gunbc.roadmap.roadmap_factory_merge.factory_merge_base_refusal_rule
+    _ => false
+  }
+}
+
+test fn a_draft_pull_request_is_refused() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "main",
+      head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head,
+      draft: true,
+      review: test.claim.roadmap.factory_merge_witness.clean_review(),
+      checks: test.claim.roadmap.factory_merge_witness.clean_checks(),
+      mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(),
+      changed: test.claim.roadmap.factory_merge_witness.clean_changed(),
+    }
+  ) {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == "draft"
+    _ => false
+  }
+}
+
+test fn a_missing_review_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewNotRecorded, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), reason: "review not recorded at this head")
+}
+
+test fn changes_requested_at_this_head_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: [gunbc.roadmap.roadmap_review_role.ReviewReason { path: "dag/gunbc/roadmap/roadmap_factory_merge.dag", reason: "fold the steps" }] } }, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changes requested")
+}
+
+test fn cannot_judge_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewCannotJudge { reason: "author" } }, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "cannot judge")
+}
+
+test fn an_approval_on_another_head_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } }, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), reason: "review not recorded at this head")
+}
+
+test fn a_cannot_judge_verdict_on_another_head_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewCannotJudge { reason: "author" } }, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), reason: "review not recorded at this head")
+}
+
+test fn a_changes_requested_verdict_on_another_head_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: [gunbc.roadmap.roadmap_review_role.ReviewReason { path: "dag/gunbc/roadmap/roadmap_factory_merge.dag", reason: "fold the steps" }] } }, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), reason: "review not recorded at this head")
+}
+
+test fn merge_conflict_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: extdeps.github.mergeable_state.Conflicting }, changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "merge conflict")
+}
+
+test fn mergeability_not_computed_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: extdeps.github.mergeable_state.Unknown }, changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), reason: "mergeability not computed")
+}
+
+test fn mergeability_at_another_head_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, state: extdeps.github.mergeable_state.Mergeable }, changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), reason: "mergeability not computed")
+}
+
+test fn mergeability_unreadable_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityUnreadable, changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "mergeability unreadable")
+}
+
+test fn changed_paths_unreadable_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsUnreadable, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed paths unreadable")
+}
+
+test fn changed_paths_at_another_head_refuse() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed paths head mismatch")
+}
+
+test fn changed_file_count_mismatch_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag")], named_count: 2 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed file count mismatch")
+}
+
+test fn a_file_name_named_twice_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/a.dag"), test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/a.dag")], named_count: 2 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed file named twice")
+}
+
+test fn a_file_name_named_twice_with_the_number_one_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/a.dag"), test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/a.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed file named twice")
+}
+
+test fn a_no_changed_files_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [], named_count: 0 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "no changed files")
+}
+
+test fn a_dot_prefixed_src_v1_path_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "./src/v1/x.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed path unreadable")
+}
+
+test fn a_dot_prefixed_previous_path_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.renamed_file(path: "dag/gunbc/roadmap/moved.dag", previous: "./src/v1/x.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed path unreadable")
+}
+
+test fn a_dot_segment_plans_path_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/./plans/x.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed path unreadable")
+}
+
+test fn a_changed_file_empty_name_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed path unreadable")
+}
+
+test fn a_src_v1_change_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "src/v1/stage0/src/main.rs")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "src/v1 excluded")
+}
+
+test fn a_rename_out_of_src_v1_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.renamed_file(path: "dag/gunbc/renamed.dag", previous: "src/v1/stage0/src/cli_run/native_product_cache.rs")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "src/v1 excluded")
+}
+
+test fn a_rename_into_src_v1_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.renamed_file(path: "src/v1/stage0/src/cli_run/moved.dag", previous: "dag/gunbc/roadmap/notes.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "src/v1 excluded")
+}
+
+test fn a_renamed_file_counts_as_one_file() -> Bool {
+  test.claim.roadmap.factory_merge_witness.merged_at(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.renamed_file(path: "dag/gunbc/roadmap/renamed.dag", previous: "dag/gunbc/roadmap/old.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head)
+}
+
+test fn a_plan_rulings_change_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/design_ruling.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn a_per_file_ruling_change_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/design_ruling/flex_market_policy_is_operator_decided.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn a_plan_change_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/plans/goal_1/plan.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn a_rename_out_of_plan_rulings_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.renamed_file(path: "dag/gunbc/roadmap/moved.dag", previous: "dag/gunbc/planning/piece/native_artifact_reuse_through_request_key.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn heal_check_failed_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed)]), rule: "heal check failed")
+}
+
+test fn heal_check_unreadable_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable)]), rule: "heal check unreadable")
+}
+
+test fn heal_check_running_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning)]), reason: "heal check running")
+}
+
+test fn a_not_reported_check_beside_a_success_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported)]), reason: "heal check not reported")
+}
+
+test fn a_heal_check_not_reported_at_this_head_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported)]), reason: "heal check not reported")
+}
+
+test fn a_heal_check_reported_at_an_older_head_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), reason: "heal check not reported")
+}
+
+test fn a_rerun_with_failure_then_success_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), rule: "heal check failed")
+}
+
+test fn a_rerun_with_success_then_failure_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed)]), rule: "heal check failed")
+}
+
+test fn a_rerun_with_running_and_success_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), reason: "heal check running")
+}
+
+test fn a_rerun_with_only_successes_merges() -> Bool {
+  test.claim.roadmap.factory_merge_witness.merged_at(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head)
+}
+
+test fn a_heal_check_not_reported_waits() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: []), reason: "heal check not reported")
+}
+
+test fn a_change_the_heal_check_skips_does_not_wait_for_it() -> Bool {
+  test.claim.roadmap.factory_merge_witness.merged_at(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "docs/notes.md")], named_count: 1 }, checks: []), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head)
+}
+
+test fn the_guarded_check_name_is_the_profiles_name() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_check_name() {
+    std.optional.Present { value: profile_name } =>
+      match gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile().heal {
+        std.optional.Present { value: heal_policy } => profile_name == heal_policy.job_display_name
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn merged_at_our_head_is_reported_as_ours() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head }) {
+    gunbc.roadmap.roadmap_factory_merge.MergedAtOurHead { head_sha: reported_head_sha } => reported_head_sha == test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head
+    _ => false
+  }
+}
+
+test fn merged_at_another_head_is_reported_loud_with_both_heads() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head }) {
+    gunbc.roadmap.roadmap_factory_merge.MergedAtOtherHead { expected: expected_head_sha, actual: actual_head_sha } => expected_head_sha == test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head && actual_head_sha == test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head
+    _ => false
+  }
+}
+
+test fn a_still_open_answer_asks_again_next_pass() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, reading: gunbc.roadmap.roadmap_factory_merge.StillOpen) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: wait_reason } => wait_reason == "still open"
+    _ => false
+  }
+}
+
+test fn a_closed_unmerged_answer_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, reading: gunbc.roadmap.roadmap_factory_merge.ClosedUnmerged) {
+    gunbc.roadmap.roadmap_factory_merge.MergeSendRefused { rule: refused_rule } => refused_rule == "closed unmerged"
+    _ => false
+  }
+}
+
+test fn an_unreadable_answer_asks_again_next_pass() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, reading: gunbc.roadmap.roadmap_factory_merge.ReadingUnreadable) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: wait_reason } => wait_reason == "answer unreadable, not sending again"
+    _ => false
+  }
+}
+
+test fn a_merged_at_a_non_commit_id_asks_again_next_pass() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head }) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: wait_reason } => wait_reason == "merged answer unreadable"
+    _ => false
+  }
+}
+
+test fn a_merged_at_two_empty_heads_asks_again_next_pass() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: "", reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: "" }) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: wait_reason } => wait_reason == "merged answer unreadable"
+    _ => false
+  }
+}
+
+test fn a_heal_run_at_an_unreadable_head_beside_a_success_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), rule: "heal check unreadable")
+}
+
+test fn a_null_id_head_refuses() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "main",
+      head_sha: extdeps.git.hooks.zero_sha,
+      draft: false,
+      review: test.claim.roadmap.factory_merge_witness.clean_review(),
+      checks: test.claim.roadmap.factory_merge_witness.clean_checks(),
+      mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(),
+      changed: test.claim.roadmap.factory_merge_witness.clean_changed(),
+    }
+  ) {
+    gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: refused_rule } => refused_rule == gunbc.roadmap.roadmap_factory_merge.factory_merge_head_refusal_rule
+    _ => false
+  }
+}
+
+test fn a_null_id_on_both_sides_after_a_send_asks_again() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: extdeps.git.hooks.zero_sha, reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: extdeps.git.hooks.zero_sha }) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: ask_reason } => ask_reason == "merged answer unreadable"
+    _ => false
+  }
+}
+
+test fn an_invalid_expected_head_asks_again_next_pass() -> Bool {
+  match gunbc.roadmap.roadmap_factory_merge.factory_merge_after(expected_head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_shortened_head, reading: gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head }) {
+    gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: ask_reason } => ask_reason == "merged answer unreadable"
+    _ => false
+  }
+}
+
+test fn a_second_file_out_of_src_v1_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag"), test.claim.roadmap.factory_merge_witness.changed_file(path: "src/v1/stage0/src/cli_run/native_product_cache.rs")], named_count: 2 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "src/v1 excluded")
+}
+
+test fn a_second_file_out_of_plan_rulings_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag"), test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/planning/piece/native_artifact_reuse_through_request_key.dag")], named_count: 2 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "plan rulings excluded")
+}
+
+test fn a_failure_between_two_successes_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), rule: "heal check failed")
+}
+
+test fn github_naming_fewer_files_than_the_list_refuses() -> Bool {
+  test.claim.roadmap.factory_merge_witness.refused(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag"), test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/a.dag")], named_count: 1 }, checks: test.claim.roadmap.factory_merge_witness.clean_checks()), rule: "changed file count mismatch")
+}
+
+test fn a_clean_reading_at_another_valid_head_merges_that_head() -> Bool {
+  test.claim.roadmap.factory_merge_witness.merged_at(answer: gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(
+    inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+      merge_switch: gunbc.roadmap.roadmap_factory_merge.MergeSwitchOn,
+      base_name: "main",
+      head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head,
+      draft: false,
+      review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head, verdict: gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: "clean" } },
+      checks: [
+        test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)
+      ],
+      mergeability: gunbc.roadmap.roadmap_factory_merge.MergeabilityAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head, state: extdeps.github.mergeable_state.Mergeable },
+      changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head, files: [test.claim.roadmap.factory_merge_witness.changed_file(path: "dag/gunbc/roadmap/roadmap_factory_merge.dag")], named_count: 1 },
+    }
+  ), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_other_head)
+}
+
+test fn a_missing_review_beside_a_failed_heal_check_waits_by_the_review() -> Bool {
+  test.claim.roadmap.factory_merge_witness.waiting(answer: test.claim.roadmap.factory_merge_witness.decide(review: gunbc.roadmap.roadmap_factory_merge.MergeReviewNotRecorded, mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed)]), reason: "review not recorded at this head")
+}
+
+test fn a_failed_run_at_another_head_does_not_block_this_head() -> Bool {
+  test.claim.roadmap.factory_merge_witness.merged_at(answer: test.claim.roadmap.factory_merge_witness.decide(review: test.claim.roadmap.factory_merge_witness.clean_review(), mergeability: test.claim.roadmap.factory_merge_witness.clean_mergeability(), changed: test.claim.roadmap.factory_merge_witness.clean_changed(), checks: [test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_older_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed), test.claim.roadmap.factory_merge_witness.checked(name: test.claim.roadmap.factory_merge_witness.guarded_name(), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess)]), head_sha: test.claim.roadmap.factory_merge_witness.factory_merge_witness_under_review_head)
+}

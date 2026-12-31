@@ -1,20 +1,3 @@
-//! ONE ACQUISITION OF A SOURCE FILE, NOT ONE PER WALK.
-//!
-//! Four whole-tree walks stand between `gunbc compile` and a parsed closure --
-//! `entry_resolve::build_module_path_index`, `entry_resolve::reference_resolution_facts`,
-//! `extend_sources_to_both_closure_fixpoint`, and the census-only fill. Each one independently
-//! read, tokenized and newline-indexed the same file, so on the seed closure the 3,031-file tree
-//! was tokenized 12,121 times: measured `distinct_file_spellings=3031`, of which 3,030 were
-//! tokenized exactly 4x.
-//!
-//! The closure front end fills the parse cache through `entry_resolve::via_index_parse_one_source`.
-//! It gets the lexical artifact and newline index together, with one lookup by spelling and bytes.
-//!
-//! That multiplicity is the whole content of this module. Lexing a file is a PURE FUNCTION of its
-//! bytes and the file spelling those bytes are reported under -- there is one right answer, so
-//! there is one authority for it, and the walks ask rather than each recompute (gunbc.design_argument::demand_before_materialization:
-//! duplicated work loses on cost, safety and complexity at once).
-//!
 //! WHAT THIS DELIBERATELY DOES NOT DO. It does not merge the walks, unify their collectors
 //! (`collect_dag_files` sorts per directory, `collect_dag_files_tolerant` sorts globally), unify
 //! their path keys, or touch their refusal policies. Those differ, and unifying them would change
@@ -84,7 +67,6 @@ use std::rc::Rc;
 
 use crate::v1_compiler_tokenize::V1LexArtifact;
 use crate::v1_std_core::{newline_index_from_chars, NewlineIndex};
-use im::Vector as RtVec;
 
 /// FNV-1a over the source bytes. The hash is a KEY COMPONENT, never a decision: a collision would
 /// return another file's tokens, so it is paired with the length and the spelling below, and the
@@ -218,31 +200,10 @@ pub fn artifact_for(file: &str, content: &str) -> (Rc<V1LexArtifact>, Rc<Newline
     )
 }
 
-/// WHAT THE HEADS READING RETAINS: exactly the fields its consumers read, and nothing else. Its
-/// consumers are `module_path_index::parse_module_binding` (the module name and span, and the
-/// refusal) and the pool census's `census_heads::project_heads_reading` (the module node, the
-/// refusal, and the file-local intern strings and occurrence-allocator end it relabels into the
-/// pool's space). The parse's occurrence transport, its full intern index and its allocator are
-/// not read by either, so they are not retained: holding the whole parse result for every pool
-/// file for the life of the process was the +16% peak-RSS regression the #12656 bisect measured.
 pub struct HeadsReading {
     pub lines: Rc<NewlineIndex>,
-    /// RETAINED FOR THE PROCESS, and that is the obligated lifetime rather than a leak. Every
-    /// `MultiEntryIndex` whose pool contains this file projects this node (`pool_parse`), and a
-    /// run builds its indexes on demand, one per module-name set its phases ask for (measured on
-    /// #12765's floor: the shared index, a v1 attribution index and the `namespace_baseline`
-    /// [dag] closure, besides the duplicate that PR removed). When the first census projects the
-    /// node, nothing at this layer can know whether a later phase will build another index whose
-    /// pool contains the file: that set is decided by the run's phase routing, and consulting it
-    /// from the acquisition layer would invert the layers. Releasing after the first projection
-    /// would force a re-parse for the next index, which is ruled out. The frontier ledger that
-    /// rostered this was retired.
     pub module: Option<Rc<crate::v1_std_core::Node>>,
     pub error: Option<Rc<crate::v1_std_core::ErrorNode>>,
-    /// The file-local intern strings, in local-id order (local id `k` is `local_strings[k]`).
-    pub local_strings: Rc<RtVec<String>>,
-    /// The file-local occurrence allocator's next id after the parse.
-    pub local_next: i64,
 }
 
 #[cfg(test)]
@@ -253,14 +214,6 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-/// THE ONE HEADS READING of a file, computed once per (spelling, bytes).
-///
-/// It is parsed in a FILE-LOCAL space: an empty intern table and occurrence ordinals from zero.
-/// That makes it a pure function of its key, which is what lets two consumers share it:
-/// `module_path_index::parse_module_binding` reads it as-is, since it projects only the module
-/// name, its span and the refusal, none of which carry an id. The pool census reads it through
-/// `census_heads::project_heads_reading`, which maps it into the pool's threaded intern table
-/// and occurrence space. That projection is total, so the census needs no second parse.
 pub fn heads_reading_for(file: &str, content: &str) -> Rc<HeadsReading> {
     let acquired = acquire(file, content);
     if let Some(hit) = acquired.heads.borrow().clone() {
@@ -294,12 +247,6 @@ pub fn heads_reading_for(file: &str, content: &str) -> Rc<HeadsReading> {
         lines,
         module: parsed.result.module.clone(),
         error: parsed.result.error.clone(),
-        local_strings: parsed.intern_table.strings.clone(),
-        local_next: parsed
-            .intern_table
-            .authored_token_ordinals
-            .allocator
-            .next_id,
     });
     *acquired.heads.borrow_mut() = Some(reading.clone());
     reading

@@ -7,7 +7,7 @@ data host_021171_census_two_roots: String = "ID  Name\t             Callin  Link
 
 data host_021171_fru_stand_in: String = "FRU Device Description : Builtin FRU Device (ID 0)\n Board Mfg Date        : Mon Oct 21 00:00:00 2024\n Board Mfg             : ASRock Rack\n Board Product         : Altrad8ud-1L2T\n Board Serial          : BR80S6102300049\n Board Part Number     : 90-007000-1001800000\n Chassis Part Number   : 0000000000F\n Chassis Serial        : 0000000000F\n Product Name          : Altrad8ud-1L2T\n"
 
-data witness_host_021171_accessor_ref: SecretRef = gunbc.secret_provision.secret_ref_pin_version(ref: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref, version: "1")
+data witness_host_021171_accessor_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(ref: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref, version: "1")
 
 data host_021171_manager_stand_in: String = "{\n  \"@odata.id\": \"/redfish/v1/Managers/bmc\",\n  \"@odata.type\": \"#Manager.v1_14_0.Manager\",\n  \"Actions\": {\n    \"#Manager.Reset\": {\n      \"@Redfish.ActionInfo\": \"/redfish/v1/Managers/bmc/ResetActionInfo\",\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.Reset\"\n    },\n    \"#Manager.ResetToDefaults\": {\n      \"ResetType@Redfish.AllowableValues\": [\n        \"ResetAll\"\n      ],\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.ResetToDefaults\"\n    }\n  },\n  \"DateTime\": \"2026-10-29T12:16:52+00:00\",\n  \"DateTimeLocalOffset\": \"+00:00\",\n  \"Description\": \"Baseboard Management Controller\",\n  \"EthernetInterfaces\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc/EthernetInterfaces\"\n  },\n  \"FanControl\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc/FanControl\"\n  },\n  \"FirmwareVersion\": \"3.22.00\",\n  \"GraphicalConsole\": {\n    \"ConnectTypesSupported\": [\n      \"KVMIP\"\n    ],\n    \"MaxConcurrentSessions\": 4,\n    \"ServiceEnabled\": true\n  },\n  \"HostInterfaces\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc/HostInterfaces\"\n  },\n  \"Id\": \"bmc\",\n  \"LastResetTime\": \"2026-10-29T12:07:44+00:00\",\n  \"Links\": {\n    \"ActiveSoftwareImage\": {\n      \"@odata.id\": \"/redfish/v1/UpdateService/FirmwareInventory/14c085a0\"\n    },\n    \"ManagerForChassis\": [\n      {\n        \"@odata.id\": \"/redfish/v1/Chassis/ALTRAD8UD_1L2T\"\n      }\n    ],\n    \"ManagerForChassis@odata.count\": 1,\n    \"ManagerForServers\": [\n      {\n        \"@odata.id\": \"/redfish/v1/Systems/system\"\n      }\n    ],\n    \"ManagerForServers@odata.count\": 1,\n    \"ManagerInChassis\": {\n      \"@odata.id\": \"/redfish/v1/Chassis/ALTRAD8UD_1L2T\"\n    },\n    \"SoftwareImages\": [\n      {\n        \"@odata.id\": \"/redfish/v1/UpdateService/FirmwareInventory/14c085a0\"\n      }\n    ],\n    \"SoftwareImages@odata.count\": 1\n  },\n  \"LogServices\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc/LogServices\"\n  },\n  \"ManagerDiagnosticData\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc/ManagerDiagnosticData\"\n  },\n  \"ManagerType\": \"BMC\",\n  \"Model\": \"OpenBmc\",\n  \"Name\": \"OpenBmc Manager\",\n  \"NetworkProtocol\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc/NetworkProtocol\"\n  },\n  \"Oem\": {\n    \"@odata.id\": \"/redfish/v1/Managers/bmc#/Oem\",\n    \"@odata.type\": \"#OemManager.Oem\",\n    \"OpenBmc\": {\n      \"@odata.id\": \"/redfish/v1/Managers/bmc#/Oem/OpenBmc\",\n      \"@odata.type\": \"#OemManager.OpenBmc\",\n      \"Certificates\": {\n        \"@odata.id\": \"/redfish/v1/Managers/bmc/Truststore/Certificates\"\n      }\n    }\n  },\n  \"PowerState\": \"On\",\n  \"SerialConsole\": {\n    \"ConnectTypesSupported\": [\n      \"IPMI\",\n      \"SSH\"\n    ],\n    \"MaxConcurrentSessions\": 15,\n    \"ServiceEnabled\": true\n  },\n  \"ServiceEntryPointUUID\": \"6e884505-ba5e-49f2-af66-cedf82ef8d8c\",\n  \"Status\": {\n    \"Health\": \"OK\",\n    \"State\": \"Enabled\"\n  },\n  \"UUID\": \"\"\n}"
 
@@ -38,7 +38,7 @@ fn srv15_wet_live_instant() -> gunbc.clock_read.ObserverClockInstant {
   gunbc.machine_intake.prior_life_boundary.dry_prior_life_instant(millis: 1762400000000)
 }
 
-fn host_021171_wet_live_facts(read_back: Optional<std.types.NonEmptyStr>) -> gunbc.machine_intake.arrival_run.ArrivalLivePriorLife {
+fn host_021171_wet_live_facts(read_back: std.optional.Optional<std.types.NonEmptyStr>) -> gunbc.machine_intake.arrival_run.ArrivalLivePriorLife {
   let at = srv15_wet_live_instant()
   let caps = host_021171_wet_carrier_captures()
   let plan = gunbc.machine_intake.prior_life_boundary.live_prior_life_archive_plan(subject: host_021171_wet_intake_subject(), captures: caps, read_at: at)
@@ -55,7 +55,7 @@ fn host_021171_wet_live_facts(read_back: Optional<std.types.NonEmptyStr>) -> gun
   }
 }
 
-fn host_021171_wet_live_read_back() -> Optional<std.types.NonEmptyStr> {
+fn host_021171_wet_live_read_back() -> std.optional.Optional<std.types.NonEmptyStr> {
   std.optional.Present {
     value: gunbc.machine_intake.prior_life_boundary.live_prior_life_archive_plan(
       subject: host_021171_wet_intake_subject(),
@@ -289,7 +289,7 @@ test fn the_unreadable_account_body_refuses_the_run() -> Bool {
 }
 
 test fn an_uncited_non_host_021171_host_refuses_with_its_own_obligation() -> Bool {
-  let uncited: CitedFigureStanding = TranscribedUncited { read_obligation: "operator read of the bmc-mtjade2-gunbc version list, then cite it" }
+  let uncited: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "operator read of the bmc-mtjade2-gunbc version list, then cite it" }
   let pair = gunbc.auth.arrival_federation_pair.ArrivalFederationPair {
     unit: "mtjade2" as product.host_identity.HostIdentity,
     display_prefix: "mtjade2",

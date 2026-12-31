@@ -1,0 +1,263 @@
+module gunbc.tailscale_join_key
+
+
+data tailscale_join_key_form_file_name: String = "tailscale-join-key-oauth-token.form"
+
+type JoinKeyRows
+  = JoinKeyRowsRead { keys: std.types.List<extdeps.tailscale.key_api.TailscaleKey> }
+  | JoinKeyRowsUnread { cause: String }
+
+type JoinKeyCreation
+  = JoinKeyCreated { key: extdeps.tailscale.key_api.TailscaleCreatedKey }
+  | JoinKeyNotCreated { cause: String }
+  | JoinKeyCreationUnknown { cause: String }
+
+type JoinKeyApi {
+  list: fn(Secret) -> JoinKeyRows
+  create: fn(Secret, String) -> JoinKeyCreation
+  delete: fn(Secret, String) -> String?
+}
+
+fn join_key_list_over_rest(token: Secret) -> JoinKeyRows uses net: std.resources.Network {
+  match extdeps.tailscale.key_api.tailscale.KeyAdmin.ListTailnetKeys(api_key: token, tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet) {
+    extdeps.transports.rest.RestRefused { refusal: r } => JoinKeyRowsUnread { cause: extdeps.transports.rest.rest_refusal_text(o: r) }
+    extdeps.transports.rest.RestAnswered { answer: got } => JoinKeyRowsRead { keys: got.keys }
+  }
+}
+
+fn join_key_create_over_rest(token: Secret, description: String, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> gunbc.tailscale_join_key.JoinKeyCreation uses net: std.resources.Network {
+  match extdeps.tailscale.key_api.tailscale.KeyAdmin.CreateAuthKey(
+    api_key: token,
+    tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet,
+    description: description,
+    reusable: policy.kind == extdeps.tailscale.join.AuthKeyReusable,
+    ephemeral: policy.kind == extdeps.tailscale.join.AuthKeyEphemeral,
+    tags: map(policy.key_tags, t => t as String),
+    expiry_seconds: std.measure.second_count(policy.expires_after),
+  ) {
+    extdeps.transports.rest.RestRefused { refusal: r } => gunbc.tailscale_join_key.join_key_creation_of_refusal(refusal: r)
+    extdeps.transports.rest.RestAnswered { answer: got } =>
+      JoinKeyCreated { key: extdeps.tailscale.key_api.TailscaleCreatedKey { id: got.id, key: got.key, capabilities: got.capabilities } }
+  }
+}
+
+fn join_key_creation_of_refusal(refusal: extdeps.transports.rest.RestRefusal) -> gunbc.tailscale_join_key.JoinKeyCreation {
+  let text = extdeps.transports.rest.rest_refusal_text(o: refusal)
+  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+    extdeps.transports.rest.RestExchangeStatusRefused { status: _, body: _ } => gunbc.tailscale_join_key.JoinKeyNotCreated { cause: text }
+    extdeps.transports.rest.RestExchangeUnreached { cause: _ } => gunbc.tailscale_join_key.JoinKeyNotCreated { cause: text }
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } => gunbc.tailscale_join_key.JoinKeyCreationUnknown { cause: text }
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: _ } => gunbc.tailscale_join_key.JoinKeyCreationUnknown { cause: text }
+  }
+}
+
+fn join_key_delete_over_rest(token: Secret, key_id: String) -> String? uses net: std.resources.Network {
+  match extdeps.tailscale.key_api.tailscale.KeyAdmin.DeleteKey(api_key: token, tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet, key_id: key_id as std.types.NonEmptyStr) {
+    extdeps.transports.rest.RestRefused { refusal: r } => std.optional.Present { value: extdeps.transports.rest.rest_refusal_text(o: r) }
+    extdeps.transports.rest.RestAnswered { answer: _ } => std.optional.Absent
+  }
+}
+
+fn join_key_api_over_rest(policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> gunbc.tailscale_join_key.JoinKeyApi uses net: std.resources.Network {
+  JoinKeyApi {
+    list: fn(token) { join_key_list_over_rest(token: token) },
+    create: fn(token, description) { gunbc.tailscale_join_key.join_key_create_over_rest(token: token, description: description, policy: policy) },
+    delete: fn(token, key_id) { join_key_delete_over_rest(token: token, key_id: key_id) },
+  }
+}
+
+type JoinKeyCredential
+  = JoinKeyCredentialOpen { token: Secret }
+  | JoinKeyCredentialNotOpened { cause: String }
+
+fn join_key_credential_open() -> JoinKeyCredential uses net: std.resources.Network {
+  join_key_credential_of(
+    token: gunbc.tailscale_api_token.tailscale_oauth_client_token(
+      client: gunbc.tailscale_join_key_credential.tailscale_join_key_client,
+      form_file_name: tailscale_join_key_form_file_name,
+    ),
+  )
+}
+
+fn join_key_credential_of(token: gunbc.tailscale_tailnet_answer.TailscaleApiToken) -> JoinKeyCredential {
+  match token {
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: cause } => JoinKeyCredentialNotOpened { cause: cause }
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: ready, scopes: granted } =>
+      match gunbc.tailscale_oauth_client.tailscale_oauth_client_verdict(client: gunbc.tailscale_join_key_credential.tailscale_join_key_client, granted: granted) {
+        gunbc.tailscale_oauth_client.OAuthClientDiffers { cause: cause } => JoinKeyCredentialNotOpened { cause: cause }
+        gunbc.tailscale_oauth_client.OAuthClientAsDeclared => JoinKeyCredentialOpen { token: ready }
+      }
+  }
+}
+
+fn join_key_description(host: product.host_identity.HostIdentity) -> String {
+  concat("gunbc join ", host as String)
+}
+
+fn join_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, host: product.host_identity.HostIdentity) -> Bool {
+  gunbc.tailscale_join_key.described_key_can_still_be_used(key: key, description: gunbc.tailscale_join_key.join_key_description(host: host))
+}
+
+fn answer_says(said: String?, wanted: String) -> Bool {
+  match said {
+    std.optional.Present { value: text } => text == wanted
+    std.optional.Absent => false
+  }
+}
+
+fn answer_sets(flag: Bool?) -> Bool {
+  match flag {
+    std.optional.Present { value: set } => set
+    std.optional.Absent => false
+  }
+}
+
+fn described_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, description: String) -> Bool {
+  gunbc.tailscale_join_key.answer_says(said: key.key_type, wanted: extdeps.tailscale.key_api.tailscale_key_type_auth as String)
+    && gunbc.tailscale_join_key.answer_says(said: key.description, wanted: description)
+    && !gunbc.tailscale_join_key.answer_sets(flag: key.invalid)
+}
+
+type UnusedJoinKeys
+  = UnusedJoinKeysGone { removed: Int }
+  | UnusedJoinKeysOpen { cause: String }
+
+fn remove_unused_join_keys(api: JoinKeyApi, token: Secret, host: product.host_identity.HostIdentity) -> UnusedJoinKeys {
+  gunbc.tailscale_join_key.remove_unused_described_keys(api: api, token: token, description: gunbc.tailscale_join_key.join_key_description(host: host))
+}
+
+fn remove_unused_described_keys(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, description: String) -> gunbc.tailscale_join_key.UnusedJoinKeys {
+  let list = api.list
+  let delete = api.delete
+  match list(token) {
+    JoinKeyRowsUnread { cause: cause } => UnusedJoinKeysOpen { cause: concat("the tailnet's keys could not be listed: ", cause) }
+    JoinKeyRowsRead { keys: keys } => {
+      let found = filter(keys, k => gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: description))
+      if count(found) == 0 {
+        UnusedJoinKeysGone { removed: 0 }
+      } else {
+        let refusals = flat_map(found, k => match delete(token, k.id) {
+          std.optional.Present { value: cause } => [cause]
+          std.optional.Absent => []
+        })
+        gunbc.tailscale_join_key.unused_join_keys_after(found: count(found), refusals: refusals, after: list(token), description: description)
+      }
+    }
+  }
+}
+
+fn unused_join_keys_after(
+  found: Int,
+  refusals: std.types.List<String>,
+  after: JoinKeyRows,
+  description: String,
+) -> UnusedJoinKeys {
+  match after {
+    JoinKeyRowsUnread { cause: cause } => UnusedJoinKeysOpen { cause: concat("whether an earlier run's key is deleted could not be read: ", cause) }
+    JoinKeyRowsRead { keys: keys } => {
+      let left = count(filter(keys, k => gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: description)))
+      if left == 0 {
+        UnusedJoinKeysGone { removed: found }
+      } else {
+        UnusedJoinKeysOpen { cause: join(concat([concat("keys made for this machine that can still be used: ", to_string(left))], refusals), "; ") }
+      }
+    }
+  }
+}
+
+type JoinKeyMaking
+  = JoinKeyMade { key_id: String, material: Secret }
+  | JoinKeyNotMade { cause: String }
+  | JoinKeyMakingUnknown { cause: String }
+
+fn created_join_key_device_creation(key: extdeps.tailscale.key_api.TailscaleCreatedKey) -> extdeps.tailscale.key_api.TailscaleKeyDeviceCreation? {
+  match key.capabilities {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: capabilities } =>
+      match capabilities.devices {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: devices } => devices.create
+      }
+  }
+}
+
+fn created_join_key_refusal(key: extdeps.tailscale.key_api.TailscaleCreatedKey, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> String? {
+  let wanted = map(policy.key_tags, t => t as String)
+  match created_join_key_device_creation(key: key) {
+    std.optional.Absent => std.optional.Present { value: "the answer does not say what the new key can do" }
+    std.optional.Present { value: made } => {
+      let tags = match made.tags { std.optional.Present { value: t } => t std.optional.Absent => [] }
+      if gunbc.tailscale_join_key.answer_sets(flag: made.reusable) || gunbc.tailscale_join_key.answer_sets(flag: made.ephemeral) {
+        std.optional.Present { value: "the new key is not a one-time key" }
+      } else if !gunbc.tailscale_oauth_client.tailscale_same_members(a: tags, b: wanted) {
+        std.optional.Present { value: concat("the new key's tags are not exactly ", join(wanted, ", ")) }
+      } else if !std.types.string_non_empty(value: key.key as String) {
+        std.optional.Present { value: "the answer carried no key" }
+      } else {
+        std.optional.Absent
+      }
+    }
+  }
+}
+
+fn make_join_key(api: JoinKeyApi, token: Secret, host: product.host_identity.HostIdentity) -> JoinKeyMaking {
+  gunbc.tailscale_join_key.make_described_key(api: api, token: token, description: gunbc.tailscale_join_key.join_key_description(host: host), policy: gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy)
+}
+
+fn make_described_key(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, description: String, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy) -> gunbc.tailscale_join_key.JoinKeyMaking {
+  let create = api.create
+  let list = api.list
+  match create(token, description) {
+    JoinKeyNotCreated { cause: cause } => JoinKeyNotMade { cause: concat("no join key was made: ", cause) }
+    gunbc.tailscale_join_key.JoinKeyCreationUnknown { cause: cause } => gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: concat("a join key may have been made, because the request was not answered clearly: ", cause) }
+    JoinKeyCreated { key: key } => {
+      let refusal = match gunbc.tailscale_join_key.created_join_key_refusal(key: key, policy: policy) {
+        std.optional.Present { value: cause } => std.optional.Present { value: cause }
+        std.optional.Absent =>
+          match list(token) {
+            JoinKeyRowsUnread { cause: cause } => std.optional.Present { value: concat("the new key could not be looked up in the tailnet's list: ", cause) }
+            JoinKeyRowsRead { keys: keys } =>
+              if any(keys, k => k.id == key.id && gunbc.tailscale_join_key.described_key_can_still_be_used(key: k, description: description)) {
+                std.optional.Absent
+              } else {
+                std.optional.Present { value: "the new key is not in the tailnet's list under this machine's name, so a later run could not find it" }
+              }
+          }
+      }
+      match refusal {
+        std.optional.Absent => gunbc.tailscale_join_key.JoinKeyMade { key_id: key.id, material: key.key }
+        std.optional.Present { value: cause } => JoinKeyNotMade { cause: concat(cause, join_key_deletion_text(api: api, token: token, key_id: key.id)) }
+      }
+    }
+  }
+}
+
+type JoinKeyRevocation
+  = JoinKeyRevoked
+  | JoinKeyRevocationOpen { cause: String }
+
+fn revoke_join_key(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, key_id: String) -> gunbc.tailscale_join_key.JoinKeyRevocation {
+  let delete = api.delete
+  let list = api.list
+  match delete(token, key_id) {
+    std.optional.Present { value: cause } => gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: concat("deleting it was not confirmed: ", cause) }
+    std.optional.Absent => match list(token) {
+      gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: cause } => gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: concat("whether it is gone could not be read: ", cause) }
+      gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys } =>
+        if any(keys, k => k.id == key_id && !gunbc.tailscale_join_key.answer_sets(flag: k.invalid)) { gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: "it is still listed as usable" } }
+        else { gunbc.tailscale_join_key.JoinKeyRevoked }
+    }
+  }
+}
+
+fn join_key_material_names(material: Secret, key_id: String) -> Bool {
+  key_id != "" && std.algebra.string_contains(s: material as String, pattern: join(["-", key_id, "-"], ""))
+}
+
+fn join_key_deletion_text(api: JoinKeyApi, token: Secret, key_id: String) -> String {
+  let delete = api.delete
+  match delete(token, key_id) {
+    std.optional.Absent => "; it was deleted"
+    std.optional.Present { value: cause } => concat("; deleting it was refused: ", cause)
+  }
+}

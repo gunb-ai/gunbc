@@ -203,9 +203,9 @@ fn compute_source_file(path: String, digest: extdeps.crypto.hash.Digest) -> gunb
 }
 
 fn compute_subject_in_composition(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, path: String) -> Bool {
-  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: path) {
-    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => false
-    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: relative } => gunbc.fabric.fabric_source_snapshot.snapshot_path_inside_composition(composition: composition, path: relative)
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: relative } => gunbc.fabric.fabric_source_snapshot.snapshot_path_inside_composition(composition: composition, path: relative)
   }
 }
 
@@ -2517,6 +2517,7 @@ fn compute_layout_acquire(layout: ComputeLayout, leases: gunbc.compute.compute_p
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold } => ComputeLayoutHeld { layout: compute_layout_holding(layout: layout, hold: hold) }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold } => ComputeLayoutHeld { layout: compute_layout_holding(layout: layout, hold: hold) }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: h } => ComputeLayoutOccupied { holder: h }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseContended { detail: d } => ComputeLayoutOccupied { holder: d }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: d } => ComputeLayoutLeaseRefused { detail: d }
   }
 }
