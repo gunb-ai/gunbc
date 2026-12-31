@@ -28,44 +28,44 @@ fn rr_arm(pattern: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node
   }
 }
 
-data rr_false_site: v2.std.node.Node = rr_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
+data rr_false_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
 
-data rr_shared_site: v2.std.node.Node = rr_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_literal_two())
+data rr_shared_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_literal_two())
 
 data rr_refusing_selector: v2.std.node.Node = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^rr_unallocated_atom)
-data rr_selector_refuses_site: v2.std.node.Node = rr_branch(condition: rr_refusing_selector, then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
+data rr_selector_refuses_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.test.claim.runtime_run_activation.rr_refusing_selector, then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
 
-data rr_chooser_refuses_site: v2.std.node.Node = rr_branch(condition: v2.program.program_literal_two(), then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
+data rr_chooser_refuses_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_literal_two(), then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
 
 data rr_residue_body: v2.std.node.Node = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
-data rr_unclassifiable_site: v2.std.node.Node = rr_node(behavior: v2.std.node.Match, children: [
-  rr_positional(target: v2.program.program_kw_true()),
-  rr_positional(target: rr_arm(pattern: v2.program.program_kw_true(), body: rr_residue_body))
+data rr_unclassifiable_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Match, children: [
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_kw_true()),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.test.claim.runtime_run_activation.rr_arm(pattern: v2.program.program_kw_true(), body: v2.test.claim.runtime_run_activation.rr_residue_body))
 ])
-data rr_untaken_unclassifiable_site: v2.std.node.Node = rr_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_literal_two(), else_arm: rr_unclassifiable_site)
-data rr_bind_over_unclassifiable: v2.std.node.Node = rr_node(behavior: v2.std.node.Bind, children: [
-  rr_positional(target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^rr_binder)),
-  rr_positional(target: v2.program.program_kw_true()),
-  rr_positional(target: rr_unclassifiable_site)
+data rr_untaken_unclassifiable_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_literal_two(), else_arm: v2.test.claim.runtime_run_activation.rr_unclassifiable_site)
+data rr_bind_over_unclassifiable: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Bind, children: [
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^rr_binder)),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_kw_true()),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.test.claim.runtime_run_activation.rr_unclassifiable_site)
 ])
-data rr_chosen_unclassifiable_site: v2.std.node.Node = rr_branch(condition: v2.program.program_kw_true(), then_arm: rr_unclassifiable_site, else_arm: v2.program.program_literal_two())
+data rr_chosen_unclassifiable_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_kw_true(), then_arm: v2.test.claim.runtime_run_activation.rr_unclassifiable_site, else_arm: v2.program.program_literal_two())
 
-data rr_zero_alternative_match: v2.std.node.Node = rr_node(behavior: v2.std.node.Match, children: [rr_positional(target: v2.program.program_kw_true())])
+data rr_zero_alternative_match: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Match, children: [v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_kw_true())])
 
-data rr_match_with_arms: v2.std.node.Node = rr_node(behavior: v2.std.node.Match, children: [
-  rr_positional(target: v2.program.program_kw_true()),
-  rr_positional(target: rr_arm(pattern: v2.program.program_kw_true(), body: v2.program.program_literal_two())),
-  rr_positional(target: rr_arm(pattern: v2.program.program_kw_false(), body: v2.program.program_effect_io_roundtrip))
-])
-
-data rr_bind_over_branch: v2.std.node.Node = rr_node(behavior: v2.std.node.Bind, children: [
-  rr_positional(target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^rr_binder)),
-  rr_positional(target: v2.program.program_kw_true()),
-  rr_positional(target: v2.program.program_pick_if_branch_with_effect_io)
+data rr_match_with_arms: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Match, children: [
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_kw_true()),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.test.claim.runtime_run_activation.rr_arm(pattern: v2.program.program_kw_true(), body: v2.program.program_literal_two())),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.test.claim.runtime_run_activation.rr_arm(pattern: v2.program.program_kw_false(), body: v2.program.program_effect_io_roundtrip))
 ])
 
-data rr_inner_site: v2.std.node.Node = rr_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
-data rr_nested_site: v2.std.node.Node = rr_branch(condition: v2.program.program_kw_true(), then_arm: rr_inner_site, else_arm: v2.program.program_literal_two())
+data rr_bind_over_branch: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Bind, children: [
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^rr_binder)),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_kw_true()),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_pick_if_branch_with_effect_io)
+])
+
+data rr_inner_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_effect_io_roundtrip, else_arm: v2.program.program_literal_two())
+data rr_nested_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_branch(condition: v2.program.program_kw_true(), then_arm: v2.test.claim.runtime_run_activation.rr_inner_site, else_arm: v2.program.program_literal_two())
 
 fn rr_context() -> v2.compiler.eval.EvalContext {
   v2.program.program_context_with_effect_io()
@@ -265,24 +265,24 @@ fn rr_run(root: v2.std.node.Node) -> v2.workflow.runtime_run.RuntimeRunResult {
 
 test fn rr_a_true_branch_runs_condition_then_chosen_arm_holds() -> Bool {
   let site = v2.program.program_pick_if_branch_with_effect_io
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 3
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: v2.program.program_effect_io_roundtrip, kind: 2, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
-    && rr_no_receipt_for(log: log, node: v2.program.program_literal_two())
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 3
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: v2.program.program_effect_io_roundtrip, kind: 2, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.program.program_literal_two())
 }
 
 test fn rr_b_false_branch_runs_only_the_else_arm_holds() -> Bool {
   let site = rr_false_site
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 3
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_false(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: v2.program.program_literal_two(), kind: 2, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
-    && rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 3
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_false(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: v2.program.program_literal_two(), kind: 2, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
 }
 
 test fn rr_c_false_branch_answer_does_not_depend_on_the_effect_handler_holds() -> Bool {
@@ -310,15 +310,15 @@ test fn rr_c_false_branch_answer_does_not_depend_on_the_effect_handler_holds() -
 }
 
 test fn rr_d2_unclassifiable_admitted_root_site_refuses_before_running_holds() -> Bool {
-  match rr_run(root: rr_unclassifiable_site) {
+  match v2.test.claim.runtime_run_activation.rr_run(root: v2.test.claim.runtime_run_activation.rr_unclassifiable_site) {
     v2.workflow.runtime_run.RuntimeRunNotDerived { not_derived: rows, log: log } =>
-      std.algebra.length(xs: rows) == 1 && rr_receipt_count(log: log) == 0 && rr_reason_is_match_arm_malformed(rows: rows)
+      std.algebra.length(xs: rows) == 1 && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 0 && v2.test.claim.runtime_run_activation.rr_reason_is_match_arm_malformed(rows: rows)
     v2.workflow.runtime_run.RuntimeRunCompleted { root: _, log: _ } => false
   }
 }
 
 test fn rr_d2_the_unclassifiable_site_is_admitted_by_the_eval_gate_holds() -> Bool {
-  eval_gate_admits(root: rr_unclassifiable_site)
+  v2.test.claim.runtime_run_activation.eval_gate_admits(root: v2.test.claim.runtime_run_activation.rr_unclassifiable_site)
 }
 
 fn eval_gate_admits(root: v2.std.node.Node) -> Bool {
@@ -345,23 +345,23 @@ fn rr_reason_is_match_arm_malformed(rows: std.types.List<v2.compiler.activation_
 
 test fn rr_q2_unclassifiable_site_in_an_untaken_alternative_does_not_refuse_holds() -> Bool {
   let site = rr_untaken_unclassifiable_site
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 3
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: v2.program.program_literal_two(), kind: 2, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
-    && rr_no_receipt_for(log: log, node: rr_unclassifiable_site)
-    && eval_gate_admits(root: site)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 3
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: v2.program.program_literal_two(), kind: 2, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.test.claim.runtime_run_activation.rr_unclassifiable_site)
+    && v2.test.claim.runtime_run_activation.eval_gate_admits(root: site)
 }
 
 test fn rr_r2_unclassifiable_site_inside_a_delegated_bind_is_evals_holds() -> Bool {
   let root = rr_bind_over_unclassifiable
-  match rr_run(root: root) {
+  match v2.test.claim.runtime_run_activation.rr_run(root: root) {
     v2.workflow.runtime_run.RuntimeRunCompleted { root: _, log: log } =>
-      eval_gate_admits(root: root)
+      v2.test.claim.runtime_run_activation.eval_gate_admits(root: root)
         && v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: root, context: v2.test.claim.runtime_run_activation.rr_context())
-        && rr_receipt_count(log: log) == 1
+        && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 1
         && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: root, kind: 0, site: root, accepted: v2.test.claim.runtime_run_activation.rr_accepted(o: v2.test.claim.runtime_run_activation.rr_eval_root(root: root, context: v2.test.claim.runtime_run_activation.rr_context())))
     v2.workflow.runtime_run.RuntimeRunNotDerived { not_derived: _, log: _ } => false
   }
@@ -369,113 +369,113 @@ test fn rr_r2_unclassifiable_site_inside_a_delegated_bind_is_evals_holds() -> Bo
 
 test fn rr_s2_unclassifiable_chosen_site_stops_the_run_when_it_becomes_active_holds() -> Bool {
   let site = rr_chosen_unclassifiable_site
-  match rr_run(root: site) {
+  match v2.test.claim.runtime_run_activation.rr_run(root: site) {
     v2.workflow.runtime_run.RuntimeRunNotDerived { not_derived: rows, log: log } =>
-      eval_gate_admits(root: site)
+      v2.test.claim.runtime_run_activation.eval_gate_admits(root: site)
         && std.algebra.length(xs: rows) == 1
-        && rr_reason_is_match_arm_malformed(rows: rows)
-        && rr_receipt_count(log: log) == 1
-        && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-        && rr_no_receipt_for(log: log, node: rr_unclassifiable_site)
-        && rr_no_receipt_for(log: log, node: site)
+        && v2.test.claim.runtime_run_activation.rr_reason_is_match_arm_malformed(rows: rows)
+        && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 1
+        && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+        && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.test.claim.runtime_run_activation.rr_unclassifiable_site)
+        && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: site)
     v2.workflow.runtime_run.RuntimeRunCompleted { root: _, log: _ } => false
   }
 }
 
 test fn rr_g_refusing_selector_activates_no_alternative_holds() -> Bool {
   let site = rr_selector_refuses_site
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 2
-    && rr_receipt_is(log: log, index: 0, node: rr_refusing_selector, kind: 1, site: site, accepted: false)
-    && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 2
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.test.claim.runtime_run_activation.rr_refusing_selector, kind: 1, site: site, accepted: false)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
 test fn rr_h_refusing_choice_activates_no_alternative_holds() -> Bool {
   let site = rr_chooser_refuses_site
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 2
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_literal_two(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 2
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_literal_two(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
 test fn rr_i_choice_outside_the_alternatives_refuses_holds() -> Bool {
   let site = v2.program.program_pick_if_branch_with_effect_io
   let result = v2.test.claim.runtime_run_activation.rr_run_with(root: site, context: v2.test.claim.runtime_run_activation.rr_context_choosing_condition())
-  let log = rr_log_of(result: result)
-  match rr_root_of(result: result) {
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: result)
+  match v2.test.claim.runtime_run_activation.rr_root_of(result: result) {
     std.optional.Present { value: root } =>
       rr_rejected_for(o: root, reason: ^runtime_run_selection_outside_alternatives)
-        && rr_receipt_count(log: log) == 2
-        && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-        && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
+        && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 2
+        && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+        && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
     std.optional.Absent => false
   }
 }
 
 test fn rr_j_shared_node_runs_in_each_role_holds() -> Bool {
   let site = rr_shared_site
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 3
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: v2.program.program_kw_true(), kind: 2, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 3
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: v2.program.program_kw_true(), kind: 2, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 2, node: site, kind: 0, site: site, accepted: true)
 }
 
 test fn rr_k_zero_alternative_match_keeps_its_selector_and_does_not_succeed_holds() -> Bool {
   let site = rr_zero_alternative_match
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 2
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 2
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
 test fn rr_l_match_choice_refusal_propagates_holds() -> Bool {
   let site = rr_match_with_arms
-  let log = rr_log_of(result: rr_run(root: site))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: site, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 2
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 2
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: site, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: site, kind: 0, site: site, accepted: false)
 }
 
 test fn rr_m_selected_match_alternative_refuses_holds() -> Bool {
   let site = rr_match_with_arms
   let result = v2.test.claim.runtime_run_activation.rr_run_with(root: site, context: v2.test.claim.runtime_run_activation.rr_context_choosing_condition())
-  let log = rr_log_of(result: result)
-  match rr_root_of(result: result) {
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: result)
+  match v2.test.claim.runtime_run_activation.rr_root_of(result: result) {
     std.optional.Present { value: root } =>
       rr_rejected_for(o: root, reason: ^runtime_run_match_selection_unqualified)
-        && rr_receipt_count(log: log) == 2
-        && rr_no_receipt_for(log: log, node: v2.program.program_literal_two())
+        && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 2
+        && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.program.program_literal_two())
     std.optional.Absent => false
   }
 }
 
 test fn rr_n_bind_is_delegated_whole_holds() -> Bool {
   let root = rr_bind_over_branch
-  let log = rr_log_of(result: rr_run(root: root))
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: root))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: root, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 1
-    && rr_no_receipt_for(log: log, node: v2.program.program_kw_true())
-    && rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 1
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.program.program_kw_true())
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
 }
 
 test fn rr_o_nested_site_is_decomposed_in_order_holds() -> Bool {
   let outer = rr_nested_site
-  let inner = rr_inner_site
-  let log = rr_log_of(result: rr_run(root: outer))
+  let inner = v2.test.claim.runtime_run_activation.rr_inner_site
+  let log = v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: outer))
   v2.test.claim.runtime_run_activation.rr_agrees_with_eval(root: outer, context: v2.test.claim.runtime_run_activation.rr_context())
-    && rr_receipt_count(log: log) == 5
-    && rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: outer, accepted: true)
-    && rr_receipt_is(log: log, index: 1, node: v2.program.program_kw_false(), kind: 1, site: inner, accepted: true)
-    && rr_receipt_is(log: log, index: 2, node: v2.program.program_literal_two(), kind: 2, site: inner, accepted: true)
-    && rr_receipt_is(log: log, index: 3, node: inner, kind: 2, site: outer, accepted: true)
-    && rr_receipt_is(log: log, index: 4, node: outer, kind: 0, site: outer, accepted: true)
-    && rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: log) == 5
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 0, node: v2.program.program_kw_true(), kind: 1, site: outer, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 1, node: v2.program.program_kw_false(), kind: 1, site: inner, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 2, node: v2.program.program_literal_two(), kind: 2, site: inner, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 3, node: inner, kind: 2, site: outer, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_receipt_is(log: log, index: 4, node: outer, kind: 0, site: outer, accepted: true)
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: log, node: v2.program.program_effect_io_roundtrip)
 }
 
 fn rr_view(kind: v2.std.dependency.DependencyKind) -> v2.std.dependency.DependencyView {
@@ -511,13 +511,13 @@ test fn rr_p_structural_views_refuse_at_the_parallelism_lens_holds() -> Bool {
     }
 }
 
-data rr_else_less_site: v2.std.node.Node = rr_node(behavior: v2.std.node.Branch, children: [
-  rr_positional(target: v2.program.program_kw_false()),
-  rr_positional(target: v2.program.program_effect_io_roundtrip)
+data rr_else_less_site: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Branch, children: [
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_kw_false()),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_effect_io_roundtrip)
 ])
-data rr_else_less_statement: v2.std.node.Node = rr_node(behavior: v2.std.node.Bind, children: [
-  rr_positional(target: rr_else_less_site),
-  rr_positional(target: v2.program.program_literal_two())
+data rr_else_less_statement: v2.std.node.Node = v2.test.claim.runtime_run_activation.rr_node(behavior: v2.std.node.Bind, children: [
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.test.claim.runtime_run_activation.rr_else_less_site),
+  v2.test.claim.runtime_run_activation.rr_positional(target: v2.program.program_literal_two())
 ])
 
 fn rr_run_else_less(root: v2.std.node.Node) -> v2.workflow.runtime_run.RuntimeRunResult {
@@ -526,17 +526,17 @@ fn rr_run_else_less(root: v2.std.node.Node) -> v2.workflow.runtime_run.RuntimeRu
 
 test fn rr_iv_a_false_condition_statement_else_less_if_yields_the_body_value_holds() -> Bool {
   let root = rr_else_less_statement
-  match rr_root_of(result: rr_run_else_less(root: root)) {
+  match v2.test.claim.runtime_run_activation.rr_root_of(result: v2.test.claim.runtime_run_activation.rr_run_else_less(root: root)) {
     std.optional.Present { value: outcome } =>
       rr_accepted(o: outcome)
         && v2.test.claim.runtime_run_activation.rr_outcomes_equal(a: outcome, b: v2.test.claim.runtime_run_activation.rr_eval_root(root: root, context: v2.test.claim.runtime_run_activation.rr_context()))
-        && rr_no_receipt_for(log: rr_log_of(result: rr_run_else_less(root: root)), node: v2.program.program_effect_io_roundtrip)
+        && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run_else_less(root: root)), node: v2.program.program_effect_io_roundtrip)
     std.optional.Absent => false
   }
 }
 
 test fn rr_iv_an_else_less_branch_as_the_root_site_refuses_with_the_branch_reason_holds() -> Bool {
-  match rr_root_of(result: rr_run_else_less(root: rr_else_less_site)) {
+  match v2.test.claim.runtime_run_activation.rr_root_of(result: v2.test.claim.runtime_run_activation.rr_run_else_less(root: v2.test.claim.runtime_run_activation.rr_else_less_site)) {
     std.optional.Present { value: outcome } =>
       match outcome {
         v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^eval_reason_branch_else_less_as_value
@@ -545,3 +545,77 @@ test fn rr_iv_an_else_less_branch_as_the_root_site_refuses_with_the_branch_reaso
     std.optional.Absent => false
   }
 }
+
+test fn rr_e_missing_site_facts_refuse_before_the_selector_holds() -> Bool {
+  let site = v2.program.program_pick_if_branch_with_effect_io
+  match v2.test.claim.runtime_run_activation.rr_program(root: site) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_grounding_not_derived
+  }
+    && v2.test.claim.runtime_run_activation.rr_receipt_count(log: v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site))) == 0
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site)), node: v2.program.program_effect_io_roundtrip)
+    && v2.test.claim.runtime_run_activation.rr_no_receipt_for(log: v2.test.claim.runtime_run_activation.rr_log_of(result: v2.test.claim.runtime_run_activation.rr_run(root: site)), node: v2.program.program_literal_two())
+}
+
+fn rr_f_gate_fixture(gate_source: String) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: gate_source,
+    file_path: "src/v2/test/claim/runtime_run_activation.dag",
+    compilation_unit: ^rrf_gate_cu
+  )
+}
+
+data rr_f_conflicting_arms_source: String = "module rrf_gate\n\nfn f() -> Int {\n  if true { true } else { 2 }\n}\n"
+
+data rr_f_declared_arms_source: String = "module rrf_gate\n\nfn f() -> Int {\n  if true { 1 } else { 2 }\n}\n"
+
+test fn rr_f_a_chosen_arm_of_another_type_is_refused_before_it_runs_holds() -> Bool {
+  let fixture = v2.test.claim.runtime_run_activation.rr_f_gate_fixture(gate_source: v2.test.claim.runtime_run_activation.rr_f_conflicting_arms_source)
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: fixture) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_arms_declare_conflicting_types
+        && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+            v2.std.diagnostic.NodeLocus { anchor: anchor } => match v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: fixture) {
+              v2.std.diagnostic.Rejected { diagnostics: _ } => false
+              v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => match v2.test.claim.runtime_run_activation.rr_f_branches(root: resolved.root) {
+                std.algebra.Empty => false
+                std.algebra.Cons { head: branch, tail: rest } => match rest {
+                  std.algebra.Cons { head: _, tail: _ } => false
+                  std.algebra.Empty => match v2.std.node.branch_slot_target(n: branch, slot: v2.std.node.BranchThenSlot) {
+                    std.optional.Absent => false
+                    std.optional.Present { value: then_arm } => match v2.std.node.branch_slot_target(n: branch, slot: v2.std.node.BranchConditionSlot) {
+                      std.optional.Absent => false
+                      std.optional.Present { value: cond } =>
+                        v2.std.node.node_same_occurrence(a: then_arm, b: anchor.at.node)
+                          && if v2.std.node.node_same_occurrence(a: cond, b: anchor.at.node) { false } else { true }
+                    }
+                  }
+                }
+              }
+            }
+            _ => false
+          }
+  }
+}
+
+test fn rr_f_the_declared_twin_of_the_branching_fixture_is_admitted_holds() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.runtime_run_activation.rr_f_gate_fixture(gate_source: v2.test.claim.runtime_run_activation.rr_f_declared_arms_source)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn rr_f_branches(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  v2.std.node.fold_node(
+    n: root,
+    algebra: v2.std.node.NodeFold {
+      init: fn(n0) {
+        if v2.std.node.branch_positional_shape_admitted(n: n0) { [n0] } else { [] }
+      },
+      step: fn(acc, _e, child) { concat(acc, child) }
+    }
+  )
+}
+
