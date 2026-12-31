@@ -1288,24 +1288,8 @@ fn rust_reference_name(owner_module: String, name: String, spelling: v1.compiler
   }
 }
 
-fn rust_declaration_spelling(rust_name: String, this_module: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> v1.compiler.emit_rust.RustReferenceSpelling {
-  if map_has(emit_info.local_names, rust_name) {
-    v1.compiler.emit_rust.PathAlways
-  } else {
-    v1.compiler.emit_rust.PathWhenForeign { this_module: this_module }
-  }
-}
-
-fn rust_value_reference_spelling(authored: String, rust_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> v1.compiler.emit_rust.RustReferenceSpelling {
-  match map_get(emit_info.local_names, rust_name) {
-    std.optional.Present { value: spellings } =>
-      if spellings |> any(s => s == authored) {
-        v1.compiler.emit_rust.ShortUntilPathsEverywhere
-      } else {
-        v1.compiler.emit_rust.PathAlways
-      }
-    std.optional.Absent => v1.compiler.emit_rust.ShortUntilPathsEverywhere
-  }
+fn rust_declaration_spelling(rust_name: String, beside_no_local: v1.compiler.emit_rust.RustReferenceSpelling, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> v1.compiler.emit_rust.RustReferenceSpelling {
+  if set_contains(emit_info.local_names, rust_name) { v1.compiler.emit_rust.PathAlways } else { beside_no_local }
 }
 
 fn local_names_bound_at(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
@@ -1315,91 +1299,43 @@ fn local_names_bound_at(n: v1.std.core.Node, source_indices: Map<String, v1.std.
     v1.std.core.ExprLambda => v1.std.core.lambda_param_names_at(texpr: n, source_indices: source_indices)
     _ => []
   }
-  let params = v1.compiler.emit_rust.function_value_params(params: n.params) |> map(p => v1.std.core.authored_name_at(source_indices: source_indices, node: p))
+  let params = n.params |> map(p => v1.std.core.authored_name_at(source_indices: source_indices, node: p))
+  let resources = n.uses |> map(u => v1.std.core.resource_use_name_at(n: u, source_indices: source_indices))
   let pattern = match n.match_pattern {
     std.optional.Present { value: p } => v1.compiler.infer_queries.descent_pattern_bound_names(pattern: p)
     std.optional.Absent => []
   }
-  concat(own, concat(params, pattern)) |> filter(name => name != "" && name != "_")
+  concat(own, concat(params, concat(resources, pattern)))
 }
 
-fn local_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, List<String>>) -> Map<String, List<String>> {
-  let here = v1.compiler.emit_rust.local_names_bound_at(n: n, source_indices: source_indices) |> fold(init: acc, f: fn(names, name) {
-    let rust_name = v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust)
-    match map_get(names, rust_name) {
-      std.optional.Present { value: spellings } => if spellings |> any(s => s == name) { names } else { map_insert(names, rust_name, list_push(spellings, name)) }
-      std.optional.Absent => map_insert(names, rust_name, [name])
-    }
-  })
-  let children = n.children |> fold(init: here, f: (names, c) => v1.compiler.emit_rust.local_names_into(n: c, source_indices: source_indices, acc: names))
+fn local_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Set<String>) -> Set<String> {
+  let here = v1.compiler.emit_rust.local_names_bound_at(n: n, source_indices: source_indices)
+    |> fold(init: acc, f: (names, name) => set_insert(names, v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust)))
+  let children = n.children |> fold(init: here, f: (names, c) => local_names_into(n: c, source_indices: source_indices, acc: names))
   match n.body {
-    std.optional.Present { value: b } => v1.compiler.emit_rust.local_names_into(n: b, source_indices: source_indices, acc: children)
+    std.optional.Present { value: b } => local_names_into(n: b, source_indices: source_indices, acc: children)
     std.optional.Absent => children
   }
 }
 
-fn emit_info_with_local_names(emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_emit_info.EmitGraphInfo {
-  with(emit_info, { local_names: v1.compiler.emit_rust.local_names_into(n: item, source_indices: source_indices, acc: empty_map()) })
-}
-
-type LocalNameChain {
-  names: Map<String, String>
-  diagnostics: List<v1.std.core.ErrorNode>
-}
-
-fn local_name_chain_with(chain: v1.compiler.emit_rust.LocalNameChain, names: List<String>, site: v1.std.core.Node, module_name: String) -> v1.compiler.emit_rust.LocalNameChain {
-  names |> fold(init: chain, f: fn(acc, name) {
-    let rust_name = v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust)
-    let outer = match map_get(acc.names, rust_name) {
-      std.optional.Present { value: found } => found
-      std.optional.Absent => name
-    }
-    v1.compiler.emit_rust.LocalNameChain {
-      names: map_insert(acc.names, rust_name, name),
-      diagnostics: if outer == name { acc.diagnostics } else {
-        list_push(acc.diagnostics, v1.std.core.make_error_node(
-          diagnostic: v1.std.core.EmittedSymbolCollision { symbol: rust_name, identities: [outer, name], span: site.span },
-          module_name: module_name))
-      }
-    }
-  })
-}
-
-fn local_name_chain_after(chain: v1.compiler.emit_rust.LocalNameChain, n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, module_name: String) -> v1.compiler.emit_rust.LocalNameChain {
-  let bound = v1.compiler.emit_rust.local_names_bound_at(n: n, source_indices: source_indices)
-  match n.expr_data {
-    v1.std.core.ExprLet => {
-      let value = v1.compiler.emit_rust.local_name_chain_after(chain: chain, n: v1.std.core.let_value(texpr: n), source_indices: source_indices, module_name: module_name)
-      let inner = v1.compiler.emit_rust.local_name_chain_with(chain: v1.compiler.emit_rust.LocalNameChain { names: chain.names, diagnostics: value.diagnostics }, names: bound, site: n, module_name: module_name)
-      match v1.std.core.let_body(texpr: n) {
-        std.optional.Present { value: b } => {
-          let body = v1.compiler.emit_rust.local_name_chain_after(chain: inner, n: b, source_indices: source_indices, module_name: module_name)
-          v1.compiler.emit_rust.LocalNameChain { names: chain.names, diagnostics: body.diagnostics }
-        }
-        std.optional.Absent => inner
-      }
-    }
-    _ => {
-      let inner = v1.compiler.emit_rust.local_name_chain_with(chain: chain, names: bound, site: n, module_name: module_name)
-      let children = n.children |> fold(init: inner, f: (acc, c) => v1.compiler.emit_rust.local_name_chain_after(chain: acc, n: c, source_indices: source_indices, module_name: module_name))
-      let whole = match n.body {
-        std.optional.Present { value: b } => v1.compiler.emit_rust.local_name_chain_after(chain: v1.compiler.emit_rust.LocalNameChain { names: inner.names, diagnostics: children.diagnostics }, n: b, source_indices: source_indices, module_name: module_name)
-        std.optional.Absent => children
-      }
-      v1.compiler.emit_rust.LocalNameChain { names: chain.names, diagnostics: whole.diagnostics }
-    }
+fn emit_info_with_local_names(emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, item: v1.std.core.Node, module_name: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_emit_info.EmitGraphInfo {
+  let identity = v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: v1.std.core.authored_name_at(source_indices: source_indices, node: item) }
+  let service_names = match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: identity) {
+    std.optional.Present { value: info } => info.service_names
+    std.optional.Absent => []
   }
+  let service_locals = service_names |> fold(init: empty_set(), f: (names, sn) => set_insert(names, v1.compiler.emit_core_support.service_var_name(service_name: sn)))
+  with(emit_info, { local_names: v1.compiler.emit_rust.local_names_into(n: item, source_indices: source_indices, acc: service_locals) })
 }
 
-fn local_name_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.std.core.ErrorNode> {
-  typed.modules |> flat_map(tm => {
-    let source_indices = tm.type_env.source_indices
-    let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
-    tm.items |> flat_map(item => {
-      let walked = v1.compiler.emit_rust.local_name_chain_after(chain: v1.compiler.emit_rust.LocalNameChain { names: empty_map(), diagnostics: [] }, n: item, source_indices: source_indices, module_name: module_name)
-      walked.diagnostics
-    })
+fn emit_info_with_default_locals(emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, params: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_emit_info.EmitGraphInfo {
+  let defaults = params |> flat_map(p => match v1.std.core.param_node_default_value(n: p) {
+    std.optional.Present { value: d } => [d]
+    std.optional.Absent => []
   })
+  if count(defaults) == 0 { emit_info } else {
+    with(emit_info, { local_names: defaults |> fold(init: emit_info.local_names, f: (names, d) => v1.compiler.emit_rust.local_names_into(n: d, source_indices: source_indices, acc: names)) })
+  }
 }
 
 fn rust_qualified_reference_text(owner_module_filename: String, name: String) -> String {
@@ -2969,7 +2905,7 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
     ownership_index: ownership.ownership_index,
     moved_argument_index: ownership.moved_argument_index,
     movable: empty_set(),
-    local_names: empty_map(),
+    local_names: empty_set(),
     moved_argument_occurrences: empty_set(),
     owned_bindings: empty_set(),
     read_only_params_index: ownership.read_only_params_index,
@@ -3047,10 +2983,6 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed, carriers: emitted_carrier_bindings(typed: typed, emit_info: emit_info))
   if symbol_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
-  }
-  let local_name_collisions = v1.compiler.emit_rust.local_name_collision_diagnostics(typed: typed)
-  if local_name_collisions |> count > 0 {
-    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: local_name_collisions, emitted_edges: [], rust_crates: [] }
   }
   let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.value_refs.type_summaries, source_indices: ctx.closure_source_indices)
   if shared_consistency_diags |> count > 0 {
@@ -4483,7 +4415,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
     |> map(occurrence => occurrence.name))
   let wire = emission_wire_context(tm: typed_module, module_index: module_index, source_indices: scope.type_env.source_indices)
   let item_fragments = typed_module.items
-    |> map(item => v1.compiler.emit_rust.emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: v1.compiler.emit_rust.emit_info_with_local_names(emit_info: emit_info, item: item, source_indices: scope.type_env.source_indices), wire: wire, data_items: scoped_data_items, module_items: v1.std.core.module_items(n: m), imports: module_contract_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
+    |> map(item => v1.compiler.emit_rust.emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: v1.compiler.emit_rust.emit_info_with_local_names(emit_info: emit_info, item: item, module_name: this_module_name, registry: registry, source_indices: scope.type_env.source_indices), wire: wire, data_items: scoped_data_items, module_items: v1.std.core.module_items(n: m), imports: module_contract_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
   let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: v1.std.core.module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
@@ -10873,7 +10805,7 @@ fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.comp
        }
 }
 
-fn emit_value_ref_ident(name: String, self_module: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, owner_module: String?, authored: String) -> String {
+fn emit_value_ref_ident(name: String, self_module: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, owner_module: String?) -> String {
   if string_contains(s: name, pattern: ".") {
     let leaf = value_ref_qualified_leaf(name: name)
     let qualifier = value_ref_qualifier_prefix(name: name)
@@ -10900,7 +10832,7 @@ fn emit_value_ref_ident(name: String, self_module: String, registry: std.types.M
     }
   } else {
     match owner_module {
-      std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.rust_value_reference_spelling(authored: authored, rust_name: v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), emit_info: emit_info))
+      std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.rust_declaration_spelling(rust_name: v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), beside_no_local: v1.compiler.emit_rust.ShortUntilPathsEverywhere, emit_info: emit_info))
       std.optional.Absent => v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust)
     }
   }
@@ -10951,13 +10883,13 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
           v1.compiler.infer_items.ItemFound { info: info } =>
             {
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }, authored: name), "()") }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }), "()") }
               else {
               let is_function_value = match binding_kind {
                 Present { value: v1.std.core.FunctionValueBinding } => true
                 _ => false
               }
-              let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }, authored: name)
+              let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name })
               let ident_str = if is_function_value {
                 ident
               } else if moves_by_value {
@@ -10970,7 +10902,7 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
               }
             }
           v1.compiler.infer_items.ItemNotFound =>
-            let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent, authored: name)
+            let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent)
             let ident_str = if moves_by_value {
               ident
             } else { match resolved_type {
@@ -11038,10 +10970,10 @@ fn emit_typed_expr_base(texpr: v1.std.core.Node, registry: Map<String, v1.compil
             v1.compiler.infer_items.ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
             v1.compiler.infer_items.ItemFound { info: info } =>
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }, authored: name), "()") }
-              else { v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }, authored: name) }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }), "()") }
+              else { v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }) }
             v1.compiler.infer_items.ItemNotFound =>
-              v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent, authored: name)
+              v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent)
           }
       }
     _ => emit_typed_expr(texpr: texpr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -12370,10 +12302,14 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
       }
     )
   }
+  let filled_emit_info = match callee {
+    std.optional.Present { value: info } => v1.compiler.emit_rust.emit_info_with_default_locals(emit_info: emit_info, params: v1.compiler.emit_rust.callee_typed_params(callee: info, emit_info: emit_info), source_indices: scope.type_env.source_indices)
+    std.optional.Absent => emit_info
+  }
   let arg_strs = filled_args |> enumerate |> map(pair =>
     let idx = pair.first
     let a = pair.second
-    let typed_emit_info = rust_argument_emit_info(application_plan: application_plan, idx: idx, emit_info: emit_info)
+    let typed_emit_info = v1.compiler.emit_rust.rust_argument_emit_info(application_plan: application_plan, idx: idx, emit_info: filled_emit_info)
     let arg_emit_info = if callee != none && !is_rt { user_call_lambda_emit_info(arg: v1.std.core.arg_value(n: a), emit_info: typed_emit_info, si: scope.type_env.source_indices) } else { typed_emit_info }
     let arg_scope = lambda_argument_scope(arg: v1.std.core.arg_value(n: a), scope: scope)
     if bridge_takes_receiver_by_ref && idx == 0 {
@@ -12418,7 +12354,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
   let func_ident = if is_rt { concat("v1_rt::", v1.compiler.emit.emit_ident(name: runtime_name, target: v1.compiler.artifact.Rust)) }
     else { match call_target {
       v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-        v1.compiler.emit_rust.rust_reference_name(owner_module: owner, name: v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.rust_declaration_spelling(rust_name: v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust), this_module: scope.module_name, emit_info: emit_info))
+        v1.compiler.emit_rust.rust_reference_name(owner_module: owner, name: v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.rust_declaration_spelling(rust_name: v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust), beside_no_local: v1.compiler.emit_rust.PathWhenForeign { this_module: scope.module_name }, emit_info: emit_info))
       v1.std.core.LocallyBoundCall { name: n } => v1.compiler.emit.emit_ident(name: n, target: v1.compiler.artifact.Rust)
       v1.std.core.CallableTargetUndetermined =>
         v1.compiler.emit.emit_error_expr(message: "call target identity was not established before Rust emission", target: v1.compiler.artifact.Rust)
@@ -12427,7 +12363,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
           Present { value: declared } =>
             if projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: unbridged_primitive) {
               unrealized_seam_emission_refusal(scope_module: scope.module_name, primitive_name: unbridged_primitive, declared: declared)
-            } else { v1.compiler.emit_rust.rust_reference_name(owner_module: declared.owner_module_path, name: v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.rust_declaration_spelling(rust_name: v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust), this_module: scope.module_name, emit_info: emit_info)) }
+            } else { v1.compiler.emit_rust.rust_reference_name(owner_module: declared.owner_module_path, name: v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.rust_declaration_spelling(rust_name: v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust), beside_no_local: v1.compiler.emit_rust.PathWhenForeign { this_module: scope.module_name }, emit_info: emit_info)) }
           Absent =>
             v1.compiler.emit.emit_error_expr(message: concat("primitive ", unbridged_primitive, " has no v1_rt realization and no declaration to emit"), target: v1.compiler.artifact.Rust)
         }
@@ -13219,8 +13155,9 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
       let json_param_set = op_params
         |> filter(p => v1.compiler.coercion.coerce_primitive_type(decision: v1.compiler.coercion.type_reference_realization(n: v1.std.core.param_node_type_expr(n: p), dag_name: v1.std.core.authored_name_at(source_indices: si, node: v1.std.core.param_node_type_expr(n: p)), target: v1.compiler.artifact.Rust), dag_name: v1.std.core.authored_name_at(source_indices: si, node: v1.std.core.param_node_type_expr(n: p))) == "serde_json::Value")
         |> fold(init: empty_map(), f: (acc, p) => map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: si), true))
+      let filled_emit_info = v1.compiler.emit_rust.emit_info_with_default_locals(emit_info: emit_info, params: op_params, source_indices: si)
       let arg_strs = filled_args |> map(a =>
-        let arg_str = emit_typed_expr(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+        let arg_str = v1.compiler.emit_rust.emit_typed_expr(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: filled_emit_info, fuel: 1024)
         let aname = match v1.std.core.arg_name_at(n: a, source_indices: si) { Present { value: n } => n  Absent => "" }
         let param_is_json = match map_get(json_param_set, aname) { Present { value: _ } => true  Absent => false }
         let param_is_optional = match map_get(optional_param_set, aname) { Present { value: _ } => true  Absent => false }

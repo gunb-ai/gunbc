@@ -357,29 +357,31 @@ pub fn extend_scope(
 }
 
 pub fn descent_pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>> {
-    match (*pattern.clone()).clone() {
-        crate::v1_std_core::MatchPattern::Bind {
-            declaration: declaration,
-            ..
-        } => Rc::new(vec![declaration.name.clone()]),
-        crate::v1_std_core::MatchPattern::VariantPattern {
-            field_bindings: bindings,
-            ..
-        } => Rc::new({
-            let mut __result = Vec::new();
-            for fb in bindings.iter().cloned() {
-                __result.extend(
-                    (*descent_pattern_bound_names(crate::v1_std_core::field_binding_pattern(
-                        fb.clone(),
-                    )))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        }),
-        _ => Rc::new(vec![]),
-    }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (*pattern.clone()).clone() {
+            crate::v1_std_core::MatchPattern::Bind {
+                declaration: declaration,
+                ..
+            } => Rc::new(vec![declaration.name.clone()]),
+            crate::v1_std_core::MatchPattern::VariantPattern {
+                field_bindings: bindings,
+                ..
+            } => Rc::new({
+                let mut __result = Vec::new();
+                for fb in bindings.iter().cloned() {
+                    __result.extend(
+                        (*descent_pattern_bound_names(crate::v1_std_core::field_binding_pattern(
+                            fb.clone(),
+                        )))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            }),
+            _ => Rc::new(vec![]),
+        }
+    })
 }
 
 pub fn is_lambda_expr(e: Rc<Node>) -> bool {
@@ -1562,7 +1564,7 @@ pub fn emit_graph_info_from_declarations(
             ownership_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
             moved_argument_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<i64>>>(),
             movable: v1_rt::rc_empty_set::<String>(),
-            local_names: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+            local_names: v1_rt::rc_empty_set::<String>(),
             moved_argument_occurrences: v1_rt::rc_empty_set::<i64>(),
             owned_bindings: v1_rt::rc_empty_set::<String>(),
             read_only_params_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
