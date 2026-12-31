@@ -73,16 +73,29 @@ thread_local! {
 /// demand-acquired set must not stay labelled `tree` because the first lex happened
 /// before `mark_demand_acquired_path`.
 pub fn record(name: &'static str, scale: PhaseScale, elapsed: Duration) {
-    let (parent, depth, under_span) = ACTIVE.with(|a| {
+    let (parent, depth) = ACTIVE.with(|a| {
         let a = a.borrow();
-        (a.last().copied(), a.len(), !a.is_empty())
+        (a.last().copied(), a.len())
     });
+    add_phase(name, scale, elapsed, parent, depth, true);
+}
+
+// The first sample fixes the row's position and parent. Any raw or nested
+// occurrence keeps the total from counting as a disjoint measured root.
+fn add_phase(
+    name: &'static str,
+    scale: PhaseScale,
+    elapsed: Duration,
+    parent: Option<&'static str>,
+    depth: usize,
+    raw: bool,
+) {
     PHASES.with(|p| {
         let mut p = p.borrow_mut();
         if let Some(row) = p.iter_mut().find(|r| r.name == name) {
             row.elapsed += elapsed;
-            row.raw = true;
-            row.nested_seen |= under_span;
+            row.raw |= raw;
+            row.nested_seen |= depth > 0;
             if scale == PhaseScale::Closure {
                 row.scale = PhaseScale::Closure;
             }
@@ -93,8 +106,8 @@ pub fn record(name: &'static str, scale: PhaseScale, elapsed: Duration) {
                 elapsed,
                 parent,
                 depth,
-                nested_seen: under_span,
-                raw: true,
+                nested_seen: depth > 0,
+                raw,
                 first_recorded_at: std::time::Instant::now(),
             });
         }
@@ -108,10 +121,11 @@ pub fn timed<T>(name: &'static str, scale: PhaseScale, f: impl FnOnce() -> T) ->
     // The parent/depth are read BEFORE the push: this row sits where it was entered, and its own
     // name must not become its parent.
     let (parent, depth) = ACTIVE.with(|a| {
-        let a = a.borrow();
-        (a.last().copied(), a.len())
+        let mut a = a.borrow_mut();
+        let position = (a.last().copied(), a.len());
+        a.push(name);
+        position
     });
-    ACTIVE.with(|a| a.borrow_mut().push(name));
     let started = std::time::Instant::now();
     let out = f();
     let elapsed = started.elapsed();
@@ -123,29 +137,7 @@ pub fn timed<T>(name: &'static str, scale: PhaseScale, f: impl FnOnce() -> T) ->
             a.pop();
         }
     });
-    PHASES.with(|p| {
-        let mut p = p.borrow_mut();
-        if let Some(row) = p.iter_mut().find(|r| r.name == name) {
-            row.elapsed += elapsed;
-            // This occurrence is nested, so the row cannot count as a disjoint root even though
-            // its FIRST occurrence was at top level (`parent` keeps that first value).
-            row.nested_seen |= depth > 0;
-            if scale == PhaseScale::Closure {
-                row.scale = PhaseScale::Closure;
-            }
-        } else {
-            p.push(PhaseRow {
-                name,
-                scale,
-                elapsed,
-                parent,
-                depth,
-                nested_seen: depth > 0,
-                raw: false,
-                first_recorded_at: std::time::Instant::now(),
-            });
-        }
-    });
+    add_phase(name, scale, elapsed, parent, depth, false);
     out
 }
 

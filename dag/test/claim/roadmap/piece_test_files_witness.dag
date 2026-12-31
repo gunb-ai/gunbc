@@ -1,0 +1,115 @@
+module test.claim.roadmap.piece_test_files_witness
+
+
+fn holds(text: String) -> gunbc.roadmap.piece_test_files.FileText { gunbc.roadmap.piece_test_files.FileHolds { text: text } }
+
+fn tree(helper: gunbc.roadmap.piece_test_files.FileText, file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  if file == "dag/test/claim/a_witness.dag" { holds(text: "module test.claim.a_witness\ntest fn one() -> Bool \{ test.claim.b_helper.row.inner.expected == 1 \}\n") }
+  else if file == "dag/test/claim/b_helper.dag" { helper }
+  else if file == "dag/test/claim/c_helper.dag" || file == "dag/test/claim/d_helper.dag" { holds(text: "module test.claim.x\n") }
+  else { gunbc.roadmap.piece_test_files.NoSuchFile }
+}
+
+fn all_files() -> std.types.List<gunbc.roadmap.piece_test_files.TestFile> {
+  gunbc.roadmap.piece_test_files.test_files(paths: ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag", "dag/test/claim/c_helper.dag", "dag/test/claim/a_witness.dag", "dag/test/claim/d_helper.dag", "dag/test/other/b_helper.dag"])
+}
+
+fn gathered(before: gunbc.roadmap.piece_test_files.FileText, after: gunbc.roadmap.piece_test_files.FileText) -> std.types.List<String> {
+  match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { tree(helper: before, file: file) }, files_before: all_files(), after: fn(file) { tree(helper: after, file: file) }, files_after: all_files(), entries: ["dag/test/claim/a_witness.dag"]) {
+    gunbc.roadmap.piece_test_files.FilesRead { files } => files
+    gunbc.roadmap.piece_test_files.NotComparable { why } => [why]
+    gunbc.roadmap.piece_test_files.FileUnread { why } => [why]
+  }
+}
+
+test fn a_helper_of_a_helper_is_read_with_the_test_on_both_sides() -> Bool {
+  let before = holds(text: "data row: Row = test.claim.c_helper.Shape \{ side: test.claim.b_helper.own \}")
+  let after = holds(text: "data row: Row = test.claim.d_helper.rows.first.shape.side")
+  gathered(before: before, after: after) == ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag", "dag/test/claim/c_helper.dag", "dag/test/claim/d_helper.dag"]
+}
+
+test fn a_helper_that_cannot_be_read_is_no_missing_helper() -> Bool {
+  let denied = gunbc.roadmap.piece_test_files.FileUnreadable { why: "denied" }
+  [gathered(before: holds(text: ""), after: denied), gathered(before: denied, after: holds(text: "")), gathered(before: gunbc.roadmap.piece_test_files.NoSuchFile, after: holds(text: ""))]
+    == [["dag/test/claim/b_helper.dag: denied"], ["dag/test/claim/b_helper.dag: denied"], ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag"]]
+}
+
+fn any_file(file: String) -> gunbc.roadmap.piece_test_files.FileText { holds(text: concat("a file named ", file)) }
+
+fn numbered(lo: Int, hi: Int) -> std.types.List<String> { map(std.nat.nat_range_inclusive(lo: lo, hi: hi), n => concat(to_string(value: n), ".dag")) }
+
+fn compared(read: gunbc.roadmap.piece_test_files.Files) -> Bool {
+  match read {
+    gunbc.roadmap.piece_test_files.FilesRead { files: _ } => true
+    _ => false
+  }
+}
+
+fn among(names: std.types.List<String>, file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  if any(names, n => n == file) { any_file(file: file) } else { gunbc.roadmap.piece_test_files.NoSuchFile }
+}
+
+fn both_sides(hi: Int) -> gunbc.roadmap.piece_test_files.Files {
+  gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { among(names: numbered(lo: 1, hi: 150), file: file) }, files_before: all_files(), after: fn(file) { among(names: numbered(lo: 100, hi: hi), file: file) }, files_after: all_files(), entries: numbered(lo: 1, hi: hi))
+}
+
+test fn a_test_that_leans_on_too_many_files_is_not_compared() -> Bool {
+  [compared(read: gunbc.roadmap.piece_test_files.used_from(read: any_file, all_files: all_files(), entries: numbered(lo: 1, hi: 200))),
+   compared(read: gunbc.roadmap.piece_test_files.used_from(read: any_file, all_files: all_files(), entries: numbered(lo: 1, hi: 201))),
+   compared(read: both_sides(hi: 200)), compared(read: both_sides(hi: 201))] == [true, false, true, false]
+}
+
+fn data_tree(file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  if file == "dag/test/claim/a_witness.dag" { holds(text: "read(\"dag/test/fixture/manifest.json\")") }
+  else if file == "dag/test/fixture/manifest.json" { holds(text: "[\"dag/test/fixture/limits.txt\"]") }
+  else if file == "dag/test/fixture/limits.txt" { holds(text: "see picture.png") }
+  else if file == "dag/test/picture.png" { gunbc.roadmap.piece_test_files.unread(error: "stream did not contain valid UTF-8") }
+  else { gunbc.roadmap.piece_test_files.unread(error: "Permission denied (os error 13)") }
+}
+
+fn data_files(names: std.types.List<String>) -> gunbc.roadmap.piece_test_files.Files {
+  gunbc.roadmap.piece_test_files.used_from(read: data_tree, all_files: gunbc.roadmap.piece_test_files.test_files(paths: map(names, n => concat("dag/test/", n))), entries: ["dag/test/claim/a_witness.dag"])
+}
+
+test fn a_data_file_named_by_a_data_file_is_compared_and_one_that_is_no_text_is_not() -> Bool {
+  data_files(names: ["fixture/manifest.json", "fixture/limits.txt"]) == (gunbc.roadmap.piece_test_files.FilesRead { files: ["dag/test/claim/a_witness.dag", "dag/test/fixture/manifest.json", "dag/test/fixture/limits.txt"] })
+    && data_files(names: ["fixture/manifest.json", "fixture/limits.txt", "picture.png"]) == (gunbc.roadmap.piece_test_files.NotComparable { why: "it uses a file that is no text: dag/test/picture.png" })
+}
+
+test fn a_data_file_that_cannot_be_read_is_asked_about_again() -> Bool {
+  gunbc.roadmap.piece_test_files.used_from(read: fn(file) { if file == "dag/test/fixture/manifest.json" { data_tree(file: "locked") } else { data_tree(file: file) } }, all_files: gunbc.roadmap.piece_test_files.test_files(paths: ["dag/test/fixture/manifest.json"]), entries: ["dag/test/claim/a_witness.dag"])
+    == (gunbc.roadmap.piece_test_files.FileUnread { why: "dag/test/fixture/manifest.json: Permission denied (os error 13)" })
+}
+
+test fn a_difference_git_does_not_show_is_no_comparison() -> Bool {
+  map(["diff --git a/x b/x\nBinary files a/x and b/x differ", "diff --git a/x b/x\n-Binary files are 2\n+Binary files are 1"], d => gunbc.roadmap.piece_test_files.shows_every_line(diff: d)) == [false, true]
+}
+
+fn helper_spellings() -> std.types.List<String> {
+  ["test.claim.b_helper.row", "test.claim. b_helper.row", "test .claim\n  . b_helper\t.row", "xs[0..test.claim.b_helper.width]", "(test.claim).b_helper.width", "\{ test.claim \}.b_helper.width", "let n = 2test.claim.b_helper.width == n"]
+}
+
+test fn a_helper_is_found_however_its_full_name_is_written() -> Bool {
+  map(helper_spellings(), text => gunbc.roadmap.piece_test_files.test_files_named(text: text, all_files: all_files())) == map(helper_spellings(), text => ["dag/test/claim/b_helper.dag"])
+}
+
+test fn a_file_of_the_new_compiler_and_a_data_file_are_found_and_another_folder_is_not() -> Bool {
+  let files = gunbc.roadmap.piece_test_files.test_files(paths: ["src/v2/test/claim/b_helper.dag", "dag/test/fixture/some-row.json", "dag/test/other/b_helper.dag"])
+  gunbc.roadmap.piece_test_files.test_files_named(text: "(v2.test.claim).b_helper.width == read(\"dag/test/fixture/some-row.json\")", all_files: files) == ["src/v2/test/claim/b_helper.dag", "dag/test/fixture/some-row.json"]
+}
+
+fn moved_file(folder: Bool, file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  if file == "dag/test/claim/a_witness.dag" { holds(text: "read(\"dag/test/fixture/cases\") read(\"row.json\")") }
+  else if file == (if folder { "dag/test/fixture/cases/row.json" } else { "dag/test/fixture/cases" }) { holds(text: "1") }
+  else { gunbc.roadmap.piece_test_files.unread(error: "Is a directory (os error 21)") }
+}
+
+fn with_witness(name: String) -> std.types.List<gunbc.roadmap.piece_test_files.TestFile> { gunbc.roadmap.piece_test_files.test_files(paths: ["dag/test/claim/a_witness.dag", name]) }
+
+test fn each_side_looks_only_for_the_files_it_has() -> Bool {
+  gunbc.roadmap.piece_test_files.used_on_either_side(
+    before: fn(file) { moved_file(folder: false, file: file) }, files_before: with_witness(name: "dag/test/fixture/cases"),
+    after: fn(file) { moved_file(folder: true, file: file) }, files_after: with_witness(name: "dag/test/fixture/cases/row.json"),
+    entries: ["dag/test/claim/a_witness.dag"])
+    == (gunbc.roadmap.piece_test_files.FilesRead { files: ["dag/test/claim/a_witness.dag", "dag/test/fixture/cases", "dag/test/fixture/cases/row.json"] })
+}
