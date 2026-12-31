@@ -1148,30 +1148,37 @@ fn bmc_secure_goal_from_credential_policy_row(
   let key = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey { board: board, firmware: firmware }
   match gunbc.machine_intake.bmc_credential_policy.bmc_credential_policy_for(key: key) {
     std.optional.Absent => BmcSecureGoalRefused { cause: NoCredentialPolicyRow { board: board, firmware: firmware } }
-    std.optional.Present { value: policy } =>
-      match policy.factory_login {
-        gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured =>
-          BmcSecureGoalRefused { cause: FactoryLoginBehaviourNotMeasured { board: board, firmware: firmware } }
-        gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: _ } =>
-          bmc_secure_goal_under_store(board: board, firmware: firmware, policy: policy, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch, generation_is_published: true)
-        gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange { requirement: _, evidence: _ } =>
-          bmc_secure_goal_under_store(board: board, firmware: firmware, policy: policy, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch, generation_is_published: false)
-      }
+    std.optional.Present { value: row } =>
+      bmc_secure_goal_build_from_row(row: row, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch)
   }
 }
 
-fn bmc_secure_goal_under_store(
-  board: extdeps.board_authority.BoardAuthorityRef,
-  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
-  policy: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow,
+fn bmc_secure_goal_build_from_row(
+  row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow,
+  managed_account: std.types.NonEmptyStr,
+  accessor: extdeps.cloud.gcp.secret_ref.SecretRef,
+  credential_epoch: Int,
+) -> BmcSecureGoalBuild {
+  match row.factory_login {
+    gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured =>
+      BmcSecureGoalRefused { cause: FactoryLoginBehaviourNotMeasured { board: row.key.board, firmware: row.key.firmware } }
+    gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: _ } =>
+      bmc_secure_goal_store_or_build(row: row, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch, generation_is_published: true)
+    gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange { requirement: _, evidence: _ } =>
+      bmc_secure_goal_store_or_build(row: row, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch, generation_is_published: false)
+  }
+}
+
+fn bmc_secure_goal_store_or_build(
+  row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow,
   managed_account: std.types.NonEmptyStr,
   accessor: extdeps.cloud.gcp.secret_ref.SecretRef,
   credential_epoch: Int,
   generation_is_published: Bool,
 ) -> BmcSecureGoalBuild {
-  match policy.store {
+  match row.store {
     gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured =>
-      BmcSecureGoalRefused { cause: CredentialStoreNotMeasured { board: board, firmware: firmware } }
+      BmcSecureGoalRefused { cause: CredentialStoreNotMeasured { board: row.key.board, firmware: row.key.firmware } }
     gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount { surfaces: shared_surfaces } => {
       let managed_reference = ManagedCredentialReference {
         account: managed_account,
@@ -1186,7 +1193,7 @@ fn bmc_secure_goal_under_store(
             published_break_glass: managed_reference,
             policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.ProdRisk),
           },
-          policy: policy,
+          policy: row,
           generation_is_published: generation_is_published,
           served_surfaces: shared_surfaces.map(s => s.surface),
         },
