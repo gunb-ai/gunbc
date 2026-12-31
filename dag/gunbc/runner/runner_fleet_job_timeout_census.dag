@@ -120,10 +120,6 @@ fn fleet_workflow_census_omissions() -> std.types.List<FleetWorkflowCensusOmissi
       artifact: gunbc.generated_artifact.MicrovmShakedownYamlArtifact,
       reason: "the Workflow value is a function of the dispatch input (microvm_shakedown_workflow(script), gunbc.runner.runner_microvm_shakedown_workflow); its trigger set is the module constant microvm_shakedown_workflow_triggers (input independence by construction), which carries only WorkflowDispatch — fleet_workflow_omissions_are_discharged proves the constant is autonomous-free, so the autonomous predicate excludes it regardless; its 10-minute job timeout is under the bound either way.",
     },
-    FleetWorkflowCensusOmission {
-      artifact: gunbc.generated_artifact.ReleaseBinsConsumerCheckScriptArtifact,
-      reason: "not a workflow: a bash script (#16426) that fleet-converge's release-bins consumer step runs (bash -e on its committed path). Its commit policy names GithubActionsWorkflow as its CONSUMER, which is why it is in this domain, but it declares no jobs and no trigger, so it holds nothing GitHub assigns to a runner slot; the time it runs is inside the fleet-converge step that runs it, and that step's job is in fleet-converge's own accounting.",
-    },
   ]
 }
 
@@ -143,12 +139,7 @@ fn fleet_census_domain_is_explained() -> Bool {
   all(
     filter(
       xs: gunbc.generated_artifact_registry.committed_generated_artifacts(),
-      predicate: fn(a) {
-        match gunbc.generated_artifact.artifact_commit_policy(a: a) {
-          gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.GithubActionsWorkflow } => true
-          _ => false
-        }
-      }
+      predicate: fn(a) { gunbc.generated_artifact.artifact_directory(a: a) == extdeps.github.ci.github_actions_workflows_dir }
     ),
     a => fleet_census_workflow_artifact_is_explained(a: a)
   )
