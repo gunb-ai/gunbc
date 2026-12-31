@@ -90,10 +90,17 @@ fn branches_text(urls: std.types.List<String>, read: fn(String, Int) -> gunbc.ro
   }
 }
 
+fn only_low_numbers(repo: String, number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+  if repo == "gunb-ai/gunbc" && number < 9 { roster(number: number, branch: Present { value: concat("b", to_string(value: number)) as std.types.NonEmptyStr }) }
+  else { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "down" as std.types.NonEmptyStr } }
+}
+
+fn pull_address(number: String) -> String { concat("https://github.com/gunb-ai/gunbc/pull/", number) }
+
 test fn every_delivering_pull_request_is_read_for_its_branch() -> Bool {
-  let read = fn(repo: String, number: Int) { if repo == "gunb-ai/gunbc" && number < 9 { roster(number: number, branch: Present { value: concat("b", to_string(value: number)) as std.types.NonEmptyStr }) } else { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "down" as std.types.NonEmptyStr } } }
-  let u = "https://github.com/gunb-ai/gunbc/pull/"
-  [branches_text(urls: [concat(u, "1"), concat(u, "2")], read: read), branches_text(urls: [concat(u, "1"), concat(u, "9")], read: read), branches_text(urls: ["elsewhere"], read: read)] == ["b1,b2", "unread", "unread"]
+  branches_text(urls: [pull_address(number: "1"), pull_address(number: "2")], read: only_low_numbers) == "b1,b2"
+    && branches_text(urls: [pull_address(number: "1"), pull_address(number: "9")], read: only_low_numbers) == "unread"
+    && branches_text(urls: ["elsewhere"], read: only_low_numbers) == "unread"
 }
 
 test fn a_note_request_signs_who_asks_who_worked_and_who_manages() -> Bool {
