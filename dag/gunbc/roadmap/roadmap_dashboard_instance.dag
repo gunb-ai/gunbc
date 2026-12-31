@@ -1334,6 +1334,13 @@ fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, stag
   }
 }
 
+fn dashboard_instance_worker_traversable_mode(instance: HostDashboardInstance, staged: gunbc.managed_directory.DeclaredDirectoryMode) -> gunbc.managed_directory.DeclaredDirectoryMode {
+  match dashboard_instance_worker_identity(instance: instance) {
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => staged
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid
+  }
+}
+
 fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryGroupAdoption {
   match dashboard_instance_worker_identity(instance: instance) {
     gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => match instance.stage {
@@ -1357,7 +1364,7 @@ fn dashboard_instance_dispatch_worktree_directory(instance: HostDashboardInstanc
       DispatchStateHostShared { worktree_root, attempt_state_root: _ } => worktree_root
     },
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    mode: dashboard_instance_worker_traversable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
@@ -1395,7 +1402,7 @@ fn dashboard_instance_dispatch_attempt_state_directory(instance: HostDashboardIn
       DispatchStateHostShared { worktree_root: _, attempt_state_root } => attempt_state_root
     },
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    mode: dashboard_instance_worker_traversable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerOnly),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
