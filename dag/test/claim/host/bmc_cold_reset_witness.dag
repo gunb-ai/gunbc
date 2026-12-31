@@ -304,23 +304,23 @@ test fn a_recovery_over_a_baseline_that_was_not_available_is_unattributed_and_ne
 }
 
 test fn the_reply_reads_reported_sent_only_from_the_sent_line() -> Bool {
-  match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "Sent cold reset command to MC\n", stderr: "") { extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent => true  _ => false }
-    && match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 1, stdout: "", stderr: "Error: Unable to establish IPMI v2 / RMCP+ session\n") {
-         extdeps.bmc.ipmitool_mc_reset.McResetColdExitedNonzero { exit_code: c, detail: d } => c == 1 && std.algebra.string_contains(s: d as String, pattern: "RMCP+ session")
+  match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "Sent cold reset command to MC\n") { extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent => true  _ => false }
+    && match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 1, stdout: "") {
+         extdeps.bmc.ipmitool_mc_reset.McResetColdExitedNonzero { exit_code: c } => c == 1
          _ => false
        }
-    && match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "", stderr: "") { extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised { stdout: _ } => true  _ => false }
+    && match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "") { extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised => true  _ => false }
 }
 
 test fn an_attempt_is_accepted_only_when_reported_sent_and_recovered_with_equal_power() -> Bool {
   match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: power_on() })) {
     std.optional.Present { value: v } =>
       match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => true  _ => false }
-        && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 124, stdout: "", stderr: ""), verdict: v) {
+        && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 124, stdout: ""), verdict: v) {
              gunbc.host.bmc_cold_reset.ColdResetAttemptNotAccepted { reason: r } => std.algebra.string_contains(s: r as String, pattern: "UNCERTAIN") && !std.algebra.string_contains(s: r as String, pattern: "not sent")
              gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false
            }
-        && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: (extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised { stdout: "" }), verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+        && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: (extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised), verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
     std.optional.Absent => false
   }
     && match verdict_of(before_on: true, polls: [available(), available(), available()], after: (std.optional.Present { value: power_on() })) {

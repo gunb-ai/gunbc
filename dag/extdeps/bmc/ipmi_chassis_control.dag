@@ -83,10 +83,10 @@ fn chassis_observation(success: Bool, stdout: String) -> ChassisPowerObservation
     match chassis_power_line(stdout: stdout) {
       ChassisPowerLineOn => ChassisPowerRead { power_on: true }
       ChassisPowerLineOff => ChassisPowerRead { power_on: false }
-      ChassisPowerLineUnrecognised { text: t } =>
-        ChassisStatusUndecodable { cause: join(["the System Power line carried a value this decoder does not recognise: ", t], "") as std.types.NonEmptyStr }
-      ChassisPowerLineMalformed { line: l } =>
-        ChassisStatusUndecodable { cause: join(["the System Power line is not exactly one key and one value: ", l], "") as std.types.NonEmptyStr }
+      extdeps.bmc.ipmi_chassis_control.ChassisPowerLineUnrecognised { text: _ } =>
+        extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "the System Power line carried a value this decoder does not recognise" as std.types.NonEmptyStr }
+      extdeps.bmc.ipmi_chassis_control.ChassisPowerLineMalformed { line: _ } =>
+        extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "the System Power line is not exactly one key and one value" as std.types.NonEmptyStr }
       ChassisPowerLineRepeated =>
         ChassisStatusUndecodable { cause: "the chassis status read printed more than one System Power line, so no single power state was reported" as std.types.NonEmptyStr }
       ChassisPowerLineAbsent =>
