@@ -771,12 +771,6 @@ fn deploy_apply_attempt_launcher_plan(spec: gunbc.live_deploy.spec.DeploymentSpe
             ),
             [
               host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostProvisionConsequence { what: "the sudoers syntax check after the retired route's removal" }, leg: ApplyLegCommand { step: "attempt-unit-sudoers-check", command: extdeps.sudo.visudo.visudo_check_command(file: "/etc/sudoers") }),
-              ApplyLegRootHelperSnapshot {
-                locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance),
-                spine: [gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root, gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance).base],
-                revision: revision,
-                action: HelperSnapshotInstall,
-              },
             ],
           ) }
       }
@@ -828,6 +822,12 @@ fn deploy_apply_attempt_drain_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, 
           ApplyPlanRefused { step: "attempt-unit-drain", reason: join(["live-deploy apply refused: the attempt-unit launch argument was refused, so it will not pin a false argv: ", gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launch_argv_refused_detail(cause: c)], "") }
         gunbc.live_deploy.emit.AttemptUnitDrainServiceReady { file: service } =>
           ApplyPlanReady { legs: concat(concat([
+            ApplyLegRootHelperSnapshot {
+              locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: closure.instance),
+              spine: [gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root, gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: closure.instance).base],
+              revision: revision,
+              action: HelperSnapshotInstall,
+            },
             apply_staged_leg(step: "attempt-unit-drain-service-unit", dest: gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_path(names: spec.names) as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: service))),
             apply_staged_leg(step: "attempt-unit-drain-path-unit", dest: gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_path(names: spec.names) as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_attempt_unit_drain_path_unit_file(spec: spec)))),
             apply_root_leg(step: "attempt-unit-drain-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
@@ -1321,7 +1321,7 @@ fn deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.UpsertArtifactKind, pat
     gunbc.live_deploy.spec.TailscaleServeMapping =>
       match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
         std.optional.Present { value: _ } => ApplyPlanReady { legs: [] }
-        std.optional.Absent => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
+        std.optional.Absent => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: spec.names.tailscale_serve_endpoint }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
       }
     gunbc.live_deploy.spec.ApprovalBrokerFrontDoor =>
       if gunbc.live_deploy.member_identity.plan_reasserts_serve_route(plan: plan, route: path) {

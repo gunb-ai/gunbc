@@ -61,7 +61,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
   let srv3 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let h11 = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
   let lionel = derivation_for(ds: ds, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
-  any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
+  any(lionel, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && all(ds, d => match d { gunbc.fleet.gpu_cap_policy_derivation.HostHeadroomUnestablished { host: _, targets: _, needs: ns } => ns.length() > 0  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv1, n => match n { gunbc.fleet.gpu_cap_policy_derivation.NonGpuCeilingUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
@@ -71,7 +71,7 @@ test fn every_gpu_host_is_withheld_today_for_the_reads_its_rows_name() -> Bool {
     && !any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && any(srv3, n => match n { gunbc.fleet.gpu_cap_policy_derivation.PsuEfficiencyFloorUnreadNeed { host: _, read_obligation: _ } => true  _ => false })
     && !any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.CircuitRatingUnreadNeed { circuit: _, read_obligation: _ } => true  _ => false })
-    && any(h11, n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: r, read_obligation: _ } => std.algebra.string_contains(s: r as String, pattern: "T10")  _ => false })
+    && !any(concat(h11, lionel), n => match n { gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedGpuNeed { host: _, reported: _, read_obligation: _ } => true  _ => false })
 }
 
 fn conforms_on(inputs: gunbc.fleet.gpu_cap_policy_derivation.CapDerivationInputs, t: gunbc.fleet.gpu_cap_policy_derivation.DeviceRuleTarget?) -> Bool {
@@ -434,10 +434,19 @@ fn circuit_sum_is_withheld(cards_on_a: std.types.List<gunbc.fleet.host_power_con
   }
 }
 
-test fn a_sum_that_would_leave_out_lionels_three_cards_is_withheld() -> Bool {
-  let cards = gunbc.fleet.host_power_constraints.lionel_c33c42_power_constraints.unidentified_gpus
-  cards.length() == 1 && cards.all(g => g.count == 3 && g.reported as String == "NVIDIA Tesla T10")
-    && circuit_sum_is_withheld(cards_on_a: cards)
+fn three_unidentified_cards() -> std.types.List<gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu> {
+  [gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+    host: host_a,
+    reported: "a card" as std.types.NonEmptyStr,
+    count: 3,
+    reading: "fixture" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: fixture_authority },
+    identity_obligation: "fixture: name the cards" as std.types.NonEmptyStr,
+  }]
+}
+
+test fn a_sum_that_would_leave_out_three_unidentified_cards_is_withheld() -> Bool {
+  circuit_sum_is_withheld(cards_on_a: three_unidentified_cards())
     && !circuit_sum_is_withheld(cards_on_a: [])
 }
 
@@ -712,13 +721,17 @@ test fn an_over_budget_answer_that_rests_on_assumptions_prints_them() -> Bool {
     && read.length() == 1 && all(read, o => std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: "over budget") && !std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.outcome_reason_cell(o: o), pattern: "assumed"))
 }
 
-test fn lionels_three_unidentified_cards_are_counted_beside_its_zero_identified_boards() -> Bool {
+test fn unidentified_cards_are_counted_beside_the_identified_boards() -> Bool {
+  let inputs = fleet(carry: 3000, b_control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit, fraction: cited_fraction, a_rows: [with_cards_of(row: known_host(host: host_a, psu_rated: 1600, non_gpu: 200), cards: three_unidentified_cards())])
+  gunbc.fleet.gpu_cap_policy_derivation.unidentified_cards_of(inputs: inputs, host: host_a) == 3
+    && gunbc.fleet.gpu_cap_policy_derivation.unidentified_cards_of(inputs: inputs, host: host_b) == 0
+    && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.host_relation_line(inputs: inputs, h: host_a), pattern: " | 2 | 3 |")
+}
+
+test fn every_card_on_a_power_record_is_an_identified_board_and_lionel_has_three() -> Bool {
   let inputs = gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs()
-  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
-  gunbc.fleet.gpu_cap_policy_derivation.installed_boards_of(inputs: inputs, host: lionel).length() == 0
-    && gunbc.fleet.gpu_cap_policy_derivation.unidentified_cards_of(inputs: inputs, host: lionel) == 3
-    && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.host_relation_line(inputs: inputs, h: lionel), pattern: " | 0 | 3 |")
-    && gunbc.fleet.gpu_cap_policy_derivation.unidentified_cards_of(inputs: inputs, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) == 0
+  all(inputs.constraint_rows, r => r.unidentified_gpus.length() == 0)
+    && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.host_relation_line(inputs: inputs, h: gunbc.fleet.fleet_host_identity.operator_host_c33c42), pattern: " | 3 | 0 |")
 }
 
 test fn the_real_report_names_the_strip_with_its_figures_and_that_it_bounds_new_limits() -> Bool {

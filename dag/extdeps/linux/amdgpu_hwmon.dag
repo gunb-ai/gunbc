@@ -39,6 +39,20 @@ fn amdgpu_hwmon_power_attribute_file(a: AmdgpuHwmonPowerAttribute) -> std.types.
   }
 }
 
+fn amdgpu_hwmon_directory(pci: extdeps.pci.identity.PciAddress) -> std.types.NonEmptyStr {
+  join(["/sys/bus/pci/devices/", pci as String, "/hwmon"], "") as std.types.NonEmptyStr
+}
+
+fn amdgpu_hwmon_milliwatts(text: String) -> std.measure.Milliwatt? {
+  match parse_int(s: std.algebra.trim(s: text)) {
+    std.optional.Absent => none
+    std.optional.Present { value: microwatts } => match std.checked_arithmetic.checked_int_to_nat(n: microwatts) {
+      std.optional.Absent => none
+      std.optional.Present { value: n } => std.optional.Present { value: std.measure.milliwatt(count: n / 1000) }
+    }
+  }
+}
+
 type AmdgpuPowerQuantity
   = AveragePowerDraw
   | InstantaneousPowerDraw

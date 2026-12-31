@@ -6,8 +6,8 @@ data h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer: gunbc.integration
   affected: std.algebra.FreeSemigroup {
     head: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_tach_expectation", decl_name: "fleet_fan_tach_expectations"),
     tail: [
-      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge_routes", decl_name: "supermicro_fan_converge_route"),
-      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge_routes", decl_name: "fan_converge_route_for_family"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge_routes", decl_name: "h11ssl_fan_control"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge_routes", decl_name: "host_fan_control"),
       std.decl_ref.decl_ref(module_path: "extdeps.boards.supermicro_h11ssl", decl_name: "supermicro_h11ssl_bmc_firmware_family_standing"),
       std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_fan_zone_duty_needed_reported"),
     ],
@@ -35,5 +35,15 @@ data h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer: gunbc.integration
     },
     tail: [],
   },
-  disposition: gunbc.integration_concern.Open,
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "gunbc.fleet.supermicro_h11_fan_actuation", decl_name: "supermicro_h11_fan_apply") },
+    preserve: [
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "gunbc.fleet.supermicro_h11_fan_actuation", decl_name: "h11_case_fan_duty"),
+        control: std.optional.Present { value: std.decl_ref.decl_ref(module_path: "test.claim.fleet.supermicro_h11_fan_actuation_witness", decl_name: "w_every_machine_with_this_board_gets_the_full_duty_its_cards_need") },
+        statement: "the case fans of a machine of this board with passive cards run at full duty after every start of the machine",
+      },
+    ],
+    next: gunbc.guarantee_stall.climbs_when(capability: "gunbc.fleet.supermicro_h11_fan_actuation supermicro_h11_fan_apply has run on every machine of this board and supermicro_h11_fan_check reads each duty back"),
+  },
 }

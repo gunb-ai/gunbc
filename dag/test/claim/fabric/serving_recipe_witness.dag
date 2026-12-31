@@ -289,14 +289,39 @@ test fn a_disk_rate_in_another_currency_is_refused_not_added() -> Bool {
   }
 }
 
+fn hosted_at(micro: std.nat.Nat) -> product.fabric.serving_recipe.ServingHostingRate {
+  product.fabric.serving_recipe.ServingHostingRate { rate: usd_hour(micro: micro), uncited: none }
+}
+
+fn owned_hosted(hosting: product.fabric.serving_recipe.ServingHostingRate) -> product.fabric.serving_recipe.ServingHourlyCost {
+  product.fabric.serving_recipe.serving_card_hourly(
+    recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
+    supply: product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 36000000), hosting: hosting },
+  )
+}
+
+test fn an_owned_card_pays_for_its_hosting() -> Bool {
+  hourly_micro(h: owned_hosted(hosting: hosted_at(micro: 250000))) == 1250000
+}
+
+test fn an_owned_card_on_uncited_hosting_is_an_estimate() -> Bool {
+  match owned_hosted(hosting: product.fabric.serving_recipe.ServingHostingRate {
+    rate: usd_hour(micro: 250000),
+    uncited: std.optional.Present { value: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" } },
+  }) {
+    product.fabric.serving_recipe.HourlyCostEstimated { rate: r, standing: _ } => std.measure.money_per_hour_micros(q: r) == 1250000
+    _ => false
+  }
+}
+
 test fn an_owned_card_amortizes_its_capital_and_zero_hours_is_unamortizable() -> Bool {
   (hourly_micro(h: product.fabric.serving_recipe.serving_card_hourly(
     recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
-    supply: product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 36000000) },
+    supply: product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 36000000), hosting: hosted_at(micro: 0) },
   )) == 1000000)
     && (hourly_micro(h: product.fabric.serving_recipe.serving_card_hourly(
       recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
-      supply: product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 0) },
+      supply: product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 0), hosting: hosted_at(micro: 0) },
     )) == -1)
 }
 
@@ -310,7 +335,7 @@ fn recipe_rate(supply: product.fabric.serving_recipe.ServingCardSupply) -> std.m
 }
 
 fn owned_supply() -> product.fabric.serving_recipe.ServingCardSupply {
-  product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 36000000) }
+  product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 10000000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 36000000), hosting: hosted_at(micro: 0) }
 }
 
 fn rented_supply() -> product.fabric.serving_recipe.ServingCardSupply {
@@ -595,21 +620,21 @@ test fn cache_sizes_follow_the_host() -> Bool {
 test fn an_owned_cards_horizon_is_not_rounded_to_whole_hours() -> Bool {
   (match product.fabric.serving_recipe.serving_card_hourly(
     recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
-    supply: (product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 3000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 5400) }),
+    supply: (product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 3000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 5400), hosting: hosted_at(micro: 0) }),
   ) {
     product.fabric.serving_recipe.HourlyCostQuoted { rate: r } => (std.measure.money_amount_micro_count(m: r.amount) as Int) == 2000000
     _ => false
   })
     && (match product.fabric.serving_recipe.serving_card_hourly(
       recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
-      supply: (product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 1000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 1800) }),
+      supply: (product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 1000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 1800), hosting: hosted_at(micro: 0) }),
     ) {
       product.fabric.serving_recipe.HourlyCostQuoted { rate: r } => (std.measure.money_amount_micro_count(m: r.amount) as Int) == 2000000
       _ => false
     })
     && (match product.fabric.serving_recipe.serving_card_hourly(
       recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm,
-      supply: (product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 1000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 7000) }),
+      supply: (product.fabric.serving_recipe.OwnedCardSupply { capital: std.measure.money_amount_micro(count: 1000000), currency: extdeps.currency.currency.Usd, amortization: std.measure.second(count: 7000), hosting: hosted_at(micro: 0) }),
     ) {
       product.fabric.serving_recipe.HourlyCostQuoted { rate: r } => (std.measure.money_amount_micro_count(m: r.amount) as Int) == 514286
       _ => false

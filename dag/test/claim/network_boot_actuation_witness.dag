@@ -7,8 +7,8 @@ fn fixture_origin() -> gunbc.provisioning.ubuntu_network_origin_observation.Ubun
   gunbc.provisioning.ubuntu_network_origin_observation.ubuntu_noble_arm64_network_origin()
 }
 
-fn built_for_plan() -> test.claim.ubuntu_autoinstall_seed_witness.SeedAndBinding? {
-  test.claim.ubuntu_autoinstall_seed_witness.built_seed_and_binding_for(unit: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key, attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id)
+fn built_for_plan() -> test.claim.ubuntu_autoinstall_seed_fixtures.SeedAndBinding? {
+  test.claim.ubuntu_autoinstall_seed_fixtures.built_seed_and_binding_for(unit: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key, attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id)
 }
 
 fn fixture_seed() -> gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding? {
@@ -244,9 +244,9 @@ test fn the_s5_frontier_names_this_declaration() -> Bool {
 }
 
 fn alt_seed_binding() -> gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding? {
-  match test.claim.ubuntu_autoinstall_seed_witness.build_seed_fixture(network: test.claim.ubuntu_autoinstall_seed_witness.network_posture_alt_netplan, packages: test.claim.ubuntu_autoinstall_seed_witness.clean_packages, entry_keys: test.claim.ubuntu_autoinstall_seed_witness.one_key, console: test.claim.ubuntu_autoinstall_seed_witness.locked_console, credential: test.claim.ubuntu_autoinstall_seed_witness.seeded_handle, delivery: gunbc.boot_artifact_delivery.BootFromRemovableMedia, client_arch: none, target: test.claim.ubuntu_autoinstall_seed_witness.target_altra) {
+  match test.claim.ubuntu_autoinstall_seed_fixtures.build_seed_fixture(network: test.claim.ubuntu_autoinstall_seed_fixtures.network_posture_alt_netplan, packages: test.claim.ubuntu_autoinstall_seed_fixtures.clean_packages, entry_keys: test.claim.ubuntu_autoinstall_seed_fixtures.one_key, console: test.claim.ubuntu_autoinstall_seed_fixtures.locked_console, credential: test.claim.ubuntu_autoinstall_seed_fixtures.seeded_handle, delivery: gunbc.boot_artifact_delivery.BootFromRemovableMedia, client_arch: none, target: test.claim.ubuntu_autoinstall_seed_fixtures.target_altra) {
     std.optional.Present { value: seed } =>
-      match gunbc.provisioning.ubuntu_autoinstall_seed.bind_ubuntu_autoinstall_seed(seed: seed, target: test.claim.ubuntu_autoinstall_seed_witness.target_altra, unit_key: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key, attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id, selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_witness.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_witness.bay_population)) {
+      match gunbc.provisioning.ubuntu_autoinstall_seed.bind_ubuntu_autoinstall_seed(seed: seed, target: test.claim.ubuntu_autoinstall_seed_fixtures.target_altra, unit_key: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key, attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id, selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_fixtures.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_fixtures.bay_population)) {
         gunbc.provisioning.ubuntu_autoinstall_seed.Bound { binding: b } => std.optional.Present { value: b }
         gunbc.provisioning.ubuntu_autoinstall_seed.BindRefused { blocker: _ } => std.optional.Absent
       }
@@ -290,10 +290,10 @@ test fn the_attempt_entry_arms_with_the_seed_the_binder_minted() -> Bool {
         solution: test.fixture.boot_delivery_plans.pxe_solution,
         evidence: evidence_without_seed(),
         seed: built.seed,
-        target: test.claim.ubuntu_autoinstall_seed_witness.target_altra,
+        target: test.claim.ubuntu_autoinstall_seed_fixtures.target_altra,
         unit_key: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key,
         intake_attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id,
-        selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_witness.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_witness.bay_population),
+        selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_fixtures.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_fixtures.bay_population),
       )
       !is_withheld(a: got) && got == actuate(solution: test.fixture.boot_delivery_plans.pxe_solution, evidence: full_evidence())
     }
@@ -308,10 +308,10 @@ test fn a_refused_binding_withholds_the_attempt_instead_of_arming_it() -> Bool {
         solution: test.fixture.boot_delivery_plans.pxe_solution,
         evidence: full_evidence(),
         seed: built.seed,
-        target: test.claim.ubuntu_autoinstall_seed_witness.target_refused_by_unbound_key(),
+        target: test.claim.ubuntu_autoinstall_seed_fixtures.target_refused_by_unbound_key(),
         unit_key: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key,
         intake_attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id,
-        selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_witness.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_witness.bay_population),
+        selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_fixtures.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_fixtures.bay_population),
       ))
   }
 }
@@ -324,10 +324,10 @@ test fn a_refused_binding_carries_the_binders_blocker_typed() -> Bool {
         solution: test.fixture.boot_delivery_plans.pxe_solution,
         evidence: full_evidence(),
         seed: built.seed,
-        target: test.claim.ubuntu_autoinstall_seed_witness.target_refused_by_unbound_key(),
+        target: test.claim.ubuntu_autoinstall_seed_fixtures.target_refused_by_unbound_key(),
         unit_key: test.fixture.boot_delivery_plans.intake_subject.subject.unit_key,
         intake_attempt: test.fixture.boot_delivery_plans.intake_subject.attempt_id,
-        selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_witness.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_witness.bay_population),
+        selection: gunbc.provisioning.ubuntu_autoinstall_seed.select_target_disk(selector: test.claim.ubuntu_autoinstall_seed_fixtures.serial_selector, observed: test.claim.ubuntu_autoinstall_seed_fixtures.bay_population),
       ) {
         gunbc.provisioning.network_boot_actuation.ArmActuationWithheld { attempt: _, shape: gunbc.provisioning.provisioning_arm.ArmRefused { cause: gunbc.provisioning.provisioning_arm.SeedBindingRefused { blocker: gunbc.provisioning.ubuntu_autoinstall_seed.TargetNotAdmitted { cause: gunbc.provisioning.ubuntu_autoinstall_seed.UnitKeyUnbound { cause: gunbc.machine_intake.subject.BoardSerialAbsent } } } } } => true
         _ => false

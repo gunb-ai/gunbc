@@ -1,0 +1,279 @@
+module gunbc.fleet.power_rule_parts
+
+
+type CardCooling = OwnFan | AirOfTheCase
+
+type CardModel {
+  model: std.types.NonEmptyStr
+  catalog: std.decl_ref.DeclarationRef
+  clock: std.measure.Hertz?
+  hottest: std.measure.Celsius
+  cooling: CardCooling
+  read_from: std.types.NonEmptyStr
+}
+
+data model_figures: std.types.NonEmptyStr = "temperature: what the driver aims for or reports as the limit (artifacts/host-observations/part-heat-2026-12-28/temperature-limits.txt); clock: the maker's sheet, or the driver's highest graphics clock where no sheet was found; cooling: a fan on the card, or none" as std.types.NonEmptyStr
+
+fn card_model(model: std.types.NonEmptyStr, module_path: std.types.NonEmptyStr, decl_name: std.types.NonEmptyStr, clock: std.measure.Hertz?, hottest: Int, cooling: CardCooling) -> CardModel {
+  CardModel { model: model, catalog: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), clock: clock, hottest: std.measure.celsius(count: hottest), cooling: cooling, read_from: model_figures }
+}
+
+fn driver_clock(mhz: std.nat.Nat) -> std.measure.Hertz? { std.optional.Present { value: std.measure.hertz(count: mhz * 1000000) } }
+
+data card_models: std.types.List<CardModel> = [
+  card_model(model: "RTX PRO 6000", module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog", clock: extdeps.gpu.nvidia.nvidia_rtx_pro_6000_workstation_catalog.boost_clock, hottest: 92, cooling: OwnFan),
+  card_model(model: "RTX PRO 6000 Max-Q", module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_catalog", clock: extdeps.gpu.nvidia.nvidia_rtx_pro_6000_max_q_catalog.boost_clock, hottest: 92, cooling: OwnFan),
+  card_model(model: "RTX 2000 Ada", module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog", clock: extdeps.gpu.nvidia.nvidia_rtx_2000_ada_catalog.boost_clock, hottest: 96, cooling: OwnFan),
+  card_model(model: "Radeon R9700", module_path: "extdeps.gpu.gigabyte", decl_name: "gigabyte_r9700_ai_top_32g_board_catalog", clock: extdeps.gpu.amd.amd_radeon_ai_pro_r9700_catalog.boost_clock, hottest: 110, cooling: OwnFan),
+  card_model(model: "Tesla T10", module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_catalog", clock: driver_clock(mhz: 1590), hottest: 87, cooling: AirOfTheCase),
+  card_model(model: "Tesla V100", module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_catalog", clock: extdeps.gpu.nvidia_v100.nvidia_tesla_v100_sxm2_16gb_catalog.boost_clock, hottest: 83, cooling: AirOfTheCase),
+  card_model(model: "Tesla P100", module_path: "extdeps.gpu.nvidia_p100", decl_name: "nvidia_tesla_p100_pcie_16gb_board_catalog", clock: extdeps.gpu.nvidia_p100.nvidia_tesla_p100_pcie_16gb_catalog.boost_clock, hottest: 80, cooling: AirOfTheCase),
+  card_model(model: "Tesla PG500-216", module_path: "extdeps.nvidia.linux_driver_supported_chips", decl_name: "nvidia_tesla_pg500_216_listing", clock: driver_clock(mhz: 1380), hottest: 83, cooling: AirOfTheCase),
+]
+
+data memory_module_limit: std.measure.Celsius = std.measure.celsius(count: 85)
+
+type SwitchedOffCard { board: product.placement_supply.PhysicalAssetIdentity, because: std.types.NonEmptyStr }
+
+data switched_off_cards: std.types.List<SwitchedOffCard> = [
+  SwitchedOffCard { board: gunbc.fleet.fleet_asset_identity.gpu_board_22, because: "off since 2026-12-27: it reached 90 C, and it stays off (operator)" as std.types.NonEmptyStr },
+]
+
+type ProcessorRating { host: product.host_identity.HostIdentity, model: std.types.NonEmptyStr, sockets: std.nat.Nat, watts: std.measure.Watt, design_power: extdeps.external_authority.CitedFigureStanding, clock: std.measure.Hertz, threads: std.nat.Nat, cooler: std.measure.Watt, read_from: std.types.NonEmptyStr }
+
+data processors_without_a_catalogue_row: std.types.List<ProcessorRating> = [
+  ProcessorRating { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, model: "Opteron 6376" as std.types.NonEmptyStr, sockets: 2, watts: std.measure.watt(count: 115), design_power: extdeps.external_authority.TranscribedUncited { read_obligation: "no AMD document that prints the 115 W of the Opteron 6376 was found; Dell's R715 technical guide (i.dell.com, R715-TechGuide-final.pdf, table 11) lists 115 W, which is a server maker's figure. Find AMD's own" as std.types.NonEmptyStr }, clock: std.measure.hertz(count: 2300000000), threads: 32, cooler: std.measure.watt(count: 140), read_from: "the cooler is a Dynatron A13 on each socket; its page, dynatroncorp.com/product/a13/, read 2026-12-27, prints MAXIMUM POWER 140W" as std.types.NonEmptyStr },
+]
+
+type CardPart { model: std.types.NonEmptyStr, peaks: std.types.List<product.peak_power.HighestMean>, board: product.placement_supply.PhysicalAssetIdentity, part: product.part_power_rule.Part, off: std.types.NonEmptyStr?, approved: std.measure.Watt? }
+
+type CpuBoostSwitch = BoostSwitchedOff | NoBoostSwitch
+
+type ProcessorPart {
+  part: product.part_power_rule.Part
+  design_power: extdeps.external_authority.CitedFigureStanding
+  threads: std.nat.Nat
+  on_record: std.measure.Hertz?
+  boost: CpuBoostSwitch
+  cooling_holds_while: std.types.NonEmptyStr?
+}
+
+type Recorded { machines: std.types.List<gunbc.fleet.part_heat_recordings.RecordedMachine>, peaks: std.types.List<gunbc.fleet.card_peak_recordings.RecordedPeak> }
+
+fn everything_recorded() -> Recorded { Recorded { machines: gunbc.fleet.part_heat_recordings.recorded_machines(), peaks: gunbc.fleet.card_peak_recordings.recorded_peaks() } }
+
+type MachineParts {
+  host: product.host_identity.HostIdentity
+  name: String
+  cards: std.types.List<CardPart>
+  processor: ProcessorPart?
+  memory: std.types.List<product.part_power_rule.Part>
+  supply: gunbc.fleet.machine_supply.MachineSupply?
+  peaks_of_any_card: std.types.List<product.peak_power.HighestMean>
+  missing: std.types.List<std.types.NonEmptyStr>
+}
+
+fn machine_name(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+    std.optional.Present { value: n } => n as String
+    std.optional.Absent => host as String
+  }
+}
+
+fn mw_of(w: std.measure.Watt) -> std.measure.Milliwatt { std.measure.milliwatt(count: std.measure.watt_count(w: w) * 1000) }
+
+fn model_of(board: product.placement_supply.PhysicalAssetIdentity) -> CardModel? {
+  match filter(gunbc.fleet.fleet_physical_inventory.gpu_board_assets, a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: board)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: a } => filter(card_models, m => std.decl_ref.declaration_ref_eq(a: m.catalog, b: a.catalog)).first()
+  }
+}
+
+fn off_note(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.NonEmptyStr? {
+  match filter(switched_off_cards, s => product.placement_supply.physical_asset_identity_eq(a: s.board, b: board)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => std.optional.Present { value: s.because }
+  }
+}
+
+fn or_watts(a: std.measure.Watt?, b: std.measure.Watt) -> std.measure.Watt {
+  match a { std.optional.Present { value: w } => w  std.optional.Absent => b }
+}
+
+fn cooled_as(model: CardModel, machine: String) -> String {
+  match model.cooling {
+    OwnFan => model.model as String
+    AirOfTheCase => join([model.model as String, " in ", machine], "")
+  }
+}
+
+fn card_part(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, read: std.types.List<gunbc.fleet.part_heat_recordings.RecordedMachine>, peaks: std.types.List<gunbc.fleet.card_peak_recordings.RecordedPeak>) -> CardPart? {
+  match model_of(board: board) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: m } => match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board).first() {
+      std.optional.Present { value: gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: lo, power_limit_maximum: hi, power_limit_current: now, power_limit_default: d, power_limit_control: _, read_on: _ } } => {
+        let rated = or_watts(a: d, b: hi)
+        let approved = gunbc.fleet.card_limit_reading.approved_limit(board: board, host: host)
+        std.optional.Present { value: CardPart {
+          model: m.model,
+          peaks: gunbc.fleet.card_peak_recordings.peaks_of_card(card: board as String, recorded: peaks),
+          board: board,
+          off: off_note(board: board),
+          approved: approved,
+          part: product.part_power_rule.Part {
+            name: board as String,
+            cooled_as: cooled_as(model: m, machine: machine_name(host: host)),
+            curve: product.part_power_rule.PartCurve { rated: mw_of(w: rated), flat_share: gunbc.fleet.power_rule_figures.card_flat_share.figure },
+            clock: m.clock,
+            hottest: m.hottest,
+            reading: gunbc.fleet.part_heat_recordings.reading_at_most_work(recorded: read, part: board as String),
+            cooler: product.part_power_rule.NoCoolerFigure,
+            at_rest: gunbc.fleet.part_heat_recordings.read_at_rest(recorded: read, part: board as String),
+            lowest_limit: mw_of(w: lo),
+            highest_limit: product.part_power_rule.smaller(a: mw_of(w: or_watts(a: approved, b: rated)), b: mw_of(w: hi)),
+            today: mw_of(w: now),
+          },
+        } }
+      }
+      _ => std.optional.Absent
+    }
+  }
+}
+
+fn processor_part_of(watts: std.measure.Watt, design_power: extdeps.external_authority.CitedFigureStanding, clock: std.measure.Hertz, threads: std.nat.Nat, name: String, on_record: std.measure.Hertz?, boost: CpuBoostSwitch, cooler: product.part_power_rule.CoolerFigure, cooling_holds_while: std.types.NonEmptyStr?) -> ProcessorPart {
+  let rated = mw_of(w: watts)
+  ProcessorPart {
+    design_power: design_power,
+    threads: threads,
+    on_record: on_record,
+    boost: boost,
+    cooling_holds_while: cooling_holds_while,
+    part: product.part_power_rule.Part {
+      name: name,
+      cooled_as: concat("processor ", name),
+      curve: product.part_power_rule.PartCurve { rated: rated, flat_share: gunbc.fleet.power_rule_figures.processor_flat_share.figure },
+      clock: std.optional.Present { value: clock },
+      hottest: gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_heat_rejection_target.held_at,
+      reading: std.optional.Absent,
+      cooler: cooler,
+      at_rest: std.optional.Absent,
+      lowest_limit: std.measure.milliwatt(count: 0),
+      highest_limit: rated,
+      today: rated,
+    },
+  }
+}
+
+fn cooler_figure(cooler: gunbc.fleet.fleet_cpu_cooling_subject.HostCoolerCandidates) -> product.part_power_rule.CoolerFigure {
+  match gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: cooler).first() {
+    std.optional.Absent => product.part_power_rule.NoCoolerFigure
+    std.optional.Present { value: s } => match s {
+      gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: c, fan_count: _ } => product.part_power_rule.MakerRates { watts: mw_of(w: c.cooler.max_design_power) }
+      gunbc.fleet.fleet_cpu_cooling_subject.FromRatedPowerOnly { cooler: c, fan: _, fan_count: _ } => product.part_power_rule.MakerRates { watts: mw_of(w: c.max_design_power) }
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimated { cooler_model: _, fan: _, fan_count: _, estimate: e, read_obligation: _ } => match gunbc.fleet.fleet_cpu_cooling_subject.estimated_resistance(e: e) {
+        std.optional.Absent => product.part_power_rule.NoCoolerFigure
+        std.optional.Present { value: r } => product.part_power_rule.CoolerEstimated { resistance: r }
+      }
+    }
+  }
+}
+
+fn cooler_condition(cooler: gunbc.fleet.fleet_cpu_cooling_subject.HostCoolerCandidates, host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: cooler).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => match s {
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimated { cooler_model: _, fan: _, fan_count: _, estimate: e, read_obligation: _ } => gunbc.fleet.fleet_cpu_cooling_subject.estimate_holds_while(e: e, host: host)
+      _ => std.optional.Absent
+    }
+  }
+}
+
+fn boost_switch_of(cpu: extdeps.cpu.types.CpuModelCatalogRow) -> CpuBoostSwitch {
+  match cpu.architecture {
+    extdeps.toolchain.types.X86_64 => BoostSwitchedOff
+    _ => NoBoostSwitch
+  }
+}
+
+fn processor_part(host: product.host_identity.HostIdentity) -> ProcessorPart? {
+  let on_record = gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host)
+  let listed = match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Present { value: s } => match s.processor {
+      gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: c } => std.optional.Present { value: processor_part_of(watts: c.tdp_watts, design_power: c.tdp_standing, clock: c.nominal_sustained_per_thread_hz, threads: std.measure.hardware_thread_count_value(c.threads), name: c.model_number as String, on_record: on_record, boost: boost_switch_of(cpu: c), cooler: cooler_figure(cooler: s.cooler), cooling_holds_while: cooler_condition(cooler: s.cooler, host: host)) }
+      gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: _ } => std.optional.Absent
+    }
+    std.optional.Absent => std.optional.Absent
+  }
+  match listed {
+    std.optional.Present { value: p } => std.optional.Present { value: p }
+    std.optional.Absent => match filter(processors_without_a_catalogue_row, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } => std.optional.Present { value: processor_part_of(watts: std.measure.watt(count: r.sockets * std.measure.watt_count(w: r.watts)), design_power: r.design_power, clock: r.clock, threads: r.threads, name: r.model as String, on_record: on_record, boost: BoostSwitchedOff, cooler: product.part_power_rule.MakerRates { watts: std.measure.milliwatt(count: r.sockets * std.measure.watt_count(w: r.cooler) * 1000) }, cooling_holds_while: std.optional.Absent) }
+    }
+  }
+}
+
+fn memory_parts(installed: std.types.List<String>, read: std.types.List<gunbc.fleet.part_heat_recordings.RecordedMachine>) -> std.types.List<product.part_power_rule.Part> {
+  flat_map(filter(installed, i => starts_with(s: i, prefix: "memory-population")), i => match gunbc.fleet.part_heat_recordings.reading_at_most_work(recorded: read, part: i) {
+    std.optional.Absent => [] as std.types.List<product.part_power_rule.Part>
+    std.optional.Present { value: r } => [product.part_power_rule.Part {
+      name: i,
+      cooled_as: i,
+      curve: product.part_power_rule.PartCurve { rated: r.mean_draw, flat_share: std.measure.percent(count: 100) },
+      clock: std.optional.Absent,
+      hottest: memory_module_limit,
+      reading: std.optional.Present { value: r },
+      cooler: product.part_power_rule.NoCoolerFigure,
+      at_rest: std.optional.Absent,
+      lowest_limit: r.mean_draw,
+      highest_limit: r.mean_draw,
+      today: r.mean_draw,
+    }]
+  })
+}
+
+fn chassis_of(host: product.host_identity.HostIdentity) -> std.types.List<String> {
+  flat_map(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, c => match c {
+    product.placement_supply.ChassisContainsHost { chassis: x, host: h } => if product.host_identity.host_identity_eq(a: h, b: host) { [x as String] } else { [] as std.types.List<String> }
+    _ => [] as std.types.List<String>
+  })
+}
+
+fn cards_without_an_identity(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> std.types.List<std.types.NonEmptyStr> {
+  map(flat_map(filter(rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.unidentified_gpus), g =>
+    join([std.nat.nat_to_decimal_string(value: g.count), " x ", g.reported as String, " fitted without an identity, so no model and no limits: ", g.identity_obligation as String], "") as std.types.NonEmptyStr)
+}
+
+type BoardOnRecord = BoardWithLimits { card: CardPart } | BoardWithoutLimits { board: product.placement_supply.PhysicalAssetIdentity }
+
+fn machine_parts(host: product.host_identity.HostIdentity, recorded: Recorded, constraints: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> MachineParts {
+  let installed = concat(chassis_of(host: host), map(gunbc.fleet.fleet_host_assembly.host_installed_components(host: host), c => c as String))
+  let read = gunbc.fleet.part_heat_recordings.on_the_same_parts(recorded: recorded.machines, installed: installed)
+  let boards = map(gunbc.fleet.fleet_host_assembly.installed_components_on(containments: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host), b => match card_part(host: host, board: b, read: read, peaks: recorded.peaks) {
+    std.optional.Present { value: c } => BoardWithLimits { card: c }
+    std.optional.Absent => BoardWithoutLimits { board: b }
+  })
+  let processor = processor_part(host: host)
+  MachineParts {
+    host: host,
+    name: machine_name(host: host),
+    cards: flat_map(boards, b => match b { BoardWithLimits { card: c } => [c]  BoardWithoutLimits { board: _ } => [] as std.types.List<CardPart> }),
+    processor: processor,
+    memory: memory_parts(installed: installed, read: read),
+    supply: gunbc.fleet.machine_supply.machine_supply(host: host),
+    peaks_of_any_card: map(recorded.peaks, r => r.mean),
+    missing: flat_map([
+      flat_map(boards, b => match b {
+        BoardWithLimits { card: _ } => [] as std.types.List<std.types.NonEmptyStr>
+        BoardWithoutLimits { board: x } => [concat(x as String, " has no model row or no reading of its power limits") as std.types.NonEmptyStr]
+      }),
+      cards_without_an_identity(host: host, rows: constraints),
+      match processor { std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>  std.optional.Absent => ["the processor has no rated watts and clock on record" as std.types.NonEmptyStr] },
+    ], x => x),
+  }
+}
+
+fn parts_of(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<MachineParts> {
+  let recorded = everything_recorded()
+  map(hosts, h => machine_parts(host: h, recorded: recorded, constraints: gunbc.fleet.host_power_constraints.host_power_constraint_rows))
+}

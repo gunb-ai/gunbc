@@ -121,19 +121,19 @@ fn matches_words(words: std.types.List<String>, expected: std.types.List<String>
   }
 }
 
-test fn the_verify_step_name_is_distinct_from_install_and_retire() -> Bool {
+test fn the_drain_installs_its_snapshot_then_verifies_then_retires() -> Bool {
   let legs = drain_legs(spec: lab_spec())
   let install_name = join(["attempt-unit", "-helper-snapshot"], "")
   let retire_name = join(["attempt-unit", "-helper-snapshot-retire"], "")
   let verify_name = join(["attempt-unit", "-helper-snapshot-verify"], "")
+  let i = step_index(legs: legs, step: install_name)
   let v = step_index(legs: legs, step: verify_name)
   let r = step_index(legs: legs, step: retire_name)
-  v >= 0 && r >= 0 && v < r
-    && !any_leg(legs: legs, check: leg => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg) == install_name)
+  i >= 0 && i < v && v < r
 }
 
 test fn the_lab_helper_retains_snapshots_while_any_worker_or_drain_might_be_reading() -> Bool {
-  let inspect = extdeps.exec.command.argv_words(command: gunbc.host.host_effect_realize.worker_helper_users_command())
+  let inspect = extdeps.exec.command.argv_words(command: gunbc.host.host_effect_realize.worker_helper_users_command(names: gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())))
   let readers = [
     "gunbc-attempt-node-key.service loaded active running",
     "gunbc-srv1-lab-codex-feedback-v0-attempt-unit-drain.service loaded activating start",
@@ -151,6 +151,18 @@ test fn the_lab_helper_retains_snapshots_while_any_worker_or_drain_might_be_read
     gunbc.host.host_effect_realize.worker_helper_retention_of(users: gunbc.host.host_effect_realize.RunArgvTransportObserved {
       observed: gunbc.host.host_effect_realize.ShellExecObserved { success: true, exit_code: 0, stdout: "", stderr: "" },
     }) == gunbc.host.host_effect_realize.WorkerHelperReclaimable
+}
+
+fn asks_for(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
+  match gunbc.host.host_effect_realize.worker_helper_names(locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance)) {
+    std.optional.Absent => []
+    std.optional.Present { value: names } => filter(extdeps.exec.command.argv_words(command: gunbc.host.host_effect_realize.worker_helper_users_command(names: names)), w => ends_with(s: w, suffix: ".service"))
+  }
+}
+
+test fn production_and_the_lab_each_ask_for_their_own_drain_before_a_copy_is_removed() -> Bool {
+  asks_for(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) == ["gunbc-attempt-*.service", "gunbc-roadmap-attempt-unit-drain.service"]
+    && asks_for(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()) == ["gunbc-attempt-*.service", "gunbc-srv1-lab-codex-feedback-v0-attempt-unit-drain.service"]
 }
 
 test fn retention_allows_only_a_new_directory_and_omits_snapshot_cleanup() -> Bool {
