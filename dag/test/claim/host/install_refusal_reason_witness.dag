@@ -2196,6 +2196,31 @@ test fn a_listing_that_answered_a_failure_is_unobservable_without_a_second_probe
         && std.algebra.string_contains(s: reason, pattern: "find exit=1")
         && std.algebra.string_contains(s: reason, pattern: stale_listing_failure_stderr)
   }
+    && match test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_run_with(
+      files_records: [],
+      dirs_records: [],
+      appearing_records: [],
+      raw_records: [],
+      refused_dirs: [],
+      appearing_from_call: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_unreachable_call,
+      unreadable_from_call: 0,
+      file_answer: test.claim.fleet.site_pxe_edge_converge_witness.stale_removed_answer(),
+      dir_answer: test.claim.fleet.site_pxe_edge_converge_witness.stale_removed_answer(),
+      keep_files: [],
+      keep_dirs: [],
+      name: "irr-one-root-reading-one-listing",
+    ) {
+      std.optional.Absent => false
+      std.optional.Present { value: witness } => match witness.standing {
+        gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason } =>
+          std.algebra.string_contains(
+            s: reason,
+            pattern: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_second_listing_failure,
+          )
+            && witness.route == ["Read", "Read"]
+        _ => false
+      }
+    }
 }
 
 fn withdrawal_run(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
