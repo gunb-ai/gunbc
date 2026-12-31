@@ -739,15 +739,7 @@ fn recorded_fixture() {
     };
     use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode::*, InterpContext, Value};
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-replay-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&dir).unwrap();
+    let dir = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let input = dir.join("subject");
     let store = Rc::new(RecordedFixtureStore::open(dir.join("fixtures")));
     let source = SourceFile {
@@ -854,7 +846,6 @@ fn predicate() -> Bool {
     broken.response = serde_json::json!({"tag":"corrupt"});
     fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
     assert!(replay().is_err());
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
