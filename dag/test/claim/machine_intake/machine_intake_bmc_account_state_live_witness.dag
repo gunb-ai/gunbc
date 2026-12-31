@@ -30,6 +30,15 @@ fn root_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
     credential_epoch: 1,
   }
 }
+fn other_generation_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "breakglass",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
 fn policy_row() -> gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey? { Present { value: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key() } }
 data served_surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface> = [gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession]
 
@@ -97,6 +106,107 @@ test fn an_undecodable_capture_refuses_with_the_assembler_cause_not_a_laundered_
     attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
   ) {
     gunbc.machine_intake.bmc_account_state_live.CapturesUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.RedfishSurfaceUndecodable { detail: _ } } => true
+    _ => false
+  }
+}
+
+fn refused_login_captures() -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+  let c = live_captures(surface_body: surface_capture)
+  gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+    channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
+    census_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-get-user-access", response: "Error (0): RAKP 2 HMAC is invalid"),
+    redfish_accounts_answer: c.redfish_accounts_answer,
+    redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
+    lan_config_answer: c.lan_config_answer,
+  }
+}
+
+fn one_generation_goal() -> gunbc.machine_intake.bmc_secure.BmcSecureGoal {
+  gunbc.machine_intake.bmc_secure.BmcSecureGoal {
+    managed: root_ref(),
+    published_break_glass: root_ref(),
+    policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.TestRisk),
+  }
+}
+
+test fn one_accepted_login_serves_the_managed_and_break_glass_generation_alike() -> Bool {
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
+    captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
+    board: lab_board(), firmware: lab_firmware(), managed: root_ref(), break_glass: root_ref(),
+    managed_user: root_user, published_user: root_user, published_account: "root",
+    published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: policy_row(),
+    published_generation_is_password: false, served_surfaces: served_surfaces,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
+  ) {
+    gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: obs } =>
+      match obs.break_glass_probe {
+        gunbc.machine_intake.bmc_secure.ObservedCredentialAccepted { reading: bg } =>
+          match obs.managed_probe {
+            gunbc.machine_intake.bmc_secure.ObservedCredentialAccepted { reading: m } =>
+              bg.evidence.label == m.evidence.label
+                && std.content_hash.content_hash_equal(left: bg.evidence.digest, right: m.evidence.digest)
+                && gunbc.machine_intake.bmc_secure.bmc_break_glass_probe_is_the_managed_authentication(managed: obs.managed_probe, break_glass: obs.break_glass_probe)
+                && match gunbc.machine_intake.bmc_secure.assess_bmc_account_state(goal: one_generation_goal(), observed: obs) {
+                  std.goal_assessment.GoalSatisfied { evidence: _ } => true
+                  _ => false
+                }
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn another_break_glass_generation_leaves_it_unestablished_with_its_own_unknown() -> Bool {
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
+    captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
+    board: lab_board(), firmware: lab_firmware(), managed: root_ref(), break_glass: other_generation_ref(),
+    managed_user: root_user, published_user: root_user, published_account: "root",
+    published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: policy_row(),
+    published_generation_is_password: false, served_surfaces: served_surfaces,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
+  ) {
+    gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: obs } =>
+      match obs.break_glass_probe {
+        gunbc.machine_intake.bmc_secure.ObservedCredentialUnestablished { detail: detail } =>
+          std.algebra.string_contains(s: detail as String, pattern: "breakglass")
+            && match gunbc.machine_intake.bmc_secure.assess_bmc_account_state(goal: one_generation_goal(), observed: obs) {
+              std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: u } =>
+                match u.head {
+                  gunbc.machine_intake.bmc_secure.BreakGlassGenerationUnestablished { detail: _ } => true
+                  _ => false
+                }
+              _ => false
+            }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_refused_managed_login_diverges_with_the_rejection_as_its_deviation() -> Bool {
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
+    captures: refused_login_captures(), subject: lab_subject(), endpoint: lab_endpoint,
+    board: lab_board(), firmware: lab_firmware(), managed: root_ref(), break_glass: root_ref(),
+    managed_user: root_user, published_user: root_user, published_account: "root",
+    published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: policy_row(),
+    published_generation_is_password: false, served_surfaces: served_surfaces,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
+  ) {
+    gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: obs } =>
+      match gunbc.machine_intake.bmc_secure.assess_bmc_account_state(goal: one_generation_goal(), observed: obs) {
+        std.goal_assessment.GoalDiverged { deviations: d } =>
+          match d.head {
+            gunbc.machine_intake.bmc_secure.ConjunctionFinding { cause: cause } =>
+              match cause {
+                gunbc.machine_intake.bmc_secure.ManagedCredentialRejected => true
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
     _ => false
   }
 }
