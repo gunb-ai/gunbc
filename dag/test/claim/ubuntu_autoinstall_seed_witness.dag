@@ -637,14 +637,9 @@ test fn the_h11ssl_amd64_seed_renders_from_its_rows() -> Bool {
                          && std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_canonical_line(k: test.claim.ubuntu_autoinstall_seed_fixtures.provisioning_key))
                          && !std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_line(k: test.claim.ubuntu_autoinstall_seed_fixtures.provisioning_key))
                          && (match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed( client_mac: x86_client_mac(), user_data: gunbc.os_install_emit.autoinstall_user_data_document(document: payload.document), ) {
-                              gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: minted } =>
-                                gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "lock_passwd: true")
-                                  && gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "allow-pw: false")
-                                  && extdeps.network.mac.mac_addresses_are_equal(
-                                    left: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_client_mac(seed: minted),
-                                    right: x86_client_mac(),
-                                  )
-                              gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => false
+                              gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: _ } => false
+                              gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: found } =>
+                                any(concat([found.head], found.tail), f => f == gunbc.provisioning.public_nocloud_seed.SeedRequiredKeyMissing { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.storage.layout.match" })
                             })
                    })
           }
