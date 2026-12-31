@@ -49,6 +49,13 @@ test fn off_the_prod_role_holder_the_real_route_reads_files_and_runs_nothing() -
       ))
     }
     let kept = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: root as std.types.NonEmptyStr))
+    let resumed = if !off_route { "" } else {
+      refused_unspent(acquisition: gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(
+        intent: intent_at(root: root),
+        ports: gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: root as std.types.NonEmptyStr),
+      ))
+    }
+    let kept_again = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: root as std.types.NonEmptyStr))
     let retired = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: root as std.types.NonEmptyStr)
     let gone = !extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: root as std.types.NonEmptyStr)).success
     let body_written = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root, "/", gunbc.live_deploy.instance_move_approval.instance_move_approval_submit_name], "")).success
@@ -56,8 +63,24 @@ test fn off_the_prod_role_holder_the_real_route_reads_files_and_runs_nothing() -
     off_route
       && std.algebra.string_contains(s: filed, pattern: off_holder)
       && kept.success && std.algebra.string_contains(s: kept.content, pattern: "instance-move-")
+      && std.algebra.string_contains(s: resumed, pattern: off_holder)
+      && kept_again.success && kept_again.content == kept.content
       && !body_written
       && retired && gone
       && removed.success
+  }
+}
+
+test fn a_kept_approval_record_is_reused_when_it_agrees_and_replaced_owner_only_when_it_does_not() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval-keep.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let path = join([tmp.path as String, "/record"], "")
+    let first = gunbc.live_deploy.instance_move_approval.instance_move_approval_keep_record(path: path, text: "a")
+    let same = gunbc.live_deploy.instance_move_approval.instance_move_approval_keep_record(path: path, text: "a")
+    let other = gunbc.live_deploy.instance_move_approval.instance_move_approval_keep_record(path: path, text: "b")
+    let now = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    let owner_only = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: "test \"$(stat -c %a \"$1\")\" = 600", arg: path)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
+    first && same && other && now.success && now.content == "b" && owner_only && removed.success
   }
 }
