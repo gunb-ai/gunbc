@@ -54,6 +54,12 @@ fn unread(error: String) -> FileText {
   if contains(error, "did not contain valid UTF-8") { gunbc.roadmap.piece_test_files.FileNoText } else { gunbc.roadmap.piece_test_files.FileUnreadable { why: error } }
 }
 
+fn exact_path(file: String) -> String {
+  let plain = fold(["[", "*", "?"], init: file, f: (acc, mark) => replace(s: acc, from: mark, to: join(["[", mark, "]"], "")))
+  let last = substring(s: plain, start: string_length(s: plain) - 1, end: string_length(s: plain))
+  concat(":(top,glob)", if last == "]" { plain } else { join([substring(s: plain, start: 0, end: string_length(s: plain) - 1), "[", last, "]"], "") })
+}
+
 fn shows_every_line(diff: String) -> Bool { !any(split(s: diff, delimiter: "\n"), l => starts_with(s: l, prefix: "Binary files ")) }
 
 fn gather(read: fn(String) -> FileText, all_files: std.types.List<TestFile>, waiting: std.types.List<String>, seen: std.types.List<String>, files: std.types.List<String>, budget: Int) -> Files {

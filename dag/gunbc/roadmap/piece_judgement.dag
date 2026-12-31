@@ -101,7 +101,7 @@ fn test_edits(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, current: S
 type TestTree = TreeListed { files: std.types.List<gunbc.roadmap.piece_test_files.TestFile> } | TreeUnread { why: String }
 
 fn test_tree(dir: String, commit: String) -> TestTree {
-  match gunbc.roadmap.piece_control.git(dir: dir, args: ["ls-tree", "-r", "--name-only", commit, "--", "dag/test", "src/v2/test"]) {
+  match gunbc.roadmap.piece_control.git(dir: dir, args: ["-c", "core.quotePath=false", "ls-tree", "-r", "--full-tree", "--name-only", commit, "--", "dag/test", "src/v2/test"]) {
     gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.TreeUnread { why: concat("the test files could not be listed: ", reason) }
     gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.TreeListed { files: gunbc.roadmap.piece_test_files.test_files(paths: gunbc.roadmap.piece_control.lines(text: text)) }
   }
@@ -112,7 +112,7 @@ fn edits_of(entries: std.types.List<String>, files_before: std.types.List<gunbc.
     gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_judgement.EditsNotShown { why: why }
     gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("a test file could not be read: ", why) }
     gunbc.roadmap.piece_test_files.FilesRead { files } =>
-      match gunbc.roadmap.piece_control.git(dir: current, args: concat(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=100000", base, main, "--"], files)) {
+      match gunbc.roadmap.piece_control.git(dir: current, args: concat(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=100000", base, main, "--"], map(files, f => gunbc.roadmap.piece_test_files.exact_path(file: f)))) {
         gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("the changes to a test could not be read: ", reason) }
         gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.edits_shown(entries: entries, text: text)
       }
