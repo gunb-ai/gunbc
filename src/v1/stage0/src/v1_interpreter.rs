@@ -8225,6 +8225,8 @@ fn bind_call_arguments(
 
 /// Declared defaults and exact bindings win. A caller can also supply an
 /// underscore-prefixed parameter by its shorter label.
+// Prefer the binding (including its declared default). Validation and reads
+// must both accept a caller label that omits the formal's leading underscore.
 fn supplied_argument<'a>(
     bindings: &'a EnvBindings,
     args: &'a [(Option<String>, Value)],
@@ -15741,8 +15743,7 @@ fn eval_service_call(
             cause: "a modeled realization handler issued an operation; handlers receive no effect context".to_string(),
         });
     }
-    ctx.effect_observation_count
-        .set(ctx.effect_observation_count.get().wrapping_add(1));
+    note_effect_observation(ctx);
     let (service_node, op_node) =
         ctx.indexes
             .service_ops
@@ -22141,8 +22142,7 @@ fn eval_emit_host_run_transport_builtin(
     environment_arg: Option<&Value>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    ctx.effect_observation_count
-        .set(ctx.effect_observation_count.get().wrapping_add(1));
+    note_effect_observation(ctx);
     require_permitted_transport(admission_arg, "emit_host_run_transport")?;
     let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
     let build_environment = emit_host_constructed_build_environment(&admitted_names);
@@ -22339,8 +22339,7 @@ fn eval_emit_host_run_transport_cached_builtin(
     environment_arg: Option<&Value>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    ctx.effect_observation_count
-        .set(ctx.effect_observation_count.get().wrapping_add(1));
+    note_effect_observation(ctx);
     require_permitted_transport(admission_arg, "emit_host_run_transport_cached")?;
     let admitted_names =
         emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
@@ -23010,6 +23009,22 @@ macro_rules! v1_builtin_arms {
         // The caller has evaluated every argument. The builtin uses their
         // values in call order, even for labeled arguments.
         let argument = |i: usize| $positional.get(i).map(|(_, value)| value);
+        // Every reading, including a rejected request, prevents demand reuse.
+        let observe_boundary = || {
+            note_effect_observation($ctx);
+            match $positional {
+                [(_, Value::Str(_))] => Ok(()),
+                _ => Err(type_error(format!("{} takes exactly one boundary label", $name))),
+            }
+        };
+        // The interpreter can report availability but has no allocation counter.
+        let unavailable_counter = || {
+            observe_boundary()?;
+            Err(type_error(format!(
+                "{}: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
+                $name
+            )))
+        };
         $cb! {
             $name, $positional, $ctx;
 
@@ -23462,113 +23477,43 @@ macro_rules! v1_builtin_arms {
                 _ => Err(type_error("atom_identity_hash requires exactly one string argument")),
             },
 
-            // ObservePeakResidentAtSubject realization seam (witness-realization plan P1):
-            // process peak resident set (VmHWM) in bytes. Fail-closed when the host
-            // cannot report it — a fabricated 0 would be a Measured lie (gunbc.design_argument::fail_closed).
-            arm "free_call.observed_peak_resident_bytes" { "observed_peak_resident_bytes" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
+            arm "free_call.observed_peak_resident_bytes" { "observed_peak_resident_bytes" } => {
                 note_effect_observation($ctx);
-                $positional
-            } {
-                [] => {
-                    // Routed through the single peak reader (VmHWM on Linux, getrusage on macOS; see its docblock). This arm previously carried
-                    // its OWN /proc/self/status VmHWM read — a second implementation of one
-                    // observation (gunbc.design_argument::single_authority), and the copy executing for witnesses, so fixing
-                    // only cli_run's would have left this Linux-only. Authority for the
-                    // interface and per-implementation units: dag/extdeps/posix/rusage.dag with
-                    // dag/extdeps/{linux,darwin}/rusage.dag.
-                    let bytes = ($ctx.host.peak_rss)().and_then(|b| i64::try_from(b).ok());
-                    match bytes {
-                        Some(b) => Ok(Some(Value::Int(b))),
-                        None => Err(type_error(
-                            "observed_peak_resident_bytes: no own-process peak reader for this host (Linux VmHWM or macOS getrusage); refusing to fabricate a Measured space fact",
-                        )),
-                    }
+                if !$positional.is_empty() {
+                    return Err(type_error("observed_peak_resident_bytes takes no arguments"));
                 }
-                _ => Err(type_error("observed_peak_resident_bytes takes no arguments")),
+                ($ctx.host.peak_rss)()
+                    .and_then(|bytes| i64::try_from(bytes).ok())
+                    .map(|bytes| Some(Value::Int(bytes)))
+                    .ok_or_else(|| type_error(
+                        "observed_peak_resident_bytes: no own-process peak reader for this host (Linux VmHWM or macOS getrusage); refusing to fabricate a Measured space fact",
+                    ))
             },
 
-            // ObserveElapsedAtSubject realization seam: a process-relative monotonic
-            // reading. Only differences between two observations are meaningful.
-            arm "free_call.observed_monotonic_nanos" { "observed_monotonic_nanos" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
-                note_effect_observation($ctx);
-                $positional
-            } {
-                [(_, Value::Str(_boundary))] => {
-                    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-                    let nanos = EPOCH
-                        .get_or_init(std::time::Instant::now)
-                        .elapsed()
-                        .as_nanos()
-                        .min(i64::MAX as u128) as i64;
-                    Ok(Some(Value::Int(nanos)))
-                }
-                _ => Err(type_error("observed_monotonic_nanos takes exactly one boundary label")),
+            arm "free_call.observed_monotonic_nanos" { "observed_monotonic_nanos" } => {
+                observe_boundary()?;
+                // Process-relative. Only differences between readings have meaning.
+                static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+                let nanos = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_nanos();
+                Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64)))
             },
 
-            // ObserveThreadCpuAtSubject realization seam: the calling thread's CPU time
-            // (extdeps.posix.clock_gettime ClockThreadCputimeId). An unsupported clock refuses;
-            // the monotonic wall is never substituted for it.
-            arm "free_call.observed_thread_cpu_nanos" { "observed_thread_cpu_nanos" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
-                note_effect_observation($ctx);
-                $positional
-            } {
-                [(_, Value::Str(_boundary))] => match thread_cpu_nanos_checked() {
-                    Ok(nanos) => Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64))),
-                    Err(cause) => Err(type_error(format!(
-                            "observed_thread_cpu_nanos: clock_gettime(CLOCK_THREAD_CPUTIME_ID) unavailable on this host ({cause}); refusing rather than substituting the wall"
-                        ))),
-                },
-                _ => Err(type_error("observed_thread_cpu_nanos takes exactly one boundary label")),
+            arm "free_call.observed_thread_cpu_nanos" { "observed_thread_cpu_nanos" } => {
+                observe_boundary()?;
+                let nanos = thread_cpu_nanos_checked().map_err(|cause| type_error(format!(
+                    "observed_thread_cpu_nanos: clock_gettime(CLOCK_THREAD_CPUTIME_ID) unavailable on this host ({cause}); refusing rather than substituting the wall"
+                )))?;
+                Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64)))
             },
 
-            // ObserveAllocationAtSubject availability: the seed interpreter runs under the default
-            // allocator and selected no counting provider, so the answer is the typed `false`, not a
-            // refusal and not a count (std.realization_measurement allocation_reading).
-            arm "free_call.observed_allocation_available" { "observed_allocation_available" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
-                note_effect_observation($ctx);
-                $positional
-            } {
-                [(_, Value::Str(_boundary))] => Ok(Some(Value::Bool(false))),
-                _ => Err(type_error("observed_allocation_available takes exactly one boundary label")),
+            arm "free_call.observed_allocation_available" { "observed_allocation_available" } => {
+                observe_boundary()?;
+                Ok(Some(Value::Bool(false)))
             },
 
-            // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
-            // under the default allocator, so there is no counter to read. It REFUSES; zero is not a
-            // reading (std.realization_measurement AllocationCounter).
-            arm "free_call.observed_allocation_operations" { "observed_allocation_operations" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
-                note_effect_observation($ctx);
-                $positional
-            } {
-                [(_, Value::Str(_boundary))] => Err(type_error(
-                    "observed_allocation_operations: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
-                )),
-                _ => Err(type_error("observed_allocation_operations takes exactly one boundary label")),
-            },
+            arm "free_call.observed_allocation_operations" { "observed_allocation_operations" } => unavailable_counter(),
 
-            // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
-            // under the default allocator, so there is no counter to read. It REFUSES; zero is not a
-            // reading (std.realization_measurement AllocationCounter).
-            arm "free_call.observed_allocation_bytes" { "observed_allocation_bytes" } => match {
-                // A measurement seam observes the world: what it returns is a reading of this moment,
-                // so no value produced through it is stored for a later demand.
-                note_effect_observation($ctx);
-                $positional
-            } {
-                [(_, Value::Str(_boundary))] => Err(type_error(
-                    "observed_allocation_bytes: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
-                )),
-                _ => Err(type_error("observed_allocation_bytes takes exactly one boundary label")),
-            },
+            arm "free_call.observed_allocation_bytes" { "observed_allocation_bytes" } => unavailable_counter(),
 
             arm "free_call.hash_combine" { "hash_combine" } => match $positional {
                 [(_, Value::Str(a)), (_, Value::Str(b))] => {
