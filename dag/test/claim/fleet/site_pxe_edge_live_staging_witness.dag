@@ -543,7 +543,7 @@ fn staging_find_reply(s: SitePxeEdgeLiveStagingScenario, words: std.types.List<S
   let probed: String = staging_word_at(words: words, wanted: 1)
   let property_probe: Bool = any(xs: words, predicate: w => w == "-user")
   let image: String = staging_image_path() as String
-  let dirs: String = join([staging_root as String, "/", staging_record_dir()], "")
+  let dirs: String = staging_record_dir()
   let stands: Bool =
     if probed == image { s.destination_present }
     else if probed == dirs { s.dirs_present }
@@ -873,8 +873,8 @@ fn staging_has_rooted_write(route: std.types.List<v2.std.operation_realization.D
 
 fn staging_refusal_of(outcome: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome) -> std.types.NonEmptyStr {
   match outcome {
-    gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: s, reason: r } => join([s, "|", r], "")
-    gunbc.fleet.site_pxe_edge_live_staging.LiveStagingUnobservable { step: s, reason: r } => join([s, "|", r], "")
+    gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: s, reason: r, leftovers: l } => join([s, "|", r, gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_leftover_text(leftovers: l)], "")
+    gunbc.fleet.site_pxe_edge_live_staging.LiveStagingUnobservable { step: s, reason: r, leftovers: l } => join([s, "|", r, gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_leftover_text(leftovers: l)], "")
     gunbc.fleet.site_pxe_edge_live_staging.LiveStagingNothingToWrite { image_path: p, reason: r } => join([p, "|", r], "")
     gunbc.fleet.site_pxe_edge_live_staging.LiveStagingWouldWrite { image_path: p, observed: o } => join([p, "|", o], "")
     gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: p, record_path: _, receipt_path: _, size: _ } => p
@@ -927,7 +927,7 @@ test fn the_record_and_the_receipt_are_written_by_root_at_0644_from_an_upload() 
     && length(staging_written_paths(route: route)) == 2
     && staging_word_at(words: staging_written_paths(route: route), wanted: 0) == (staging_upload_for(name: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_name) as String)
     && staging_word_at(words: staging_written_paths(route: route), wanted: 1) == (staging_upload_for(name: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_receipt_staging_name) as String)
-    && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mktemp_program().invocation as String), needle: "") == 2
+    && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mktemp_program().invocation as String), needle: "") == 3
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.rm_program().invocation as String), needle: staging_upload_for(name: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_name) as String) == 1
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.rm_program().invocation as String), needle: staging_upload_for(name: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_receipt_staging_name) as String) == 1
 }
@@ -1093,7 +1093,7 @@ test fn an_undigestable_copy_reports_instead_of_publishing() -> Bool {
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
   staging_refused_at(outcome: o, step: "staged digest")
-    && string_contains(s: staging_refusal_of(outcome: o), pattern: "named, not removed")
+    && string_contains(s: staging_refusal_of(outcome: o), pattern: "named and left in place")
     && length(staging_written_paths(route: route)) == 0
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String), needle: "") == 0
 }
@@ -1328,7 +1328,10 @@ test fn the_copy_is_copied_to_the_name_the_edge_gave_and_linked_from_it() -> Boo
   let run = staging_run(s: staging_clear(), observe: false)
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
-  let ask = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mktemp_program().invocation as String), needle: staging_stage_prefix as String)
+  let ask = filter(
+    staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mktemp_program().invocation as String), needle: ""),
+    w => any(xs: w, predicate: t => starts_with(s: t, prefix: join([staging_record_dir(), "/", staging_stage_prefix as String], ""))),
+  )
   let copies = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.install_program().invocation as String), needle: staging_stage_path())
   let links = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String), needle: staging_stage_path())
   staging_placed(o: o)
