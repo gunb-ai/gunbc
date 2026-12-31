@@ -1409,7 +1409,7 @@ fn power_after_phase_result(p: gunbc.host.boot_attempt.HostPowerReading) -> gunb
 }
 
 fn sol_release_phase_result(t: gunbc.machine_intake.sol_capture.SolReleaseOutcome) -> gunbc.host.managed_host_boot_phase_timing.BootPhaseRunResult {
-  if sol_release_is_clean(outcome: t) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: sol_release_outcome_text(outcome: t) } }
+  if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: t) { gunbc.host.managed_host_boot_phase_timing.PhaseVerified } else { gunbc.host.managed_host_boot_phase_timing.PhaseRefused { cause: gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: t) } }
 }
 
 type ActuationWatch {
@@ -1944,7 +1944,7 @@ fn mtcollins1_boot_actuate(
         outcome: gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_with_end_release(
           outcome: match observed.outcome {
             std.process.ExitSuccess =>
-              if sol_release_is_clean(outcome: teardown) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("mtcollins1 boot: ", sol_release_outcome_text(outcome: teardown))) }
+              if gunbc.machine_intake.sol_capture.sol_release_is_clean(outcome: teardown) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: teardown))) }
             other => gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_attributing_media_loss(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: other, loss: gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_loss_after_handoff(handoff: gated.media, end: end_media))
           },
           end: end_media,
