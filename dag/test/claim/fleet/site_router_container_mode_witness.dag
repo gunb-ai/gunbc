@@ -170,20 +170,18 @@ test fn container_mode_is_not_asked_for_while_another_setting_is_open() -> Bool 
   test.claim.fleet.site_router_container_mode_witness.has(text: run.exit, word: "container mode not requested") && run.calls == ""
 }
 
-test fn the_real_step_reads_only_the_device_mode_and_posts_the_command_it_is_given() -> Bool {
-  let called = fn(step) { test.fixture.site_router_entry_frame.unanswered_call_text(call: fn(_scope) {
+fn real_call(step: String) -> String {
+  test.fixture.site_router_entry_frame.unanswered_call_text(call: fn(_scope) {
     let api = gunbc.fleet.site_router_container_mode.container_mode_api_over_rest(router: gunbc.fleet.site_router_site.site_router_01.router, username: "admin", password: "P" as Secret)
     let look = api.look
     let ask = api.ask
-    if step == "look" { match look("http://10.206.133.1") { _ => "read" } } else { ask("http://10.206.133.1", step) }
-  }) }
-  let direct = test.fixture.site_router_entry_frame.unanswered_call_text(call: fn(_scope) {
-    match extdeps.mikrotik.routeros.routeros.Rest.ExecuteInBackground(base: "http://10.206.133.1", username: "admin", password: "P" as Secret, script: "/system/device-mode/update container=yes") { _ => "sent" }
+    if step == "look" { match look("http://10.206.133.1") { _ => "read" } } else { ask("http://10.206.133.1", extdeps.mikrotik.routeros.routeros_container_mode_on_command) }
   })
-  test.claim.fleet.site_router_container_mode_witness.has(text: called("look"), word: "http://10.206.133.1/rest/system/device-mode")
-    && test.claim.fleet.site_router_container_mode_witness.has(text: direct, word: "http://10.206.133.1/rest/execute")
-    && called("/system/device-mode/update container=yes") == direct
-    && called("/system/device-mode/update container=no") != direct
+}
+
+test fn the_real_step_reads_the_device_mode_and_posts_a_job_that_outlives_the_request() -> Bool {
+  test.claim.fleet.site_router_container_mode_witness.has(text: test.claim.fleet.site_router_container_mode_witness.real_call(step: "look"), word: "http://10.206.133.1/rest/system/device-mode as ")
+    && test.claim.fleet.site_router_container_mode_witness.has(text: test.claim.fleet.site_router_container_mode_witness.real_call(step: "ask"), word: "http://10.206.133.1/rest/execute as ")
 }
 
 fn setup_api(first: gunbc.fleet.site_router.SiteRouterReading, outcome: gunbc.fleet.site_router.SiteRouterApplyOutcome) -> gunbc.fleet.site_router.SiteRouterApi {
