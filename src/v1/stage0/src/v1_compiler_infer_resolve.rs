@@ -1799,37 +1799,7 @@ Rc::new(NodeResolveResult {
                                     env.source_indices.clone(),
                                     pair.1.clone(),
                                 );
-                                match Rc::new({
-                                    let mut __result = Vec::new();
-                                    for p in {
-                                        let mut __result = std::vec::Vec::new();
-                                        for p in Rc::new(
-                                            resolved_args
-                                                .clone()
-                                                .iter()
-                                                .cloned()
-                                                .enumerate()
-                                                .map(|(i, v)| (i as i64, v))
-                                                .collect::<Vec<_>>(),
-                                        )
-                                        .iter()
-                                        .cloned()
-                                        {
-                                            if (p.0.clone() == idx.clone()) {
-                                                __result.push(p);
-                                            }
-                                        }
-                                        __result
-                                    }
-                                    .into_iter()
-                                    {
-                                        __result.push(p.1.clone());
-                                    }
-                                    __result
-                                })
-                                .first()
-                                .cloned()
-                                {
+                                match resolved_args.clone().get((idx.clone()) as usize).cloned() {
                                     Some(arg) => v1_rt::rc_map_insert(
                                         acc.clone(),
                                         slot_name.clone(),

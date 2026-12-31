@@ -506,7 +506,7 @@ pub fn rest_declaration_reads(
                         let mut __result = Vec::new();
                         for d in v1_rt::concat(
                             Rc::new(vec![
-                                crate::v1_compiler_infer::rest_result_carrier_declaration(),
+                                crate::v1_compiler_infer_queries::rest_result_carrier_declaration(),
                             ]),
                             v1_rt::concat(
                                 v1_rt::concat(method.clone(), format.clone()),

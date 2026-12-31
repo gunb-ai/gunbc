@@ -703,7 +703,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
     let slot_bindings = decl.params |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
       let idx = pair.first
       let slot_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: pair.second)
-      match resolved_args |> enumerate |> filter(p => p.first == idx) |> map(p => p.second) |> first {
+      match get(xs: resolved_args, index: idx) {
         Present { value: arg } => map_insert(acc, slot_name, arg)
         Absent => acc
       }
