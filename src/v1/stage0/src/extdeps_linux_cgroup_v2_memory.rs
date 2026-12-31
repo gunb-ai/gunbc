@@ -539,7 +539,7 @@ pub fn cgroup_memory_stat_value(body: String, key: String) -> Option<i64> {
             .iter()
             .cloned()
             {
-                __result.extend((*{
+                for __item in (*{
         let words = Rc::new({ let mut __result = Vec::new(); for w in Rc::new(v1_rt::trim(line.clone()).split(&" ".to_string()).map(|s| s.to_string()).collect::<Vec<_>>()).iter().cloned() { if (w.clone() != "".to_string()) { __result.push(w); } } __result });
 match v1_rt::list_get_optional(&words, 0) {
     std::option::Option::None => Rc::new(vec![]),
@@ -559,7 +559,7 @@ match v1_rt::list_get_optional(&words, 0) {
 }
         },
 }
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         }),

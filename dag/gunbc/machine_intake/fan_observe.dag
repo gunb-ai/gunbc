@@ -298,6 +298,7 @@ fn fan_observe_under_unit_hold<R>(
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.fan_observe", decl_name: "fan_observe_with"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.fan_observe", decl_name: "fan_observe_boot_phase_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "mtcollins1_ui_status_asset_observation_wet"),
   ]
 {
   match fan_unit_hold_owner() {
@@ -379,8 +380,10 @@ fn fan_hold_release_step_text(series: gunbc.machine_intake.bmc_fan_observation.F
 
 data fan_unit_hold_refusal_line: String = "FanObserveRefused cause=unit hold: "
 
+data fan_unit_hold_exit_refusal_prefix: String = "fan observation: unit hold: "
+
 fn fan_write_unit_hold_refusal(policy: FanObservePolicy, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
-  let refusal_cause = concat("fan observation: unit hold: ", cause as String)
+  let refusal_cause = concat(fan_unit_hold_exit_refusal_prefix, cause as String)
   match fan_write_named_receipt(path: policy.receipt_path, content: concat(fan_unit_hold_refusal_line, cause as String), cause: refusal_cause) {
     std.process.ExitSuccess => std.process.exit_failure(reason: refusal_cause)
     other => other

@@ -304,23 +304,24 @@ pub fn parsed_source_extents_published(
             erased_scopes: Rc::new({
                 let mut __result = Vec::new();
                 for scope in state.erased_scopes.clone().iter().cloned() {
-                    __result.extend(
-                        (*match erased_scope_relation(
-                            published_ids.clone(),
-                            state.absorbed.clone(),
-                            scope.enclosed.clone(),
-                            0,
-                        ) {
-                            Some(relation) => Rc::new(vec![Rc::new(ErasedSourceScope {
-                                kind: scope.kind.clone(),
-                                extent: scope.extent.clone(),
-                                relation: relation.clone(),
-                            })]),
-                            std::option::Option::None => Rc::new(vec![]),
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*match erased_scope_relation(
+                        published_ids.clone(),
+                        state.absorbed.clone(),
+                        scope.enclosed.clone(),
+                        0,
+                    ) {
+                        Some(relation) => Rc::new(vec![Rc::new(ErasedSourceScope {
+                            kind: scope.kind.clone(),
+                            extent: scope.extent.clone(),
+                            relation: relation.clone(),
+                        })]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -3022,46 +3023,41 @@ pub fn parser_helper_state_arg_expr(
     call_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    Rc::new(
-        call_node
-            .children
-            .clone()
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, v)| (i as i64, v))
-            .collect::<Vec<_>>(),
-    )
-    .iter()
-    .cloned()
-    .fold(
-        std::option::Option::None,
-        |acc: _, pair: (i64, Rc<Node>)| {
-            if (acc.clone() != std::option::Option::None) {
-                acc.clone()
-            } else {
-                {
-                    let idx = pair.0.clone();
-                    let arg_node = pair.1.clone();
-                    let matches_state = match crate::v1_std_core::arg_name_at(
-                        arg_node.clone(),
-                        source_indices.clone(),
-                    ) {
-                        Some(name) => {
-                            ((name.clone() == "state".to_string())
-                                || (name.clone() == "tokens".to_string()))
+    call_node
+        .children
+        .clone()
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, v)| (i as i64, v))
+        .fold(
+            std::option::Option::None,
+            |acc: _, pair: (i64, Rc<Node>)| {
+                if (acc.clone() != std::option::Option::None) {
+                    acc.clone()
+                } else {
+                    {
+                        let idx = pair.0.clone();
+                        let arg_node = pair.1.clone();
+                        let matches_state = match crate::v1_std_core::arg_name_at(
+                            arg_node.clone(),
+                            source_indices.clone(),
+                        ) {
+                            Some(name) => {
+                                ((name.clone() == "state".to_string())
+                                    || (name.clone() == "tokens".to_string()))
+                            }
+                            std::option::Option::None => (idx.clone() == 0),
+                        };
+                        if matches_state.clone() {
+                            Some(crate::v1_std_core::arg_value(arg_node.clone()))
+                        } else {
+                            std::option::Option::None
                         }
-                        std::option::Option::None => (idx.clone() == 0),
-                    };
-                    if matches_state.clone() {
-                        Some(crate::v1_std_core::arg_value(arg_node.clone()))
-                    } else {
-                        std::option::Option::None
                     }
                 }
-            }
-        },
-    )
+            },
+        )
 }
 
 pub fn parser_progress_flag_var(
@@ -11397,17 +11393,16 @@ pub fn parse_op_body_entries(
                                     }
                                 } else {
                                     if (id.clone() == "requires".to_string()) {
-                                        let prior_requires = (Rc::new({
-                                            let mut __result = Vec::new();
+                                        let prior_requires = {
+                                            let mut __result = 0i64;
                                             for p in modifier_props.iter().cloned() {
                                                 if (p.name.clone() == "requires".to_string()) {
-                                                    __result.push(p);
+                                                    let _ = p;
+                                                    __result += 1;
                                                 }
                                             }
                                             __result
-                                        })
-                                        .len()
-                                            as i64);
+                                        };
                                         if (prior_requires.clone() > 0) {
                                             return Rc::new(OpBodyResult {
     inputs: inputs.clone(),
@@ -12052,30 +12047,32 @@ pub fn operation_requires_declaration(
             }
             .into_iter()
             {
-                __result.extend((*p.children.clone()).iter().cloned());
+                for __item in (*p.children.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
-        let none_words = (Rc::new({
-            let mut __result = Vec::new();
+        let none_words = {
+            let mut __result = 0i64;
             for m in members.iter().cloned() {
                 if requires_word_is(m.clone(), "none".to_string()) {
-                    __result.push(m);
+                    let _ = m;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64);
-        let opaque_words = (Rc::new({
-            let mut __result = Vec::new();
+        };
+        let opaque_words = {
+            let mut __result = 0i64;
             for m in members.iter().cloned() {
                 if requires_word_is(m.clone(), "opaque".to_string()) {
-                    __result.push(m);
+                    let _ = m;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64);
+        };
         let member_count = (members.clone().len() as i64);
         if (none_words.clone() > 0) {
             Rc::new(OperationRequiresDeclaration::RequiresNone)

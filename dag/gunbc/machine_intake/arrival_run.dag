@@ -292,37 +292,15 @@ fn arrival_wet_prefix_record(
                             if unreadable_accounts.length() != 0 {
                               return ArrivalRunRefused { reason: concat("a served Redfish account body failed to decode, so the census would omit an account; the door refuses rather than reason on a false census: ", to_string(unreadable_accounts.length())) as std.types.NonEmptyStr }
                             }
-                            let credential_lookup = gunbc.machine_intake.bmc_credential_policy.bmc_credential_policy_for(key: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey { board: board, firmware: firmware })
-                            match credential_lookup {
-                              Absent =>
-                                ArrivalRunRefused { reason: "no credential policy is served for this unit's board and THIS run's observed firmware; the door refuses rather than probe with any credential" as std.types.NonEmptyStr }
-                              Present { value: policy } => {
-                                let managed_reference = gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
-                                  account: row.managed_account,
-                                  role: extdeps.bmc.types.AccountRoleAdministrator,
-                                  secret: accessor,
-                                  credential_epoch: captures.credential_epoch,
-                                }
-                                let goal = gunbc.machine_intake.bmc_secure.BmcSecureGoal {
-                                  managed: managed_reference,
-                                  published_break_glass: managed_reference,
-                                  policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.ProdRisk),
-                                }
-                                let generation_claim: Bool? = match policy.factory_login {
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: _evidence } => Present { value: true }
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange { requirement: _requirement, evidence: _evidence } => Present { value: false }
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured => none
-                                }
-                                match generation_claim {
-                                  Absent => ArrivalRunRefused { reason: "the published credential's factory-login behaviour is not measured for this board and firmware, so whether the break-glass generation is the published password cannot be asserted; the door refuses rather than guess it" as std.types.NonEmptyStr }
-                                  Present { value: generation_is_published } => {
-                                    let served_claim: List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>? = match policy.store {
-                                      gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount { surfaces: shared_surfaces } => Present { value: shared_surfaces.map(s => s.surface) }
-                                      gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured => none
-                                    }
-                                    match served_claim {
-                                      Absent => ArrivalRunRefused { reason: "the credential store's shared surfaces are not measured for this board and firmware, so the served credential surfaces the retirement must cover cannot be named; the door refuses rather than claim them" as std.types.NonEmptyStr }
-                                      Present { value: served_surfaces } =>
+                            match gunbc.machine_intake.bmc_secure.bmc_secure_goal_from_credential_policy_row(board: board, firmware: firmware, managed_account: row.managed_account, accessor: accessor, credential_epoch: captures.credential_epoch) {
+                              gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: cause } =>
+                                ArrivalRunRefused { reason: arrival_goal_build_refusal(cause: cause) as std.types.NonEmptyStr }
+                              gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } => {
+                                let managed_reference = bundle.goal.managed
+                                let goal = bundle.goal
+                                let policy = bundle.policy
+                                let generation_is_published = bundle.generation_is_published
+                                let served_surfaces = bundle.served_surfaces
                                 match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
                                   subject: captures.observation_subject,
                                   endpoint: endpoint,
@@ -409,9 +387,6 @@ fn arrival_wet_prefix_record(
                                     }
                                   }
                                 }
-                                    }
-                                  }
-                                }
                               }
                             }
                           }
@@ -425,6 +400,18 @@ fn arrival_wet_prefix_record(
     }
   }
 }
+
+fn arrival_goal_build_refusal(cause: gunbc.machine_intake.bmc_secure.BmcSecureGoalRefusal) -> String {
+  match cause {
+    gunbc.machine_intake.bmc_secure.NoCredentialPolicyRow { board: _board, firmware: _firmware } =>
+      "no credential policy is served for this unit's board and THIS run's observed firmware; the door refuses rather than probe with any credential"
+    gunbc.machine_intake.bmc_secure.FactoryLoginBehaviourNotMeasured { board: _board, firmware: _firmware } =>
+      "the published credential's factory-login behaviour is not measured for this board and firmware, so whether the break-glass generation is the published password cannot be asserted; the door refuses rather than guess it"
+    gunbc.machine_intake.bmc_secure.CredentialStoreNotMeasured { board: _board, firmware: _firmware } =>
+      "the credential store's shared surfaces are not measured for this board and firmware, so the served credential surfaces the retirement must cover cannot be named; the door refuses rather than claim them"
+  }
+}
+
 
 fn arrival_retain_response(root: std.types.FilePath, bytes: String) -> gunbc.provider_wire_evidence.PrivateEvidenceBytesRetention {
   gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed(root: root, bytes: bytes)
@@ -452,12 +439,12 @@ fn arrival_wet_hpm_check_path(evidence_root: std.types.FilePath, run_wire: std.t
   concat(evidence_root as String, concat("/hpm-check-", run_wire as String)) as std.types.NonEmptyStr
 }
 
-fn arrival_wet_hpm_check_refusal(host: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, transport_stderr: String, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  join(["ARRIVAL WET HPM CHECK REFUSED: hpm check was not read at ", at as String, " against controller ", host as String, " (exit ", to_string(exit_code), "): ", transport_stderr, " -- the table was not retained at ", retained_path as String, "; the run is refused before the census reference commits"], "") as std.types.NonEmptyStr
+fn arrival_wet_hpm_check_refusal(host: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["ARRIVAL WET HPM CHECK REFUSED: hpm check was not read at ", at as String, " against controller ", host as String, " (exit ", to_string(exit_code), ")", " -- the table was not retained at ", retained_path as String, "; the run is refused before the census reference commits"], "") as std.types.NonEmptyStr
 }
 
-fn arrival_wet_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr, write_error: String) -> std.types.NonEmptyStr {
-  join(["ARRIVAL WET HPM RETENTION REFUSED: the controller answered; the hpm table could not be retained at ", retained_path as String, " (", at as String, "): ", write_error, " -- the run is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
+fn arrival_wet_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["ARRIVAL WET HPM RETENTION REFUSED: the controller answered; the hpm table could not be retained at ", retained_path as String, " (", at as String, ")", " -- the run is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
 }
 
 fn arrival_probe_channel(host: std.types.NonEmptyStr, managed_account: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, number: extdeps.bmc.ipmi_channel.IpmiChannelNumber) -> ChannelProbeReading {
@@ -709,11 +696,11 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
     retained_path: hpm_check_path,
   ) {
     gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportOk { table: _, retained_path: _, at: _ } => Present { value: true }
-    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: transport_stderr, at: at } => {
-      return std.process.exit_failure(reason: arrival_wet_hpm_check_refusal(host: host, at: at, exit_code: exit_code, transport_stderr: transport_stderr, retained_path: hpm_check_path))
+    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: _, at: at } => {
+      return std.process.exit_failure(reason: gunbc.machine_intake.arrival_run.arrival_wet_hpm_check_refusal(host: host, at: at, exit_code: exit_code, retained_path: hpm_check_path))
     }
-    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, write_error: write_error, at: at } => {
-      return std.process.exit_failure(reason: arrival_wet_hpm_retention_refusal(at: at, retained_path: retained_path, write_error: write_error))
+    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, at: at } => {
+      return std.process.exit_failure(reason: gunbc.machine_intake.arrival_run.arrival_wet_hpm_retention_refusal(at: at, retained_path: retained_path))
     }
   }
   let root = extdeps.bmc.http.redfish.Http.GetServiceRoot(bmc_host: host)
