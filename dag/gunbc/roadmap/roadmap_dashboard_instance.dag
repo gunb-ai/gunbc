@@ -527,6 +527,12 @@ type DashboardInstanceByInstanceRoot
   = DashboardInstanceForInstanceRoot { instance: HostDashboardInstance }
   | DashboardInstanceInstanceRootUnknown { instance_root: String }
 
+fn deployment_state_root(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
+  if (instance.instance_root as String) == (instance.provision_parent_root as String) {
+    std.filesystem.path_parent_directory(path: instance.serve_binary as String) as std.types.NonEmptyStr
+  } else { instance.instance_root as String as std.types.NonEmptyStr }
+}
+
 fn dashboard_instance_answers_host_lookup(instance: HostDashboardInstance) -> Bool {
   match instance.source_seed {
     DashboardExistingRepo { anchor_ref: _ } => true

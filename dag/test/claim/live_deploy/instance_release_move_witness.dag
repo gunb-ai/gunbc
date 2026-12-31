@@ -59,6 +59,21 @@ fn admitted(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) ->
   }
 }
 
+fn state_files_stand_in(row: gunbc.live_deploy.desired.DesiredDeployment, dir: String) -> Bool {
+  let state = gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: row.instance)
+  (state as String) == dir
+    && gunbc.live_deploy.instance_release_move.instance_move_paused_path(row: row) == concat(dir, "/.gunbc-move-paused-triggers")
+    && gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(state_root: state) == concat(dir, "/.gunbc-move-approval")
+}
+
+test fn an_instance_in_a_shared_root_keeps_its_move_state_beside_its_executable() -> Bool {
+  state_files_stand_in(row: gunbc.live_deploy.desired.srv1_production_desired_deployment(), dir: "/opt/gunbc/bin")
+}
+
+test fn an_instance_with_a_root_of_its_own_keeps_its_move_state_there() -> Bool {
+  state_files_stand_in(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment(), dir: "/opt/gunbc-lab/codex-provider-feedback-v0")
+}
+
 test fn the_lab_admits_a_full_revision_and_digest_against_its_selected_release() -> Bool {
   match admitted(a: admission(row: lab(), rev: next, sum: held, current: selected_prior())) {
     std.optional.Absent => false

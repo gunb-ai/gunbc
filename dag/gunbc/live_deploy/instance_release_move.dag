@@ -1583,7 +1583,7 @@ fn instance_move_switch_rehearsal_refusal(target: gunbc.live_deploy.release_pair
 
 fn instance_move_rehearsed(move: InstanceMove, rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: instance_move_rehearsal_report_path(target: move.target), content: instance_move_rehearsal_record(target: move.target, rehearsal: rehearsal))
-  instance_move_rehearsal_exit(rehearsal: rehearsal, report_written: written.success, scratch_root: move.row.instance.instance_root as String)
+  instance_move_rehearsal_exit(rehearsal: rehearsal, report_written: written.success, scratch_root: gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: move.row.instance) as String)
 }
 
 fn instance_move_rehearsal_exit(rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal, report_written: Bool, scratch_root: String) -> std.process.ProcessExit {
@@ -1646,7 +1646,7 @@ fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.P
             if instance_move_rehearsal_already_admitted(target: target) { std.process.ExitSuccess }
             else {
               instance_move_rehearsed(move: move, rehearsal: gunbc.live_deploy.startup_rehearsal.rehearse_deployment_startup(
-                deployment: move.row, candidate: instance_move_rehearsal_candidate(target: target), scratch_root: move.row.instance.instance_root as String as std.types.NonEmptyStr,
+                deployment: move.row, candidate: instance_move_rehearsal_candidate(target: target), scratch_root: gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: move.row.instance),
               ))
             }
         }
@@ -1696,7 +1696,7 @@ fn instance_move_prepare_fixed(move: InstanceMove) -> std.optional.Optional<Stri
 }
 
 fn instance_move_paused_path(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
-  join([row.instance.instance_root as String, "/", instance_move_paused_triggers_name], "")
+  join([gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: row.instance) as String, "/", instance_move_paused_triggers_name], "")
 }
 
 type MoveUnitActivity
@@ -2968,13 +2968,13 @@ fn instance_move_settled_legs(move: InstanceMove, action: String, route: MoveRou
   }
 }
 
-fn instance_move_spent(root: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> std.process.ProcessExit {
+fn instance_move_spent(state: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   match exit {
     std.process.ExitSuccess =>
-      if gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(instance_root: root) { std.process.ExitSuccess }
-      else { std.process.exit_failure(reason: concat("the move succeeded, but its spent approval record could not be removed: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(instance_root: root))) }
+      if gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(state_root: state) { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: concat("the move succeeded, but its spent approval record could not be removed: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(state_root: state))) }
     std.process.ExitFailure { code, reason } => {
-      let _retired = if code == 1 { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(instance_root: root) } else { false }
+      let _retired = if code == 1 { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(state_root: state) } else { false }
       std.process.ExitFailure { code: code, reason: reason }
     }
   }
@@ -3000,20 +3000,21 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
       legs: instance_move_approved_legs(move: move, action: action, route: route),
       file: fn(legs) {
         let root = move.row.instance.instance_root as String as std.types.NonEmptyStr
+        let state = gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: move.row.instance)
         match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(
           intent: gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
             instance_id: move.row.instance.instance_id, instance_root: root, action: action as std.types.NonEmptyStr,
             revision: move.target.head, digest: move.target.digest, legs: legs,
           ),
-          ports: gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(instance_root: root),
+          ports: gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(state_root: state),
         ) {
           gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason } =>
             std.process.ExitFailure { code: gunbc.live_deploy.instance_move_approval.instance_move_approval_pending_exit, reason: reason }
           gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent } => {
-            let _retired = if spent { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(instance_root: root) } else { false }
+            let _retired = if spent { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(state_root: state) } else { false }
             std.process.exit_failure(reason: reason)
           }
-          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(root: root, exit: run(InstanceMove {
+          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(state: state, exit: run(InstanceMove {
             row: move.row, current: move.current, target: move.target, bootstrap: move.bootstrap, disposition: move.disposition,
             approval: MoveHoldsCapability { capability: capability },
           }))
@@ -3082,6 +3083,7 @@ fn instance_move_gate(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc
     host_identity: row.instance.host_identity,
     deployment_name: row.instance.deployment.name,
     instance_id: row.instance.instance_id,
+    state_root: gunbc.roadmap.roadmap_dashboard_instance.deployment_state_root(instance: row.instance),
     wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound,
     expected_entry_file: gunbc.live_deploy.spec.instance_release_move_entry_file,
     expected_entry_function: gunbc.live_deploy.spec.instance_release_move_function,
