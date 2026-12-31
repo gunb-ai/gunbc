@@ -212,7 +212,7 @@ fn breaks_on(word: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -
 }
 
 test fn a_change_that_fails_is_put_back() -> Bool {
-  let changed = fn(act) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: act, b: card(), requests: 2)) }
+  let changed = fn(act) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: act, b: card(), requests: 3)) }
   changed(breaks_on(word: gunbc.serving.benchmark_engine.write_requests)) == "put back after: broken"
     && ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: breaks_on(word: "none"), b: card(), requests: 3)) == "put back after: the running setup is not the declared one"
 }
@@ -226,4 +226,23 @@ test fn putting_a_change_back_loads_the_engine_before_traffic_returns() -> Bool 
 test fn a_card_that_holds_its_conversations_in_its_requests_keeps_as_many_in_the_router() -> Bool {
   gunbc.instruments.compute_benchmark_run.router_limits(kind: gunbc.serving.benchmark_engine.StrataQ4LiteEngine, requests: 2) == ["2", "2"]
     && gunbc.instruments.compute_benchmark_run.router_limits(kind: gunbc.serving.benchmark_engine.StrataEngine, requests: 1) == ["1"]
+}
+
+fn never_restarts(drained: Bool) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  let otherwise = live(seats: "2", cap: "2 2")
+  let stopped = fn(why) { gunbc.instruments.compute_benchmark_run.Stopped { step: why, reason: "" } }
+  step => if any(step.argv, w => w == "restart") { stopped("restarted") }
+    else if any(step.argv, w => w == "is-active" || w == "show") { gunbc.instruments.compute_benchmark_run.Done { output: "inactive\n" } }
+    else if !drained && step == gunbc.instruments.compute_benchmark_run.drain_step(b: card()) { stopped("busy") }
+    else { otherwise(step) }
+}
+
+test fn a_card_that_is_still_working_is_never_restarted() -> Bool {
+  let changed = fn(drained, requests) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: never_restarts(drained: drained), b: card(), requests: requests)) }
+  changed(false, 3) == "still working, so its engine was left running" && string_contains(s: changed(true, 3), pattern: "restarted")
+}
+
+test fn an_engine_that_already_takes_the_number_only_changes_the_router() -> Bool {
+  let changed = fn(requests) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: never_restarts(drained: false), b: card(), requests: requests)) }
+  changed(2) == ending(o: gunbc.instruments.compute_benchmark_run.admit_requests(act: live(seats: "2", cap: "2 2"), b: card(), requests: 2, before: [])) && changed(2) != changed(3)
 }

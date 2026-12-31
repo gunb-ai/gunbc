@@ -535,9 +535,10 @@ fn launch_step(b: Bench, program: String, words: std.types.List<String>) -> Step
   Step { login: b.login, argv: owned(b: b, argv: concat(["python3", "-I", "-", b.serving.launch], words)), payload: program }
 }
 
+fn drain_step(b: Bench) -> Step { engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_idle(kind: b.serving.kind)) }
+
 fn change_steps(b: Bench, requests: std.nat.Nat) -> std.types.List<Step> {
   concat([
-    engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_idle(kind: b.serving.kind)),
     launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: [to_string(requests)]),
   ], restart_steps(b: b))
 }
@@ -546,24 +547,46 @@ fn undo_steps(b: Bench) -> std.types.List<Step> {
   concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.put_requests_back, words: [])], concat(restart_steps(b: b), router_steps(b: b, state: "in")))
 }
 
+fn admit_requests(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat, before: std.types.List<Step>) -> Outcome {
+  execute_all(act: act, steps: concat(before, router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: requests)))))
+}
+
+fn restart_with(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) -> Outcome {
+  let changed = match execute_all(act: act, steps: change_steps(b: b, requests: requests)) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: requests))
+  }
+  match changed {
+    Done { output: _ } => admit_requests(act: act, b: b, requests: requests, before: [launch_step(b: b, program: gunbc.serving.benchmark_engine.keep_requests, words: [])])
+    Stopped { step: s, reason: r } => match not_restored(o: execute_all(act: act, steps: undo_steps(b: b))) {
+      Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, s, r], "\n") }
+      Done { output: _ } => Stopped { step: concat("put back after: ", s), reason: r }
+    }
+  }
+}
+
+fn drain_and_restart(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) -> Outcome {
+  match execute_all(act: act, steps: router_steps(b: b, state: "out")) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: _ } => match act(drain_step(b: b)) {
+      Done { output: _ } => restart_with(act: act, b: b, requests: requests)
+      Stopped { step: _, reason: r } => match not_restored(o: execute_all(act: act, steps: router_steps(b: b, state: "in"))) {
+        Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, r], "\n") }
+        Done { output: _ } => Stopped { step: "still working, so its engine was left running", reason: r }
+      }
+    }
+  }
+}
+
 fn change_requests(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) -> Outcome {
   if b.bench_unit != b.serving_unit || !starts_with(s: b.serving.launch, prefix: "/") { Stopped { step: "this setup has no launch file of its own", reason: b.setup.name as String } } else {
     match no_earlier_hold(act: act, b: b) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: _ } => match execute_all(act: act, steps: concat(b.checks, router_steps(b: b, state: "out"))) {
+      Done { output: _ } => match execute_all(act: act, steps: b.checks) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: _ } => {
-          let changed = match execute_all(act: act, steps: change_steps(b: b, requests: requests)) {
-            Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-            Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: requests))
-          }
-          match changed {
-            Done { output: _ } => execute_all(act: act, steps: concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.keep_requests, words: [])], router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: requests)))))
-            Stopped { step: s, reason: r } => match not_restored(o: execute_all(act: act, steps: undo_steps(b: b))) {
-              Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, s, r], "\n") }
-              Done { output: _ } => Stopped { step: concat("put back after: ", s), reason: r }
-            }
-          }
+        Done { output: _ } => match verify(act: act, b: with_requests(b: b, requests: requests)) {
+          Done { output: _ } => admit_requests(act: act, b: b, requests: requests, before: [])
+          Stopped { step: _, reason: _ } => drain_and_restart(act: act, b: b, requests: requests)
         }
       }
     }
