@@ -535,6 +535,89 @@ test fn tn_undeclared_loop_measure_pipe_refuses_unbound() -> Bool {
   v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_undeclared_pipe_body(token: ^dag_loop_measure_sym)) == ^resolve_reason_unbound_symbol
 }
 
+data tn_int_name_parameter_body: String = "fn f(dag_token_int_literal: Int) -> Int {\n  dag_token_int_literal\n}\n"
+
+data tn_int_name_parameter_wrong_body: String = "fn f(dag_token_int_literal: Bool) -> Int {\n  dag_token_int_literal\n}\n"
+
+data tn_float_name_parameter_body: String = "fn f(dag_token_float_literal: Int) -> Int {\n  dag_token_float_literal\n}\n"
+
+data tn_float_name_parameter_wrong_body: String = "fn f(dag_token_float_literal: Bool) -> Int {\n  dag_token_float_literal\n}\n"
+
+data tn_bare_int_name_body: String = "fn f() -> Int {\n  dag_token_int_literal\n}\n"
+
+data tn_bare_float_name_body: String = "fn f() -> Int {\n  dag_token_float_literal\n}\n"
+
+data tn_real_int_literal_body: String = "fn f() -> Int {\n  17\n}\n"
+
+test fn tn_int_token_name_as_a_parameter_is_read_as_a_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_int_name_parameter_body) == ^accepted
+}
+
+test fn tn_int_token_name_with_a_wrong_return_is_refused() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_int_name_parameter_wrong_body) == ^arrow_body_does_not_inhabit_declared_return
+}
+
+test fn tn_float_token_name_with_a_wrong_return_is_refused() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_float_name_parameter_wrong_body) == ^arrow_body_does_not_inhabit_declared_return
+}
+
+test fn tn_float_token_name_as_a_parameter_is_read_as_a_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_float_name_parameter_body) == ^accepted
+}
+
+test fn tn_bare_int_token_name_is_an_unbound_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_bare_int_name_body) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_bare_float_token_name_is_an_unbound_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_bare_float_name_body) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_a_real_int_literal_is_still_a_number() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_real_int_literal_body) == ^accepted
+}
+
+data tn_bare_caret_name_body: String = "fn f() -> Int {\n  dag_token_caret\n}\n"
+
+data tn_caret_name_parameter_body: String = "fn f(dag_token_caret: Bool) -> Bool {\n  dag_token_caret\n}\n"
+
+data tn_caret_name_parameter_wrong_body: String = "fn f(dag_token_caret: Bool) -> Int {\n  dag_token_caret\n}\n"
+
+data tn_real_caret_body: String = "fn f() -> Int {\n  ^abc\n}\n"
+
+test fn tn_bare_caret_token_name_is_an_unbound_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_bare_caret_name_body) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_caret_token_name_as_a_parameter_is_read_as_a_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_caret_name_parameter_body) == ^accepted
+}
+
+test fn tn_caret_token_name_with_a_wrong_return_is_refused() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_caret_name_parameter_wrong_body) == ^arrow_body_does_not_inhabit_declared_return
+}
+
+data tn_declared_caret_pipe_body: String = "fn dag_token_caret(x: Int) -> Int {\n  x\n}\nfn f(x: Int) -> Int {\n  x |> dag_token_caret\n}\n"
+
+test fn tn_a_declared_caret_name_pipe_head_still_lowers() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_declared_caret_pipe_body) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_an_undeclared_caret_name_pipe_head_refuses_unbound() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_assemble_reason(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_undeclared_pipe_body(token: ^dag_token_caret)) == ^resolve_reason_unbound_symbol
+}
+
+test fn tn_a_real_caret_still_carries_its_name() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_real_caret_body) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_tree_holds_a_caret_symbol_named(tree: tree, name: ^abc)
+  }
+}
+
 test fn tn_true_as_a_value_is_still_read() -> Bool {
   v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn f() -> Bool {\n  true\n}\n") == ^accepted
 }
@@ -548,6 +631,8 @@ test fn tn_match_on_true_and_false_is_still_read() -> Bool {
 }
 
 data tn_pattern_comma_body: String = "type E = Aa { v: Int } | Bb\n\nfn f(e: E, d: Int) -> Int {\n  match e {\n    Aa { v: dag_token_comma } => dag_token_comma\n    Bb => d\n  }\n}\n"
+
+data tn_pattern_plain_name_body: String = "type E = Aa { v: Int } | Bb\n\nfn f(e: E, d: Int) -> Int {\n  match e {\n    Aa { v: sum } => sum\n    Bb => d\n  }\n}\n"
 
 data tn_pattern_truth_plain_body: String = "fn f(b: Bool) -> Int {\n  match b {\n    true => 1\n    false => 2\n  }\n}\n"
 
@@ -575,6 +660,47 @@ fn tn_two_module_assemble(body: String) -> v2.std.diagnostic.Outcome<v2.compiler
     admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
     lm: v2.extdeps.languages.dag.dag_language_model()
   )
+}
+
+fn tn_empty_nodes() -> std.types.List<v2.std.node.Node> {
+  []
+}
+
+fn tn_node_cons(node: v2.std.node.Node, tail: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  std.algebra.Cons { head: node, tail: tail }
+}
+
+fn tn_nodes_below(node: v2.std.node.Node, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  v2.test.claim.compiler.unary_prefix_negation_witness.tn_edges_below(edges: node.children, acc: v2.test.claim.compiler.unary_prefix_negation_witness.tn_node_cons(node: node, tail: acc))
+}
+
+fn tn_edges_below(edges: std.types.List<v2.std.node.Edge>, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  match edges {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: edge, tail: rest } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_edges_below(edges: rest, acc: v2.test.claim.compiler.unary_prefix_negation_witness.tn_nodes_below(node: edge.target, acc: acc))
+  }
+}
+
+fn tn_caret_symbol_of_name(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match v2.extdeps.languages.dag.dag_symbol_literal_name_optional(node: node) {
+    std.optional.Absent => false
+    std.optional.Present { value: child } =>
+      match v2.std.grammar.node_atom_identity_optional(node: child) {
+        std.optional.Present { value: id } => id == name
+        std.optional.Absent => false
+      }
+  }
+}
+
+fn tn_tree_holds_a_caret_symbol_named(tree: v2.compiler.resolve.ResolvedTree, name: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(
+    xs: v2.test.claim.compiler.unary_prefix_negation_witness.tn_nodes_below(node: tree.root, acc: v2.test.claim.compiler.unary_prefix_negation_witness.tn_empty_nodes()),
+    predicate: fn(n) { v2.test.claim.compiler.unary_prefix_negation_witness.tn_caret_symbol_of_name(node: n, name: name) }
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
 }
 
 fn tn_written_occurrence(id: std.occurrence_identity.NodeOccurrenceIdentity) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
@@ -668,10 +794,28 @@ fn tn_records_are_lexical_bindings(records: std.types.List<v2.compiler.resolve.O
   }
 }
 
-fn tn_no_record_is_a_binder(records: std.types.List<v2.compiler.resolve.OccurrenceResolutionRecord>) -> Bool {
-  match records {
+fn tn_record_binds_token_class(record: v2.compiler.resolve.OccurrenceResolutionRecord, token: v2.std.node.Symbol) -> Bool {
+  match record.binding {
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: token_class } => token_class == token
+    _ => false
+  }
+}
+
+fn tn_written_name_binds_its_own_token_class(tree: v2.compiler.resolve.ResolvedTree, name: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_name_records(tree: tree, name: name) {
+    std.algebra.Cons { head: first, tail: rest } =>
+      std.algebra.is_empty(xs: rest)
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_record_binds_token_class(record: first, token: name)
     std.algebra.Empty => false
-    std.algebra.Cons { head: _, tail: _ } => std.algebra.for_all(xs: records, predicate: fn(record) { v2.test.claim.compiler.unary_prefix_negation_witness.tn_record_binder_site(record: record) == std.optional.Absent })
+  }
+}
+
+fn tn_written_names_are_two_lexical_bindings(records: std.types.List<v2.compiler.resolve.OccurrenceResolutionRecord>) -> Bool {
+  match records {
+    std.algebra.Cons { head: _, tail: rest } =>
+      !std.algebra.is_empty(xs: rest)
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_records_are_lexical_bindings(records: records)
+    std.algebra.Empty => false
   }
 }
 
@@ -702,10 +846,6 @@ fn tn_records_bind_peer_not_own(records: std.types.List<v2.compiler.resolve.Occu
     && !v2.test.claim.compiler.unary_prefix_negation_witness.tn_records_bind_one_path(records: records, path: [^p, ^dag_token_bang])
 }
 
-fn tn_records_hold_the_two_values(records: std.types.List<v2.compiler.resolve.OccurrenceResolutionRecord>) -> Bool {
-  v2.test.claim.compiler.unary_prefix_negation_witness.tn_no_record_is_a_binder(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_authored_records(records: records, name: ^dag_token_kw_true))
-    && v2.test.claim.compiler.unary_prefix_negation_witness.tn_no_record_is_a_binder(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_authored_records(records: records, name: ^dag_token_kw_false))
-}
 
 fn tn_records_bind_one_path(records: std.types.List<v2.compiler.resolve.OccurrenceResolutionRecord>, path: v2.std.qualified_name.QualifiedName) -> Bool {
   match std.algebra.list_find_first(
@@ -732,7 +872,16 @@ test fn tn_pattern_token_name_binds_its_use_in_the_arm() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       v2.test.claim.compiler.unary_prefix_negation_witness.tn_tree_infers_accepted(tree: tree)
-        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_records_are_lexical_bindings(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_name_records(tree: tree, name: ^dag_token_comma))
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_names_are_two_lexical_bindings(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_name_records(tree: tree, name: ^dag_token_comma))
+  }
+}
+
+test fn tn_a_plain_pattern_binder_binds_its_use_too() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_pattern_plain_name_body) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_tree_infers_accepted(tree: tree)
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_names_are_two_lexical_bindings(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_name_records(tree: tree, name: ^sum))
   }
 }
 
@@ -741,7 +890,8 @@ test fn tn_pattern_truth_values_are_still_the_two_values() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       v2.test.claim.compiler.unary_prefix_negation_witness.tn_tree_infers_accepted(tree: tree)
-        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_records_hold_the_two_values(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_records(tree: tree))
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_name_binds_its_own_token_class(tree: tree, name: ^dag_token_kw_true)
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_name_binds_its_own_token_class(tree: tree, name: ^dag_token_kw_false)
   }
 }
 

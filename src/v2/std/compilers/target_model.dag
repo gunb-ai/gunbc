@@ -15262,9 +15262,36 @@ fn target_value_expr_branch_bool_gate(
 
 data target_value_expr_int_literal_predicate_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: target_value_expr_is_int_literal_atom and target_value_expr_int_literal_magnitude_node_optional duplicate dag_node_is_int_literal_atom / dag_int_literal_magnitude_node_optional in extdeps/languages/dag.dag — std/compilers cannot import extdeps (layer DAG); DISSOLVES WHEN int-literal atom predicates live in std as single authority both compiler and extdeps import.")
 
+fn target_value_expr_int_literal_child_magnitude_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        match edge {
+          v2.std.node.Edge { label: v2.std.node.Authored { name: field }, target: magnitude } =>
+            if field == ^integer_literal_magnitude_field {
+              std.optional.optional_present(value: magnitude)
+            } else {
+              std.optional.optional_absent()
+            }
+          v2.std.node.Edge { label: v2.std.node.StructuralLabel { label: _ }, target: _ } => std.optional.optional_absent()
+          v2.std.node.Edge { label: v2.std.node.Positional, target: _ } => std.optional.optional_absent()
+        }
+    }
+  })
+}
+
+fn target_value_expr_int_literal_child_magnitude_is_there(node: v2.std.node.Node) -> Bool {
+  match v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_node_optional(node: node) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
 fn target_value_expr_is_int_literal_atom(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^dag_token_int_literal
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      (id == ^dag_token_int_literal) && v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_is_there(node: node)
     v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
     v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
@@ -15274,23 +15301,8 @@ fn target_value_expr_is_int_literal_atom(node: v2.std.node.Node) -> Bool {
 }
 
 fn target_value_expr_int_literal_magnitude_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  if target_value_expr_is_int_literal_atom(node: node) {
-    fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
-      match acc {
-        std.optional.Present { value: _ } => acc
-        std.optional.Absent =>
-          match edge {
-            v2.std.node.Edge { label: v2.std.node.Authored { name: field }, target: magnitude } =>
-              if field == ^integer_literal_magnitude_field {
-                std.optional.optional_present(value: magnitude)
-              } else {
-                std.optional.optional_absent()
-              }
-            v2.std.node.Edge { label: v2.std.node.StructuralLabel { label: _ }, target: _ } => std.optional.optional_absent()
-            v2.std.node.Edge { label: v2.std.node.Positional, target: _ } => std.optional.optional_absent()
-          }
-      }
-    })
+  if v2.std.compilers.target_model.target_value_expr_is_int_literal_atom(node: node) {
+    v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_node_optional(node: node)
   } else {
     std.optional.optional_absent()
   }
