@@ -10,8 +10,12 @@ fn tree(helper: gunbc.roadmap.piece_test_files.FileText, file: String) -> gunbc.
   else { gunbc.roadmap.piece_test_files.NoSuchFile }
 }
 
+fn all_files() -> std.types.List<gunbc.roadmap.piece_test_files.TestFile> {
+  gunbc.roadmap.piece_test_files.test_files(paths: ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag", "dag/test/claim/c_helper.dag", "dag/test/claim/a_witness.dag", "dag/test/claim/d_helper.dag", "dag/test/other/b_helper.dag"])
+}
+
 fn gathered(before: gunbc.roadmap.piece_test_files.FileText, after: gunbc.roadmap.piece_test_files.FileText) -> std.types.List<String> {
-  match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { tree(helper: before, file: file) }, after: fn(file) { tree(helper: after, file: file) }, entries: ["dag/test/claim/a_witness.dag"]) {
+  match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { tree(helper: before, file: file) }, after: fn(file) { tree(helper: after, file: file) }, all_files: all_files(), entries: ["dag/test/claim/a_witness.dag"]) {
     gunbc.roadmap.piece_test_files.FilesRead { files } => files
     gunbc.roadmap.piece_test_files.FilesTooMany => ["too many"]
     gunbc.roadmap.piece_test_files.FileUnread { why } => [why]
@@ -33,13 +37,21 @@ test fn a_helper_that_cannot_be_read_is_no_missing_helper() -> Bool {
 fn any_file(file: String) -> gunbc.roadmap.piece_test_files.FileText { holds(text: concat("a file named ", file)) }
 
 test fn a_test_that_leans_on_too_many_files_is_not_compared() -> Bool {
-  match gunbc.roadmap.piece_test_files.gather(read: any_file, waiting: map(std.nat.nat_range_inclusive(lo: 1, hi: 70), n => to_string(value: n)), seen: [], files: [], budget: 100) {
+  match gunbc.roadmap.piece_test_files.gather(read: any_file, all_files: all_files(), waiting: map(std.nat.nat_range_inclusive(lo: 1, hi: 210), n => concat(to_string(value: n), ".dag")), seen: [], files: [], budget: 300) {
     gunbc.roadmap.piece_test_files.FilesTooMany => true
     _ => false
   }
 }
 
-test fn a_name_with_space_at_its_dots_names_the_same_file() -> Bool {
-  map(["test.claim.b_helper.row", "test.claim. b_helper.row", "test .claim\n  . b_helper\t.row", "\"It ends. test.claim.b_helper.row\""], text => gunbc.roadmap.piece_test_files.test_files_named(text: text))
-    == map([1, 2, 3, 4], n => ["dag/test/claim.dag", "dag/test/claim/b_helper.dag", "dag/test/claim/b_helper/row.dag"])
+fn helper_spellings() -> std.types.List<String> {
+  ["test.claim.b_helper.row", "test.claim. b_helper.row", "test .claim\n  . b_helper\t.row", "xs[0..test.claim.b_helper.width]", "(test.claim).b_helper.width", "\{ test.claim \}.b_helper.width", "let n = 2test.claim.b_helper.width == n"]
+}
+
+test fn a_helper_is_found_however_its_full_name_is_written() -> Bool {
+  map(helper_spellings(), text => gunbc.roadmap.piece_test_files.test_files_named(text: text, all_files: all_files())) == map(helper_spellings(), text => ["dag/test/claim/b_helper.dag"])
+}
+
+test fn a_file_of_the_new_compiler_and_a_data_file_are_found_and_another_folder_is_not() -> Bool {
+  let files = gunbc.roadmap.piece_test_files.test_files(paths: ["src/v2/test/claim/b_helper.dag", "dag/test/fixture/some-row.json", "dag/test/other/b_helper.dag"])
+  gunbc.roadmap.piece_test_files.test_files_named(text: "(v2.test.claim).b_helper.width == read(\"dag/test/fixture/some-row.json\")", all_files: files) == ["src/v2/test/claim/b_helper.dag", "dag/test/fixture/some-row.json"]
 }

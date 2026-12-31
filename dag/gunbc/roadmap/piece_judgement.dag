@@ -87,7 +87,22 @@ fn file_text(dir: String, file: String) -> gunbc.roadmap.piece_test_files.FileTe
 fn test_edits(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, current: String, kept: String, base: String, main: String) -> TestEdits {
   let entries = gunbc.roadmap.piece_test_files.distinct(names: map(gunbc.roadmap.piece_judgement.known(checks: map(moved, m => m.check)), t => t.entry))
   if count(entries) == 0 { gunbc.roadmap.piece_judgement.EditsRead { edits: [] } }
-  else { match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: kept, file: file) }, after: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: current, file: file) }, entries: entries) {
+  else {
+    let listed = gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_judgement.test_tree(dir: current, commit: base), next: earlier =>
+      gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_judgement.test_tree(dir: current, commit: main), next: later => gunbc.roadmap.piece_control.Done { text: join([earlier, later], "\n") }))
+    match listed {
+      gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("the test files could not be listed: ", reason) }
+      gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.edits_of(entries: entries, all_files: gunbc.roadmap.piece_test_files.test_files(paths: gunbc.roadmap.piece_control.lines(text: text)), current: current, kept: kept, base: base, main: main)
+    }
+  }
+}
+
+fn test_tree(dir: String, commit: String) -> gunbc.roadmap.piece_control.Ran {
+  gunbc.roadmap.piece_control.git(dir: dir, args: ["ls-tree", "-r", "--name-only", commit, "--", "dag/test", "src/v2/test"])
+}
+
+fn edits_of(entries: std.types.List<String>, all_files: std.types.List<gunbc.roadmap.piece_test_files.TestFile>, current: String, kept: String, base: String, main: String) -> TestEdits {
+  match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: kept, file: file) }, after: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: current, file: file) }, all_files: all_files, entries: entries) {
     gunbc.roadmap.piece_test_files.FilesTooMany => gunbc.roadmap.piece_judgement.EditsRead { edits: [] }
     gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("a test file could not be read: ", why) }
     gunbc.roadmap.piece_test_files.FilesRead { files } =>
@@ -95,7 +110,7 @@ fn test_edits(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, current: S
         gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("the changes to a test could not be read: ", reason) }
         gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.EditsRead { edits: [gunbc.roadmap.piece_reading.ProofFile { file: join(entries, ", "), text: text }] }
       }
-  } }
+  }
 }
 
 fn tests_still_ask(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, edits: TestEdits, ask: fn(String) -> gunbc.roadmap.piece_reading.Answer, model: String) -> gunbc.roadmap.piece_reading.Reading {

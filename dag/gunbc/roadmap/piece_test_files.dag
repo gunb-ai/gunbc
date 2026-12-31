@@ -5,56 +5,71 @@ type Files = FilesRead { files: std.types.List<String> } | FilesTooMany | FileUn
 
 type FileText = FileHolds { text: String } | NoSuchFile | FileUnreadable { why: String }
 
-data most_files: Int = 60
+data most_files: Int = 200
 
 data most_reads: Int = 2000
 
-data name_breaks: std.types.List<String> = ["\t", "\r", "\n", "\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", "=", "|", "&", "!", "?", "+", "-", "*", "/", "%", "'"]
+data name_breaks: std.types.List<String> = ["\t", "\r", "\n", "\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", "=", "|", "&", "!", "?", "+", "-", "*", "/", "%", "'", ".", "@", "#", "$", "^", "~", "`"]
 
 fn distinct(names: std.types.List<String>) -> std.types.List<String> {
   let none_yet: std.types.List<String> = []
   fold(names, init: none_yet, f: (acc, n) => if any(acc, a => a == n) { acc } else { concat(acc, [n]) })
 }
 
-fn module_files(word: String) -> std.types.List<String> {
-  let parts = split(s: word, delimiter: ".")
-  flat_map(std.nat.nat_range_inclusive(lo: 1, hi: count(parts)), n => match gunbc.source_layout.layout_module_storage_path(module: join(take(parts, n), ".")) { Present { value: file } => [file]  Absent => [] })
+type TestFile { file: String, words: std.types.List<String> }
+
+fn words_of(text: String) -> std.types.List<String> { gunbc.compute.test_selection.code_words(code: text, marks: gunbc.roadmap.piece_test_files.name_breaks) }
+
+fn without_prefix(text: String, prefix: String) -> String { if starts_with(s: text, prefix: prefix) { substring(s: text, start: string_length(s: prefix), end: string_length(s: text)) } else { text } }
+
+fn test_file(file: String) -> TestFile {
+  let inside = gunbc.roadmap.piece_test_files.without_prefix(text: gunbc.roadmap.piece_test_files.without_prefix(text: file, prefix: "dag/test/"), prefix: "src/v2/test/")
+  gunbc.roadmap.piece_test_files.TestFile { file: file, words: gunbc.roadmap.piece_test_files.words_of(text: if gunbc.roadmap.piece_test_files.is_program(file: file) { substring(s: inside, start: 0, end: string_length(s: inside) - 4) } else { inside }) }
 }
 
-fn without_space_at_dots(text: String) -> String { join(map(split(s: text, delimiter: "."), part => std.algebra.trim(s: part)), ".") }
-
-fn test_files_named(text: String) -> std.types.List<String> {
-  let written = gunbc.compute.test_selection.code_words(code: text, marks: gunbc.roadmap.piece_test_files.name_breaks)
-  let joined = gunbc.compute.test_selection.code_words(code: gunbc.roadmap.piece_test_files.without_space_at_dots(text: text), marks: gunbc.roadmap.piece_test_files.name_breaks)
-  let words = filter(concat(written, joined), w => starts_with(s: w, prefix: "test.") || starts_with(s: w, prefix: "v2.test."))
-  gunbc.roadmap.piece_test_files.distinct(names: flat_map(gunbc.roadmap.piece_test_files.distinct(names: words), w => gunbc.roadmap.piece_test_files.module_files(word: w)))
+fn test_files(paths: std.types.List<String>) -> std.types.List<TestFile> {
+  let no_paths: std.types.Map<String, Bool> = std.algebra.empty_map()
+  let nothing: std.types.List<String> = []
+  let once = fold(paths, init: Once { seen: no_paths, paths: nothing }, f: (acc, p) => if std.algebra.map_contains_key(m: acc.seen, key: p) { acc } else { Once { seen: std.algebra.map_insert(m: acc.seen, key: p, value: true), paths: concat(acc.paths, [p]) } })
+  map(once.paths, p => gunbc.roadmap.piece_test_files.test_file(file: p))
 }
 
-fn gather(read: fn(String) -> FileText, waiting: std.types.List<String>, seen: std.types.List<String>, files: std.types.List<String>, budget: Int) -> Files {
+type Once { seen: std.types.Map<String, Bool>, paths: std.types.List<String> }
+
+fn is_program(file: String) -> Bool { file.ends_with(".dag") }
+
+fn test_files_named(text: String, all_files: std.types.List<TestFile>) -> std.types.List<String> {
+  let no_words: std.types.Map<String, Bool> = std.algebra.empty_map()
+  let written = fold(gunbc.roadmap.piece_test_files.words_of(text: text), init: no_words, f: (acc, w) => std.algebra.map_insert(m: acc, key: w, value: true))
+  map(filter(all_files, f => all(f.words, w => std.algebra.map_contains_key(m: written, key: w))), f => f.file)
+}
+
+fn gather(read: fn(String) -> FileText, all_files: std.types.List<TestFile>, waiting: std.types.List<String>, seen: std.types.List<String>, files: std.types.List<String>, budget: Int) -> Files {
   match waiting.first() {
     Absent => gunbc.roadmap.piece_test_files.FilesRead { files: files }
     Present { value: file } =>
       if budget <= 0 || count(files) > gunbc.roadmap.piece_test_files.most_files { gunbc.roadmap.piece_test_files.FilesTooMany }
-      else if any(seen, s => s == file) { gunbc.roadmap.piece_test_files.gather(read: read, waiting: waiting.skip(n: 1), seen: seen, files: files, budget: budget - 1) }
+      else if any(seen, s => s == file) { gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: waiting.skip(n: 1), seen: seen, files: files, budget: budget - 1) }
+      else if !gunbc.roadmap.piece_test_files.is_program(file: file) { gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: waiting.skip(n: 1), seen: concat(seen, [file]), files: concat(files, [file]), budget: budget - 1) }
       else { match read(file) {
         gunbc.roadmap.piece_test_files.FileUnreadable { why } => gunbc.roadmap.piece_test_files.FileUnread { why: join([file, ": ", why], "") }
-        gunbc.roadmap.piece_test_files.NoSuchFile => gunbc.roadmap.piece_test_files.gather(read: read, waiting: waiting.skip(n: 1), seen: concat(seen, [file]), files: files, budget: budget - 1)
+        gunbc.roadmap.piece_test_files.NoSuchFile => gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: waiting.skip(n: 1), seen: concat(seen, [file]), files: files, budget: budget - 1)
         gunbc.roadmap.piece_test_files.FileHolds { text } =>
-          gunbc.roadmap.piece_test_files.gather(read: read, waiting: concat(waiting.skip(n: 1), gunbc.roadmap.piece_test_files.test_files_named(text: text)), seen: concat(seen, [file]), files: concat(files, [file]), budget: budget - 1)
+          gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: concat(waiting.skip(n: 1), filter(gunbc.roadmap.piece_test_files.test_files_named(text: text, all_files: all_files), n => !any(seen, s => s == n) && !any(waiting, w => w == n))), seen: concat(seen, [file]), files: concat(files, [file]), budget: budget - 1)
       } }
   }
 }
 
-fn used_from(read: fn(String) -> FileText, entries: std.types.List<String>) -> Files {
+fn used_from(read: fn(String) -> FileText, all_files: std.types.List<TestFile>, entries: std.types.List<String>) -> Files {
   let none_yet: std.types.List<String> = []
-  gunbc.roadmap.piece_test_files.gather(read: read, waiting: entries, seen: none_yet, files: none_yet, budget: gunbc.roadmap.piece_test_files.most_reads)
+  gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: entries, seen: none_yet, files: none_yet, budget: gunbc.roadmap.piece_test_files.most_reads)
 }
 
-fn used_on_either_side(before: fn(String) -> FileText, after: fn(String) -> FileText, entries: std.types.List<String>) -> Files {
-  match gunbc.roadmap.piece_test_files.used_from(read: before, entries: entries) {
+fn used_on_either_side(before: fn(String) -> FileText, after: fn(String) -> FileText, all_files: std.types.List<TestFile>, entries: std.types.List<String>) -> Files {
+  match gunbc.roadmap.piece_test_files.used_from(read: before, all_files: all_files, entries: entries) {
     gunbc.roadmap.piece_test_files.FilesTooMany => gunbc.roadmap.piece_test_files.FilesTooMany
     gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_test_files.FileUnread { why: why }
-    gunbc.roadmap.piece_test_files.FilesRead { files: earlier } => match gunbc.roadmap.piece_test_files.used_from(read: after, entries: entries) {
+    gunbc.roadmap.piece_test_files.FilesRead { files: earlier } => match gunbc.roadmap.piece_test_files.used_from(read: after, all_files: all_files, entries: entries) {
       gunbc.roadmap.piece_test_files.FilesTooMany => gunbc.roadmap.piece_test_files.FilesTooMany
       gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_test_files.FileUnread { why: why }
       gunbc.roadmap.piece_test_files.FilesRead { files: later } => gunbc.roadmap.piece_test_files.FilesRead { files: gunbc.roadmap.piece_test_files.distinct(names: concat(earlier, later)) }
