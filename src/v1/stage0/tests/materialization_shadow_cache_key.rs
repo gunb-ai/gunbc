@@ -390,30 +390,18 @@ fn scenario_worker() {
 // Driver: build a scenario tree and spawn fresh worker processes.
 // ---------------------------------------------------------------------------
 
-struct Scenario {
-    dir: PathBuf,
-    tree: PathBuf,
-    store: PathBuf,
-}
+type Scenario = v1_compiler::cli_run::PrivateProbeRoot;
 
-fn new_scenario(name: &str) -> Scenario {
-    let dir = std::env::temp_dir().join(format!(
-        "cache-key-fixture-{name}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let tree = dir.join("tree");
-    let store = dir.join("store");
-    fs::create_dir_all(&tree).unwrap();
-    fs::create_dir_all(&store).unwrap();
-    Scenario { dir, tree, store }
+fn new_scenario(literal: i32) -> Scenario {
+    let dir = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
+    fs::create_dir(dir.join("tree")).unwrap();
+    fs::create_dir(dir.join("store")).unwrap();
+    write_source(&dir, CONSUMER, &consumer_content(literal));
+    dir
 }
 
 fn write_source(scenario: &Scenario, name: &str, content: &str) {
-    fs::write(scenario.tree.join(name), content).unwrap();
+    fs::write(scenario.join("tree").join(name), content).unwrap();
 }
 
 fn worker(scenario: &Scenario, derivation: &str) -> WorkerResult {
@@ -428,25 +416,27 @@ fn worker_named(scenario: &Scenario, derivation: &str, consumer: &str) -> Worker
         .arg("--nocapture")
         .env(WORKER_ENV, "1")
         .env("RUST_MIN_STACK", "16777216")
-        .env(TREE_ENV, &scenario.tree)
-        .env(STORE_ENV, &scenario.store)
+        .env(TREE_ENV, scenario.join("tree"))
+        .env(STORE_ENV, scenario.join("store"))
         .env(DERIV_ENV, derivation)
         .env(CONSUMER_ENV, consumer)
         .output()
         .expect("spawn fresh worker process");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "worker failed: {output:?}");
     let line = stdout
         .lines()
         .find(|line| line.contains(PREFIX))
         .unwrap_or_else(|| panic!("no worker result line\nstdout:\n{stdout}\nstderr:\n{stderr}"));
     let json = line.rsplit_once(PREFIX).expect("worker marker").1.trim();
     let parsed: WorkerResult = serde_json::from_str(json).expect("parse worker result");
+    assert_eq!(parsed.derivation, derivation);
     parsed
 }
 
 fn record_path(scenario: &Scenario, input_digest: &str) -> PathBuf {
-    scenario.store.join("symbol-census-v1").join(input_digest)
+    scenario.join("store/symbol-census-v1").join(input_digest)
 }
 
 // ---------------------------------------------------------------------------
@@ -455,8 +445,7 @@ fn record_path(scenario: &Scenario, input_digest: &str) -> PathBuf {
 
 #[test]
 fn bytes_only_key_serves_a_stale_census_answer_under_a_valid_provider() {
-    let scenario = new_scenario("E");
-    write_source(&scenario, CONSUMER, &consumer_content(1));
+    let scenario = new_scenario(1);
 
     let cold = worker(&scenario, "s1");
     assert_eq!(
@@ -501,12 +490,10 @@ fn bytes_only_key_serves_a_stale_census_answer_under_a_valid_provider() {
     // The provider really is resolution-dependent: confirm the census ambiguity directly so the
     // disagreement is attributable to the provider, not to nondeterminism.
     assert!(provider_makes_leaf_ambiguous(&scenario));
-
-    fs::remove_dir_all(&scenario.dir).unwrap();
 }
 
 fn provider_makes_leaf_ambiguous(scenario: &Scenario) -> bool {
-    let sources = read_tree(&scenario.tree);
+    let sources = read_tree(&scenario.join("tree"));
     let single: Vec<(String, String)> = sources
         .iter()
         .filter(|(path, _)| path == CONSUMER)
@@ -544,8 +531,7 @@ fn compile_sources_owner(sources: &[(String, String)]) -> LeafOwner {
 
 #[test]
 fn sorted_source_derived_key_notices_the_provider_and_agrees_on_a_warm_repeat() {
-    let scenario = new_scenario("F");
-    write_source(&scenario, CONSUMER, &consumer_content(1));
+    let scenario = new_scenario(1);
 
     let cold = worker(&scenario, "s4");
     assert_eq!(
@@ -579,8 +565,6 @@ fn sorted_source_derived_key_notices_the_provider_and_agrees_on_a_warm_repeat() 
         ("hit", "equal"),
         "corrected key agrees on a warm repeat"
     );
-
-    fs::remove_dir_all(&scenario.dir).unwrap();
 }
 
 // ---------------------------------------------------------------------------
@@ -589,8 +573,7 @@ fn sorted_source_derived_key_notices_the_provider_and_agrees_on_a_warm_repeat() 
 
 #[test]
 fn sorted_key_is_deterministic_across_separate_processes() {
-    let scenario = new_scenario("determinism");
-    write_source(&scenario, CONSUMER, &consumer_content(1));
+    let scenario = new_scenario(1);
     write_source(&scenario, PROVIDER, PROVIDER_CONTENT);
 
     let a = worker(&scenario, "s4");
@@ -601,8 +584,6 @@ fn sorted_key_is_deterministic_across_separate_processes() {
     // The second observation is a hit/equal against the first process's record.
     assert_eq!(b.lookup, "hit");
     assert_eq!(b.comparison, "equal");
-
-    fs::remove_dir_all(&scenario.dir).unwrap();
 }
 
 // ---------------------------------------------------------------------------
@@ -611,18 +592,15 @@ fn sorted_key_is_deterministic_across_separate_processes() {
 
 #[test]
 fn body_only_edit_recomputes_an_equal_census_answer() {
-    let baseline = new_scenario("G-baseline");
-    write_source(&baseline, CONSUMER, &consumer_content(1));
+    let baseline = new_scenario(1);
     let base = worker(&baseline, "s4");
     assert_eq!(
         (base.lookup.as_str(), base.comparison.as_str()),
         ("miss", "absent")
     );
-    fs::remove_dir_all(&baseline.dir).unwrap();
 
-    let edited = new_scenario("G-edited");
     // Same-width literal edit: the references and declaration roster are unchanged.
-    write_source(&edited, CONSUMER, &consumer_content(2));
+    let edited = new_scenario(2);
     let result = worker(&edited, "s4");
     // The corrected key moves (bytes changed) so the answer recomputes ...
     assert_ne!(result.input_digest, base.input_digest);
@@ -635,8 +613,6 @@ fn body_only_edit_recomputes_an_equal_census_answer() {
         result.output_digest, base.output_digest,
         "a reference-preserving body edit must recompute to an equal census answer"
     );
-
-    fs::remove_dir_all(&edited.dir).unwrap();
 }
 
 // ---------------------------------------------------------------------------
@@ -645,8 +621,7 @@ fn body_only_edit_recomputes_an_equal_census_answer() {
 
 #[test]
 fn duplicate_provider_refuses_before_the_census_answer() {
-    let scenario = new_scenario("H");
-    write_source(&scenario, CONSUMER, &consumer_content(1));
+    let scenario = new_scenario(1);
     // A duplicate module path — the WRONG provider: it is refused before S4 runs.
     write_source(&scenario, DUPLICATE, DUPLICATE_CONTENT);
 
@@ -662,14 +637,12 @@ fn duplicate_provider_refuses_before_the_census_answer() {
         );
     }
     assert!(
-        fs::read_dir(scenario.store.join("symbol-census-v1"))
+        fs::read_dir(scenario.join("store/symbol-census-v1"))
             .unwrap()
             .next()
             .is_none(),
         "no census records for a refused duplicate-module tree"
     );
-
-    fs::remove_dir_all(&scenario.dir).unwrap();
 }
 
 // ---------------------------------------------------------------------------
@@ -678,8 +651,7 @@ fn duplicate_provider_refuses_before_the_census_answer() {
 
 #[test]
 fn renaming_the_consumer_file_under_the_corrected_key() {
-    let scenario = new_scenario("R");
-    write_source(&scenario, CONSUMER, &consumer_content(1));
+    let scenario = new_scenario(1);
 
     // R1a: cold under the corrected key, publishing the baseline answer.
     let cold = worker_named(&scenario, "s4", CONSUMER);
@@ -690,7 +662,7 @@ fn renaming_the_consumer_file_under_the_corrected_key() {
 
     // R1b: rename helper.dag -> renamed.dag with identical bytes and the same module
     // declaration, then recompute under the corrected key with the same store.
-    fs::remove_file(scenario.tree.join(CONSUMER)).unwrap();
+    fs::remove_file(scenario.join("tree").join(CONSUMER)).unwrap();
     write_source(&scenario, "renamed.dag", &consumer_content(1));
     let renamed = worker_named(&scenario, "s4", "renamed.dag");
 

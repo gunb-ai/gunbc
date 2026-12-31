@@ -33,11 +33,12 @@ data blackwell_max_q: CardPrice = used(card: "RTX PRO 6000 Blackwell Max-Q", pri
 
 data known_cards: std.types.List<CardPrice> = [v100_16, v100_32, p100, t10, r9700, rtx_2000_ada, blackwell_max_q]
 
-fn built_from(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cards: std.types.List<CardPrice>) -> SetupCards { SetupCards { setup: setup.name, cards: cards } }
+fn built_from(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cards: std.types.List<CardPrice>) -> SetupCards { SetupCards { setup: setup.key, cards: cards } }
 
 data prices_20261228: std.types.List<SetupCards> = [
   built_from(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, cards: [v100_16]),
   built_from(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, cards: [v100_32]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced, cards: [v100_32]),
   built_from(setup: gunbc.serving.compute_benchmark_coverage.john_p100, cards: [p100]),
   built_from(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, cards: [v100_16, p100, v100_32]),
   built_from(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, cards: [blackwell_max_q]),
@@ -45,12 +46,12 @@ data prices_20261228: std.types.List<SetupCards> = [
   built_from(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, cards: [t10, t10, t10]),
   built_from(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, cards: [rtx_2000_ada]),
   built_from(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, cards: [rtx_2000_ada]),
-  SetupCards { setup: "dan T10" as std.types.NonEmptyStr, cards: [t10] },
-  SetupCards { setup: "lionel T10" as std.types.NonEmptyStr, cards: [t10] },
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.dan_t10, cards: [t10]),
+  built_from(setup: gunbc.serving.compute_benchmark_coverage.lionel_t10, cards: [t10]),
 ]
 
 fn cards_of(prices: std.types.List<SetupCards>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<CardPrice> {
-  flat_map(filter(prices, p => p.setup == setup.name), p => p.cards)
+  flat_map(filter(prices, p => p.setup == setup.key), p => p.cards)
 }
 
 fn price_of(prices: std.types.List<SetupCards>, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.measure.MoneyAmountMicro? {

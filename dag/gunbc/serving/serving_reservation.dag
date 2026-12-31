@@ -64,16 +64,7 @@ fn layout_replica_reservations(layout: gunbc.serving.serving_layout.ServingLayou
   }
 }
 
-data serving_host_reservations: std.types.List<ServingHostReservation> = [
-  ServingHostReservation {
-    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-    replicas: layout_replica_reservations(layout: gunbc.serving.serving_layout.srv3_layout),
-  },
-  ServingHostReservation {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-    replicas: layout_replica_reservations(layout: gunbc.serving.serving_layout.srv4_layout),
-  },
-
+data serving_host_reservations: std.types.List<ServingHostReservation> = concat(map(gunbc.serving.serving_layout.card_plans, p => ServingHostReservation { host: p.grant.host, replicas: layout_replica_reservations(layout: p.layout) }), [
   ServingHostReservation {
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     replicas: [
@@ -83,7 +74,7 @@ data serving_host_reservations: std.types.List<ServingHostReservation> = [
       },
     ],
   },
-]
+])
 
 data srv14_serving_deferred_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "Delete when each butch (srv14) fact below is modelled TOGETHER with the production consumer that reads it -- port and bind with the router/deploy that reads the replica's listen address (0.0.0.0 on ports 18081/18082); the Strata release with the deploy that reproduces the byte-exact engine from an artifact digest; the GPU cards and 35 W power cap with the runner GPU-width consumer that stops counting a serving card as free; the API-key reference with the router key-state consumer that forwards it; and the hand-installed memory-cap drop-in 60-memory-cap.conf (as srv3's and srv4's are) with the future Strata engine unit renderer that renders MemoryMax/MemoryHigh/MemorySwapMax from it. Until then they are facts with no consumer over an executing route and must not be staged here." as std.types.NonEmptyStr
@@ -140,10 +131,8 @@ fn serving_unit_boot_states_on(host: product.host_identity.HostIdentity) -> std.
 }
 
 fn host_reservations_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<ServingHostReservation> {
-  match filter(serving_host_reservations, r => product.host_identity.host_identity_eq(r.host, host)) |> first() {
-    std.optional.Present { value: r } => std.optional.Present { value: r }
-    std.optional.Absent => std.optional.Absent
-  }
+  let rows = filter(serving_host_reservations, r => product.host_identity.host_identity_eq(r.host, host))
+  if count(rows) == 0 { std.optional.Absent } else { std.optional.Present { value: ServingHostReservation { host: host, replicas: flat_map(rows, r => r.replicas) } } }
 }
 
 fn cores_withheld_from_replicas(replicas: std.types.List<ReplicaReservation>) -> std.measure.HardwareThreadCount {

@@ -1,11 +1,11 @@
 module test.claim.roadmap.roadmap_authority_fixture_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn roadmap_authority_fixture_rows() -> List<gunbc.generated_artifact.GeneratedArtifact> {
   filter(
-    gunbc.generated_artifact_registry.committed_generated_artifacts(),
+    gunbc.generated_artifact_registry.generated_artifact_registry,
     a => gunbc.generated_artifact.artifact_directory(a: a).starts_with(prefix: concat(gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root(), "/")),
   )
 }
@@ -17,7 +17,7 @@ fn roadmap_authority_fixture_walk_root() -> String? {
   }
 }
 
-test fn witness_committed_fixture_is_the_rosters_five_rows() -> Bool {
+test fn witness_fixture_is_the_rosters_five_rows() -> Bool {
   let rows = roadmap_authority_fixture_rows()
   match roadmap_authority_fixture_walk_root() {
     Absent => false
@@ -120,24 +120,22 @@ test fn witness_gate_refuses_an_unrostered_target_by_name() -> Bool {
        })
 }
 
-fn roadmap_authority_fixture_envelopes() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
-  match roadmap_authority_fixture_walk_root() {
-    Absent => Absent
-    Present { value: root } => match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_dir(dir: root) {
-      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: envs } => Present { value: envs }
-      gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => Absent
-    }
+fn roadmap_authority_fixture_identity_of(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.planning.piece.MintedIdentity {
+  std.filesystem.path_basename(path: gunbc.generated_artifact.artifact_directory(a: a)) as gunbc.planning.piece.MintedIdentity
+}
+
+fn roadmap_authority_fixture_generated_read(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.roadmap.roadmap_event_carrier.EventFileRead {
+  match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+    gunbc.generated_artifact_production.ArtifactGenerated { content } => gunbc.roadmap.roadmap_event_carrier.EventFileContent { content: content }
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => gunbc.roadmap.roadmap_event_carrier.EventFileUnreadable { detail: reason }
   }
 }
 
-fn roadmap_authority_fixture_live_route_envelopes() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
-  match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: (gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
-    repo_root: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root(),
-    worktree: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root(),
-    git_program: "git",
-    directory_program: "install",
-    remote: "origin",
-  })) {
+fn roadmap_authority_fixture_envelopes() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
+  let reads = map(roadmap_authority_fixture_rows(), a => gunbc.roadmap.roadmap_event_carrier.roadmap_events_decode_reads(
+    identity: roadmap_authority_fixture_identity_of(a: a), reads: [roadmap_authority_fixture_generated_read(a: a)],
+  ))
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_all_events_of_reads(reads: reads) {
     gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: envs } => Present { value: envs }
     gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => Absent
   }
@@ -190,25 +188,12 @@ test fn witness_acceptance_receipts_are_valid_and_unique() -> Bool {
   }
 }
 
-test fn witness_committed_fixture_bytes_are_the_encoders_own() -> Bool {
-  all(roadmap_authority_fixture_rows(), a => {
-    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: a))
-    match gunbc.generated_artifact_emit.artifact_generate(a: a) {
-      gunbc.generated_artifact_production.ArtifactGenerated { content } => r.success && r.content == content
-      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
-    }
-  })
-}
-
-test fn witness_live_remains_superseded_revocations_join_retired_nodes() -> Bool {
+test fn witness_remains_superseded_revocations_join_retired_nodes() -> Bool {
   let superseded_row = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_superseded_scenario().node
   match roadmap_authority_fixture_envelopes() {
     Absent => false
-    Present { value: committed } => match roadmap_authority_fixture_live_route_envelopes() {
-      Absent => false
-      Present { value: live } =>
-        count(committed) == 5
-          && live == committed
+    Present { value: live } =>
+        count(live) == 5
           && match gunbc.roadmap.roadmap_model.remains_superseded_revocations_join(
             history: test.claim.roadmap.roadmap_authority.scenario_event_history(envs: live),
             nodes: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_declared_rows(),
@@ -226,6 +211,5 @@ test fn witness_live_remains_superseded_revocations_join_retired_nodes() -> Bool
             gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
           }
           && !(test.claim.roadmap.roadmap_authority.scenario_accepted(envs: live) |> any(a => a == superseded_row))
-    }
   }
 }
