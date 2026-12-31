@@ -133,9 +133,9 @@ fn deployments() -> std.types.List<Bench> { filter(concat(benches, second_cards)
 
 fn command(login: String, argv: std.types.List<String>) -> Step { Step { login: login, argv: argv, payload: "" } }
 
-data router_set: String = "import fcntl,json,os,sys\np=os.path.expanduser('~/router/upstreams.json')\nlock=open(p+'.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)\nd=json.load(open(p))\nr=[u for u in d if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nwant=sys.argv[2]=='in'\nassert want or r[0]['in_service'],'row already out'\nr[0]['in_service']=want\nif len(sys.argv)>3: r[0]['cap']=int(sys.argv[3])\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(sys.argv[1],sys.argv[2])\n"
+data router_set: String = "import fcntl,json,os,sys\np=os.path.expanduser('~/router/upstreams.json')\nlock=open(p+'.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)\nd=json.load(open(p))\nr=[u for u in d if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nwant=sys.argv[2]=='in'\nassert want or r[0]['in_service'],'row already out'\nr[0]['in_service']=want\nif len(sys.argv)>3: r[0]['cap']=int(sys.argv[3])\nif len(sys.argv)>4: r[0]['retain']=int(sys.argv[4])\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(sys.argv[1],sys.argv[2])\n"
 
-data router_cap: String = "import json,os,sys\nr=[u for u in json.load(open(os.path.expanduser('~/router/upstreams.json'))) if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nprint(r[0]['cap'])\n"
+data router_cap: String = "import json,os,sys\nr=[u for u in json.load(open(os.path.expanduser('~/router/upstreams.json'))) if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nprint(r[0]['cap'],r[0]['retain'])\n"
 
 fn execute(anchor: String, step: Step) -> Outcome {
   if !all(step.argv, t => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: t)) { Stopped { step: join(step.argv, " "), reason: "a word is not portable" } } else {
@@ -253,10 +253,18 @@ fn verify(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
   }
 }
 
-fn router_agrees(cap: String, requests: std.nat.Nat) -> Bool {
-  match parse_int(s: std.algebra.trim(s: cap)) {
-    std.optional.Present { value: n } => n > 0 && n <= requests
-    std.optional.Absent => false
+fn router_agrees(row: String, requests: std.nat.Nat) -> Bool {
+  let counts = map(split(s: std.algebra.trim(s: row), delimiter: " "), w => match parse_int(s: w) { std.optional.Present { value: n } => n, std.optional.Absent => 0 })
+  match counts {
+    std.algebra.Cons { head: cap, tail: std.algebra.Cons { head: retain, tail: _ } } => cap > 0 && cap <= requests && retain >= cap
+    _ => false
+  }
+}
+
+fn router_limits(kind: gunbc.serving.benchmark_engine.EngineKind, requests: std.nat.Nat) -> std.types.List<String> {
+  match kind {
+    gunbc.serving.benchmark_engine.StrataQ4LiteEngine => [to_string(requests), to_string(requests)]
+    _ => [to_string(requests)]
   }
 }
 
@@ -266,10 +274,10 @@ fn converged(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
       Done { output: _ } => match verify(act: act, b: b) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: facts } => match if b.router.row == "" { Done { output: to_string(b.setup.configuration.seats) } } else { act(Step { login: b.router.login, argv: ["python3", "-", b.router.row], payload: router_cap }) } {
+        Done { output: facts } => match if b.router.row == "" { Done { output: join([to_string(b.setup.configuration.seats), to_string(b.setup.configuration.seats)], " ") } } else { act(Step { login: b.router.login, argv: ["python3", "-", b.router.row], payload: router_cap }) } {
           Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-          Done { output: cap } => if router_agrees(cap: cap, requests: b.setup.configuration.seats) { Done { output: facts } } else {
-            Stopped { step: "the router does not fit the engine", reason: join(["the router sends up to ", std.algebra.trim(s: cap), " and the engine takes ", to_string(b.setup.configuration.seats)], "") }
+          Done { output: row } => if router_agrees(row: row, requests: b.setup.configuration.seats) { Done { output: facts } } else {
+            Stopped { step: "the router does not fit the engine", reason: join(["the router's limit and kept conversations are ", std.algebra.trim(s: row), " and the engine takes ", to_string(b.setup.configuration.seats)], "") }
           }
         }
       }
@@ -550,7 +558,7 @@ fn change_requests(act: fn(Step) -> Outcome, b: Bench, requests: std.nat.Nat) ->
             Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: requests))
           }
           match changed {
-            Done { output: _ } => execute_all(act: act, steps: concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.keep_requests, words: [])], router_change(b: b, change: ["in", to_string(requests)])))
+            Done { output: _ } => execute_all(act: act, steps: concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.keep_requests, words: [])], router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: requests)))))
             Stopped { step: s, reason: r } => match not_restored(o: execute_all(act: act, steps: undo_steps(b: b))) {
               Stopped { step: us, reason: ur } => Stopped { step: us, reason: join([ur, s, r], "\n") }
               Done { output: _ } => Stopped { step: concat("put back after: ", s), reason: r }
