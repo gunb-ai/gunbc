@@ -24,6 +24,54 @@ type BringupRunRecord sole_constructor {
   firmware: BringupRawAnswer
 }
 
+fn bringup_raw_answer(
+  bytes: String,
+  evidence: gunbc.machine_intake.receipt.EvidenceRef,
+  observed_at: std.types.EpochMs,
+  issued_under_account: std.types.NonEmptyStr,
+  attributed_unit: gunbc.machine_intake.subject.UnitKey,
+  attributed_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+) -> BringupRawAnswer {
+  BringupRawAnswer {
+    bytes: bytes,
+    evidence: evidence,
+    observed_at: observed_at,
+    issued_under_account: issued_under_account,
+    attributed_unit: attributed_unit,
+    attributed_endpoint: attributed_endpoint,
+  }
+}
+
+fn bringup_run_record(
+  host: product.host_identity.HostIdentity,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  written_by_run_id: std.types.NonEmptyStr,
+  written_by_revision: std.types.NonEmptyStr,
+  observed_at: std.types.EpochMs,
+  enrolled_account: std.types.NonEmptyStr,
+  published_account: std.types.NonEmptyStr,
+  own_login: BringupRawAnswer,
+  published_login: BringupRawAnswer,
+  account_list: BringupRawAnswer,
+  firmware: BringupRawAnswer,
+) -> BringupRunRecord {
+  BringupRunRecord {
+    host: host,
+    unit_key: unit_key,
+    endpoint: endpoint,
+    written_by_run_id: written_by_run_id,
+    written_by_revision: written_by_revision,
+    observed_at: observed_at,
+    enrolled_account: enrolled_account,
+    published_account: published_account,
+    own_login: own_login,
+    published_login: published_login,
+    account_list: account_list,
+    firmware: firmware,
+  }
+}
+
 type BringupRoleLabelVerdict
   = LabelsAgree
   | OwnLoginNotIssuedUnderEnrolled { issued_under: std.types.NonEmptyStr, enrolled: std.types.NonEmptyStr }

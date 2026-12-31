@@ -22,18 +22,18 @@ data answer_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(s
 data observed_at_ms: std.types.EpochMs = 1788592988469
 
 fn fixture_answer(bytes: String, label: std.types.NonEmptyStr, issued_under: std.types.NonEmptyStr) -> gunbc.machine_intake.bringup_run_record.BringupRawAnswer {
-  gunbc.machine_intake.bringup_run_record.BringupRawAnswer {
+  gunbc.machine_intake.bringup_run_record.bringup_raw_answer(
     bytes: bytes,
     evidence: gunbc.machine_intake.receipt.EvidenceRef { label: label, digest: answer_digest },
     observed_at: observed_at_ms,
     issued_under_account: issued_under,
     attributed_unit: record_unit,
     attributed_endpoint: record_endpoint,
-  }
+  )
 }
 
 fn fixture_record(own_under: std.types.NonEmptyStr, published_under: std.types.NonEmptyStr) -> gunbc.machine_intake.bringup_run_record.BringupRunRecord {
-  gunbc.machine_intake.bringup_run_record.BringupRunRecord {
+  gunbc.machine_intake.bringup_run_record.bringup_run_record(
     host: record_host,
     unit_key: record_unit,
     endpoint: record_endpoint,
@@ -46,7 +46,7 @@ fn fixture_record(own_under: std.types.NonEmptyStr, published_under: std.types.N
     published_login: fixture_answer("mc info factory rejected", "published", published_under),
     account_list: fixture_answer("  1 ADMIN   Administrator   enabled   ipmi:enabled", "accounts", enrolled_account),
     firmware: fixture_answer("Firmware Revision : 0.32", "firmware", enrolled_account),
-  }
+  )
 }
 
 test fn w_own_and_published_login_swapped_is_refused() -> Bool {
