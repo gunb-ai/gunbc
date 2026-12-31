@@ -1704,8 +1704,6 @@ data stale_grub_install_link: String = "/srv/gunbc-site-pxe-edge/tftp/grub/insta
 data stale_grub_dir_link: String = "/srv/gunbc-site-pxe-edge/tftp/grub"
 data stale_http_root_link: String = "/srv/gunbc-site-pxe-edge/http"
 data stale_foreign_link: String = "/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg"
-data stale_directories_failure_stderr: String = "find: /srv/gunbc-site-pxe-edge/tftp/grub: Permission denied"
-
 fn stale_leg_answered(exit_code: Int, stdout: String, stderr: String) -> gunbc.host_command_binding.HostLeg {
   gunbc.host_command_binding.LegAnswered { exit_code: exit_code, stdout: stdout, stderr: stderr }
 }
@@ -1814,10 +1812,6 @@ fn stale_files_with_a_stale_owned_file_named(name: String) -> gunbc.host_command
   stale_listing(records: [stale_record(kind: "d", path: stale_served_root), stale_record(kind: "f", path: name)])
 }
 
-fn stale_directories_answered_a_failure() -> gunbc.host_command_binding.HostLeg {
-  stale_leg_answered(exit_code: 1, stdout: "", stderr: stale_directories_failure_stderr)
-}
-
 fn stale_files_without_a_type() -> gunbc.host_command_binding.HostLeg {
   stale_leg_answered(exit_code: 0, stdout: join([stale_grub_file, "\n"], ""), stderr: "")
 }
@@ -1863,6 +1857,36 @@ fn stale_removal_legs(
     listed_tree: fn() { stale_one_listing(files: files, directories: directories) }
     removed_file: removed_file
     emptied_dir: emptied_dir,
+  }
+}
+
+fn stale_legs_over(
+  listing: gunbc.host_command_binding.HostLeg,
+  entry: gunbc.host_command_binding.HostLeg,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
+    root_entry: fn() { entry }
+    listed_tree: fn() { listing }
+    removed_file: fn(path) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", path], "")) }
+    emptied_dir: fn(dir) { stale_leg_refused(reason: join([stale_removal_never_dispatched, " ", dir], "")) },
+  }
+}
+
+fn stale_standing_over(
+  listing: gunbc.host_command_binding.HostLeg,
+  entry: gunbc.host_command_binding.HostLeg,
+) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding> {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: context } => std.optional.Present {
+      value: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_files(
+        target: stale_target(),
+        context: context,
+        mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly,
+        desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] },
+        legs: stale_legs_over(listing: listing, entry: entry),
+      ),
+    }
   }
 }
 
@@ -2142,30 +2166,28 @@ test fn a_link_inside_the_served_install_paths_is_refused_by_name() -> Bool {
 
 test fn a_listing_that_answers_no_type_and_no_path_is_unobservable() -> Bool {
   match stale_unobservable_reason(
-    stale_standing(
-      files: stale_files_without_a_type(),
-      directories: stale_directories_ordinary(),
+    stale_standing_over(
+      listing: stale_files_without_a_type(),
       entry: stale_parent_kind(kind: "d"),
     ),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "an entry that is not one type, one path and one end mark")
+      std.algebra.string_contains(s: reason, pattern: "tree listing answered an entry that is not one type, one path and one end mark")
         && std.algebra.string_contains(s: reason, pattern: stale_grub_file)
   }
 }
 
-test fn a_file_listing_that_answered_a_failure_is_unobservable_without_a_second_probe() -> Bool {
+test fn a_listing_that_answered_a_failure_is_unobservable_without_a_second_probe() -> Bool {
   match stale_unobservable_reason(
-    stale_standing(
-      files: stale_files_answered_a_failure(),
-      directories: stale_directories_ordinary(),
+    stale_standing_over(
+      listing: stale_files_answered_a_failure(),
       entry: stale_parent_kind(kind: "d"),
     ),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "file listing answered a failure")
+      std.algebra.string_contains(s: reason, pattern: "tree listing answered a failure")
         && std.algebra.string_contains(s: reason, pattern: "find exit=1")
         && std.algebra.string_contains(s: reason, pattern: stale_listing_failure_stderr)
   }
@@ -2548,22 +2570,6 @@ test fn a_link_that_is_not_above_an_owned_install_root_changes_nothing() -> Bool
   )
 }
 
-test fn a_directory_listing_that_answered_a_failure_is_unobservable() -> Bool {
-  match stale_unobservable_reason(
-    stale_standing(
-      files: stale_files_ordinary(),
-      directories: stale_directories_answered_a_failure(),
-      entry: stale_parent_kind(kind: "d"),
-    ),
-  ) {
-    std.optional.Absent => false
-    std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "directory listing answered a failure")
-        && std.algebra.string_contains(s: reason, pattern: "find exit=1")
-        && std.algebra.string_contains(s: reason, pattern: stale_directories_failure_stderr)
-  }
-}
-
 test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding_and_records_one_completion() -> Bool {
   match stale_applied_standing(
     files: stale_files_with_a_stale_owned_file_named(name: stale_owned_stale_file),
@@ -2761,29 +2767,28 @@ test fn a_stale_name_carrying_a_trailing_space_is_removed_under_that_exact_name(
 
 test fn a_record_without_the_end_mark_reads_the_whole_listing_as_unobservable() -> Bool {
   match stale_unobservable_reason(
-    stale_standing(
-      files: stale_files_without_the_end_mark(),
-      directories: stale_directories_ordinary(),
+    stale_standing_over(
+      listing: stale_files_without_the_end_mark(),
       entry: stale_parent_kind(kind: "d"),
     ),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "an entry that is not one type, one path and one end mark")
+      std.algebra.string_contains(s: reason, pattern: "tree listing answered an entry that is not one type, one path and one end mark")
+        && std.algebra.string_contains(s: reason, pattern: stale_grub_file)
   }
 }
 
 test fn a_record_naming_a_path_outside_the_listed_root_reads_the_whole_listing_as_unobservable() -> Bool {
   match stale_unobservable_reason(
-    stale_standing(
-      files: stale_files_naming_a_path_outside_the_root(),
-      directories: stale_directories_ordinary(),
+    stale_standing_over(
+      listing: stale_files_naming_a_path_outside_the_root(),
       entry: stale_parent_kind(kind: "d"),
     ),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "an entry outside the listed root")
+      std.algebra.string_contains(s: reason, pattern: "tree listing answered an entry outside the listed root")
         && std.algebra.string_contains(s: reason, pattern: stale_outside_record)
   }
 }
@@ -3196,9 +3201,8 @@ fn stale_files_partial_listing_with_a_failure() -> gunbc.host_command_binding.Ho
 
 test fn a_listing_that_answered_entries_and_a_failure_together_is_unobservable_as_a_whole() -> Bool {
   match stale_unobservable_reason(
-    stale_standing(
-      files: stale_files_partial_listing_with_a_failure(),
-      directories: stale_directories_ordinary(),
+    stale_standing_over(
+      listing: stale_files_partial_listing_with_a_failure(),
       entry: stale_parent_kind(kind: "d"),
     ),
   ) {
@@ -3213,13 +3217,6 @@ data stale_second_client_cfg: String = "/srv/gunbc-site-pxe-edge/tftp/grub/insta
 
 fn stale_parent_only_a_blank_line() -> gunbc.host_command_binding.HostLeg {
   stale_leg_answered(exit_code: 0, stdout: "\n", stderr: "")
-}
-
-fn stale_directories_answering_a_regular_file() -> gunbc.host_command_binding.HostLeg {
-  stale_listing(records: [
-    stale_record(kind: "d", path: stale_served_root),
-    stale_record(kind: "f", path: join([stale_served_root, "/tftp"], "")),
-  ])
 }
 
 fn stale_files_answering_a_dot_component() -> gunbc.host_command_binding.HostLeg {
@@ -3306,30 +3303,16 @@ test fn a_parent_listing_of_only_a_blank_line_is_not_absence() -> Bool {
   }
 }
 
-test fn a_directory_listing_that_answers_a_regular_file_is_unobservable() -> Bool {
-  match stale_standing(
-    files: stale_files_ordinary(),
-    directories: stale_directories_answering_a_regular_file(),
-    entry: stale_parent_kind(kind: "d"),
-  ) {
-    std.optional.Absent => false
-    std.optional.Present {
-      value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason },
-    } => std.algebra.string_contains(s: reason, pattern: "directory listing answered an entry that is not a directory")
-    _ => false
-  }
-}
-
 test fn a_listing_record_with_a_dot_component_is_unobservable() -> Bool {
-  match stale_standing(
-    files: stale_files_answering_a_dot_component(),
-    directories: stale_directories_ordinary(),
+  match stale_standing_over(
+    listing: stale_files_answering_a_dot_component(),
     entry: stale_parent_kind(kind: "d"),
   ) {
     std.optional.Absent => false
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason },
-    } => std.algebra.string_contains(s: reason, pattern: "not one type, one path and one end mark")
+    } => std.algebra.string_contains(s: reason, pattern: "tree listing answered an entry that is not one type, one path and one end mark")
+      && std.algebra.string_contains(s: reason, pattern: "/../etc/passwd")
     _ => false
   }
 }
@@ -4498,14 +4481,14 @@ test fn a_listing_naming_the_root_twice_is_not_a_clean_reading() -> Bool {
 }
 
 test fn a_listing_that_names_the_root_once_as_a_file_is_not_a_clean_reading() -> Bool {
-  match stale_standing(
-    files: stale_listing(records: [stale_record(kind: "f", path: stale_served_root)]),
-    directories: stale_directories_ordinary(),
+  match stale_standing_over(
+    listing: stale_listing(records: [stale_record(kind: "f", path: stale_served_root)]),
     entry: stale_parent_kind(kind: "d"),
   ) {
     std.optional.Present { value: standing } => match standing {
       gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason } =>
-        std.algebra.string_contains(s: reason, pattern: "names the listed root as regular file instead of a directory")
+        std.algebra.string_contains(s: reason, pattern: "tree listing names the listed root as regular file instead of a directory")
+          && std.algebra.string_contains(s: reason, pattern: stale_served_root)
       _ => false
     }
     std.optional.Absent => false
