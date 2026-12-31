@@ -7,11 +7,11 @@ data run_wire_key: std.types.NonEmptyStr = "44134741714"
 
 test fn w_the_transport_refusal_names_the_cause_and_no_credential_and_the_two_causes_differ() -> Bool {
   let timeout = gunbc.machine_intake.arrival_run.arrival_wet_hpm_check_refusal(
-    host: arrival_controller_host, at: at_instant, exit_code: 124, transport_stderr: "",
+    host: test.claim.machine_intake.arrival_hpm_check_leg_witness.arrival_controller_host, at: test.claim.machine_intake.arrival_hpm_check_leg_witness.at_instant, exit_code: 124,
     retained_path: join(["/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714"], ""),
   ) as String
   let session = gunbc.machine_intake.arrival_run.arrival_wet_hpm_check_refusal(
-    host: arrival_controller_host, at: at_instant, exit_code: 1, transport_stderr: "unable to establish a session",
+    host: test.claim.machine_intake.arrival_hpm_check_leg_witness.arrival_controller_host, at: test.claim.machine_intake.arrival_hpm_check_leg_witness.at_instant, exit_code: 1,
     retained_path: join(["/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714"], ""),
   ) as String
   std.algebra.string_contains(s: timeout, pattern: "ARRIVAL WET HPM CHECK REFUSED")
@@ -19,26 +19,39 @@ test fn w_the_transport_refusal_names_the_cause_and_no_credential_and_the_two_ca
     && std.algebra.string_contains(s: timeout, pattern: "exit 124")
     && std.algebra.string_contains(s: timeout, pattern: arrival_controller_host as String)
     && std.algebra.string_contains(s: session, pattern: "exit 1")
-    && std.algebra.string_contains(s: session, pattern: "unable to establish a session")
     && timeout != session
     && !std.algebra.string_contains(s: timeout, pattern: "password")
     && !std.algebra.string_contains(s: session, pattern: "password")
+}
+
+test fn w_the_transport_refusal_is_one_fixed_sentence_with_host_exit_and_path() -> Bool {
+  let cause = gunbc.machine_intake.arrival_run.arrival_wet_hpm_check_refusal(
+    host: test.claim.machine_intake.arrival_hpm_check_leg_witness.arrival_controller_host, at: test.claim.machine_intake.arrival_hpm_check_leg_witness.at_instant, exit_code: 124,
+    retained_path: join(["/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714"], ""),
+  ) as String
+  cause == join(["ARRIVAL WET HPM CHECK REFUSED: hpm check was not read at ", test.claim.machine_intake.arrival_hpm_check_leg_witness.at_instant as String, " against controller ", test.claim.machine_intake.arrival_hpm_check_leg_witness.arrival_controller_host as String, " (exit 124)", " -- the table was not retained at /", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714", "; the run is refused before the census reference commits"], "")
 }
 
 test fn w_the_retention_failure_names_the_write_never_the_controller() -> Bool {
   let cause = gunbc.machine_intake.arrival_run.arrival_wet_hpm_retention_refusal(
     at: at_instant,
     retained_path: join(["/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714"], ""),
-    write_error: "no space left on device",
   ) as String
   std.algebra.string_contains(s: cause, pattern: "ARRIVAL WET HPM RETENTION REFUSED")
     && std.algebra.string_contains(s: cause, pattern: "the controller answered")
     && std.algebra.string_contains(s: cause, pattern: join(["/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714"], ""))
-    && std.algebra.string_contains(s: cause, pattern: "no space left on device")
     && std.algebra.string_contains(s: cause, pattern: at_instant as String)
     && !std.algebra.string_contains(s: cause, pattern: "was not read")
     && !std.algebra.string_contains(s: cause, pattern: "exit ")
     && !std.algebra.string_contains(s: cause, pattern: "password")
+}
+
+test fn w_the_retention_refusal_is_one_fixed_sentence_with_path_and_time() -> Bool {
+  let cause = gunbc.machine_intake.arrival_run.arrival_wet_hpm_retention_refusal(
+    at: test.claim.machine_intake.arrival_hpm_check_leg_witness.at_instant,
+    retained_path: join(["/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714"], ""),
+  ) as String
+  cause == join(["ARRIVAL WET HPM RETENTION REFUSED: the controller answered; the hpm table could not be retained at /", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/evidence/hpm-check-44134741714 (", test.claim.machine_intake.arrival_hpm_check_leg_witness.at_instant as String, ") -- the run is refused until the evidence file can be written"], "")
 }
 
 test fn w_the_retained_path_is_run_keyed_under_the_unit_evidence_root() -> Bool {

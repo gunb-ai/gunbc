@@ -1,0 +1,93 @@
+module gunbc.land_use.use_lines
+
+type UseKind = OfficeUse | HomeOfficeUse | ComputingUse
+
+data use_kinds: std.types.List<UseKind> = [OfficeUse, HomeOfficeUse, ComputingUse]
+
+fn kind_label(kind: UseKind) -> std.types.NonEmptyStr {
+  match kind { OfficeUse => "office", HomeOfficeUse => "home office", ComputingUse => "computing" }
+}
+
+fn use_at(district: gunbc.land_use.district_uses.DistrictUse, kind: UseKind) -> gunbc.land_use.district_uses.UseStanding {
+  match kind { OfficeUse => district.office, HomeOfficeUse => district.home_office, ComputingUse => district.computing }
+}
+
+fn said(before: String, words: std.types.NonEmptyStr?) -> String {
+  match words { std.optional.Present { value: w } => concat(before, w as String), std.optional.Absent => "" }
+}
+
+fn approval_text(approval: gunbc.land_use.district_uses.Approval) -> String {
+  match approval {
+    gunbc.land_use.district_uses.ByRight => "by right"
+    gunbc.land_use.district_uses.SpecialException => "by special exception"
+    gunbc.land_use.district_uses.ConditionalUse => "as a conditional use"
+  }
+}
+
+fn role_text(role: gunbc.land_use.district_uses.UseRole) -> String {
+  match role {
+    gunbc.land_use.district_uses.MainUse => ", main use"
+    gunbc.land_use.district_uses.AccessoryUse => ", accessory only"
+    gunbc.land_use.district_uses.MainOrAccessory => ", main or accessory use"
+    gunbc.land_use.district_uses.RoleNotStated => ""
+  }
+}
+
+fn route_text(label: std.types.NonEmptyStr, route: gunbc.land_use.district_uses.UseRoute) -> String {
+  join([label as String, " ", approval_text(approval: route.approval), role_text(role: route.role), said(before: ", listed as ", words: route.wording), said(before: ", limited: ", words: route.limit)], "")
+}
+
+type ZoneSaying { zone: String, text: String }
+
+fn grouped(sayings: std.types.List<ZoneSaying>, indent: String) -> std.types.List<String> {
+  map(std.list.distinct_by_key(xs: sayings, key: s => s.text), g =>
+    join([indent, g.text, ": ", join(map(filter(sayings, s => s.text == g.text), s => s.zone), ", ")], ""))
+}
+
+fn zone_text(district: gunbc.land_use.district_uses.DistrictUse) -> String {
+  join([district.district as String, " (", district.section as String, ")"], "")
+}
+
+fn route_lines(districts: std.types.List<gunbc.land_use.district_uses.DistrictUse>, keep: fn(gunbc.land_use.district_uses.UseRoute) -> Bool, indent: String) -> std.types.List<String> {
+  let sayings = flat_map(use_kinds, c => flat_map(districts, d =>
+    map(filter(gunbc.land_use.district_uses.routes_of(use: use_at(district: d, kind: c)), r => keep(r)), r => ZoneSaying { zone: zone_text(district: d), text: route_text(label: kind_label(kind: c), route: r) })))
+  let shown = filter(districts, d => use_kinds.any(c => gunbc.land_use.district_uses.routes_of(use: use_at(district: d, kind: c)).any(r => keep(r))))
+  concat(grouped(sayings: sayings, indent: indent), note_lines(districts: shown, indent: indent))
+}
+
+fn note_lines(districts: std.types.List<gunbc.land_use.district_uses.DistrictUse>, indent: String) -> std.types.List<String> {
+  let notes = flat_map(districts, d => match d.note {
+    std.optional.Present { value: n } => [ZoneSaying { zone: d.district as String, text: n as String }]
+    std.optional.Absent => []
+  })
+  map(std.list.distinct_by_key(xs: notes, key: n => n.text), g =>
+    join([indent, "note, ", join(map(filter(notes, n => n.text == g.text), n => n.zone), ", "), ": ", g.text], ""))
+}
+
+fn silence_text(use: gunbc.land_use.district_uses.UseStanding) -> std.types.List<String> {
+  match use {
+    gunbc.land_use.district_uses.UseAllowed { routes: _ } => []
+    gunbc.land_use.district_uses.UseFollowsBase => ["follows the zone underneath"]
+    gunbc.land_use.district_uses.UseNotListed => ["not listed"]
+    gunbc.land_use.district_uses.UseProhibited => ["prohibited"]
+    gunbc.land_use.district_uses.UseUnread { reported: r } => [concat("not settled", said(before: ", ", words: r))]
+  }
+}
+
+fn silence_lines(districts: std.types.List<gunbc.land_use.district_uses.DistrictUse>, indent: String) -> std.types.List<String> {
+  grouped(sayings: flat_map(use_kinds, c => flat_map(districts, d =>
+    map(silence_text(use: use_at(district: d, kind: c)), t => ZoneSaying { zone: d.district as String, text: join([kind_label(kind: c) as String, " ", t], "") }))), indent: indent)
+}
+
+fn unsettled_lines(districts: std.types.List<gunbc.land_use.district_uses.DistrictUse>, indent: String) -> std.types.List<String> {
+  grouped(sayings: flat_map(use_kinds, c => flat_map(filter(districts, d => gunbc.land_use.district_uses.is_unread(use: use_at(district: d, kind: c))), d =>
+    map(silence_text(use: use_at(district: d, kind: c)), t => ZoneSaying { zone: d.district as String, text: join([kind_label(kind: c) as String, " ", t], "") }))), indent: indent)
+}
+
+fn standing_text(standing: extdeps.external_authority.CitedFigureStanding) -> String {
+  match standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } => concat(" [to confirm: ", concat(o as String, "]"))
+    extdeps.external_authority.CitedToAuthority { authority: a } => join([" [read from ", extdeps.uri.uri_wire(uri: a.uri) as String, "]"], "")
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => ""
+  }
+}

@@ -12,16 +12,16 @@ type SeedRetainedSupportDirRegistration {
 }
 
 data seed_retained_intrinsic_registrations: std.types.List<SeedRetainedIntrinsicRegistration> = [
-  SeedRetainedIntrinsicRegistration { basename: "v1_interpreter", has_pub_mod: true, is_dir: false },
+  SeedRetainedIntrinsicRegistration { basename: "v1_interpreter", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "bounded_shell_host_drain", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "shared_codec", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "cli_run", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "codex_app_server_stdio_session", has_pub_mod: true, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "coproduct_reflection", has_pub_mod: true, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "data_initializer_identity", has_pub_mod: true, is_dir: false },
+  SeedRetainedIntrinsicRegistration { basename: "coproduct_reflection", has_pub_mod: false, is_dir: false },
+  SeedRetainedIntrinsicRegistration { basename: "data_initializer_identity", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "declaration_index", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "closure_identity", has_pub_mod: true, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "recorded_fixture", has_pub_mod: true, is_dir: false },
+  SeedRetainedIntrinsicRegistration { basename: "recorded_fixture", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "memory_governor", has_pub_mod: true, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "module_path_index", has_pub_mod: true, is_dir: true },
   SeedRetainedIntrinsicRegistration { basename: "cssl_seed_linked_closure_assembly", has_pub_mod: false, is_dir: false },
@@ -30,7 +30,7 @@ data seed_retained_intrinsic_registrations: std.types.List<SeedRetainedIntrinsic
   SeedRetainedIntrinsicRegistration { basename: "partition_crate_boundary_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "emitted_closure_compile_host", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "evaluation_budget_consequence_falsifier_host", has_pub_mod: false, is_dir: false },
-  SeedRetainedIntrinsicRegistration { basename: "process_group", has_pub_mod: true, is_dir: false },
+  SeedRetainedIntrinsicRegistration { basename: "process_group", has_pub_mod: false, is_dir: false },
   SeedRetainedIntrinsicRegistration { basename: "std_logic", has_pub_mod: true, is_dir: false }
 ]
 
@@ -154,8 +154,15 @@ fn stage0_plain_pub_mod_basenames() -> std.types.List<String> {
   concat(hand_maintained_pub_mod_basenames(), wet_actuator_plain_pub_mod_basenames())
 }
 
+data interpreter_retained_modules: std.types.List<String> = [
+  "coproduct_reflection", "data_initializer_identity", "recorded_fixture", "process_group", "v1_interpreter"
+]
+
 fn emit_stage0_lib_pub_mod_block() -> String {
-  format_pub_mod_declarations(basenames: stage0_plain_pub_mod_basenames())
+  let test_modules = interpreter_retained_modules
+    |> map(m => concat("#[cfg(test)]\n", basename_to_pub_mod_decl(basename: m)))
+  concat("\n#[cfg(test)]\n", dispatch_generated_macro_use_pub_mod_decl(), "\n#[cfg(test)]\n", file_transport_generated_pub_mod_decl(),
+    format_pub_mod_declarations(basenames: stage0_plain_pub_mod_basenames()), "\n", test_modules |> join(separator: "\n"))
 }
 
 fn stage0_lib_declared_module_basenames() -> std.types.List<String> {
