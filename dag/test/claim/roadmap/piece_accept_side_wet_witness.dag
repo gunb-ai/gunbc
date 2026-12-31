@@ -301,6 +301,8 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
   let merged = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "the delivered merge")
   let aside = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "-b", "judged", start]) } else { "" }
   let green = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "the check passes here")
+  let back_to_main = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "main"]) } else { "" }
+  let carries = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["merge", "-q", "-s", "ours", "--no-ff", "judged", "-m", "main carries the judged commit too"]) } else { "" }
   let onward = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "main moves on")
   let kept = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["branch", "-f", "judgedtip", onward])
   let rewound = if case == "not_on_main" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["reset", "-q", "--hard", start]) } else { "" }
@@ -331,7 +333,7 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
   let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [claimed, started, delivered, done, judging])
   let given = if case == "missing_result" { test.claim.roadmap.piece_accept_side_wet_witness.results(upto: 1) }
     else { test.claim.roadmap.piece_accept_side_wet_witness.results(upto: count(test.claim.roadmap.piece_accept_side_wet_witness.piece.checks)) }
-  let tip = if case == "not_on_main" { start } else if case == "merge_not_carried" { merged } else { onward }
+  let tip = if case == "not_on_main" { start } else { onward }
   test.claim.roadmap.piece_accept_side_wet_witness.Ready { work: work, merged: merged, judged: green, red: red,
     at: test.claim.roadmap.piece_accept_side_wet_witness.the_time(), day: test.claim.roadmap.piece_accept_side_wet_witness.the_day() as std.types.NonEmptyStr,
     named: control,
@@ -340,7 +342,7 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
     pulls: [test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: merged, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at(), seq: 80)],
     asked: p,
     main: tip, store: store, head: red,
-    made: begun == ["", ""] && made && aside == "" && kept == "" && rewound == "" && home == "" && onto == "" && back == ""
+    made: begun == ["", ""] && made && aside == "" && kept == "" && rewound == "" && back_to_main == "" && carries == "" && home == "" && onto == "" && back == ""
       && away == "" && cloned == "" && pushed == ""
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, green, onward, other, red])
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, green, onward, other, red, tip])
