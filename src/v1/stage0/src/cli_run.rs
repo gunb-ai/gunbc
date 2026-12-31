@@ -7437,7 +7437,7 @@ pub fn load_entry_for_functions(
 > {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
     // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
-    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. An absolute
+    // only `gunbc run` passes its roots through `bind_process_workspace_root` first.
     let workspace = process_workspace_root();
     let source_roots = session.source_roots;
     if let Some(refusal) = source_roots
@@ -8591,7 +8591,7 @@ mod exported_entry_path_tests {
     use super::exported_entry_path;
     use std::path::Path;
 
-    /// The row's entry is named inside the export; a spelling that would leave it refuses. The red:
+    /// The row's entry is named inside the export; a spelling that would leave it refuses.
     #[test]
     fn an_entry_is_named_inside_the_export_or_refused() {
         let export = Path::new("/tmp/gunbc-binary-slice-1");
