@@ -304,7 +304,13 @@ impl<'ast> syn::visit::Visit<'ast> for SelfCalls {
     fn visit_item_fn(&mut self, _item: &'ast syn::ItemFn) {}
 }
 
+#[cfg(feature = "sequence_spine_parser")]
+#[path = "tests/sequence_spine/project.rs"]
+mod project;
+
 fn main() {
+    #[cfg(feature = "sequence_spine_parser")]
+    project::emit();
     // Re-run when the binary's Rust inputs change so a clean build cannot keep its
     // identity after those inputs become dirty. Watching the repository root would
     // include `target/` and make build output invalidate its own build script. This

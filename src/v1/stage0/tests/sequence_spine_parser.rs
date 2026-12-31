@@ -1,5 +1,6 @@
 //! Edit actual token snapshots, retain the original, and pass the result to
-//! the seed parser. Measure the cost of its existing im::Vector boundary.
+//! the seed parser. Compare the existing vector boundary with a second
+//! build of the lexer and parser using typed leaves throughout.
 #[path = "sequence_spine/leaves.rs"]
 mod leaves;
 
@@ -14,6 +15,9 @@ use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
 use v1_compiler::v1_compiler_parse::parse;
 use v1_compiler::v1_compiler_tokenize::tokenize_module;
 use v1_compiler::v1_std_core::{build_newline_index, ModuleTokens, Token};
+
+#[cfg(feature = "sequence_spine_parser")]
+include!("sequence_spine/direct.rs");
 
 type Tokens = Vector<Rc<Token>>;
 
@@ -30,10 +34,24 @@ fn check(file: &str, source: &str) {
         original_parse.error.is_none(),
         "{file} must parse before editing"
     );
-    let mut tree = Sequence::new();
-    for t in tokens {
-        tree.push(t.clone());
-    }
+    #[cfg(feature = "sequence_spine_parser")]
+    let lex_direct = |text: &str| {
+        v1_compiler_tokenize::tokenize_module(text.into(), file.into(), dag_parse_environment())
+    };
+    #[cfg(feature = "sequence_spine_parser")]
+    let tree = {
+        let direct = lex_direct(source);
+        assert!(direct.tokens.iter().eq(tokens.iter()));
+        direct.tokens.0.clone()
+    };
+    #[cfg(not(feature = "sequence_spine_parser"))]
+    let tree = {
+        let mut tree = Sequence::new();
+        for t in tokens {
+            tree.push(t.clone());
+        }
+        tree
+    };
     // Rename a declaration near the middle without shifting subsequent
     // source coordinates, then break the same declaration to exercise errors.
     let (offset, _) = source
@@ -101,17 +119,22 @@ fn check(file: &str, source: &str) {
         let changed = leaf_edit();
         let patched = adapt(&changed);
         for (i, value) in patched.iter().enumerate() {
-            assert!(Rc::ptr_eq(value, changed.handle(i).unwrap()));
+            // Independent lexers produce distinct allocations outside the patch.
+            let retained = if (prefix..prefix + added).contains(&i) {
+                changed.handle(i).unwrap()
+            } else if i < prefix {
+                &tokens[i]
+            } else {
+                &tokens[i - added + removed]
+            };
+            assert!(Rc::ptr_eq(value, retained));
         }
         assert!(changed.iter().eq(fresh.tokens.iter().map(Rc::as_ref)));
         assert!(tree.iter().eq(tokens.iter().map(Rc::as_ref)));
-        assert!(std::ptr::eq(
-            tree.get(prefix).unwrap(),
-            tokens[prefix].as_ref()
-        ));
+        assert!(tree.get(prefix).unwrap() == tokens[prefix].as_ref());
         let indices = Rc::new(HashMap::unit(
             file.to_owned(),
-            build_newline_index(edited, file.into()),
+            build_newline_index(edited.clone(), file.into()),
         ));
         let expected = parse(fresh.clone(), indices.clone());
         assert_eq!(
@@ -134,6 +157,57 @@ fn check(file: &str, source: &str) {
         for items in [im_edit(), materialize(changed.clone()), patched] {
             assert!(items == *fresh.tokens);
             assert!(run(items) == expected, "parse result mismatch in {file}");
+        }
+        #[cfg(feature = "sequence_spine_parser")]
+        {
+            let input = |version| {
+                Rc::new(v1_std_core::ModuleTokens {
+                    tokens: Rc::new(LeafTokens(version)),
+                    first_comment_at: fresh.first_comment_at.clone(),
+                })
+            };
+            let native = v1_compiler::v1_compiler_parse::parse_with_table(
+                fresh.clone(),
+                indices.clone(),
+                v1_std_core::empty_intern_table(),
+            );
+            let relexed = lex_direct(&edited);
+            assert!(relexed.tokens.iter().eq(fresh.tokens.iter()));
+            assert!(relexed.first_comment_at == fresh.first_comment_at);
+            for candidate in [input(changed.clone()), relexed] {
+                let direct = v1_compiler_parse::parse_with_table(
+                    candidate,
+                    indices.clone(),
+                    v1_std_core::empty_intern_table(),
+                );
+                assert!(direct.result.module == native.result.module);
+                assert!(direct.result.error == native.result.error);
+                assert!(direct.intern_table == native.intern_table);
+                assert!(direct.occurrence_allocator == native.occurrence_allocator);
+                assert!(direct.occurrence_transport == native.occurrence_transport);
+                assert!(
+                    serde_json::to_value(&direct.source_extents).unwrap()
+                        == serde_json::to_value(&native.source_extents).unwrap()
+                );
+            }
+            if !invalid {
+                let direct_total = median(|| {
+                    drop(black_box(v1_compiler_parse::parse(
+                        input(leaf_edit()),
+                        indices.clone(),
+                    )))
+                });
+                let typed_lex = median(|| drop(black_box(lex(&edited))));
+                let direct_lex = median(|| drop(black_box(lex_direct(&edited))));
+                let typed_full = median(|| drop(black_box(parse(lex(&edited), indices.clone()))));
+                let direct_full = median(|| {
+                    drop(black_box(v1_compiler_parse::parse(
+                        lex_direct(&edited),
+                        indices.clone(),
+                    )))
+                });
+                println!("direct_parser={file} leaves_direct_edit_parse_ns={direct_total} typed_lex_ns={typed_lex} direct_lex_ns={direct_lex} typed_full_ns={typed_full} direct_full_ns={direct_full}");
+            }
         }
         if !invalid {
             let typed_edit = median(|| drop(black_box(im_edit())));

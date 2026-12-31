@@ -390,6 +390,10 @@ impl<T: 'static> Sequence<T> {
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &T> {
+        self.handles().map(Rc::as_ref)
+    }
+
+    pub(super) fn handles(&self) -> impl Iterator<Item = &Rc<T>> {
         let mut pending: Vec<_> = self.root.iter().collect();
         std::iter::from_fn(move || loop {
             match &pending.pop()?.data {
@@ -399,7 +403,6 @@ impl<T: 'static> Sequence<T> {
         })
         .flatten()
         .chain(self.tail.iter())
-        .map(Rc::as_ref)
     }
 
     pub(super) fn into_values(self) -> impl Iterator<Item = Rc<T>> {
