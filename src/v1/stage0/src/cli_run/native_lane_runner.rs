@@ -1345,40 +1345,21 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         at.get(name)
             .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
     };
-    let numbered = |name: &str| -> Result<u64, String> {
-        match field(name)?.as_u64() {
-            Some(0) => Err(format!(
-                "{variant} field {name} is not a positive whole number"
-            )),
-            Some(n) => Ok(n),
-            None => Err(format!("{variant} field {name} is not a whole number")),
-        }
+    let branded = |name: &str| {
+        field(name)?
+            .get("value")
+            .ok_or_else(|| format!("{variant} field {name} carries no value"))
     };
-    let column = |name: &str| -> Result<u64, String> {
-        match field(name)?.get("value") {
-            None => Err(format!("{variant} field {name} carries no value")),
-            Some(value) => match value.as_u64() {
-                Some(0) => Err(format!(
-                    "{variant} field {name} value is not a positive whole number"
-                )),
-                Some(n) => Ok(n),
-                None => Err(format!(
-                    "{variant} field {name} value is not a whole number"
-                )),
-            },
-        }
+    let number = |name: &str, value: &serde_json::Value, positive: bool| match value.as_u64() {
+        Some(0) if positive => Err(format!(
+            "{variant} field {name} is not a positive whole number"
+        )),
+        Some(n) => Ok(n),
+        None => Err(format!("{variant} field {name} is not a whole number")),
     };
-    let counted = |name: &str| -> Result<u64, String> {
-        match field(name)?.get("value") {
-            None => Err(format!("{variant} field {name} carries no value")),
-            Some(value) => match value.as_u64() {
-                Some(n) => Ok(n),
-                None => Err(format!(
-                    "{variant} field {name} value is not a whole number"
-                )),
-            },
-        }
-    };
+    let line = || number("line", field("line")?, true);
+    let column = || number("byte_column value", branded("byte_column")?, true);
+    let occurrence = || number("occurrence value", branded("occurrence")?, false);
     let named = |name: &str, what: &str| -> Result<String, String> {
         let value = field(name)?;
         if value.is_string() {
@@ -1388,14 +1369,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         }
     };
     Ok(match variant {
-        "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
+        "FileRefusalAtLine" => format!("{}:{}", line()?, column()?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
         "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "a file name")?),
         "FileRefusalAtOtherFileLine" => format!(
             "<other-file {} at {}:{}>",
             named("file", "a file name")?,
-            numbered("line")?,
-            column("byte_column")?
+            line()?,
+            column()?
         ),
         "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
         "FileRefusalAtDeclaration" => {
@@ -1414,14 +1395,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         }
         "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
         "FileRefusalAtOccurrenceUnowned" => {
-            format!("<occurrence-unowned {}>", counted("occurrence")?)
+            format!("<occurrence-unowned {}>", occurrence()?)
         }
         "FileRefusalAtFileNotAbsorbed" => {
             format!("<file-not-absorbed {}>", named("file", "a file name")?)
         }
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
-            counted("occurrence")?,
+            occurrence()?,
             named("file", "a file name")?
         ),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
@@ -1429,21 +1410,22 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
     })
 }
 
-fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
-    // First-seen order, one map probe per refusal (gunbc.design_argument::how_to_work bare minimum cost: no linear
-    // scan per row, whatever the cause count is today).
-    let mut slot: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut by_cause: Vec<(&str, usize)> = Vec::new();
-    for refusal in refusals {
-        let cause = refusal.fatal_reason.as_str();
-        match slot.get(cause) {
-            Some(&i) => by_cause[i].1 += 1,
-            None => {
-                slot.insert(cause, by_cause.len());
-                by_cause.push((cause, 1));
-            }
-        }
+// The summaries list each reason at its first occurrence, in input order.
+fn reason_counts<'a>(reasons: impl Iterator<Item = &'a str>) -> Vec<(&'a str, usize)> {
+    let mut slots = std::collections::HashMap::new();
+    let mut counts = Vec::new();
+    for reason in reasons {
+        let i = slots.entry(reason).or_insert_with(|| {
+            counts.push((reason, 0));
+            counts.len() - 1
+        });
+        counts[*i].1 += 1;
     }
+    counts
+}
+
+fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
+    let by_cause = reason_counts(refusals.iter().map(|r| r.fatal_reason.as_str()));
     let mut out = format!(
         "v2-native-route: refused files={} distinct_fatal_causes={}",
         refusals.len(),
@@ -1478,21 +1460,13 @@ struct NativeFileAdvisoriesObserved {
 /// every module shows here as one reason whose count equals the number of advised files -- which
 /// is the measurement the advisory program's later steps are judged against.
 fn native_file_advisories_summary(advised: &[NativeFileAdvisoriesObserved]) -> String {
-    let mut slot: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut by_reason: Vec<(&str, usize)> = Vec::new();
-    let mut total = 0usize;
-    for file in advised {
-        for reason in &file.reasons {
-            total += 1;
-            match slot.get(reason.as_str()) {
-                Some(&i) => by_reason[i].1 += 1,
-                None => {
-                    slot.insert(reason.as_str(), by_reason.len());
-                    by_reason.push((reason.as_str(), 1));
-                }
-            }
-        }
-    }
+    let by_reason = reason_counts(
+        advised
+            .iter()
+            .flat_map(|file| &file.reasons)
+            .map(String::as_str),
+    );
+    let total: usize = by_reason.iter().map(|(_, count)| count).sum();
     let mut out = format!(
         "v2-native-route: accepted files with advisories={} advisories={} distinct_advisory_reasons={}",
         advised.len(),
@@ -3737,18 +3711,11 @@ impl NativeServeTimeouts for std::os::unix::net::UnixStream {
 /// host's own uid rather than any connection.
 fn native_serve_host_account() -> Result<String, String> {
     let uid = unsafe { libc::geteuid() };
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut buf = vec![0 as libc::c_char; 4096];
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
-    if rc != 0 || result.is_null() {
-        return Err(format!(
+    super::http_ingress_host::account_name(uid).ok_or_else(|| {
+        format!(
             "NATIVE-SERVE REFUSAL cause=HostAccountUnresolved — uid {uid} resolves to no account"
-        ));
-    }
-    Ok(unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
-        .to_string_lossy()
-        .into_owned())
+        )
+    })
 }
 
 /// EMIT, BUILD, START AND EXCHANGE WITH ONE `NativeIngressDriver` ENTRY. Preparation is the same
@@ -5202,259 +5169,201 @@ mod tests {
         assert!(file_refusal_at_text(&serde_json::json!({"_variant": "Somewhere"})).is_err());
     }
 
+    use serde_json::json;
+
+    fn refuses_locus(at: serde_json::Value, reason: &str) {
+        let refusal = file_refusal_at_text(&at).unwrap_err();
+        assert!(
+            refusal.contains(reason),
+            "{at}: expected {reason:?} in {refusal:?}"
+        );
+    }
+
+    fn renders_locus(at: serde_json::Value, expected: &str) {
+        assert_eq!(file_refusal_at_text(&at).unwrap(), expected, "{at}");
+    }
+
     #[test]
     fn file_refusal_at_text_renders_other_file_line_with_its_column() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": 7,
-            "byte_column": { "value": 3 }
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the owner's line"),
-            "<other-file \"b.dag\" at 7:3>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": 7, "byte_column": {"value": 3}}),
+            "<other-file \"b.dag\" at 7:3>",
         );
-        let bare = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": 7,
-            "byte_column": 3
-        });
-        assert!(file_refusal_at_text(&bare)
-            .unwrap_err()
-            .contains("byte_column carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": 7, "byte_column": 3}),
+            "byte_column carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_synthetic_occurrence_and_refuses_a_nearer_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtOccurrenceSynthetic" });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the synthetic answer"),
-            "<occurrence-synthetic>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceSynthetic"}),
+            "<occurrence-synthetic>",
         );
-        let near = serde_json::json!({ "_variant": "FileRefusalAtSynthetic" });
-        assert!(file_refusal_at_text(&near)
-            .unwrap_err()
-            .contains("unknown file refusal locus variant"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSynthetic"}),
+            "unknown file refusal locus variant",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_unowned_occurrence_by_its_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": { "value": 7 }
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the occurrence"),
-            "<occurrence-unowned 7>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": {"value": 7}}),
+            "<occurrence-unowned 7>",
         );
-        let unbranded = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": 7
-        });
-        assert!(file_refusal_at_text(&unbranded)
-            .unwrap_err()
-            .contains("occurrence carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": 7}),
+            "occurrence carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_file_not_absorbed_and_refuses_without_its_file() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the unread file"),
-            "<file-not-absorbed \"b.dag\">"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag"}),
+            "<file-not-absorbed \"b.dag\">",
         );
-        let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
-        assert!(file_refusal_at_text(&nameless)
-            .unwrap_err()
-            .contains("carries no file"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed"}),
+            "carries no file",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_names_the_occurrence_and_the_file_whose_table_lacks_it() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 },
-            "file": "b.dag"
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence and its file"),
-            "<span-not-recorded 4 in \"b.dag\">"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded",
+                   "occurrence": {"value": 4}, "file": "b.dag"}),
+            "<span-not-recorded 4 in \"b.dag\">",
         );
-        let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
-        assert!(file_refusal_at_text(&nameless)
-            .unwrap_err()
-            .contains("carries no occurrence"));
-        let fileless = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 }
-        });
-        assert!(file_refusal_at_text(&fileless)
-            .unwrap_err()
-            .contains("carries no file"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded"}),
+            "carries no occurrence",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded", "occurrence": {"value": 4}}),
+            "carries no file",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_line_that_is_not_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": "7",
-            "byte_column": { "value": 3 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": "7", "byte_column": {"value": 3}}),
+            "field line is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_column_whose_value_is_not_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 7,
-            "byte_column": { "value": "x" }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field byte_column value is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 7, "byte_column": {"value": "x"}}),
+            "field byte_column value is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_file_that_is_not_a_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtOtherFile", "file": false });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field file is not a file name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFile", "file": false}),
+            "field file is not a file name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_other_file_line_without_a_numbered_line() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": null,
-            "byte_column": { "value": 3 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": null, "byte_column": {"value": 3}}),
+            "field line is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_unowned_occurrence_without_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": { "value": "x" }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field occurrence value is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": {"value": "x"}}),
+            "field occurrence value is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_not_absorbed_place_without_a_file_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": 5 });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field file is not a file name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed", "file": 5}),
+            "field file is not a file name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_span_not_recorded_without_a_recorded_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": 4,
-            "file": "b.dag"
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field occurrence carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded", "occurrence": 4, "file": "b.dag"}),
+            "field occurrence carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_line_of_zero() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 0,
-            "byte_column": { "value": 1 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a positive whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 0, "byte_column": {"value": 1}}),
+            "field line is not a positive whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_column_of_zero() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 1,
-            "byte_column": { "value": 0 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field byte_column value is not a positive whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 1, "byte_column": {"value": 0}}),
+            "field byte_column value is not a positive whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_invariant_that_is_not_a_name() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtInvariant",
-            "invariant": false
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field invariant is not a name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtInvariant", "invariant": false}),
+            "field invariant is not a name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
-        let number = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": 5
-        });
-        assert!(file_refusal_at_text(&number)
-            .unwrap_err()
-            .contains("field declaration is not a qualified name"));
-        let record = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": {}
-        });
-        assert!(file_refusal_at_text(&record)
-            .unwrap_err()
-            .contains("field declaration is not a qualified name"));
-        let unnamed = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": [5]
-        });
-        assert!(file_refusal_at_text(&unnamed)
-            .unwrap_err()
-            .contains("carries a part that is not a name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": 5}),
+            "field declaration is not a qualified name",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": {}}),
+            "field declaration is not a qualified name",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": [5]}),
+            "carries a part that is not a name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_a_declaration_by_its_parts() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": ["T", "A"]
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the qualified name"),
-            "<declaration [\"T\",\"A\"]>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": ["T", "A"]}),
+            "<declaration [\"T\",\"A\"]>",
         );
-        let missing = serde_json::json!({ "_variant": "FileRefusalAtDeclaration" });
-        assert!(file_refusal_at_text(&missing)
-            .unwrap_err()
-            .contains("carries no declaration"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration"}),
+            "carries no declaration",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_an_empty_qualified_name() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": []
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("the empty list is writable as std.algebra.Empty"),
-            "<declaration []>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": []}),
+            "<declaration []>",
         );
     }
 
