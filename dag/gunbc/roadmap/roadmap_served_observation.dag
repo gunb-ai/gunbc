@@ -1066,6 +1066,13 @@ fn served_observation_admit_instant(text: String) -> extdeps.time.rfc3339.Rfc333
   }
 }
 
+fn served_observation_event_instant(text: String) -> extdeps.time.rfc3339.Rfc3339Timestamp? {
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: text) {
+    Present { value: _ } => served_observation_admit_instant(text: join([text, "T23:59:59Z"], ""))
+    Absent => served_observation_admit_instant(text: text)
+  }
+}
+
 fn served_observation_newer_instant(acc: extdeps.time.rfc3339.Rfc3339Timestamp, next: extdeps.time.rfc3339.Rfc3339Timestamp) -> ServedObservationNewestInstant {
   match extdeps.time.rfc3339.rfc3339_compare(left: acc, right: next) {
     extdeps.time.rfc3339.Rfc3339Precedes => NewestInstantAt { at: next }
@@ -1080,12 +1087,12 @@ fn served_observation_newest_instant(envelopes: std.types.List<gunbc.roadmap.roa
     match acc {
       NewestInstantUnread { reason: _ } => acc
       NewestInstantNone =>
-        match served_observation_admit_instant(text: env.event.recorded_at) {
+        match served_observation_event_instant(text: env.event.recorded_at) {
           Absent => NewestInstantUnread { reason: "an event recorded_at is empty or not a canonical RFC 3339 UTC instant, so the newest instant is unknown" }
           Present { value: at } => NewestInstantAt { at: at }
         }
       NewestInstantAt { at } =>
-        match served_observation_admit_instant(text: env.event.recorded_at) {
+        match served_observation_event_instant(text: env.event.recorded_at) {
           Absent => NewestInstantUnread { reason: "an event recorded_at is empty or not a canonical RFC 3339 UTC instant, so the newest instant is unknown" }
           Present { value: next } => served_observation_newer_instant(acc: at, next: next)
         }

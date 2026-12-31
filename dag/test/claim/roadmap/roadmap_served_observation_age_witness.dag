@@ -162,3 +162,22 @@ test fn standing_publishes_observed_at_and_identity_when_present() -> Bool {
     && std.algebra.string_contains(s: body, pattern: "\"url_path\": \"/workflow.json\"")
     && gunbc.roadmap.roadmap_served_observation.served_observation_standing_http_status(read: gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent, freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent) == 503
 }
+
+fn freshness_word(observed_at: String, recorded_at: std.types.List<String>) -> String {
+  let envelopes = map(recorded_at, at => gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: "rn_day_only" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, author: test.claim.roadmap.roadmap_claim_balance_witness.cb_fabric(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "fixture" as std.types.NonEmptyStr }, recorded_at: at }))
+  match gunbc.roadmap.roadmap_served_observation.served_observation_freshness_from_events(observed_at: observed_at, events: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: envelopes }) {
+    gunbc.roadmap.roadmap_served_observation.ObservationCurrent => "current"
+    gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at } => newest_event_at
+    gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => "unread"
+    _ => "other"
+  }
+}
+
+test fn an_event_that_names_only_its_day_counts_until_the_end_of_that_day() -> Bool {
+  freshness_word(observed_at: "2026-12-31T18:00:00Z", recorded_at: ["2026-12-31", "2026-12-31T17:00:00Z"]) == "2026-12-31T23:59:59Z"
+    && freshness_word(observed_at: "2027-01-01T00:00:00Z", recorded_at: ["2026-12-31", "2026-12-31T17:00:00Z"]) == "current"
+    && freshness_word(observed_at: "2027-01-01T00:00:00Z", recorded_at: ["2026-12-31", "2027-01-01T00:00:01Z"]) == "2027-01-01T00:00:01Z"
+    && all(["", "2026-13-31", "2026-02-30", "yesterday"], at => freshness_word(observed_at: "2027-01-01T00:00:00Z", recorded_at: [at]) == "unread")
+}
