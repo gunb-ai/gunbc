@@ -704,7 +704,7 @@ fn witness_agreeing_slot() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashb
   )
 }
 
-fn witness_slot_keeping_its_own_dispatch_state() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+fn witness_slot_keeping_its_own_dispatch_state(host_identity: std.types.NonEmptyStr = gunbc.host.host_layout.srv1_host_layout().host_identity) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   let root = "/opt/gunbc-witness" as std.types.FilePath
   witness_production_slot(
     instance_id: "srv1-witness-own-state" as std.types.NonEmptyStr,
@@ -713,7 +713,7 @@ fn witness_slot_keeping_its_own_dispatch_state() -> gunbc.roadmap.roadmap_dashbo
       worktree_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "dispatch-worktrees"),
       attempt_state_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "attempt-state"),
     },
-    host_identity: gunbc.host.host_layout.srv1_host_layout().host_identity,
+    host_identity: host_identity,
   )
 }
 
@@ -759,20 +759,8 @@ test fn host_shared_slots_are_exempt_from_containment_but_labs_are_not() -> Bool
 
 test fn host_shared_slots_on_different_hosts_are_consistent() -> Bool {
   let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
-  let other_host = witness_production_slot(
-    instance_id: "srv2-witness-live" as std.types.NonEmptyStr,
-    root: "/opt/gunbc" as std.types.FilePath,
-    scope: gunbc.roadmap.roadmap_dashboard_instance.DispatchStateHostShared {
-      worktree_root: gunbc.host.host_layout.srv1_dispatch_worktree_root,
-      attempt_state_root: gunbc.host.host_layout.srv1_dispatch_attempt_state_root,
-    },
-    host_identity: gunbc.host.host_layout.srv2_host_layout().host_identity,
-  )
-  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(a: live, b: other_host)
-    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(
-      a: live,
-      b: witness_slot_keeping_its_own_dispatch_state(),
-    )
+  let consistent = fn(host) { gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(a: live, b: witness_slot_keeping_its_own_dispatch_state(host_identity: host)) }
+  consistent(gunbc.host.host_layout.srv2_host_layout().host_identity) && !consistent(gunbc.host.host_layout.srv1_host_layout().host_identity)
 }
 
 test fn the_binary_hazard_stays_closed_across_instances_on_one_host() -> Bool {
