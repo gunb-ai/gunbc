@@ -6784,7 +6784,7 @@ pub fn bind_run_args_for_entry(
 /// VISIBILITY WIDENED by the cli-run cut for the same gunbc.design_argument::single_authority reason as `witness_layer_roots`:
 /// this is the SINGLE AUTHORITY for reading a `.dag` `ProcessExit` value, and the driver
 /// seam in `main.rs` must map that value to a process exit code. Reimplementing the match
-/// in the driver would fork the one place that knows the variant shape. Body untouched.
+/// in the driver would fork the one place that knows the variant shape.
 pub enum ExitClass {
     Success,
     Failure { code: i32, reason: Option<String> },
@@ -8778,38 +8778,40 @@ pub fn compiler_identity_for_subject(
     native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
 }
 
-pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
+type CliVariant<'a> = (&'a str, &'a str, &'a [(v1_interpreter::Symbol, Value)]);
+
+/// Match the declared type together with the arm so an unrelated homonym
+/// cannot be mistaken for a process exit, a wire response or a discovery result.
+fn cli_variant(val: &Value) -> Option<CliVariant<'_>> {
     match val {
-        v1_interpreter::Value::Variant {
+        Value::Variant {
             type_name,
             variant_name,
             fields,
-        } => {
-            if symbol_text(type_name) != "ProcessExit" {
-                return ExitClass::NotProcessExit {
-                    type_name: symbol_text(type_name).to_owned(),
-                };
-            }
-            if symbol_text(variant_name) == "ExitSuccess" {
-                ExitClass::Success
-            } else if symbol_text(variant_name) == "ExitFailure" {
-                let code = match fields_get(fields, "code") {
-                    Some(v1_interpreter::Value::Int(n)) => *n as i32,
-                    _ => 1,
-                };
-                let reason = match fields_get(fields, "reason") {
-                    Some(Value::Str(s)) if !s.is_empty() => Some(s.to_string()),
-                    _ => None,
-                };
-                ExitClass::Failure { code, reason }
-            } else {
-                ExitClass::NotProcessExit {
-                    type_name: format!("ProcessExit::{}", symbol_text(variant_name)),
-                }
-            }
+        } => Some((symbol_text(type_name), symbol_text(variant_name), fields)),
+        _ => None,
+    }
+}
+
+pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
+    match cli_variant(val) {
+        Some(("ProcessExit", "ExitSuccess", _)) => ExitClass::Success,
+        Some(("ProcessExit", "ExitFailure", fields)) => {
+            let code = match fields_get(fields, "code") {
+                Some(Value::Int(n)) => *n as i32,
+                _ => 1,
+            };
+            let reason = match fields_get(fields, "reason") {
+                Some(Value::Str(s)) if !s.is_empty() => Some(s.to_string()),
+                _ => None,
+            };
+            ExitClass::Failure { code, reason }
         }
+        Some(("ProcessExit", name, _)) => ExitClass::NotProcessExit {
+            type_name: format!("ProcessExit::{name}"),
+        },
         other => ExitClass::NotProcessExit {
-            type_name: other.to_string(),
+            type_name: other.map_or_else(|| val.to_string(), |(ty, ..)| ty.to_owned()),
         },
     }
 }
@@ -8851,78 +8853,44 @@ pub enum CliWireClass {
 }
 
 pub fn classify_cli_wire(val: &v1_interpreter::Value) -> CliWireClass {
-    match val {
-        v1_interpreter::Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-        } => {
-            if symbol_text(type_name) != "CliWireResponse" {
-                return CliWireClass::NotCliWire {
-                    type_name: symbol_text(type_name).to_owned(),
+    use CliWireClass::*;
+    match cli_variant(val) {
+        Some(("CliWireResponse", "CliWirePrintable", fields)) => {
+            // Check both fields before publishing any bytes. An absent string is
+            // malformed, while an explicitly empty string is printable.
+            let Some(Value::Str(bytes)) = fields_get(fields, "bytes") else {
+                return MalformedCliWire {
+                    detail: "CliWirePrintable{bytes: <absent or not a String>}".to_string(),
                 };
-            }
-            if symbol_text(variant_name) == "CliWirePrintable" {
-                // A MISSING FIELD IS NOT AN EMPTY ANSWER. Defaulting `bytes` to "" here would
-                // print nothing and exit 0 — a fabricated plausible output (gunbc.design_argument::fail_closed) — so both
-                // fields must be present and of the declared shape or this is not a printable
-                // response at all.
-                let bytes = match fields_get(fields, "bytes") {
-                    Some(Value::Str(s)) => s.to_string(),
-                    _ => {
-                        return CliWireClass::MalformedCliWire {
-                            detail: "CliWirePrintable{bytes: <absent or not a String>}".to_string(),
-                        }
-                    }
-                };
-                // PRESENT IS NOT THE SAME AS VALID, and accepting the field merely because it
-                // exists was the remaining hole. `classify_exit` answers `NotProcessExit` for a
-                // value that is not an exit at all, and routing that into `Printable` meant
-                // `cli_wire_outcome` set `stdout: Some(bytes)` and then exited 2 -- so the host
-                // PRINTED bytes carried by a value that does not inhabit the declared wire shape,
-                // and a consumer reading stdout got partial output from a refused response. That is
-                // the fabricated plausible output gunbc.design_argument::fail_closed forbids, reached by a value
-                // claiming a type it does not inhabit. Found by review 58518 on gunbc#9864.
-                //
-                // Only a real exit keeps the response printable; anything else is a malformed
-                // payload and refuses with nothing on stdout.
-                let exit = match fields_get(fields, "exit") {
-                    Some(v) => match classify_exit(v) {
-                        ExitClass::NotProcessExit { type_name } => {
-                            return CliWireClass::MalformedCliWire {
-                                detail: format!(
-                                    "CliWirePrintable{{exit: `{type_name}` is not a ProcessExit}}"
-                                ),
-                            }
-                        }
-                        valid => valid,
-                    },
-                    None => {
-                        return CliWireClass::MalformedCliWire {
-                            detail: "CliWirePrintable{exit: <absent>}".to_string(),
-                        }
-                    }
-                };
-                CliWireClass::Printable { bytes, exit }
-            } else if symbol_text(variant_name) == "CliWireUnprintable" {
-                match fields_get(fields, "cause") {
-                    Some(Value::Str(s)) if !s.is_empty() => CliWireClass::Unprintable {
-                        cause: s.to_string(),
-                    },
-                    // `cause` is declared NonEmptyStr, so an empty or absent one means the
-                    // value did not come from the modeled constructor.
-                    _ => CliWireClass::MalformedCliWire {
-                        detail: "CliWireUnprintable{cause: <empty or absent>}".to_string(),
-                    },
-                }
-            } else {
-                CliWireClass::MalformedCliWire {
-                    detail: format!("unknown variant {}", symbol_text(variant_name)),
-                }
+            };
+            match fields_get(fields, "exit").map(classify_exit) {
+                None => MalformedCliWire {
+                    detail: "CliWirePrintable{exit: <absent>}".to_string(),
+                },
+                Some(ExitClass::NotProcessExit { type_name }) => MalformedCliWire {
+                    detail: format!("CliWirePrintable{{exit: `{type_name}` is not a ProcessExit}}"),
+                },
+                Some(exit) => Printable {
+                    bytes: bytes.to_string(),
+                    exit,
+                },
             }
         }
-        other => CliWireClass::NotCliWire {
-            type_name: other.to_string(),
+        Some(("CliWireResponse", "CliWireUnprintable", fields)) => {
+            match fields_get(fields, "cause") {
+                Some(Value::Str(s)) if !s.is_empty() => Unprintable {
+                    cause: s.to_string(),
+                },
+                _ => MalformedCliWire {
+                    detail: "CliWireUnprintable{cause: <empty or absent>}".to_string(),
+                },
+            }
+        }
+        Some(("CliWireResponse", name, _)) => MalformedCliWire {
+            detail: format!("unknown variant {name}"),
+        },
+        other => NotCliWire {
+            type_name: other.map_or_else(|| val.to_string(), |(ty, ..)| ty.to_owned()),
         },
     }
 }
@@ -9037,35 +9005,10 @@ pub fn exit_status_for_class(class: ExitClass, function: &str) -> (i32, Option<S
 // ------------------------------------------------------------------------------------------------
 #[cfg(test)]
 mod cli_wire_classify_tests {
-    use crate::cli_run::CliInterpreterContext;
-    use std::rc::Rc;
-
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-    use crate::v1_interpreter::{str_value, ExecutionMode, InterpContext, Value};
-
     use super::{classify_cli_wire, CliWireClass};
-
-    fn ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
-
-    fn variant(ctx: &InterpContext, ty: &str, va: &str, fields: Vec<(&str, Value)>) -> Value {
-        let mut fs: Vec<_> = fields.into_iter().map(|(k, v)| (ctx.sym(k), v)).collect();
-        fs.sort_by_key(|(k, _)| *k);
-        Value::Variant {
-            type_name: ctx.sym(ty),
-            variant_name: ctx.sym(va),
-            fields: Rc::new(fs),
-        }
-    }
+    use crate::v1_interpreter::{
+        fresh_ctx as ctx, str_value, variant_value as variant, InterpContext, Value,
+    };
 
     fn exit_success(ctx: &InterpContext) -> Value {
         variant(ctx, "ProcessExit", "ExitSuccess", vec![])
@@ -9512,109 +9455,58 @@ impl WorkspaceRootRelativeEntry {
     }
 }
 
-fn parse_reads_live_tree_disposition(val: &v1_interpreter::Value) -> Result<bool, String> {
-    use v1_interpreter::Value;
-    match val {
-        Value::Variant {
-            type_name,
-            variant_name,
-            ..
-        } if symbol_text(type_name) == "LiveTreeDisposition" => {
-            if symbol_text(variant_name) == "ReadsLiveTree" {
-                Ok(true)
-            } else if symbol_text(variant_name) == "SubstrateInputsOnly" {
-                Ok(false)
-            } else {
-                Err(format!(
-                    "unknown LiveTreeDisposition variant `{}`",
-                    symbol_text(variant_name)
-                ))
-            }
+fn parse_reads_live_tree_disposition(val: &Value) -> Result<bool, String> {
+    match cli_variant(val) {
+        Some(("LiveTreeDisposition", "ReadsLiveTree", _)) => Ok(true),
+        Some(("LiveTreeDisposition", "SubstrateInputsOnly", _)) => Ok(false),
+        Some(("LiveTreeDisposition", name, _)) => {
+            Err(format!("unknown LiveTreeDisposition variant `{name}`"))
         }
-        other => Err(format!("expected LiveTreeDisposition, got `{other}`")),
+        _ => Err(format!("expected LiveTreeDisposition, got `{val}`")),
     }
 }
 
-fn discovery_row_from_floor_discovery_row_value(
-    val: &v1_interpreter::Value,
-) -> Result<DiscoveryRow, String> {
-    use v1_interpreter::Value;
+fn discovery_row_from_floor_discovery_row_value(val: &Value) -> Result<DiscoveryRow, String> {
     let Value::Record { fields, .. } = val else {
         return Err(format!("expected FloorDiscoveryRow record, got `{val}`"));
     };
-    let label = match fields_get(fields, "label") {
-        Some(Value::Str(s)) => s.to_string(),
-        _ => return Err("FloorDiscoveryRow missing `label`".to_string()),
-    };
-    let entry = match fields_get(fields, "entry") {
-        Some(Value::Str(s)) => s.to_string(),
-        _ => return Err("FloorDiscoveryRow missing `entry`".to_string()),
-    };
-    let function = match fields_get(fields, "function") {
-        Some(Value::Str(s)) => s.to_string(),
-        _ => return Err("FloorDiscoveryRow missing `function`".to_string()),
-    };
-    let reads_live_tree = match fields_get(fields, "reads_live_tree") {
-        Some(v) => parse_reads_live_tree_disposition(v)?,
-        None => return Err("FloorDiscoveryRow missing `reads_live_tree`".to_string()),
+    let text = |name| match fields_get(fields, name) {
+        Some(Value::Str(s)) => Ok(s.to_string()),
+        _ => Err(format!("FloorDiscoveryRow missing `{name}`")),
     };
     Ok(DiscoveryRow {
-        label,
-        entry,
-        function,
-        reads_live_tree,
+        label: text("label")?,
+        entry: text("entry")?,
+        function: text("function")?,
+        reads_live_tree: parse_reads_live_tree_disposition(
+            fields_get(fields, "reads_live_tree")
+                .ok_or_else(|| "FloorDiscoveryRow missing `reads_live_tree`".to_string())?,
+        )?,
     })
 }
 
-fn parse_floor_discovery_producer_result(
-    val: &v1_interpreter::Value,
-) -> Result<Vec<DiscoveryRow>, String> {
-    use v1_interpreter::Value;
-    match val {
-        Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-            ..
-        } if symbol_text(type_name) == "FloorDiscoveryProducerResult"
-            && symbol_text(variant_name) == "FloorDiscoveryAccepted" =>
-        {
-            let rows_val = fields_get(fields, "rows")
+fn parse_floor_discovery_producer_result(val: &Value) -> Result<Vec<DiscoveryRow>, String> {
+    match cli_variant(val) {
+        Some(("FloorDiscoveryProducerResult", "FloorDiscoveryAccepted", fields)) => {
+            let rows = fields_get(fields, "rows")
                 .ok_or_else(|| "FloorDiscoveryAccepted missing `rows`".to_string())?;
-            match rows_val {
-                Value::List(items) => {
-                    let mut out = Vec::with_capacity(items.len());
-                    for item in items.iter() {
-                        out.push(discovery_row_from_floor_discovery_row_value(item)?);
-                    }
-                    out.sort_by(|a, b| {
-                        a.entry
-                            .cmp(&b.entry)
-                            .then_with(|| a.function.cmp(&b.function))
-                    });
-                    Ok(out)
-                }
-                other => Err(format!(
-                    "FloorDiscoveryAccepted.rows not a List: `{other}`"
-                )),
-            }
+            let Value::List(items) = rows else {
+                return Err(format!("FloorDiscoveryAccepted.rows not a List: `{rows}`"));
+            };
+            let mut out = items.iter()
+                .map(discovery_row_from_floor_discovery_row_value)
+                .collect::<Result<Vec<_>, _>>()?;
+            out.sort_by(|a, b| (&a.entry, &a.function).cmp(&(&b.entry, &b.function)));
+            Ok(out)
         }
-        Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-            ..
-        } if symbol_text(type_name) == "FloorDiscoveryProducerResult"
-            && symbol_text(variant_name) == "FloorDiscoveryRefused" =>
-        {
-            let reason = match fields_get(fields, "reason") {
+        Some(("FloorDiscoveryProducerResult", "FloorDiscoveryRefused", fields)) => {
+            Err(match fields_get(fields, "reason") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => "floor discovery refused (no reason)".to_string(),
-            };
-            Err(reason)
+            })
         }
-        other => Err(format!(
-            "floor_discovery_finalize_source_outcomes returned `{other}`, expected FloorDiscoveryProducerResult"
+        _ => Err(format!(
+            "floor_discovery_finalize_source_outcomes returned `{val}`, expected FloorDiscoveryProducerResult"
         )),
     }
 }
