@@ -1312,6 +1312,23 @@ fn staging_would_write(o: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLive
   match o { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingWouldWrite { image_path: _, observed: _ } => true _ => false }
 }
 
+test fn exactly_two_sync_asks_are_on_the_route() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  length(staging_words_of(route: staging_route_of(run: run), tool: staging_sync_tool(), needle: "")) == 2
+}
+
+test fn every_sync_ask_names_the_sudo_program() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let flushes = staging_words_of(route: staging_route_of(run: run), tool: staging_sync_tool(), needle: "")
+  length(flushes) == 2 && all(xs: flushes, predicate: w => staging_words_contain(words: w, wanted: (extdeps.sudo.elevation.sudo_program().invocation as String)))
+}
+
+test fn every_sync_ask_ends_its_options() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let flushes = staging_words_of(route: staging_route_of(run: run), tool: staging_sync_tool(), needle: "")
+  length(flushes) == 2 && all(xs: flushes, predicate: w => staging_words_contain(words: w, wanted: extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String))
+}
+
 test fn the_two_flushes_are_asked_with_sudo_and_end_of_options() -> Bool {
   let run = staging_run(s: staging_clear(), observe: false)
   let route = staging_route_of(run: run)
