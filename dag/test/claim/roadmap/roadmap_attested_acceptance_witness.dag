@@ -110,13 +110,13 @@ fn written() -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend {
   gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: event_named(id: "mine") }
 }
 
-fn settled(seen: String?, tips: fn(String) -> String, append: fn(String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend) -> String {
-  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_settled(seen: seen, attempt: fn(at) {
+fn settled(seen: String?, tips: fn(String, Bool) -> String, append: fn(String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend) -> String {
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_settled(seen: seen, attempt: fn(at, writes) {
     let named = match at { Present { value } => value  Absent => "none" }
-    let tip = Present { value: event_named(id: tips(named)) }
+    let tip = Present { value: event_named(id: tips(named, writes)) }
     match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_expected(tip: tip, seen: at) {
       gunbc.roadmap.roadmap_operator_acceptance.CloseParentMoved => gunbc.roadmap.roadmap_operator_acceptance.CloseAttempted { write: gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead } }
-      gunbc.roadmap.roadmap_operator_acceptance.CloseParent { expected: _ } => gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_appended(append: append(named), tip: tip)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseParent { expected: _ } => gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_appended(append: if writes { append(named) } else { clash() }, tip: tip)
     }
   }) {
     gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead } => "outdated"
@@ -127,11 +127,12 @@ fn settled(seen: String?, tips: fn(String) -> String, append: fn(String) -> gunb
 }
 
 test fn a_clash_with_another_piece_is_tried_again_and_a_moved_piece_is_not() -> Bool {
-  [settled(seen: Present { value: "tip" }, tips: fn(_) { "tip" }, append: fn(_) { written() }),
-    settled(seen: none, tips: fn(_) { "tip" }, append: fn(named) { if named == "none" { clash() } else { written() } }),
-    settled(seen: none, tips: fn(named) { if named == "none" { "tip" } else { "moved" } }, append: fn(named) { if named == "none" { clash() } else { written() } }),
-    settled(seen: Present { value: "tip" }, tips: fn(_) { "moved" }, append: fn(_) { written() }),
-    settled(seen: Present { value: "tip" }, tips: fn(_) { "tip" }, append: fn(_) { clash() })] == ["recorded", "recorded", "outdated", "outdated", "busy"]
+  [settled(seen: Present { value: "tip" }, tips: fn(_, _) { "tip" }, append: fn(_) { written() }),
+    settled(seen: none, tips: fn(_, _) { "tip" }, append: fn(named) { if named == "none" { clash() } else { written() } }),
+    settled(seen: none, tips: fn(named, _) { if named == "none" { "tip" } else { "moved" } }, append: fn(named) { if named == "none" { clash() } else { written() } }),
+    settled(seen: Present { value: "tip" }, tips: fn(_, _) { "moved" }, append: fn(_) { written() }),
+    settled(seen: Present { value: "tip" }, tips: fn(_, _) { "tip" }, append: fn(_) { clash() }),
+    settled(seen: Present { value: "tip" }, tips: fn(_, writes) { if writes { "tip" } else { "moved" } }, append: fn(_) { clash() })] == ["recorded", "recorded", "outdated", "outdated", "busy", "outdated"]
 }
 
 test fn only_the_operator_accepts_with_a_note() -> Bool {

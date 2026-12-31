@@ -284,38 +284,54 @@ fn roadmap_operator_close(
   seen: String? = none,
   vouched: String = "",
 ) -> OperatorCloseWrite {
+  roadmap_operator_close_settled(seen: seen, attempt: fn(at, writes) {
+    roadmap_operator_close_attempt(instance: instance, inputs: inputs, readback: readback, standing: standing, mode: mode, notes: notes, seen: at, vouched: vouched, writes: writes)
+  })
+}
+
+fn roadmap_operator_close_attempt(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  inputs: OperatorCloseInputs,
+  readback: OperatorPrReadback,
+  standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?,
+  mode: gunbc.roadmap.piece_switch.Mode,
+  notes: Bool,
+  seen: String?,
+  vouched: String,
+  writes: Bool,
+) -> OperatorCloseAttempt {
   let unnamed = roadmap_operator_close_revision_missing(inputs: inputs, seen: seen)
   match (if unnamed != std.optional.Absent { unnamed } else { roadmap_operator_close_pr_gate(inputs: inputs, readback: readback) }) {
-    std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
+    std.optional.Present { value: refusal } => CloseAttempted { write: CloseRefused { reason: refusal } }
     std.optional.Absent => match roadmap_operator_close_pr_facts(inputs: inputs, readback: readback) {
-      std.optional.Absent => CloseRefused { reason: ClosePrNotFound { pr_number: inputs.pr_number } }
+      std.optional.Absent => CloseAttempted { write: CloseRefused { reason: ClosePrNotFound { pr_number: inputs.pr_number } } }
       std.optional.Present { value: facts } =>
         match roadmap_operator_close_pr_binding(standing: standing, inputs: inputs) {
-          std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
+          std.optional.Present { value: refusal } => CloseAttempted { write: CloseRefused { reason: refusal } }
           std.optional.Absent => {
             let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
             match roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)) {
-              gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => CloseRefused {
-                reason: CloseHistoryUnreadable { reason: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr } }
+              gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => CloseAttempted { write: CloseRefused {
+                reason: CloseHistoryUnreadable { reason: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr } } }
               gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
                 match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
-                  OperatorAcceptanceHistoryRefused { detail: d } => CloseRefused { reason: CloseInvalidHistory { detail: d } }
+                  OperatorAcceptanceHistoryRefused { detail: d } => CloseAttempted { write: CloseRefused { reason: CloseInvalidHistory { detail: d } } }
                   OperatorAcceptanceHistoryLoaded { replay: replay, rows: rows } =>
                     if roadmap_operator_node_has_live_receipt(replayed: replay.replayed, identity: inputs.identity) {
                       match roadmap_operator_close_existing(rows: roadmap_operator_close_standing_row(rows: rows, envelopes: envelopes, identity: inputs.identity, seen: seen), inputs: inputs, facts: facts) {
-                        std.optional.Present { value: already } => already
-                        std.optional.Absent => CloseRefused { reason: CloseAlreadyClosed { node: inputs.node as std.types.NonEmptyStr } }
+                        std.optional.Present { value: already } => CloseAttempted { write: already }
+                        std.optional.Absent => CloseAttempted { write: CloseRefused { reason: CloseAlreadyClosed { node: inputs.node as std.types.NonEmptyStr } } }
                       }
                     } else {
                           match roadmap_operator_close_record(inputs: inputs) {
-                            std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
+                            std.optional.Present { value: refusal } => CloseAttempted { write: CloseRefused { reason: refusal } }
                             std.optional.Absent =>
                               if !roadmap_operator_close_keeps_history_replayable(replay: replay, inputs: inputs) {
-                                CloseRefused { reason: CloseInvalidHistory { detail: "the close would make the event log's history replay-invalid" as std.types.NonEmptyStr } }
+                                CloseAttempted { write: CloseRefused { reason: CloseInvalidHistory { detail: "the close would make the event log's history replay-invalid" as std.types.NonEmptyStr } } }
                               } else if roadmap_operator_close_over_budget(rows: rows) {
-                                CloseRefused { reason: CloseCapacityFull { budget: gunbc.fabric.fabric_event_log.event_log_read_budget() } }
+                                CloseAttempted { write: CloseRefused { reason: CloseCapacityFull { budget: gunbc.fabric.fabric_event_log.event_log_read_budget() } } }
                               } else {
-                                roadmap_operator_close_append(instance: instance, inputs: inputs, facts: facts, mode: mode, notes: notes, seen: seen, vouched: vouched)
+                                roadmap_operator_close_append(instance: instance, inputs: inputs, facts: facts, mode: mode, notes: notes, seen: seen, vouched: vouched, writes: writes)
                               }
                           }
                     }
@@ -518,12 +534,12 @@ type OperatorCloseAttempt
   = CloseAttempted { write: OperatorCloseWrite }
   | CloseLogMoved { seen: String? }
 
-data roadmap_operator_close_attempts: std.types.List<Int> = [1, 2, 3]
+data roadmap_operator_close_writes: std.types.List<Bool> = [true, true, true, false]
 
-fn roadmap_operator_close_settled(seen: String?, attempt: fn(String?) -> OperatorCloseAttempt) -> OperatorCloseWrite {
-  match fold(roadmap_operator_close_attempts, init: CloseLogMoved { seen: seen }, f: (last, _) => match last {
+fn roadmap_operator_close_settled(seen: String?, attempt: fn(String?, Bool) -> OperatorCloseAttempt) -> OperatorCloseWrite {
+  match fold(roadmap_operator_close_writes, init: CloseLogMoved { seen: seen }, f: (last, writes) => match last {
     CloseAttempted { write: _ } => last
-    CloseLogMoved { seen: at } => attempt(at)
+    CloseLogMoved { seen: at } => attempt(at, writes)
   }) {
     CloseAttempted { write } => write
     CloseLogMoved { seen: _ } => CloseRefused { reason: CloseLogBusy }
@@ -552,18 +568,7 @@ fn roadmap_operator_close_append(
   notes: Bool,
   seen: String?,
   vouched: String = "",
-) -> OperatorCloseWrite {
-  roadmap_operator_close_settled(seen: seen, attempt: fn(at) { roadmap_operator_close_attempt(instance: instance, inputs: inputs, facts: facts, mode: mode, notes: notes, seen: at, vouched: vouched) })
-}
-
-fn roadmap_operator_close_attempt(
-  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  inputs: OperatorCloseInputs,
-  facts: OperatorClosePrFacts,
-  mode: gunbc.roadmap.piece_switch.Mode,
-  notes: Bool,
-  seen: String?,
-  vouched: String = "",
+  writes: Bool,
 ) -> OperatorCloseAttempt {
   match gunbc.principal_projection.principal_ref_parse_label(s: inputs.accepted_by as String) {
     std.optional.Absent => CloseAttempted { write: CloseRefused { reason: CloseEvidenceMissing { field: "accepted_by (not an authenticated principal spelling)" as std.types.NonEmptyStr } } }
@@ -574,7 +579,7 @@ fn roadmap_operator_close_attempt(
         CloseTipUnordered => CloseAttempted { write: CloseRefused { reason: CloseHistoryUnreadable { reason: "the node's lane has more than one tip, so nothing may be hung on it" as std.types.NonEmptyStr } } }
         CloseTipAt { expected: tip, history } => match roadmap_operator_close_expected(tip: tip, seen: seen) {
           CloseParentMoved => CloseAttempted { write: CloseRefused { reason: CloseStaleHead } }
-          CloseParent { expected } => if roadmap_operator_close_renamed(inputs: inputs, history: history, mode: mode, vouched: vouched) { CloseAttempted { write: CloseRefused { reason: CloseAttestationRefused { reason: gunbc.roadmap.operator_attestation.requirements_changed as std.types.NonEmptyStr } } } } else {
+          CloseParent { expected } => if !writes { CloseLogMoved { seen: Present { value: roadmap_operator_close_tip_text(tip: tip) } } } else if roadmap_operator_close_renamed(inputs: inputs, history: history, mode: mode, vouched: vouched) { CloseAttempted { write: CloseRefused { reason: CloseAttestationRefused { reason: gunbc.roadmap.operator_attestation.requirements_changed as std.types.NonEmptyStr } } } } else {
           let receipt = roadmap_operator_close_receipt(inputs: inputs)
           let evidence = gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
             pr_url: facts.url as String as std.types.NonEmptyStr,
