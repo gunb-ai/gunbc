@@ -7,7 +7,9 @@ data record_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.su
   value: "unit-4a10df",
 }
 
-data record_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.228" }
+data record_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint {
+  host: "192.168.1.228",
+}
 
 data enrolled_account: std.types.NonEmptyStr = "bmc-1-admin"
 
@@ -19,8 +21,8 @@ data answer_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(s
 
 data observed_at_ms: std.types.EpochMs = 1788592988469
 
-fn fixture_answer(bytes: std.types.String, label: std.types.NonEmptyStr, issued_under: std.types.NonEmptyStr) -> BringupRawAnswer {
-  BringupRawAnswer {
+fn fixture_answer(bytes: String, label: std.types.NonEmptyStr, issued_under: std.types.NonEmptyStr) -> gunbc.machine_intake.bringup_run_record.BringupRawAnswer {
+  gunbc.machine_intake.bringup_run_record.BringupRawAnswer {
     bytes: bytes,
     evidence: gunbc.machine_intake.receipt.EvidenceRef { label: label, digest: answer_digest },
     observed_at: observed_at_ms,
@@ -30,8 +32,8 @@ fn fixture_answer(bytes: std.types.String, label: std.types.NonEmptyStr, issued_
   }
 }
 
-fn fixture_record(own_under: std.types.NonEmptyStr, published_under: std.types.NonEmptyStr) -> BringupRunRecord {
-  BringupRunRecord {
+fn fixture_record(own_under: std.types.NonEmptyStr, published_under: std.types.NonEmptyStr) -> gunbc.machine_intake.bringup_run_record.BringupRunRecord {
+  gunbc.machine_intake.bringup_run_record.BringupRunRecord {
     host: record_host,
     unit_key: record_unit,
     endpoint: record_endpoint,
@@ -50,14 +52,14 @@ fn fixture_record(own_under: std.types.NonEmptyStr, published_under: std.types.N
 test fn w_own_and_published_login_swapped_is_refused() -> Bool {
   let good = fixture_record(enrolled_account, published_account)
   let swapped = fixture_record(published_account, enrolled_account)
-  let good_ok = match bringup_role_labels_agree(record: good) {
+  let good_ok = match gunbc.machine_intake.bringup_run_record.bringup_role_labels_agree(record: good) {
     gunbc.machine_intake.bringup_run_record.LabelsAgree => true
     _ => false
   }
-  let swapped_refused = match bringup_role_labels_agree(record: swapped) {
+  let swapped_refused = match gunbc.machine_intake.bringup_run_record.bringup_role_labels_agree(record: swapped) {
     gunbc.machine_intake.bringup_run_record.OwnLoginNotIssuedUnderEnrolled { issued_under: iu, enrolled: e } =>
-      ((iu as std.types.String) == (published_account as std.types.String))
-        && ((e as std.types.String) == (enrolled_account as std.types.String))
+      ((iu as String) == (published_account as String))
+        && ((e as String) == (enrolled_account as String))
     _ => false
   }
   good_ok && swapped_refused
