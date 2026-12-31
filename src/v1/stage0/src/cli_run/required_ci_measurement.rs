@@ -162,31 +162,25 @@ mod tests {
         }
     }
 
-    fn temp_receipt_path(tag: &str) -> std::path::PathBuf {
-        let mut path = std::env::temp_dir();
-        path.push(format!(
-            "required_ci_measurement_{tag}_{}.json",
-            std::process::id()
-        ));
-        path
-    }
-
-    #[test]
-    fn every_distinct_cause_in_one_phase_reaches_the_receipt() {
-        let path = temp_receipt_path("same-phase");
+    fn readback(blockers: Vec<RequiredCiBlocker>) -> RequiredCiAdmission {
+        let dir = crate::cli_run::test_directory();
+        let path = dir.join("receipt.json");
         let path = path.to_str().unwrap();
-        let blockers = vec![
-            blocker("generated-artifact", "stage0-mirrors", "refused"),
-            blocker("generated-artifact", "docs-projections", "drift"),
-            blocker("generated-artifact", "carrier", "unreadable"),
-        ];
         write_required_ci_measurement_receipt(
             path,
             completed_required_ci_measurement_receipt(blockers),
         )
-        .unwrap();
-        let admission = adjudicate_required_ci_measurement_receipt_file(path);
-        std::fs::remove_file(path).unwrap();
+        .expect("publish the receipt under test");
+        adjudicate_required_ci_measurement_receipt_file(path)
+    }
+
+    #[test]
+    fn every_distinct_cause_in_one_phase_reaches_the_receipt() {
+        let admission = readback(vec![
+            blocker("generated-artifact", "stage0-mirrors", "refused"),
+            blocker("generated-artifact", "docs-projections", "drift"),
+            blocker("generated-artifact", "carrier", "unreadable"),
+        ]);
         assert!(!admission.is_admitted());
         let diagnostics = admission.diagnostics();
         for detail in [
@@ -258,19 +252,11 @@ mod tests {
     // reader behind -- is refused rather than passed.
     #[test]
     fn a_written_receipt_carrying_a_blocker_refuses_on_readback() {
-        let path = temp_receipt_path("blocking");
-        let path_str = path.to_string_lossy().to_string();
-        write_required_ci_measurement_receipt(
-            &path_str,
-            completed_required_ci_measurement_receipt(vec![blocker(
-                "floor",
-                "ChangedWitnessObservationFailed",
-                "planted",
-            )]),
-        )
-        .expect("write the receipt under test");
-        let admission = adjudicate_required_ci_measurement_receipt_file(&path_str);
-        let _ = std::fs::remove_file(&path);
+        let admission = readback(vec![blocker(
+            "floor",
+            "ChangedWitnessObservationFailed",
+            "planted",
+        )]);
         assert!(
             !admission.is_admitted(),
             "a published receipt carrying a blocker was admitted on readback: {admission:?}"
@@ -279,15 +265,7 @@ mod tests {
 
     #[test]
     fn a_written_clean_receipt_is_admitted_on_readback() {
-        let path = temp_receipt_path("clean");
-        let path_str = path.to_string_lossy().to_string();
-        write_required_ci_measurement_receipt(
-            &path_str,
-            completed_required_ci_measurement_receipt(vec![]),
-        )
-        .expect("write the receipt under test");
-        let admission = adjudicate_required_ci_measurement_receipt_file(&path_str);
-        let _ = std::fs::remove_file(&path);
+        let admission = readback(vec![]);
         assert!(admission.is_admitted(), "{admission:?}");
     }
 
@@ -295,8 +273,8 @@ mod tests {
     // treat an unreadable path as nothing-to-report.
     #[test]
     fn an_absent_receipt_file_is_refused() {
-        let path = temp_receipt_path("absent");
-        let _ = std::fs::remove_file(&path);
+        let dir = crate::cli_run::test_directory();
+        let path = dir.join("absent.json");
         assert!(
             !adjudicate_required_ci_measurement_receipt_file(&path.to_string_lossy()).is_admitted()
         );

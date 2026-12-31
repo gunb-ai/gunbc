@@ -760,9 +760,8 @@ mod map_set_fixture_encoding_tests {
     #[test]
     fn store_record_accepts_map_and_refuses_closure() {
         let ctx = fresh_ctx();
-        let dir = std::env::temp_dir().join(format!("gunbc-fixture-map-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let store = RecordedFixtureStore::open(&dir);
+        let dir = crate::cli_run::test_directory();
+        let store = RecordedFixtureStore::open(dir.join("store"));
         let inputs = json!([]);
         let map = str_map(&[("a", "1"), ("b", "2")]);
         store
@@ -783,6 +782,5 @@ mod map_set_fixture_encoding_tests {
             Err(FixtureError::UnreplayableValue { kind }) => assert_eq!(kind, "Closure"),
             other => panic!("Closure must refuse on RecordedFixtureStore::record, got {other:?}"),
         }
-        let _ = fs::remove_dir_all(&dir);
     }
 }

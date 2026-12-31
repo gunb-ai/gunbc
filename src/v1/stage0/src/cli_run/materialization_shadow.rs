@@ -203,15 +203,7 @@ pub(super) fn observe(
 
 #[test]
 fn a_valid_prior_disagreement_and_an_integrity_failure_are_distinct() {
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-shadow-control-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&dir).unwrap();
+    let dir = crate::cli_run::test_directory();
     let key = [41; 32];
     let path = dir.join(hex::encode(key));
     let fresh_index = crate::v1_std_core::build_newline_index("sample.dag".into(), "a\n".into());
@@ -254,7 +246,6 @@ fn a_valid_prior_disagreement_and_an_integrity_failure_are_distinct() {
         Observation::Corrupt
     ));
     assert_eq!(fs::read(&path).unwrap(), damaged);
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

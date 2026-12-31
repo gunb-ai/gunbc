@@ -868,7 +868,6 @@ mod fixture_closure_union_tests {
     /// these tests red. That host-budget route is uncovered (review 78366,
     /// review 78373).
     fn rustc_and_run_emitted_capture(
-        stem: &str,
         complete_limit: Option<usize>,
         tail_bytes: usize,
         stderr_payload: &str,
@@ -939,16 +938,7 @@ mod fixture_closure_union_tests {
             tail = tail_bytes,
             drain = drain,
         );
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-emitted-capture-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            stem
-        ));
-        std::fs::create_dir_all(&root).expect("scratch dir");
+        let root = crate::cli_run::test_directory();
         let src = root.join("main.rs");
         let exe = root.join("specimen");
         std::fs::write(&src, program).expect("write emitted capture harness");
@@ -963,22 +953,15 @@ mod fixture_closure_union_tests {
             "emitted capture body refused to compile: {}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        let run = std::process::Command::new(&exe)
+        std::process::Command::new(&exe)
             .output()
-            .expect("run emitted capture specimen");
-        let _ = std::fs::remove_dir_all(&root);
-        run
+            .expect("run emitted capture specimen")
     }
 
     #[test]
     fn emitted_bounded_tail_truncates_and_keeps_the_tail() {
-        let run = rustc_and_run_emitted_capture(
-            "over-tail",
-            None,
-            16,
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-            None,
-        );
+        let run =
+            rustc_and_run_emitted_capture(None, 16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", None);
         assert!(
             run.status.success(),
             "over-tail specimen failed: {}",
@@ -992,7 +975,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_bounded_tail_under_cap_is_complete() {
-        let run = rustc_and_run_emitted_capture("under-cap", None, 16, "abcdefghij", None);
+        let run = rustc_and_run_emitted_capture(None, 16, "abcdefghij", None);
         assert!(
             run.status.success(),
             "under-cap specimen failed: {}",
@@ -1006,8 +989,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_complete_over_budget_refuses() {
-        let run =
-            rustc_and_run_emitted_capture("complete-over", Some(8), 0, "abcdefghijklmnop", None);
+        let run = rustc_and_run_emitted_capture(Some(8), 0, "abcdefghijklmnop", None);
         assert!(
             !run.status.success(),
             "Complete overflow must refuse, got stdout {:?}",
@@ -1024,7 +1006,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_complete_under_budget_retains_all() {
-        let run = rustc_and_run_emitted_capture("complete-under", Some(64), 0, "abcdefghij", None);
+        let run = rustc_and_run_emitted_capture(Some(64), 0, "abcdefghij", None);
         assert!(
             run.status.success(),
             "under-budget Complete failed: {}",
@@ -1040,8 +1022,7 @@ mod fixture_closure_union_tests {
     fn emitted_stdin_and_long_stderr_does_not_deadlock() {
         let stderr = "Y".repeat(80_000);
         let stdin = "X".repeat(80_000);
-        let run =
-            rustc_and_run_emitted_capture("stdin-long-stderr", None, 16, &stderr, Some(&stdin));
+        let run = rustc_and_run_emitted_capture(None, 16, &stderr, Some(&stdin));
         assert!(
             run.status.success(),
             "stdin+stderr specimen deadlocked or failed: {}",

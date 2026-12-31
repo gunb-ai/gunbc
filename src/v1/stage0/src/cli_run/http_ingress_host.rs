@@ -1013,19 +1013,19 @@ mod tests {
         CHILD_STARTS.read().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn temp_socket_path(tag: &str) -> String {
+    // Keep the directory short enough for the socket name in sockaddr_un.
+    fn temp_socket_path(tag: &str) -> (crate::cli_run::PrivateProbeRoot, String) {
+        let path = std::env::temp_dir().join(format!("ingress-{}-{tag}", std::process::id()));
         let dir =
-            std::env::temp_dir().join(format!("gunbc-ingress-door-{}-{}", tag, std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("door.sock").to_string_lossy().into_owned()
+            crate::cli_run::create_exclusive_probe_root(path).expect("private socket directory");
+        let socket = dir.join("door.sock").to_string_lossy().into_owned();
+        (dir, socket)
     }
 
-    // The kernel names the connecting account, and it is THIS process's account -- the value the
-    // handler receives as peer_user, never anything the request carried.
+    // The handler gets peer_user from the kernel, independently of any request data.
     #[test]
     fn a_unix_listener_attests_the_connecting_account() {
-        let path = temp_socket_path("peer");
+        let (_dir, path) = temp_socket_path("peer");
         let listener = bind_unix(&path, 0o666).expect("bind");
         let client = std::thread::spawn({
             let path = path.clone();
@@ -1052,7 +1052,7 @@ mod tests {
     fn a_unix_listener_replaces_only_a_socket_and_takes_the_binding_mode() {
         use std::os::unix::fs::PermissionsExt;
         let _alone = no_child_starts();
-        let path = temp_socket_path("replace");
+        let (_dir, path) = temp_socket_path("replace");
         drop(bind_unix(&path, 0o666).expect("first bind"));
         assert!(
             bind_unix(&path, 0o666).is_ok(),
@@ -1074,7 +1074,7 @@ mod tests {
     // first (a_held_socket_lock_refuses_a_second_start_and_leaves_the_path_untouched).
     #[test]
     fn a_live_unix_listener_is_never_displaced() {
-        let path = temp_socket_path("live");
+        let (_dir, path) = temp_socket_path("live");
         let held = std::os::unix::net::UnixListener::bind(&path).expect("a live listener");
         let refused = bind_unix(&path, 0o666);
         assert!(
@@ -1099,7 +1099,7 @@ mod tests {
     fn a_held_socket_lock_refuses_a_second_start_and_leaves_the_path_untouched() {
         use std::os::unix::fs::MetadataExt;
         let _alone = no_child_starts();
-        let path = temp_socket_path("locked");
+        let (_dir, path) = temp_socket_path("locked");
         drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
         let before = std::fs::metadata(&path).unwrap().ino();
         let held = lock_socket_path(&path).expect("the first realization takes the lock");
@@ -1124,7 +1124,7 @@ mod tests {
     // listener a connection by path reaches.
     #[test]
     fn concurrent_starts_on_one_stale_path_bind_at_most_once() {
-        let path = temp_socket_path("race");
+        let (_dir, path) = temp_socket_path("race");
         for _ in 0..50 {
             drop(std::os::unix::net::UnixListener::bind(&path).ok());
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -1181,8 +1181,7 @@ mod tests {
             None,
         )
         .expect("the fixture resolves");
-        let path = temp_socket_path("direct");
-        let _ = std::fs::remove_file(&path);
+        let (_dir, path) = temp_socket_path("direct");
         let admission = v1_interpreter::evaluate_entry(
             &ctx,
             "serve_seam_direct_mode_ingress",
