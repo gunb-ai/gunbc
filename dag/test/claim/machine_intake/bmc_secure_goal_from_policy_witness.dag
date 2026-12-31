@@ -14,16 +14,21 @@ test fn w_altrad_builds_the_goal_shared_by_door_and_install() -> Bool {
   ) {
     gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } =>
       match bundle.goal {
-        BmcSecureGoal { managed: managed, published_break_glass: published, policy: _ } =>
+        BmcSecureGoal { managed: managed, published_break_glass: published, policy: goal_policy } =>
           managed.account == "gunbc-bmc-admin"
           && published.account == "gunbc-bmc-admin"
           && managed.credential_epoch == 1
+          && published.credential_epoch == 1
           && managed.secret.secret == "bmc-credential-fixture"
+          && published.secret.secret == "bmc-credential-fixture"
           && managed.secret.version == "1"
+          && published.secret.version == "1"
           && match managed.role { extdeps.bmc.types.AccountRoleAdministrator => true, _ => false }
+          && match published.role { extdeps.bmc.types.AccountRoleAdministrator => true, _ => false }
+          && admits_prod_risk(policy: goal_policy)
           && bundle.generation_is_published == false
           && bundle.policy.key == gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key()
-          && sole_served_surface_is_redfish(surfaces: bundle.served_surfaces),
+          && sole_served_surface_is(surfaces: bundle.served_surfaces, wanted: gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession),
         _ => false,
       }
     _ => false,
@@ -91,19 +96,48 @@ test fn w_credential_store_not_measured_is_refused_by_building() -> Bool {
   }
 }
 
-fn sole_served_surface_is(surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>, wanted: gunbc.machine_intake.bmc_credential_policy.CredentialSurface) -> Bool {
-  match std.list.sole_where(xs: surfaces, keep: s => s == wanted) {
-    std.list.SoleMatchOne { value: _ } => true,
+test fn w_an_extra_served_surface_is_not_exactly_the_one_surface() -> Bool {
+  let row = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow {
+    key: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key(),
+    factory_login: gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange {
+      requirement: extdeps.boards.asrock_rack.asrock_altrad8ud_bmc_3_22_00_first_login_password_change,
+      evidence: gunbc.machine_intake.bmc_credential_policy.srv13_openbmc_3_22_00_factory_login_403,
+    },
+    store: gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount {
+      surfaces: [
+        gunbc.machine_intake.bmc_credential_policy.SharedCredentialSurface { surface: gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession, evidence: gunbc.machine_intake.bmc_credential_policy.altrad8ud_6_inband_password_authenticates_redfish },
+        gunbc.machine_intake.bmc_credential_policy.SharedCredentialSurface { surface: gunbc.machine_intake.bmc_credential_policy.IpmiLanplus, evidence: gunbc.machine_intake.bmc_credential_policy.altrad8ud_6_inband_password_authenticates_redfish },
+      ],
+    },
+  }
+  match gunbc.machine_intake.bmc_secure.bmc_secure_goal_build_from_row(
+    row: row,
+    managed_account: "gunbc-bmc-admin",
+    accessor: altrad_accessor(),
+    credential_epoch: 1,
+  ) {
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } =>
+      bundle.served_surfaces.length() == 2
+      && sole_served_surface_is(surfaces: bundle.served_surfaces, wanted: gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession) == false,
     _ => false,
   }
 }
 
-fn sole_served_surface_is_redfish(surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>) -> Bool {
-  match std.list.sole_where(xs: surfaces, keep: s => match s { gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession => true, _ => false }) {
-    std.list.SoleMatchOne { value: _ } => true,
+fn sole_served_surface_is(surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>, wanted: gunbc.machine_intake.bmc_credential_policy.CredentialSurface) -> Bool {
+  surfaces.length() == 1
+    && match std.list.sole_where(xs: surfaces, keep: s => s == wanted) {
+      std.list.SoleMatchOne { value: _ } => true,
+      _ => false,
+    }
+}
+
+fn admits_prod_risk(policy: gunbc.machine_intake.phase.MachineQualificationPolicy) -> Bool {
+  match policy.admits {
+    gunbc.deployment_risk.ProdRisk => true,
     _ => false,
   }
 }
+
 
 test fn w_row_with_accepted_factory_login_publishes_the_generation() -> Bool {
   let row = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow {
@@ -125,10 +159,15 @@ test fn w_row_with_accepted_factory_login_publishes_the_generation() -> Bool {
   ) {
     gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } =>
       match bundle.goal {
-        BmcSecureGoal { managed: managed, published_break_glass: published, policy: _ } =>
+        BmcSecureGoal { managed: managed, published_break_glass: published, policy: goal_policy } =>
           bundle.generation_is_published == true
+          && admits_prod_risk(policy: goal_policy)
           && managed.credential_epoch == 4
           && published.credential_epoch == 4
+          && managed.secret.secret == "bmc-credential-fixture"
+          && published.secret.secret == "bmc-credential-fixture"
+          && match managed.role { extdeps.bmc.types.AccountRoleAdministrator => true, _ => false }
+          && match published.role { extdeps.bmc.types.AccountRoleAdministrator => true, _ => false }
           && sole_served_surface_is(surfaces: bundle.served_surfaces, wanted: gunbc.machine_intake.bmc_credential_policy.IpmiLanplus),
         _ => false,
       }
