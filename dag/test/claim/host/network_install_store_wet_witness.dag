@@ -48,12 +48,14 @@ fn admitted_completion(instant: std.types.EpochMs) -> std.optional.Optional<gunb
     install_receipt: "network-install-2c-0001" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/var/lib/gunbc/network-install/binding/host-ba61f9" as std.types.NonEmptyStr,
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
       std.optional.Present { value: completion }
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => std.optional.Absent
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => std.optional.Absent
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => std.optional.Absent
   }
 }
 
@@ -98,6 +100,30 @@ test fn w_a_journal_slot_under_a_store_root_that_was_never_created_is_a_refusal_
   }
 }
 
+fn commit_answer_is_committed(answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer) -> Bool {
+  match answer {
+    gunbc.host.network_install.JournalCommitted => true
+    gunbc.host.network_install.JournalCommitContended { detail: _ } => false
+    gunbc.host.network_install.JournalCommitRefused { detail: _ } => false
+    gunbc.host.network_install.JournalCommitKeyNotSlotAddressable { key: _ } => false
+  }
+}
+
+fn commit_answer_names_the_instant_that_stands(
+  answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
+  instant: std.types.EpochMs,
+) -> Bool {
+  match answer {
+    gunbc.host.network_install.JournalCommitContended { detail: detail } => std.algebra.string_contains(
+      s: detail,
+      pattern: std.integer.int_to_decimal_string(value: instant),
+    )
+    gunbc.host.network_install.JournalCommitted => false
+    gunbc.host.network_install.JournalCommitRefused { detail: _ } => false
+    gunbc.host.network_install.JournalCommitKeyNotSlotAddressable { key: _ } => false
+  }
+}
+
 test fn w_the_journal_writes_once_and_the_standing_instant_survives_a_second_commit() -> Bool {
   match isolated_dir() {
     std.optional.Absent => false
@@ -108,12 +134,17 @@ test fn w_the_journal_writes_once_and_the_standing_instant_survives_a_second_com
           std.optional.Absent => false
           std.optional.Present { value: first } =>
             reading_is_absent(reading: read_journal(store: store))
-              && gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: first)
+              && commit_answer_is_committed(
+                answer: gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: first),
+              )
               && reading_stands_at(reading: read_journal(store: store), instant: journal_first_instant)
               && match admitted_completion(instant: journal_second_instant) {
                    std.optional.Absent => false
                    std.optional.Present { value: second } =>
-                     !gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: second)
+                     commit_answer_names_the_instant_that_stands(
+                       answer: gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: second),
+                       instant: journal_first_instant,
+                     )
                        && reading_stands_at(reading: read_journal(store: store), instant: journal_first_instant)
                  }
         }
