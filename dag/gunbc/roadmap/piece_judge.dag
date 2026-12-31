@@ -7,7 +7,7 @@ type TestRead
   = Passed { ran: std.types.List<String> }
   | Failed { ran: std.types.List<String> }
   | Unread { why: String }
-  | NotSent { why: String }
+  | NotAnswered { why: String }
 
 type Answer
   = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile> }
@@ -114,7 +114,7 @@ fn covered(target: Target, modules: std.types.List<gunbc.compute.remote_build_cl
 
 fn read_answer(target: Target, asked: Target, answer: Answer) -> TestRead {
   match answer {
-    gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotSent { why: why }
+    gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotAnswered { why: why }
     gunbc.roadmap.piece_judge.Sent { modules, unfound, marked } =>
       if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.absent(target: target, asked: asked, names: gunbc.roadmap.piece_judge.names_of(marked: marked, entry: target.entry)) }
       else if target.whole && !gunbc.roadmap.piece_judge.covered(target: target, modules: modules, names: gunbc.roadmap.piece_judge.names_of(marked: marked, entry: target.entry)) { gunbc.roadmap.piece_judge.Unread { why: "its file may hold tests that gave no result" } }
@@ -133,6 +133,7 @@ fn read(target: Target, asked: Target, modules: std.types.List<gunbc.compute.rem
         gunbc.compute.remote_build_client.RemoteTestOverTimeGrant { entry: _, cause } => gunbc.roadmap.piece_judge.Unread { why: cause }
         gunbc.compute.remote_build_client.RemoteTestNotRun { entry: _, killed } => gunbc.roadmap.piece_judge.Unread { why: concat("not run after ", killed) }
         gunbc.compute.remote_build_client.RemoteTestNoReading { detail } => gunbc.roadmap.piece_judge.Unread { why: detail }
+        gunbc.compute.remote_build_client.RemoteTestNotAnswered { cause } => gunbc.roadmap.piece_judge.NotAnswered { why: cause }
       }
     }
     Absent => gunbc.roadmap.piece_judge.Unread { why: "the answer is for another test" }
@@ -153,8 +154,8 @@ fn passed(r: TestRead) -> Bool { match r { gunbc.roadmap.piece_judge.Passed { ra
 
 fn failed(r: TestRead) -> Bool { match r { gunbc.roadmap.piece_judge.Failed { ran: _ } => true  _ => false } }
 
-fn unsent_line(name: String, r: TestRead) -> std.types.List<String> {
-  match r { gunbc.roadmap.piece_judge.NotSent { why } => [join(["Not sent: ", name, " (", why, ")"], "")]  _ => [] }
+fn unanswered_line(name: String, r: TestRead) -> std.types.List<String> {
+  match r { gunbc.roadmap.piece_judge.NotAnswered { why } => [join(["No answer about: ", name, " (", why, ")"], "")]  _ => [] }
 }
 
 fn unread_line(prefix: String, name: String, r: TestRead) -> std.types.List<String> {
@@ -167,9 +168,9 @@ fn without_work(with_work: TestRead, without: TestRead, kept: TestRead) -> TestR
   match with_work {
     gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Unread { why: "it did not pass where the work merged" }
     gunbc.roadmap.piece_judge.Unread { why } => gunbc.roadmap.piece_judge.Unread { why: concat("where the work merged: ", why) }
-    gunbc.roadmap.piece_judge.NotSent { why: _ } => with_work
+    gunbc.roadmap.piece_judge.NotAnswered { why: _ } => with_work
     gunbc.roadmap.piece_judge.Passed { ran: expected } => match kept {
-      gunbc.roadmap.piece_judge.NotSent { why: _ } => kept
+      gunbc.roadmap.piece_judge.NotAnswered { why: _ } => kept
       gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Unread { why: "its original test does not pass on main" }
       gunbc.roadmap.piece_judge.Unread { why } => gunbc.roadmap.piece_judge.Unread { why: concat("its original test on main: ", why) }
       gunbc.roadmap.piece_judge.Passed { ran } => if ran != expected { gunbc.roadmap.piece_judge.Unread { why: "its original test ran differently on main" } }
@@ -189,10 +190,10 @@ fn assess(pairs: std.types.List<Pair>) -> Finding {
     flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result on main: ", name: p.name, r: p.main)),
     flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result without the work: ", name: p.name, r: p.control))),
     map(filter(read, p => gunbc.roadmap.piece_judge.passed(r: p.control)), p => concat("Also passes without the work: ", p.name)))
-  let unsent = flat_map(read, p => concat(gunbc.roadmap.piece_judge.unsent_line(name: p.name, r: p.main), gunbc.roadmap.piece_judge.unsent_line(name: p.name, r: p.control)))
+  let unanswered = flat_map(read, p => concat(gunbc.roadmap.piece_judge.unanswered_line(name: p.name, r: p.main), gunbc.roadmap.piece_judge.unanswered_line(name: p.name, r: p.control)))
   if count(pairs) == 0 { gunbc.roadmap.piece_judge.Unclear { tests: [], missing: ["The piece names no test"] } }
   else if count(broken) > 0 { gunbc.roadmap.piece_judge.Rejected { tests: tests, missing: broken } }
-  else if count(unsent) > 0 { gunbc.roadmap.piece_judge.NotJudged { missing: unsent } }
+  else if count(unanswered) > 0 { gunbc.roadmap.piece_judge.NotJudged { missing: unanswered } }
   else if count(doubt) > 0 { gunbc.roadmap.piece_judge.Unclear { tests: tests, missing: doubt } }
   else { gunbc.roadmap.piece_judge.Proven { tests: tests } }
 }
