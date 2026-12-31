@@ -1362,10 +1362,8 @@ impl DemandAcquisition {
             .map(|(_, path)| path.clone())
             .collect();
         let facts = build_import_adjacency(
-            closure
-                .sources
-                .iter()
-                .map(|(module, source)| (module.as_str(), source.path.as_str())),
+            &closure.sources,
+            |source| source.path.as_str(),
             closure
                 .imports
                 .iter()

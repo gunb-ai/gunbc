@@ -21,7 +21,7 @@ type CustomRootCensus = HashMap<String, Rc<SourceFile>>;
 
 thread_local! {
     /// One walk per custom root per process: its modules by declared name. A root's contents are
-    /// fixed for the process (the same assumption `MODULE_PATH_INDEX_CACHE` makes).
+    /// fixed for the process (the same assumption `MODULE_GRAPH_FACTS_CACHE` makes).
     static CUSTOM_ROOT_CENSUS: RefCell<HashMap<String, Rc<CustomRootCensus>>> =
         RefCell::new(HashMap::new());
 }
@@ -42,18 +42,10 @@ fn custom_root_census_for(root: &str) -> Rc<CustomRootCensus> {
     if let Some(hit) = CUSTOM_ROOT_CENSUS.with(|c| c.borrow().get(root).cloned()) {
         return hit;
     }
-    let census = match custom_root_module_census(&[root.to_string()]) {
-        Ok(census) => census,
-        // The index refuses a module declared in two files of one root; the same refusal, same exit.
-        Err(cause) => {
-            refuse_module_index(&[ModuleIndexRefusal::RootUnreadable {
-                path: root.to_string(),
-                reason: cause,
-            }]);
-            unreachable!("refuse_module_index exits on a nonempty refusal set")
-        }
-    };
-    let census = Rc::new(census);
+    let census = Rc::new(
+        custom_root_module_census(&[root.to_string()])
+            .unwrap_or_else(|cause| refuse_unreadable(root, cause)),
+    );
     CUSTOM_ROOT_CENSUS.with(|c| c.borrow_mut().insert(root.to_string(), census.clone()));
     census
 }
@@ -71,10 +63,7 @@ pub(crate) fn keyed_module_sources(pool_roots: &[String], module: &str) -> Vec<R
     for root in &roots {
         if source_root_is_governed_layout(root) {
             let source = read_governed_layout_module(std::slice::from_ref(root), module)
-                .unwrap_or_else(|cause| {
-                    refuse_unreadable(root, cause);
-                    unreachable!("refuse_module_index exits on a nonempty refusal set")
-                });
+                .unwrap_or_else(|cause| refuse_unreadable(root, cause));
             if let Some(source) = source {
                 push(source);
             }
@@ -85,29 +74,25 @@ pub(crate) fn keyed_module_sources(pool_roots: &[String], module: &str) -> Vec<R
     found
 }
 
-fn refuse_unreadable(root: &str, cause: String) {
+fn refuse_unreadable(root: &str, cause: String) -> ! {
     refuse_module_index(&[ModuleIndexRefusal::RootUnreadable {
         path: root.to_string(),
         reason: cause,
-    }]);
+    }])
 }
 
 /// The module-index row for `module`: the first root's copy (primary precedence), as
-/// `try_build_module_path_index_uncached` answers. The located file's head is parsed as the index
+/// `try_build_module_path_index` answers. The located file's head is parsed as the index
 /// parses it, so a file that would have refused the whole index refuses here too.
 pub(crate) fn keyed_module_path(pool_roots: &[String], module: &str) -> Option<String> {
     let first = keyed_module_sources(pool_roots, module)
         .into_iter()
         .next()?;
     match parse_module_binding(Path::new(&first.path), &first.content) {
-        Ok(ModuleBindingOutcome::Bound(_)) => {}
-        Ok(_) => return None,
-        Err(refusal) => {
-            refuse_module_index(&[ModuleIndexRefusal::Unparseable(refusal)]);
-            unreachable!("refuse_module_index exits on a nonempty refusal set")
-        }
+        Ok(ModuleBindingOutcome::Bound(_)) => Some(first.path.clone()),
+        Ok(_) => None,
+        Err(refusal) => refuse_module_index(&[ModuleIndexRefusal::Unparseable(refusal)]),
     }
-    Some(first.path.clone())
 }
 
 #[cfg(test)]

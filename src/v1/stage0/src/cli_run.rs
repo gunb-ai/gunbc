@@ -2435,10 +2435,7 @@ impl ModuleIndexRefusal {
 
 /// Report the counted and located failures of a tree-wide index and exit with status 1.
 #[allow(clippy::disallowed_macros)]
-fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
-    if refusals.is_empty() {
-        return;
-    }
+fn refuse_module_index(refusals: &[ModuleIndexRefusal]) -> ! {
     // The unparseable header and line keep the exact wording this exit has always printed
     // (the failure-mode ledger and the replacement-migration plan cite it); the other causes
     // follow under their own counted header.
@@ -3120,22 +3117,11 @@ fn workspace_relative_entry_path(path: &str) -> String {
     norm
 }
 
-/// Pre-built `import_resolution_facts` / `module_declaration_facts` rows for one pool-root
-/// set. Built once per `MultiEntryIndex` / resolve pass so closure queries do not re-scan the
-/// corpus on every `resolve_transitively` call (Phase 1 perf receipt, gunbc.design_argument::minimize_redundancy).
+/// One graph per ordered set of pool roots. Closure queries share its path set.
 #[derive(Clone)]
 pub struct ModuleGraphFactsLive {
     pub(crate) adjacency: HashMap<String, Vec<String>>,
-    // Workspace-relative paths of `nodes`, precomputed once per facts build: the
-    // membership question is asked per ENTRY on the resolve path (see
-    // `resolve_transitively`), so deriving it per call would rebuild an O(corpus)
-    // set per entry (bare-minimum-cost, gunbc.design_argument::how_to_work).
-    pub(crate) declared_paths: HashSet<String>,
-}
-
-thread_local! {
-    static MODULE_PATH_INDEX_CACHE: RefCell<HashMap<String, HashMap<String, String>>> =
-        RefCell::new(HashMap::new());
+    pub(crate) declared_paths: Rc<HashSet<String>>,
 }
 
 thread_local! {
@@ -4927,6 +4913,10 @@ mod closure_edge_demand_tests {
             ),
         ]);
         let mut index = fixture.index();
+        assert!(Rc::ptr_eq(
+            &index.module_graph_facts.declared_paths,
+            &fixture.index().module_graph_facts.declared_paths,
+        ));
         let source = |module: &str| index.source_files.get(module).unwrap().clone();
         let first = source("chain.first");
         let second = source("chain.second");
@@ -4970,6 +4960,10 @@ mod closure_edge_demand_tests {
             ("late.dag", "module probe.late\nfn g() -> Int { 3 }\n"),
         ]);
         let mut index = fixture.index();
+        assert!(Rc::ptr_eq(
+            &index.module_graph_facts.declared_paths,
+            &fixture.index().module_graph_facts.declared_paths,
+        ));
         let source = |module: &str| index.source_files.get(module).unwrap().clone();
         let entry = source("probe.entry");
         let left = source("probe.left");
@@ -9891,7 +9885,8 @@ mod module_graph_read_refusal_tests {
             .expect("write unreadable lens");
         let pool = [pool_dir.to_string_lossy().into_owned()];
         let importers = [lens_dir.to_string_lossy().into_owned()];
-        let observation = super::import_resolution_facts_with_observation(&pool, &importers, &[]);
+        let index = super::build_module_path_index(&super::pool_roots_abs(&pool));
+        let observation = super::import_resolution_facts_walk(&index, &importers, &[]);
         let acquisition = dependency_resolution_facts_accounted(&pool, &importers, &[]);
         // The importer walk reports the unreadable file and the good edge
         // together. Neither a silent skip nor an early stop can satisfy both.
@@ -10049,12 +10044,6 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     module_index_path_key(path)
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct ModuleDeclarationFactRaw {
-    pub module: String,
-    pub path: String,
-}
-
 fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
 }
@@ -10128,9 +10117,8 @@ pub fn dependency_resolution_facts_accounted(
             return refused("module_index", location, first.rendered());
         }
     };
-    let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
     let imports =
-        entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
+        entry_resolve::import_resolution_facts_walk(&index, importer_roots, exclude_substrings);
     if let Some(r) = imports.read_refusals.into_iter().next() {
         return refused("import_walk", r.path, r.cause);
     }
@@ -12628,7 +12616,6 @@ pub fn release_process_caches_at_exit() {
     use std::mem::{forget, take};
     let whole = std::time::Instant::now();
     entry_resolve::PROCESS_RESOLVE_INDEX.with(|s| forget(take(&mut *s.borrow_mut())));
-    MODULE_PATH_INDEX_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     MODULE_GRAPH_FACTS_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     REFERENCE_EDGE_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     eprintln!(
