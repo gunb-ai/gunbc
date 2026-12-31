@@ -1,0 +1,31 @@
+module test.claim.closing.a_requirement_names_its_cheapest_qualifying_setup
+
+
+fn requirement(slots: std.nat.Nat) -> gunbc.serving.setup_choice.Requirement {
+  gunbc.serving.setup_choice.Requirement {
+    succeeded_per_hour: 50, minimum_success: std.measure.permille(count: 600), slots: slots, watts: std.measure.watt(count: 1500), budget: gunbc.serving.setup_prices.dollars(count: 20000),
+    holding: std.measure.amortization_months(count: 36), electricity: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate,
+  }
+}
+
+fn picked(candidates: std.types.List<gunbc.serving.setup_choice.Candidate>, slots: std.nat.Nat) -> std.types.NonEmptyStr? {
+  match gunbc.serving.setup_choice.choose(candidates: candidates, runs: gunbc.instruments.setup_choice_run.results.runs, r: requirement(slots: slots)).winner {
+    gunbc.serving.setup_choice.Picked { plan: p } => std.optional.Present { value: p.estimate.setup.name }
+    _ => std.optional.Absent
+  }
+}
+
+test fn saved_measurements_answer_two_requirements_differently() -> Bool {
+  let candidates = gunbc.instruments.setup_choice_run.fleet_candidates()
+  let roomy = picked(candidates: candidates, slots: 8)
+  let tight = picked(candidates: candidates, slots: 1)
+  roomy != std.optional.Absent && tight == std.optional.Present { value: gunbc.serving.compute_benchmark_coverage.srv1_blackwell.name } && roomy != tight
+}
+
+test fn every_unestimated_setup_names_its_gap() -> Bool {
+  flat_map(gunbc.instruments.setup_choice_run.fleet_candidates(), c => match c {
+    gunbc.serving.setup_choice.CannotEstimate { setup: s, gap: gunbc.serving.setup_choice.SpeedNotMeasured, price: _ } => [s.name as String]
+    gunbc.serving.setup_choice.CannotEstimate { setup: s, gap: _, price: _ } => [concat("unexpected ", s.name as String)]
+    gunbc.serving.setup_choice.CanEstimate { estimate: _, price: _ } => []
+  }) == ["dan T10"]
+}

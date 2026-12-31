@@ -113,8 +113,16 @@ test fn j4_is_a_logic_uart_owing_level_assignment_and_pitch() -> Bool {
   reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_uart), tool: extdeps.nvidia.e4833.LogicUartAdapter, owed: 3)
 }
 
-test fn j19_is_reached_by_a_micro_usb_data_cable_owing_what_it_enumerates_as() -> Bool {
+test fn j19_is_reached_by_a_micro_usb_data_cable_owing_its_wiring_against_the_pm342_layout() -> Bool {
   reached_owing(access: on_held_card(i: extdeps.nvidia.e4833.e4833_pm342_usb), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
+    && match extdeps.nvidia.e4833.pm342_adapter_at(i: extdeps.nvidia.e4833.e4833_pm342_usb) {
+      std.optional.Present { value: adapter } => adapter.control.interface == 1 && adapter.serial.count == 3,
+      std.optional.Absent => false,
+    }
+    && match extdeps.nvidia.e4833.pm342_adapter_at(i: extdeps.nvidia.e4833.e4833_ft4222_usb) {
+      std.optional.Absent => true,
+      _ => false,
+    }
 }
 
 test fn j7_on_the_held_card_owes_whether_its_missing_pin_is_the_key() -> Bool {
@@ -177,4 +185,527 @@ test fn every_position_is_listed_once() -> Bool {
 
 test fn every_held_card_reading_names_a_listed_position() -> Bool {
   all(product.e4833.unit_a.unit_a_record.positions, r => any(extdeps.nvidia.e4833.e4833_interfaces, i => extdeps.electronic_component.types.designator_eq(a: i.designator, b: r.designator)))
+}
+
+test fn the_second_card_reaches_j20_and_j19_by_a_micro_usb_data_cable() -> Bool {
+  reached_owing(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_ft4222_usb, record: product.e4833.unit_b.unit_b_record), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
+    && reached_owing(access: product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_pm342_usb, record: product.e4833.unit_b.unit_b_record), tool: extdeps.nvidia.e4833.MicroUsbDataCable, owed: 1)
+}
+
+test fn the_first_cards_j20_reading_blocks_the_second_card() -> Bool {
+  let borrowed = product.e4833.unit_a.CardInterfaceRecord { card: product.e4833.unit_b.unit_b_record.card, positions: product.e4833.unit_a.unit_a_positions, markings: [], fittings: [] }
+  match product.e4833.unit_a.access_on_card(i: extdeps.nvidia.e4833.e4833_ft4222_usb, record: borrowed) {
+    product.e4833.unit_a.BlockedOnThisCard { reason, refit_like } => true,
+    _ => false,
+  }
+}
+
+test fn the_second_cards_j6_is_unread_and_says_nothing() -> Bool {
+  match product.e4833.unit_a.auto_power_on_setting(record: product.e4833.unit_b.unit_b_record) {
+    std.optional.Absent => true,
+    std.optional.Present { value } => false,
+  }
+}
+
+test fn the_two_cards_are_distinct_assets() -> Bool {
+  !product.placement_supply.physical_asset_identity_eq(a: product.e4833.unit_a.unit_a_record.card, b: product.e4833.unit_b.unit_b_record.card)
+}
+
+test fn the_second_card_was_photographed_empty_then_run_with_the_retained_hmc() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let j5 = extdeps.nvidia.e4833.e4833_bmc_socket.designator
+  product.placement_supply.physical_asset_identity_eq(a: s.before.card, b: s.during.card)
+    && product.placement_supply.physical_asset_identity_eq(a: s.during.card, b: gunbc.fleet.fleet_asset_identity.e4833_b)
+    && extdeps.electronic_component.types.designator_eq(a: s.before.socket, b: j5)
+    && extdeps.electronic_component.types.designator_eq(a: s.during.socket, b: j5)
+    && s.pcb_print == extdeps.nvidia.e4833.e4833.pcb_code
+    && match s.before.fitted { product.e4833.unit_a.NothingFitted => true, _ => false }
+    && match s.during.fitted {
+      product.e4833.unit_a.ModuleFittedAs { sold_as, label } => sold_as == product.e4833.unit_a.hmc_listing_title && match label { std.optional.Absent => true, _ => false },
+      _ => false,
+    }
+    && s.riser_powered && !s.dc_jack_connected && !s.p4261_attached
+    && match product.e4833.unit_a.rails_dependence(record: product.e4833.unit_b.unit_b_record, socket: j5) {
+      product.e4833.unit_a.RailsDependenceNotShown => true,
+      _ => false,
+    }
+}
+
+test fn the_mac_reading_does_not_transfer_to_j20_another_card_or_an_unread_position() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let b = product.e4833.unit_b.unit_b_record
+  let j19 = extdeps.nvidia.e4833.e4833_pm342_usb.designator
+  match product.e4833.unit_b.usb_observed_while_connected(session: s, record: b, port: j19) {
+    std.optional.Present { value: usb } => usb.mac_vid_pid == "0403:6011" && usb.product_name == "Quad RS232-HS"
+      && match usb.serial_number { std.optional.Absent => true, _ => false },
+    std.optional.Absent => false,
+  }
+    && match product.e4833.unit_b.usb_observed_while_connected(session: s, record: b, port: extdeps.nvidia.e4833.e4833_ft4222_usb.designator) {
+      std.optional.Absent => true, _ => false,
+    }
+    && match product.e4833.unit_b.usb_observed_while_connected(session: s, record: product.e4833.unit_a.unit_a_record, port: j19) {
+      std.optional.Absent => true, _ => false,
+    }
+    && match product.e4833.unit_b.usb_observed_while_connected(session: s, record: without_reading(record: b, designator: j19), port: j19) {
+      std.optional.Absent => true, _ => false,
+    }
+}
+
+fn no_bytes_on(reads: std.types.List<product.e4833.unit_b.PortRead>, ordinal: std.nat.Nat) -> Bool {
+  any(reads, r => r.host_ordinal == ordinal && match r.received { product.e4833.unit_b.NoSerialBytes => true, _ => false })
+}
+
+fn one_null_on(reads: std.types.List<product.e4833.unit_b.PortRead>, ordinal: std.nat.Nat) -> Bool {
+  any(reads, r => r.host_ordinal == ordinal && match r.received { product.e4833.unit_b.SingleNull => true, _ => false })
+}
+
+test fn the_burst_did_not_recur_in_the_three_port_repeat() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  u.baud_outside_sweep == 115200 && count(u.passes) == 10
+    && any(u.passes, p => match p.window {
+      product.e4833.unit_b.SequentialReads { seconds_per_port } => seconds_per_port == 25 && count(p.reads) == 4
+        && one_null_on(reads: p.reads, ordinal: 1) && no_bytes_on(reads: p.reads, ordinal: 2) && no_bytes_on(reads: p.reads, ordinal: 4)
+        && any(p.reads, r => r.host_ordinal == 3 && match r.received { product.e4833.unit_b.UndecodedBurst { bytes } => bytes == 510, _ => false }),
+      _ => false,
+    })
+    && any(u.passes, p => match p.window {
+      product.e4833.unit_b.SequentialReads { seconds_per_port } => seconds_per_port == 25 && count(p.reads) == 3
+        && one_null_on(reads: p.reads, ordinal: 1) && no_bytes_on(reads: p.reads, ordinal: 2) && no_bytes_on(reads: p.reads, ordinal: 3),
+      _ => false,
+    })
+}
+
+test fn ports_two_to_four_were_recorded_together_through_a_restart_and_j20_has_a_summary_only() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let u = s.usb
+  u.persisted_across_riser_restart && !u.modem_line_states_verified
+    && extdeps.electronic_component.types.designator_eq(a: s.other_usb.position, b: extdeps.nvidia.e4833.e4833_ft4222_usb.designator)
+    && any(u.passes, p => count(p.reads) == 1 && match p.window {
+      product.e4833.unit_b.BaudSweep { rates, seconds_per_rate } => rates == 10 && seconds_per_rate == 12 && no_bytes_on(reads: p.reads, ordinal: 3),
+      _ => false,
+    })
+    && any(u.passes, p => count(p.reads) == 1 && match p.window {
+      product.e4833.unit_b.RiserRestart => one_null_on(reads: p.reads, ordinal: 3),
+      _ => false,
+    })
+    && any(u.passes, p => count(p.reads) == 3 && match p.window {
+      product.e4833.unit_b.RiserRestart => no_bytes_on(reads: p.reads, ordinal: 2) && one_null_on(reads: p.reads, ordinal: 3) && no_bytes_on(reads: p.reads, ordinal: 4),
+      _ => false,
+    })
+    && !any(u.passes, p => match p.window {
+      product.e4833.unit_b.RiserRestart => any(p.reads, r => r.host_ordinal == 1),
+      _ => false,
+    })
+    && match u.four_port_restart { std.optional.Absent => true, _ => false }
+}
+
+fn repeat_window_matches(pass_record: product.e4833.unit_b.SerialPass, usb_first: Bool, wait_s: std.nat.Nat) -> Bool {
+  count(pass_record.reads) == 1 && match pass_record.window {
+    product.e4833.unit_b.UsbFirst { wait_after_power_at_least_s, wait_at_most_s, read_s } =>
+      usb_first && read_s == 5 && wait_after_power_at_least_s == wait_s && one_null_on(reads: pass_record.reads, ordinal: 3)
+        && match wait_at_most_s {
+          std.optional.Present { value } => wait_s == 10 && value == 20,
+          std.optional.Absent => wait_s == 180,
+        },
+    product.e4833.unit_b.RiserFirst { wait_after_usb_s, read_s } =>
+      !usb_first && read_s == 5 && wait_after_usb_s == wait_s
+        && any(pass_record.reads, r => r.host_ordinal == 3 && match r.received { product.e4833.unit_b.TwoNulls => true, _ => false }),
+    _ => false,
+  }
+}
+
+test fn usb_first_and_riser_first_produced_different_null_counts() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: true, wait_s: 10))
+    && any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: true, wait_s: 180))
+    && any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: false, wait_s: 10))
+    && any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: false, wait_s: 90))
+}
+
+test fn a_single_carriage_return_received_no_echo_or_response_in_the_observed_window() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  any(u.passes, p => count(p.reads) == 1 && match p.window {
+    product.e4833.unit_b.OneCarriageReturn { listen_before_s, listen_after_s } =>
+      listen_before_s == 3 && listen_after_s == 15 && no_bytes_on(reads: p.reads, ordinal: 3),
+    _ => false,
+  })
+}
+
+test fn the_indicators_link_and_serial_bytes_leave_hmc_execution_unproven() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  extdeps.electronic_component.types.designator_eq(a: s.later_blinking_indicator, b: extdeps.electronic_component.types.designator_of(verbatim: "D51"))
+    && s.ethernet.link_mbit_per_second == 1000 && s.ethernet.frames_from_card == 0 && s.ethernet.approximate_start_after_link_seconds == 80
+    && !product.e4833.unit_b.hmc_serial_execution_seen(usb: s.usb)
+    && count(filter(product.e4833.unit_b.session_lines(session: s), line => line.contains("Host port 3 received 510 undecoded bytes"))) == 1
+}
+
+test fn a_later_identified_firmware_message_would_change_the_serial_finding() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  let message = product.e4833.unit_b.PortRead { host_ordinal: 3, received: product.e4833.unit_b.IdentifiedHmcOutput { transcript: "supplied HMC firmware message" } }
+  product.e4833.unit_b.hmc_serial_execution_seen(usb: product.e4833.unit_b.UsbObservation {
+    connected_at: u.connected_at,
+    mac_vid_pid: u.mac_vid_pid,
+    product_name: u.product_name,
+    serial_number: u.serial_number,
+    baud_outside_sweep: u.baud_outside_sweep,
+    persisted_across_riser_restart: u.persisted_across_riser_restart,
+    modem_line_states_verified: u.modem_line_states_verified,
+    scope: u.scope,
+    passes: u.passes,
+    four_port_restart: std.optional.Present { value: [message] },
+    host_port_order: u.host_port_order,
+  })
+}
+
+fn usb_with(usb: product.e4833.unit_b.UsbObservation, connected_at: extdeps.electronic_component.types.Designator, mac_vid_pid: std.types.NonEmptyStr, baud: std.nat.Nat, passes: std.types.List<product.e4833.unit_b.SerialPass>) -> product.e4833.unit_b.UsbObservation {
+  product.e4833.unit_b.UsbObservation {
+    connected_at: connected_at,
+    mac_vid_pid: mac_vid_pid,
+    product_name: usb.product_name,
+    serial_number: usb.serial_number,
+    baud_outside_sweep: baud,
+    persisted_across_riser_restart: usb.persisted_across_riser_restart,
+    modem_line_states_verified: usb.modem_line_states_verified,
+    scope: usb.scope,
+    passes: passes,
+    four_port_restart: usb.four_port_restart,
+    host_port_order: usb.host_port_order,
+  }
+}
+
+fn usb_with_host_port_order(usb: product.e4833.unit_b.UsbObservation, order: product.e4833.unit_b.HostPortOrder) -> product.e4833.unit_b.UsbObservation {
+  product.e4833.unit_b.UsbObservation {
+    connected_at: usb.connected_at,
+    mac_vid_pid: usb.mac_vid_pid,
+    product_name: usb.product_name,
+    serial_number: usb.serial_number,
+    baud_outside_sweep: usb.baud_outside_sweep,
+    persisted_across_riser_restart: usb.persisted_across_riser_restart,
+    modem_line_states_verified: usb.modem_line_states_verified,
+    scope: usb.scope,
+    passes: usb.passes,
+    four_port_restart: usb.four_port_restart,
+    host_port_order: order,
+  }
+}
+
+fn binding(host: std.nat.Nat, interface: std.nat.Nat) -> product.e4833.unit_b.HostPortBinding {
+  product.e4833.unit_b.HostPortBinding { host_ordinal: host, interface: interface }
+}
+
+fn order_read(bindings: std.types.List<product.e4833.unit_b.HostPortBinding>) -> product.e4833.unit_b.HostPortOrder {
+  product.e4833.unit_b.HostPortOrderRead { bindings: bindings, read_from: "fixture registry read" }
+}
+
+fn in_enumeration_order() -> product.e4833.unit_b.HostPortOrder {
+  order_read(bindings: [binding(host: 1, interface: 1), binding(host: 2, interface: 2), binding(host: 3, interface: 3), binding(host: 4, interface: 4)])
+}
+
+fn host_port_order_is_unread(order: product.e4833.unit_b.HostPortOrder) -> Bool {
+  match order {
+    product.e4833.unit_b.HostPortOrderUnread => true,
+    _ => false,
+  }
+}
+
+fn evidenced_layout(adapter: extdeps.nvidia.pm342.Pm342Automation) -> product.e4833.unit_b.LayoutOnCard {
+  product.e4833.unit_b.LayoutNamedWiringEvidenced { adapter: adapter }
+}
+
+fn adapter_validated_on(adapter: extdeps.nvidia.pm342.Pm342Automation, platforms: std.types.List<std.types.NonEmptyStr>) -> extdeps.nvidia.pm342.Pm342Automation {
+  extdeps.nvidia.pm342.Pm342Automation {
+    usb: adapter.usb,
+    library: adapter.library,
+    control: adapter.control,
+    serial: adapter.serial,
+    demux: adapter.demux,
+    validated_on: platforms,
+    validation_authority: adapter.validation_authority,
+  }
+}
+
+fn session_with_usb(session: product.e4833.unit_b.HmcSession, usb: product.e4833.unit_b.UsbObservation) -> product.e4833.unit_b.HmcSession {
+  product.e4833.unit_b.HmcSession {
+    before: session.before,
+    pcb_print: session.pcb_print,
+    before_frame: session.before_frame,
+    during: session.during,
+    reported: session.reported,
+    riser_powered: session.riser_powered,
+    dc_jack_connected: session.dc_jack_connected,
+    p4261_attached: session.p4261_attached,
+    later_blinking_indicator: session.later_blinking_indicator,
+    ethernet: session.ethernet,
+    usb: usb,
+    other_usb: session.other_usb,
+  }
+}
+
+fn layout_is_named(layout: product.e4833.unit_b.LayoutOnCard, owed: std.nat.Nat) -> Bool {
+  match layout {
+    product.e4833.unit_b.LayoutNamedWiringUnread { adapter, owed: o } => count(o) == owed && adapter.control.interface == 1,
+    product.e4833.unit_b.LayoutNamedWiringEvidenced { adapter: _ } => false,
+    product.e4833.unit_b.LayoutNotNamed => false,
+  }
+}
+
+fn layout_is_evidenced(layout: product.e4833.unit_b.LayoutOnCard) -> Bool {
+  match layout {
+    product.e4833.unit_b.LayoutNamedWiringEvidenced { adapter: _ } => true,
+    _ => false,
+  }
+}
+
+fn layout_is_not_named(layout: product.e4833.unit_b.LayoutOnCard) -> Bool {
+  match layout {
+    product.e4833.unit_b.LayoutNotNamed => true,
+    _ => false,
+  }
+}
+
+fn host_port_is_control(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.ControlInterface => true,
+    _ => false,
+  }
+}
+
+fn host_port_is_serial(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.SerialPort => true,
+    _ => false,
+  }
+}
+
+fn host_port_is_undetermined(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.RoleNotDetermined => true,
+    _ => false,
+  }
+}
+
+fn refused_for_the_bus_clock(admission: product.e4833.unit_b.TransmitAdmission) -> Bool {
+  match admission {
+    product.e4833.unit_b.TransmitRefused { reason } => match reason {
+      product.e4833.unit_b.TransmitPinClocksTheControlBus => true,
+      _ => false,
+    },
+    _ => false,
+  }
+}
+
+fn refused_as_carrying_no_serial_data(admission: product.e4833.unit_b.TransmitAdmission) -> Bool {
+  match admission {
+    product.e4833.unit_b.TransmitRefused { reason } => match reason {
+      product.e4833.unit_b.ControlInterfaceCarriesNoSerialData => true,
+      _ => false,
+    },
+    _ => false,
+  }
+}
+
+fn adapter_with_bus_clock_on(adapter: extdeps.nvidia.pm342.Pm342Automation, clock: std.nat.Nat) -> extdeps.nvidia.pm342.Pm342Automation {
+  extdeps.nvidia.pm342.Pm342Automation {
+    usb: adapter.usb,
+    library: extdeps.python.pyftdi.PyftdiRelease {
+      version: adapter.library.version,
+      first_interface: adapter.library.first_interface,
+      default_interface: adapter.library.default_interface,
+      i2c: extdeps.python.pyftdi.I2cPins { clock: clock, data_out: adapter.library.i2c.data_out, data_in: adapter.library.i2c.data_in },
+      uart: adapter.library.uart,
+      ft4232h: adapter.library.ft4232h,
+      standing: adapter.library.standing,
+    },
+    control: adapter.control,
+    serial: adapter.serial,
+    demux: adapter.demux,
+    validated_on: adapter.validated_on,
+    validation_authority: adapter.validation_authority,
+  }
+}
+
+fn refused_as_unknown(admission: product.e4833.unit_b.TransmitAdmission) -> Bool {
+  match admission {
+    product.e4833.unit_b.TransmitRefused { reason } => match reason {
+      product.e4833.unit_b.PortRoleUnknown => true,
+      _ => false,
+    },
+    _ => false,
+  }
+}
+
+fn left_to_the_operator(admission: product.e4833.unit_b.TransmitAdmission) -> Bool {
+  match admission {
+    product.e4833.unit_b.TransmitOnOperatorDecision => true,
+    _ => false,
+  }
+}
+
+test fn the_mac_identity_at_j19_names_nvidias_pm342_layout_with_the_wiring_and_port_order_unread() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let other_chip = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: s.usb.connected_at, mac_vid_pid: "0403:6010", baud: s.usb.baud_outside_sweep, passes: s.usb.passes))
+  let at_j20 = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: extdeps.nvidia.e4833.e4833_ft4222_usb.designator, mac_vid_pid: s.usb.mac_vid_pid, baud: s.usb.baud_outside_sweep, passes: s.usb.passes))
+  let published = extdeps.nvidia.pm342.pm342_automation
+  layout_is_named(layout: product.e4833.unit_b.layout_on_card(session: s), owed: 1)
+    && host_port_order_is_unread(order: s.usb.host_port_order)
+    && layout_is_not_named(layout: product.e4833.unit_b.layout_on_card(session: other_chip))
+    && layout_is_not_named(layout: product.e4833.unit_b.layout_on_card(session: at_j20))
+    && layout_is_named(layout: product.e4833.unit_b.layout_of(adapter: published), owed: 1)
+    && layout_is_evidenced(layout: product.e4833.unit_b.layout_of(adapter: adapter_validated_on(adapter: published, platforms: [extdeps.nvidia.e4833.e4833.model])))
+    && !layout_is_evidenced(layout: product.e4833.unit_b.layout_of(adapter: adapter_validated_on(adapter: published, platforms: [])))
+}
+
+test fn no_host_port_has_a_role_while_the_card_wiring_and_the_host_port_order_are_unread() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let at_j20 = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: extdeps.nvidia.e4833.e4833_ft4222_usb.designator, mac_vid_pid: s.usb.mac_vid_pid, baud: s.usb.baud_outside_sweep, passes: s.usb.passes))
+  let bound = session_with_usb(session: s, usb: usb_with_host_port_order(usb: s.usb, order: in_enumeration_order()))
+  all([1, 2, 3, 4, 5], o => host_port_is_undetermined(role: product.e4833.unit_b.role_of_host_port(session: s, host_ordinal: o)))
+    && all([1, 2, 3, 4], o => host_port_is_undetermined(role: product.e4833.unit_b.role_of_host_port(session: bound, host_ordinal: o)))
+    && host_port_is_undetermined(role: product.e4833.unit_b.role_of_host_port(session: at_j20, host_ordinal: 3))
+    && host_port_is_control(role: product.e4833.unit_b.role_under(layout: evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation), order: in_enumeration_order(), host_ordinal: 1))
+    && all([2, 3, 4], o => host_port_is_serial(role: product.e4833.unit_b.role_under(layout: evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation), order: in_enumeration_order(), host_ordinal: o)))
+}
+
+test fn a_byte_is_refused_on_every_host_port_of_the_recorded_session() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let on_port_one = product.e4833.unit_b.SerialPass {
+    window: product.e4833.unit_b.OneCarriageReturn { listen_before_s: 3, listen_after_s: 15 },
+    timing_est: "fixture",
+    reads: [product.e4833.unit_b.PortRead { host_ordinal: 1, received: product.e4833.unit_b.NoSerialBytes }],
+  }
+  let with_port_one = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: s.usb.connected_at, mac_vid_pid: s.usb.mac_vid_pid, baud: s.usb.baud_outside_sweep, passes: concat(s.usb.passes, [on_port_one])))
+  let at_j20 = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: extdeps.nvidia.e4833.e4833_ft4222_usb.designator, mac_vid_pid: s.usb.mac_vid_pid, baud: s.usb.baud_outside_sweep, passes: s.usb.passes))
+  let evidenced = evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation)
+  all([1, 2, 3, 4, 5], o => refused_as_unknown(admission: product.e4833.unit_b.transmit_admission(session: s, host_ordinal: o)))
+    && is_only(xs: flat_map(s.usb.passes, p => product.e4833.unit_b.ports_transmitted_on(pass_record: p)), n: 3)
+    && is_only(xs: product.e4833.unit_b.transmissions_refused(session: s), n: 3)
+    && is_pair(xs: product.e4833.unit_b.transmissions_refused(session: with_port_one), a: 3, b: 1)
+    && refused_as_unknown(admission: product.e4833.unit_b.transmit_admission(session: at_j20, host_ordinal: 3))
+    && is_only(xs: product.e4833.unit_b.transmissions_refused(session: at_j20), n: 3)
+    && count(product.e4833.unit_b.transmissions_refused_under(layout: evidenced, usb: usb_with_host_port_order(usb: s.usb, order: in_enumeration_order()))) == 0
+    && is_only(xs: product.e4833.unit_b.transmissions_refused_under(layout: evidenced, usb: usb_with_host_port_order(usb: with_port_one.usb, order: in_enumeration_order())), n: 1)
+}
+
+test fn a_host_port_takes_the_role_of_the_interface_it_is_bound_to_and_not_of_its_position() -> Bool {
+  let evidenced = evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation)
+  let permuted = order_read(bindings: [binding(host: 1, interface: 3), binding(host: 2, interface: 4), binding(host: 3, interface: 1), binding(host: 4, interface: 2)])
+  let s = product.e4833.unit_b.unit_b_session
+  refused_for_the_bus_clock(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: in_enumeration_order(), host_ordinal: 1))
+    && all([2, 3, 4], o => left_to_the_operator(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: in_enumeration_order(), host_ordinal: o)))
+    && refused_for_the_bus_clock(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: permuted, host_ordinal: 3))
+    && all([1, 2, 4], o => left_to_the_operator(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: permuted, host_ordinal: o)))
+    && host_port_is_control(role: product.e4833.unit_b.role_under(layout: evidenced, order: permuted, host_ordinal: 3))
+    && host_port_is_serial(role: product.e4833.unit_b.role_under(layout: evidenced, order: permuted, host_ordinal: 1))
+    && is_only(xs: product.e4833.unit_b.transmissions_refused_under(layout: evidenced, usb: usb_with_host_port_order(usb: s.usb, order: permuted)), n: 3)
+}
+
+test fn a_byte_is_refused_unless_the_card_wiring_and_the_ports_own_binding_are_both_evidenced() -> Bool {
+  let published = extdeps.nvidia.pm342.pm342_automation
+  let evidenced = evidenced_layout(adapter: published)
+  let wiring_unread = product.e4833.unit_b.layout_of(adapter: published)
+  let two_bound = order_read(bindings: [binding(host: 1, interface: 1), binding(host: 3, interface: 3)])
+  let contradictory = order_read(bindings: [binding(host: 1, interface: 2), binding(host: 1, interface: 3), binding(host: 2, interface: 4), binding(host: 3, interface: 4)])
+  all([1, 2, 3, 4], o => refused_as_unknown(admission: product.e4833.unit_b.transmit_admission_under(layout: wiring_unread, order: in_enumeration_order(), host_ordinal: o)))
+    && all([1, 2, 3, 4], o => refused_as_unknown(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: product.e4833.unit_b.HostPortOrderUnread, host_ordinal: o)))
+    && all([1, 2, 3, 4], o => refused_as_unknown(admission: product.e4833.unit_b.transmit_admission_under(layout: product.e4833.unit_b.LayoutNotNamed, order: in_enumeration_order(), host_ordinal: o)))
+    && refused_for_the_bus_clock(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: two_bound, host_ordinal: 1))
+    && left_to_the_operator(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: two_bound, host_ordinal: 3))
+    && all([2, 4], o => refused_as_unknown(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: two_bound, host_ordinal: o)))
+    && all([1, 2, 3], o => refused_as_unknown(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: contradictory, host_ordinal: o)))
+    && refused_as_unknown(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced, order: order_read(bindings: [binding(host: 1, interface: 9)]), host_ordinal: 1))
+}
+
+test fn the_control_interface_is_refused_even_where_a_byte_would_not_clock_its_bus() -> Bool {
+  let off_clock = evidenced_layout(adapter: adapter_with_bus_clock_on(adapter: extdeps.nvidia.pm342.pm342_automation, clock: 3))
+  refused_as_carrying_no_serial_data(admission: product.e4833.unit_b.transmit_admission_under(layout: off_clock, order: in_enumeration_order(), host_ordinal: 1))
+    && left_to_the_operator(admission: product.e4833.unit_b.transmit_admission_under(layout: off_clock, order: in_enumeration_order(), host_ordinal: 4))
+    && refused_for_the_bus_clock(admission: product.e4833.unit_b.transmit_admission_under(layout: evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation), order: in_enumeration_order(), host_ordinal: 1))
+}
+
+test fn a_sent_byte_is_reported_with_the_reason_it_is_refused() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let evidenced = evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation)
+  let off_clock = evidenced_layout(adapter: adapter_with_bus_clock_on(adapter: extdeps.nvidia.pm342.pm342_automation, clock: 3))
+  let third_is_control = usb_with_host_port_order(usb: s.usb, order: order_read(bindings: [binding(host: 1, interface: 3), binding(host: 2, interface: 4), binding(host: 3, interface: 1), binding(host: 4, interface: 2)]))
+  let unknown = product.e4833.unit_b.unadmitted_transmission_lines(session: s)
+  let clocked = product.e4833.unit_b.unadmitted_transmission_lines_under(layout: evidenced, usb: third_is_control)
+  let silent = product.e4833.unit_b.unadmitted_transmission_lines_under(layout: off_clock, usb: third_is_control)
+  count(unknown) == 1 && all(unknown, line => line == "A byte was sent on host port 3 while its role on this card was not established.")
+    && count(clocked) == 1 && all(clocked, line => line == "A byte was sent on host port 3, which is bound to the control interface, where a byte clocks the control bus.")
+    && count(silent) == 1 && all(silent, line => line == "A byte was sent on host port 3, which is bound to the control interface, which carries no serial data.")
+    && count(product.e4833.unit_b.unadmitted_transmission_lines_under(layout: evidenced, usb: usb_with_host_port_order(usb: s.usb, order: in_enumeration_order()))) == 0
+}
+
+test fn the_reads_outside_the_sweep_listened_at_the_only_rate_nvidias_demux_tool_supports() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let slower = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: s.usb.connected_at, mac_vid_pid: s.usb.mac_vid_pid, baud: 9600, passes: s.usb.passes))
+  product.e4833.unit_b.listened_at_the_demux_rate(session: s)
+    && !product.e4833.unit_b.listened_at_the_demux_rate(session: slower)
+}
+
+test fn the_session_lines_give_the_published_layout_by_interface_and_no_host_port_a_role() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let at_j20 = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: extdeps.nvidia.e4833.e4833_ft4222_usb.designator, mac_vid_pid: s.usb.mac_vid_pid, baud: s.usb.baud_outside_sweep, passes: s.usb.passes))
+  let lines = product.e4833.unit_b.session_lines(session: s)
+  let j20_lines = product.e4833.unit_b.session_lines(session: at_j20)
+  count(filter(lines, line => line.contains("NVIDIA's PM342 layout puts the control interface on interface 1 and serial ports on the other 3.")
+    && line.contains("Unread on this card: the card's wiring behind J19")
+    && line.contains("Unread on this host: the host's USB interface number behind each port name")
+    && line.contains("A byte sent on the control interface would clock its bus.")
+    && line.contains("No host port read in this session has an established role, so a byte is refused on each of them."))) == 1
+    && !any(lines, line => line.contains("host port 1 is the control interface") || line.contains("A byte may go out"))
+    && count(filter(lines, line => line.contains("A byte was sent on host port 3 while its role on this card was not established."))) == 1
+    && !any(j20_lines, line => line.contains("puts the control interface"))
+    && count(filter(j20_lines, line => line.contains("No published layout is named for the connected port."))) == 1
+}
+
+test fn the_layout_line_says_a_byte_may_go_out_only_once_wiring_and_binding_are_read() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let evidenced = evidenced_layout(adapter: extdeps.nvidia.pm342.pm342_automation)
+  let bound = usb_with_host_port_order(usb: s.usb, order: in_enumeration_order())
+  let line = product.e4833.unit_b.layout_line_under(layout: evidenced, usb: bound)
+  line.contains("NVIDIA validates that adapter on this card.")
+    && line.contains("Host ports bound to interfaces: 1 to 1, 2 to 2, 3 to 3, 4 to 4 (fixture registry read).")
+    && line.contains("A byte may go out, on the operator's decision, on a host port bound to a serial interface and on no other.")
+    && !line.contains("Unread on this")
+    && product.e4833.unit_b.layout_line_under(layout: evidenced, usb: s.usb).contains("so a byte is refused on each of them.")
+    && product.e4833.unit_b.layout_line_under(layout: product.e4833.unit_b.layout_of(adapter: extdeps.nvidia.pm342.pm342_automation), usb: bound).contains("so a byte is refused on each of them.")
+}
+
+test fn the_session_line_names_the_usb_port_the_observation_was_made_at() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let at_j20 = session_with_usb(session: s, usb: usb_with(usb: s.usb, connected_at: extdeps.nvidia.e4833.e4833_ft4222_usb.designator, mac_vid_pid: s.usb.mac_vid_pid, baud: s.usb.baud_outside_sweep, passes: s.usb.passes))
+  count(filter(product.e4833.unit_b.session_lines(session: s), line => line.contains("J19 0403:6011 Quad RS232-HS."))) == 1
+    && count(filter(product.e4833.unit_b.session_lines(session: at_j20), line => line.contains("J20 0403:6011 Quad RS232-HS."))) == 1
+    && !any(product.e4833.unit_b.session_lines(session: at_j20), line => line.contains("J19 0403:6011"))
+}
+
+test fn the_external_slot_and_jack_results_stay_with_the_other_pair() -> Bool {
+  let other = extdeps.nvidia.e4833.other_p2312_report
+  let slot = other.powered_pcie
+  (other.module_label as String) == "HGX Hopper 8 GPU HMC card"
+    && other.dark_in_baseboard_riser && other.riser_power_via_front_io_reported && !other.dc_jack_alone_started_card
+    && slot.slot_volts == 12 && slot.approximate_milliamps == 180 && slot.heartbeat_blinked
+    && slot.network_link_seen && !slot.network_address_obtained && !slot.communication_to_baseboard_seen
+    && !other.p4261_start_seen && !other.ranger_slot_pinout_matches
+    && match other.working_controller_slot { extdeps.zt_systems.ranger_front_io_board.FioJ18 => true, _ => false }
+    && match other.standing { extdeps.external_authority.CitedToAuthority { authority: _ } => true, _ => false }
+    && any(product.e4833.unit_b.session_lines(session: product.e4833.unit_b.unit_b_session), line => line.contains("pinout differs") && line.contains("J18 DC-SCM"))
+}
+
+test fn the_other_unidentified_usb_position_cannot_overrule_local_j19_or_name_j20() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let c = product.e4833.unit_b.compare_p2312(session: s, report: extdeps.nvidia.e4833.other_p2312_report)
+  let j19 = extdeps.nvidia.e4833.e4833_pm342_usb.designator
+  let j20 = extdeps.nvidia.e4833.e4833_ft4222_usb.designator
+  c.both_network_links_seen && !c.local_carrier_attached && !c.local_hmc_output_identified
+    && !c.other.powered_pcie.usb_enumerated
+    && test.claim.product.e4833_interfaces_witness.layout_is_named(layout: c.local_layout, owed: 1)
+    && match c.usb_positions { product.e4833.unit_b.OtherPositionUnreported => true, _ => false }
+    && match product.e4833.unit_b.compare_usb_position(local_port: s.usb.connected_at, other_port: std.optional.Present { value: j19 }) {
+      product.e4833.unit_b.SamePosition => true, _ => false,
+    }
+    && match product.e4833.unit_b.compare_usb_position(local_port: s.usb.connected_at, other_port: std.optional.Present { value: j20 }) {
+      product.e4833.unit_b.DifferentPositions => true, _ => false,
+    }
 }

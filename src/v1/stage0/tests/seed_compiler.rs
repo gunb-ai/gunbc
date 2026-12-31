@@ -297,13 +297,14 @@ fn source_chars() {
 #[cfg(feature = "text_lookup_work_counter")]
 #[test]
 fn lookup_work() {
-    use v1_compiler::v1_compiler_tokenize::{source_code_point, source_len, SourceRef};
+    use v1_compiler::v1_compiler_tokenize::{
+        scan_token, source_code_point, source_len, SourceRef, TokPos,
+    };
     use v1_compiler::v1_rt::{reset_text_lookup_chars_walked, take_text_lookup_chars_walked};
     let text = std::fs::read_to_string(workspace_root().join("src/v1/02_parse.dag")).unwrap();
     let source = Rc::new(SourceRef {
         file: "lookup.dag".into(),
         source_chars: Rc::new(text.chars().map(|c| c as i64).collect()),
-        text,
     });
     for pos in [0, source_len(source.clone()) - 1] {
         reset_text_lookup_chars_walked();
@@ -311,6 +312,28 @@ fn lookup_work() {
             source_code_point(source.clone(), pos);
         }
         assert_eq!(take_text_lookup_chars_walked(), 1000);
+    }
+    // A punctuation lookup reads one lookahead and one indexed scalar, even
+    // after a long non-ASCII prefix. Include an unknown scalar on the same path.
+    let env = v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment();
+    for pad in [1, 4096] {
+        for ch in [';', '(', '§'] {
+            let text = format!("{}{ch} ", "界".repeat(pad));
+            let input = Rc::new(SourceRef {
+                file: "lookup.dag".into(),
+                source_chars: Rc::new(text.chars().map(|c| c as i64).collect()),
+            });
+            let pos = Rc::new(TokPos {
+                pos: pad as i64,
+                interp_depth: Rc::new(im::Vector::new()),
+            });
+            reset_text_lookup_chars_walked();
+            let result = scan_token(input, pos, ch as i64, env.clone());
+            assert_eq!(take_text_lookup_chars_walked(), 2);
+            assert_eq!(result.token.text, ch.to_string());
+            assert_eq!(result.token.span.start, pad as i64);
+            assert_eq!(result.token.span.end, pad as i64 + 1);
+        }
     }
     let check = |text: String, starts: Vec<i64>, repeats: u64| {
         assert!(!text.is_ascii());

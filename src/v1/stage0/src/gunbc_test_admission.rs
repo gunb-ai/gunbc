@@ -56,17 +56,16 @@ pub fn admit_resolvable_exact_targets(
                 __result
             }),
             native: n.clone(),
-            claim: Rc::new({
-                let mut __result = Vec::new();
+            claim: {
+                let mut __result = std::vec::Vec::new();
                 for l in e.iter().cloned() {
                     if (!registry_binds(l.clone()) && module_resolves(l.clone())) {
                         __result.push(l);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             .fold(
                 c.clone(),
                 |acc: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>,
@@ -341,8 +340,8 @@ pub fn admit_test_execution_mode(
 
 pub fn test_execution_mode_refusal_rendered(cause: Rc<TestExecutionModeRefusal>) -> String {
     match (*cause.clone()).clone() {
-    crate::gunbc_test_admission::TestExecutionModeRefusal::OptionOnOtherRoute { option: o, .. } => v1_rt::concat(o.clone(), " is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim".to_string()),
-    crate::gunbc_test_admission::TestExecutionModeRefusal::TwoModeFlags { first: f, second: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two mode flags are not one batch's mode: ".to_string(), f.clone()), " and ".to_string()), s.clone()), ". Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination".to_string()),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::OptionOnOtherRoute { option: o, .. } => [(o).as_str(), " is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"].concat(),
+    crate::gunbc_test_admission::TestExecutionModeRefusal::TwoModeFlags { first: f, second: s, .. } => [([([(["two mode flags are not one batch's mode: ", (f).as_str()].concat()).as_str(), " and "].concat()).as_str(), (s).as_str()].concat()).as_str(), ". Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination"].concat(),
     crate::gunbc_test_admission::TestExecutionModeRefusal::DryRunRequestsWetEffects => "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks".to_string(),
     crate::gunbc_test_admission::TestExecutionModeRefusal::DryRunRequestsRecordedEffects => "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks".to_string(),
     crate::gunbc_test_admission::TestExecutionModeRefusal::RecordWithoutFixtureStore => "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root".to_string(),
@@ -516,57 +515,75 @@ pub fn binary_freshness_rendered(f: Rc<BinaryFreshness>) -> String {
             binary: b,
             identity: i,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "gunbc test: binary fresh against this checkout's build slice: "
-                            .to_string(),
-                        b.clone(),
-                    ),
-                    " (".to_string(),
-                ),
-                i.clone(),
-            ),
-            ")".to_string(),
-        ),
+        } => [
+            ([
+                ([
+                    ([
+                        "gunbc test: binary fresh against this checkout's build slice: ",
+                        (b).as_str(),
+                    ]
+                    .concat())
+                    .as_str(),
+                    " (",
+                ]
+                .concat())
+                .as_str(),
+                (i).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            ")",
+        ]
+        .concat(),
         crate::gunbc_test_admission::BinaryFreshness::BinaryStale {
             binary: b,
             carried: c,
             checkout: k,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "gunbc test: REFUSED cause=StaleBinary — ".to_string(),
-                                b.clone(),
-                            ),
-                            ": it was built from build slice ".to_string(),
-                        ),
-                        c.clone(),
-                    ),
-                    " and this checkout's build slice is ".to_string(),
-                ),
-                k.clone(),
-            ),
-            "; rebuild before measuring".to_string(),
-        ),
+        } => [
+            ([
+                ([
+                    ([
+                        ([
+                            (["gunbc test: REFUSED cause=StaleBinary — ", (b).as_str()].concat())
+                                .as_str(),
+                            ": it was built from build slice ",
+                        ]
+                        .concat())
+                        .as_str(),
+                        (c).as_str(),
+                    ]
+                    .concat())
+                    .as_str(),
+                    " and this checkout's build slice is ",
+                ]
+                .concat())
+                .as_str(),
+                (k).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            "; rebuild before measuring",
+        ]
+        .concat(),
         crate::gunbc_test_admission::BinaryFreshness::BinaryFreshnessUndecided {
             binary: b,
             reason: r,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "gunbc test: REFUSED cause=BinaryFreshnessUndecided — ".to_string(),
-                    b.clone(),
-                ),
-                ": ".to_string(),
-            ),
-            r.clone(),
-        ),
+        } => [
+            ([
+                ([
+                    "gunbc test: REFUSED cause=BinaryFreshnessUndecided — ",
+                    (b).as_str(),
+                ]
+                .concat())
+                .as_str(),
+                ": ",
+            ]
+            .concat())
+            .as_str(),
+            (r).as_str(),
+        ]
+        .concat(),
     }
 }

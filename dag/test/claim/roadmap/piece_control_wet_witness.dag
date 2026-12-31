@@ -85,6 +85,187 @@ fn judged(root: String) -> Bool {
     && said(c: none_named) == "selection: invalid checkout selection"
 }
 
+fn code_at(c: gunbc.roadmap.piece_control.Control, path: String) -> String {
+  match c {
+    gunbc.roadmap.piece_control.ControlReady { main: _, control, red_at: _, change: _ } => git(dir: control, args: ["show", concat("HEAD:", path)])
+    _ => said(c: c)
+  }
+}
+
+fn unread_conflicts(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  let setup = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a))
+  let ready_folders = folders(paths: map(["/src", "/test", "/plan"], d => concat(repo, d)))
+  let base = put(repo: repo, files: ["src/a", "src/b", "test/t", "test/gone", "plan/p", " lead"], text: "old")
+  let first = put(repo: repo, files: ["src/a", "test/t", "test/gone", "plan/p", " lead"], text: "new")
+  let second = put(repo: repo, files: ["src/b", "test/t"], text: "newer")
+  let removed = git(dir: repo, args: ["rm", "-q", "test/gone"])
+  let main = put(repo: repo, files: ["test/t", "plan/p", " lead"], text: "later")
+  let both = built(root: root, name: "one", main: main, merges: [first, second])
+  let changed = put(repo: repo, files: ["src/a", "test/t"], text: "changed")
+  let code = built(root: root, name: "two", main: changed, merges: [first, second])
+  setup == ["", ""] && ready_folders && removed == "" && base != first
+    && code_at(c: both, path: "src/a") == "old" && code_at(c: both, path: "src/b") == "old"
+    && code_at(c: both, path: "test/t") == "later" && code_at(c: both, path: "plan/p") == "later" && code_at(c: both, path: " lead") == "later"
+    && starts_with(s: code_at(c: both, path: "test/gone"), prefix: "stopped")
+    && said(c: code) == concat("overlaid ", second)
+}
+
+fn fresh(root: String) -> Bool {
+  map([["init", "-q", "-b", "main", concat(root, "/repo")], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a)) == ["", ""]
+    && folders(paths: map(["/src", "/test", "/plan"], d => join([root, "/repo", d], "")))
+    && !starts_with(s: put(repo: concat(root, "/repo"), files: ["src/first", "test/first", "plan/first"], text: "first"), prefix: "not made")
+}
+
+fn moved(repo: String, from: String, to: String, text: String) -> String {
+  let gone = git(dir: repo, args: ["rm", "-q", from])
+  if gone == "" { put(repo: repo, files: [to], text: text) } else { gone }
+}
+
+fn long_text(line: String) -> String { join(["one", "two", "three", "four", "five", "six", line], "\n") }
+
+fn a_quoted_name(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/a", "src/b", "test/q\"t"], text: "old")
+  let first = put(repo: repo, files: ["src/b"], text: "new")
+  let second = put(repo: repo, files: ["src/a", "test/q\"t"], text: "newer")
+  let main = put(repo: repo, files: ["test/q\"t"], text: "later")
+  let c = built(root: root, name: "one", main: main, merges: [first, second])
+  ready && base != first && code_at(c: c, path: "src/a") == "old" && code_at(c: c, path: "src/b") == "old" && code_at(c: c, path: "test/q\"t") == "later"
+}
+
+fn a_test_turned_code(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["test/m", "src/a"], text: long_text(line: "old"))
+  let work = moved(repo: repo, from: "test/m", to: "src/m", text: long_text(line: "new"))
+  let main = put(repo: repo, files: ["src/m"], text: long_text(line: "later"))
+  ready && base != work && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+}
+
+fn code_turned_test(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/m", "src/a"], text: long_text(line: "old"))
+  let first = moved(repo: repo, from: "src/m", to: "test/m", text: long_text(line: "old"))
+  let second = put(repo: repo, files: ["test/m"], text: long_text(line: "new"))
+  let main = put(repo: repo, files: ["test/m"], text: long_text(line: "later"))
+  let c = built(root: root, name: "one", main: main, merges: [first, second])
+  ready && base != first && code_at(c: c, path: "src/m") == long_text(line: "old") && code_at(c: c, path: "test/m") == long_text(line: "later")
+}
+
+fn later_removed(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/keep"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let main = moved(repo: repo, from: "src/a", to: "src/b", text: "other")
+  ready && base != work && said(c: built(root: root, name: "one", main: main, merges: [work])) == "The work changed only tests or files the reading model is not shown"
+}
+
+fn later_executable(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/keep"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let marked = git(dir: repo, args: ["update-index", "--chmod=+x", "src/a"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "mode"])
+  let main = git(dir: repo, args: ["rev-parse", "HEAD"])
+  ready && base != work && marked == "" && made == "" && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+}
+
+fn alike(top: String, line: String) -> String { join([top, long_text(line: line)], "\n") }
+
+fn swapped(repo: String, text: String) -> String {
+  let away = git(dir: repo, args: ["mv", "src/old", "arch/old"])
+  let back = git(dir: repo, args: ["mv", "arch/new", "src/new"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", text])
+  join([away, back, made, git(dir: repo, args: ["rev-parse", "HEAD"])], "")
+}
+
+fn two_alike(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  fresh(root: root) && folders(paths: [concat(repo, "/arch")])
+    && !starts_with(s: put(repo: repo, files: ["src/old"], text: alike(top: "old", line: "a")), prefix: "not made")
+    && !starts_with(s: put(repo: repo, files: ["arch/new"], text: alike(top: "old", line: "b")), prefix: "not made")
+}
+
+fn swapped_later(root: String) -> Bool {
+  let ready = two_alike(root: root)
+  let repo = concat(root, "/repo")
+  let work = put(repo: repo, files: ["src/old"], text: alike(top: "new", line: "a"))
+  let main = swapped(repo: repo, text: "swap")
+  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == guessed
+}
+
+fn swapped_by_the_work(root: String) -> Bool {
+  let ready = two_alike(root: root)
+  let repo = concat(root, "/repo")
+  let work = swapped(repo: repo, text: "swap")
+  let main = put(repo: repo, files: ["src/new"], text: alike(top: "later", line: "b"))
+  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == guessed
+}
+
+data guessed: String = "The work can be undone on main only by guessing how later changes relate to it"
+
+fn mode_beside(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/a"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let marked = git(dir: repo, args: ["update-index", "--chmod=+x", "src/a"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "mode"])
+  let main = git(dir: repo, args: ["rev-parse", "HEAD"])
+  ready && base != work && marked == "" && made == "" && said(c: built(root: root, name: "one", main: main, merges: [work])) == guessed
+}
+
+fn in_scratch(body: fn(String) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { body(scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}
+
+test fn a_test_with_an_odd_name_does_not_stop_the_undo() -> Bool { in_scratch(body: root => a_quoted_name(root: root)) }
+
+test fn a_test_that_became_code_is_not_taken_out_unseen() -> Bool { in_scratch(body: root => a_test_turned_code(root: root)) }
+
+test fn code_that_became_a_test_comes_back_as_it_was() -> Bool { in_scratch(body: root => code_turned_test(root: root)) }
+
+test fn work_that_main_already_removed_proves_nothing() -> Bool { in_scratch(body: root => later_removed(root: root)) }
+
+test fn a_file_that_only_looks_like_the_changed_one_stays_as_it_is() -> Bool { in_scratch(body: root => swapped_later(root: root)) }
+
+test fn a_later_change_is_not_carried_into_the_file_that_comes_back() -> Bool { in_scratch(body: root => swapped_by_the_work(root: root)) }
+
+fn blocked(root: String, after_a_conflict: Bool) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/a"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let main = put(repo: repo, files: ["src/a"], text: "later")
+  let made = folders(paths: [concat(root, "/one")]) && done(gunbc.roadmap.piece_control.checkouts(source: repo, dir: concat(root, "/one"), main: main))
+  let control = concat(root, "/one/control")
+  let change = match gunbc.roadmap.piece_control.undo_changes(control: control, paths: paths, order: [work]) { gunbc.roadmap.piece_control.Done { text } => std.algebra.trim(s: text)  _ => "none" }
+  let stopped = !after_a_conflict || gunbc.roadmap.piece_control.picked(control: control, main: main, strategy: ["--strategy=resolve"], changes: [change]) == gunbc.roadmap.piece_control.NotUndone
+  let held = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(git(dir: control, args: ["rev-parse", "--absolute-git-dir"]), "/index.lock"), content: "").success
+  let answer = gunbc.roadmap.piece_control.undone(control: control, main: main, changes: [change])
+  ready && base != work && made && stopped && held && match answer { gunbc.roadmap.piece_control.UndoFailed { step: _, reason } => std.algebra.string_contains(s: reason, pattern: "index.lock")  _ => false }
+}
+
+fn done(r: gunbc.roadmap.piece_control.Ran) -> Bool { match r { gunbc.roadmap.piece_control.Done { text: _ } => true  gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => false } }
+
+test fn an_undo_that_could_not_run_is_no_conflict() -> Bool {
+  in_scratch(body: root => blocked(root: root, after_a_conflict: false)) && in_scratch(body: root => blocked(root: root, after_a_conflict: true))
+}
+
+test fn a_mode_changed_beside_the_work_sends_nothing_to_the_merge() -> Bool { in_scratch(body: root => mode_beside(root: root)) }
+
+test fn a_file_later_made_executable_is_not_deleted() -> Bool { in_scratch(body: root => later_executable(root: root)) }
+
+test fn a_conflict_outside_the_compared_code_leaves_the_work_undone() -> Bool { in_scratch(body: root => unread_conflicts(root: root)) }
+
 test fn the_control_lacks_the_work_and_nothing_else() -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { judged(root: scratch.path as String) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false

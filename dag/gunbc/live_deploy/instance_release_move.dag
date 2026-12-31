@@ -3016,15 +3016,22 @@ fn instance_move_settled_legs(move: InstanceMove, action: String, route: MoveRou
   }
 }
 
-fn instance_move_spent(record_dir: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> std.process.ProcessExit {
-  match exit {
-    std.process.ExitSuccess =>
-      if gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) { std.process.ExitSuccess }
-      else { std.process.exit_failure(reason: concat("the move succeeded, but its spent approval record could not be removed: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: record_dir))) }
-    std.process.ExitFailure { code, reason } => {
-      let _retired = if code == 1 { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) } else { false }
-      std.process.ExitFailure { code: code, reason: reason }
-    }
+data instance_move_approval_lost: String = "; the approval record could not be put back, so a repeat needs a new approval"
+
+fn instance_move_spent(record_dir: std.types.NonEmptyStr, run: fn() -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match gunbc.live_deploy.instance_move_approval.instance_move_approval_record_read(record_dir: record_dir) {
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body } =>
+      if !gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) {
+        std.process.exit_failure(reason: concat("the approval record could not be taken away before the approved steps, so the approval might count twice; nothing ran: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: record_dir)))
+      } else { match run() {
+        std.process.ExitSuccess => std.process.ExitSuccess
+        std.process.ExitFailure { code, reason } => {
+          let repeatable = code == 1 || gunbc.live_deploy.instance_move_approval.instance_move_approval_record_replace(record_dir: record_dir, text: body)
+          std.process.ExitFailure { code: code, reason: if repeatable { reason } else { concat(reason, instance_move_approval_lost) } }
+        }
+      } }
+    gunbc.live_deploy.instance_move_approval.NoApprovalRecord => std.process.exit_failure(reason: "the approval record is gone, so the approval may have been used already; nothing ran")
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordUnread { reason } => std.process.exit_failure(reason: concat("the approval record could not be read before the approved steps; nothing ran: ", reason))
   }
 }
 
@@ -3062,10 +3069,10 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
             let _retired = if spent { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) } else { false }
             std.process.exit_failure(reason: reason)
           }
-          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(record_dir: record_dir, exit: run(InstanceMove {
+          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(record_dir: record_dir, run: fn() { run(InstanceMove {
             row: move.row, current: move.current, target: move.target, bootstrap: move.bootstrap, disposition: move.disposition,
             approval: MoveHoldsCapability { capability: capability },
-          }))
+          }) })
         }
       },
     )

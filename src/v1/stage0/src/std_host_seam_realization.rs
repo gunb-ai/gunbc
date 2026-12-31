@@ -20,8 +20,8 @@ pub struct HostSeamRealization {
 pub fn host_seam_realization_rows() -> Rc<Vec<Rc<HostSeamRealization>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for row in Rc::new({
-            let mut __result = Vec::new();
+        for row in {
+            let mut __result = std::vec::Vec::new();
             for row in crate::std_primitive_projection::primitive_projection_roster()
                 .iter()
                 .cloned()
@@ -31,9 +31,8 @@ pub fn host_seam_realization_rows() -> Rc<Vec<Rc<HostSeamRealization>>> {
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(Rc::new(HostSeamRealization {
                 primitive: row.primitive.clone(),
