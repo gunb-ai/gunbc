@@ -29,13 +29,38 @@ type RestrictedCompileBundleDigests
 
 type RestrictedCompileApprovedBundles {
   lockfile_sha256: std.content_hash.Sha256Digest
+  external_packages_sha256: std.content_hash.Sha256Digest
   builds: std.types.List<RestrictedCompileBundleBuild>
 }
 
 type RestrictedCompileBundle {
   version: std.types.NonEmptyStr
   lockfile_sha256: std.content_hash.Sha256Digest
+  external_packages_sha256: std.content_hash.Sha256Digest
   triple: extdeps.toolchain.types.TargetTriple
+}
+
+type RestrictedCompileExternalPackages
+  = ExternalPackagesApproved
+  | ExternalPackagesDiffer { observed: String, approved: std.content_hash.Sha256Digest }
+  | ExternalPackagesUnreadable { reason: String }
+
+fn restricted_compile_external_packages(approved: std.content_hash.Sha256Digest, lock_text: String) -> RestrictedCompileExternalPackages {
+  match extdeps.rust.cargo_lock.cargo_lock_read(text: lock_text) {
+    extdeps.rust.cargo_lock.CargoLockUnreadable { reason } => ExternalPackagesUnreadable { reason: reason }
+    extdeps.rust.cargo_lock.CargoLockPackages { packages } => {
+      let observed = std.content_hash.sha256_hex_of_text(text: join(extdeps.rust.cargo_lock.cargo_lock_external_lines(packages: packages) |> sort_by(l => l), "\n"))
+      if observed == (approved.hex as String) { ExternalPackagesApproved } else { ExternalPackagesDiffer { observed: observed, approved: approved } }
+    }
+  }
+}
+
+fn restricted_compile_external_packages_refusal(read: RestrictedCompileExternalPackages) -> String? {
+  match read {
+    ExternalPackagesApproved => none
+    ExternalPackagesUnreadable { reason } => std.optional.Present { value: concat("Cargo.lock could not be read, so its external packages are unknown: ", reason) }
+    ExternalPackagesDiffer { observed, approved } => std.optional.Present { value: join(["Cargo.lock's external packages (", observed, ") are not the approved bundle's (", approved.hex as String, "); an added, removed or changed external package waits for a new approved bundle"], "") }
+  }
 }
 
 fn restricted_compile_bundle_root(bundle: RestrictedCompileBundle) -> String {
@@ -170,6 +195,7 @@ fn restricted_compile_limits_within_maximums(limits: gunbc.compute.restricted_co
 
 data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = std.optional.Present { value: RestrictedCompileApprovedBundles {
   lockfile_sha256: std.content_hash.Sha256Digest { hex: "e62d4f17552aec0884512b075d0fce4087734b40925c6676e4cd6072383402eb" },
+  external_packages_sha256: std.content_hash.Sha256Digest { hex: "205eb770d67efa8a85d8be55595a538e3ec48667e45ca1642ef028f1125b342e" },
   builds: [
     RestrictedCompileBundleBuild {
       triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } },
@@ -205,7 +231,7 @@ fn restricted_compile_bundle_for(approved: RestrictedCompileApprovedBundles?, ar
         std.optional.Absent => RestrictedCompileNoBundleForArchitecture { architecture: architecture }
         std.optional.Present { value: b } =>
           if count(matching) > 1 { RestrictedCompileBundleArchitectureAmbiguous { architecture: architecture } }
-          else { RestrictedCompileBundleSelected { bundle: RestrictedCompileBundle { version: b.version, lockfile_sha256: set.lockfile_sha256, triple: b.triple } } }
+          else { RestrictedCompileBundleSelected { bundle: RestrictedCompileBundle { version: b.version, lockfile_sha256: set.lockfile_sha256, external_packages_sha256: set.external_packages_sha256, triple: b.triple } } }
       }
     }
   }
