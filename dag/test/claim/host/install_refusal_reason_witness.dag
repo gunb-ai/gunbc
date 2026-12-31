@@ -1326,7 +1326,7 @@ test fn a_stale_install_file_withdrawal_names_the_file_and_why_it_remains() -> B
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
         path: refused_path,
         subject: "stale install file" as std.types.NonEmptyStr,
-        reason: "rm exit=1 Read-only file system", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [], stood_again: [] },
+        reason: "rm exit=1 Read-only file system", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge, beside: [] } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [], stood_again: [] },
     },
   )
   let blind_listing = withdrawal_of(
@@ -2696,7 +2696,7 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
             outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
               path: refused,
               subject: subject as std.types.NonEmptyStr,
-              reason: reason, found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+              reason: reason, found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge, beside: [] } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
               outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
               removed: dirs_removed,
               not_tried: dirs_not_tried, stood_again: [],
@@ -2863,7 +2863,7 @@ test fn a_stale_file_left_in_place_refuses_the_withdrawal_with_its_reason() -> B
         outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: stale_grub_file,
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1 Read-only file system", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [], stood_again: [] },
+          reason: "rm exit=1 Read-only file system", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge, beside: [] } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [], stood_again: [] },
       },
     ) {
       std.optional.Absent => false
@@ -3111,7 +3111,7 @@ test fn the_serving_guard_permits_writes_only_for_a_standing_that_is_clean() -> 
         outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: stale_owned_stale_file,
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge },
+          reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge, beside: [] },
       ),
     )
     && !serving_permits(
@@ -3797,7 +3797,7 @@ test fn the_serving_table_names_every_row_and_its_permissions() -> Bool {
     outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
       path: stale_owned_stale_file,
       subject: "stale install file" as std.types.NonEmptyStr,
-      reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge },
+      reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.RemovalRefusedByEdge, beside: [] },
   ))
   let unanswered = stale_permissions(standing: stale_found(
     outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable {
@@ -4353,7 +4353,7 @@ test fn an_unknown_desired_set_leaves_the_binding_as_it_was_and_says_so_on_the_r
         && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
         && std.algebra.string_contains(s: refusal, pattern: "was left as it was, because the desired install set is unknown")
         && std.algebra.string_contains(s: refusal, pattern: "the edge's chain lines:")
-        && !std.algebra.string_contains(s: refusal, pattern: "no install binding is served")
+        && !std.algebra.string_contains(s: refusal, pattern: "could not stage an install binding")
     _ => false
   }
 }
@@ -4820,6 +4820,102 @@ test fn a_new_file_a_refused_folder_and_a_folder_back_all_reach_the_install_rece
         && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
         && !std.algebra.string_contains(s: body, pattern: "completion_recorded=true")
         && !std.algebra.string_contains(s: body, pattern: forbidden_completion_write)
+  }
+    && match withdrawal_of_withdrawn_client(standing: standing) {
+      std.optional.Absent => false
+      std.optional.Present { value: withdrawal } => journal_commit_progress_is(
+        answer: gunbc.host.network_install.JournalCommitted,
+        withdrawal: withdrawal,
+        observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+        expected: "withheld|0",
+      )
+    }
+}
+
+test fn two_files_that_survive_their_removal_are_both_on_the_install_receipt() -> Bool {
+  let standing = test.claim.fleet.site_pxe_edge_converge_witness.stale_files_survive_standing(
+    keep_files: [
+      test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_seed_file,
+      test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_second_file,
+    ],
+    appearing_records: [],
+    name: "irr-two-files-survive",
+  )
+  match stale_withdrawal_receipt_after_boot(
+    standing: standing,
+    answer: gunbc.host.network_install.JournalCommitRefused { detail: forbidden_completion_write },
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      std.algebra.string_contains(
+        s: body,
+        pattern: test.claim.fleet.site_pxe_edge_converge_witness.stale_still_found_cause(
+          path: test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_seed_file,
+        ),
+      )
+        && std.algebra.string_contains(
+          s: body,
+          pattern: test.claim.fleet.site_pxe_edge_converge_witness.stale_still_found_cause(
+            path: test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_second_file,
+          ),
+        )
+        && unverified_receipt_fields(body: body)
+  }
+}
+
+fn staging_refused_receipt(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<String> {
+  match withdrawal_of_withdrawn_client(standing: standing) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: withdrawal } => match test.claim.host.network_install_witness.dispatch(
+      journal: gunbc.host.network_install.JournalSlotAbsent,
+      hold: gunbc.host.network_install.HoldFree,
+      binding: gunbc.host.network_install_store.network_install_store_binding_staging_of(
+        run: staging_run(standing: standing, mac: client),
+        client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+        request: staging_request(mac: client),
+      ),
+      population: test.claim.host.network_install_witness.population_of(host: test.claim.host.network_install_witness.install_unit),
+      reading: test.claim.host.network_install_witness.reported_disk(
+        host: test.claim.host.network_install_witness.install_unit,
+        read_at: test.claim.host.network_install_witness.reading_instant,
+      ),
+      decided_at: 1793300001000,
+    ) {
+      gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause } => std.optional.Present {
+        value: gunbc.host.network_install_ci.network_install_ci_receipt_body(
+          receipt: gunbc.host.network_install.network_install_withdrawn_refusal(
+            ports: withdrawal_answering_ports(withdrawal: withdrawal),
+            host: test.claim.host.network_install_witness.install_unit,
+            serial: root_serial,
+            decided_at: 1793300001000,
+            cause: cause,
+          ),
+        ),
+      }
+      _ => std.optional.Absent
+    }
+  }
+}
+
+test fn a_staging_refused_by_an_unreadable_second_reading_claims_no_absent_binding_on_the_receipt() -> Bool {
+  let standing = test.claim.fleet.site_pxe_edge_converge_witness.stale_second_reading_standing(
+    reading: test.claim.fleet.site_pxe_edge_converge_witness.stale_three_causes_witness(
+      appearing_records: [],
+      unreadable_from_call: 1,
+      name: "irr-staging-second-unread",
+    )
+  )
+  match staging_refused_receipt(standing: standing) {
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      std.algebra.string_contains(s: body, pattern: "this run could not stage an install binding for client 00:25:90:00:00:01")
+        && std.algebra.string_contains(
+          s: body,
+          pattern: test.claim.fleet.site_pxe_edge_converge_witness.stale_tree_second_listing_failure,
+        )
+        && !std.algebra.string_contains(s: body, pattern: "is served for client")
+        && std.algebra.string_contains(s: body, pattern: "edge_binding_withdrawn=false")
+        && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
   }
 }
 
