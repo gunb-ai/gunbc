@@ -67,6 +67,13 @@ fn observed_off(o: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> 
   }
 }
 
+fn observed_undecodable(o: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> Bool {
+  match o {
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true
+    _ => false
+  }
+}
+
 fn every_record_observed(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
   all(route, r => match r.outcome { v2.std.operation_realization.DispatchObserved { observation: _ } => true _ => false })
 }
@@ -117,10 +124,7 @@ test fn an_unrecognised_rendering_reaches_the_decoders_own_refusal() -> Bool {
     advance: fn(s, now) { s },
   }
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
-    v2.std.witness_evaluation.WitnessReturned { value } => match value {
-      extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true
-      _ => false
-    }
+    v2.std.witness_evaluation.WitnessReturned { value } => observed_undecodable(o: value)
     _ => false
   }
 }
