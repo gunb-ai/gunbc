@@ -89,16 +89,24 @@ fn authored_constructor_orders_emit_clones() {
         ),
     ] {
         let source = format!(
-            "module move_probe\ntype Item {{ child: Item? text: String other: String }}\n\
+            "module move_probe\nimport std.optional {{ Optional, Present }}\ntype Item {{ child: Item? text: String other: String }}\n\
              fn build(item: Item, early: Bool) -> Item {{ {early} if early {{\
              Item {{ {fields}, other: \"\" }} }} else {{\
              Item {{ child: item.child, text: item.text, other: item.other }} }} }}"
         );
         let result = compile_sources(
-            Rc::new(im::vector![Rc::new(SourceFile {
-                path: "move_probe.dag".into(),
-                content: source
-            })]),
+            Rc::new(im::vector![
+                Rc::new(SourceFile {
+                    path: "std/optional.dag".into(),
+                    content:
+                        "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+                            .into(),
+                }),
+                Rc::new(SourceFile {
+                    path: "move_probe.dag".into(),
+                    content: source
+                }),
+            ]),
             RenderTarget::Rust,
         );
         assert!(

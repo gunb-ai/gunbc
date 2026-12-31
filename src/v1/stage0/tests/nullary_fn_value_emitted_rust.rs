@@ -7,14 +7,12 @@
 //! named_filter_emitted_rust, this is enrolled as an integration target that all-target clippy
 //! compiles; required CI does not execute Rust integration tests.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod emitted;
+
 use std::rc::Rc;
 
-use v1_compiler::v1_compiler_artifact::RenderTarget;
-use v1_compiler::v1_compiler_compile::{compile_sources, compile_to_resolved, SourceFile};
+use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
 use v1_compiler::v1_interpreter::{self, Value};
-use v1_compiler::v1_std_core::diagnostic_to_message;
 
 const SOURCE: &str = r#"module nullary_fn_value_probe
 
@@ -37,32 +35,6 @@ fn source() -> Rc<im::Vector<Rc<SourceFile>>> {
     )
 }
 
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn unique_rlib(deps: &Path, name: &str) -> PathBuf {
-    let prefix = format!("lib{name}-");
-    let matches: Vec<_> = std::fs::read_dir(deps)
-        .expect("read test dependency directory")
-        .map(|entry| entry.expect("read dependency entry").path())
-        .filter(|path| {
-            let filename = path.file_name().unwrap().to_string_lossy();
-            filename.starts_with(&prefix) && filename.ends_with(".rlib")
-        })
-        .collect();
-    assert_eq!(
-        matches.len(),
-        1,
-        "ambiguous or absent {name} artifact: {matches:?}"
-    );
-    matches[0].clone()
-}
-
 #[test]
 fn nullary_fn_value_emits_buildable_rust_equal_to_the_interpreter() {
     let resolved = compile_to_resolved(source());
@@ -78,68 +50,8 @@ fn nullary_fn_value_emits_buildable_rust_equal_to_the_interpreter() {
     };
     assert_eq!(interpreted, 707, "interpreter control");
 
-    let result = compile_sources(source(), RenderTarget::Rust);
-    let modules: Vec<_> = result
-        .files
-        .iter()
-        .filter(|file| file.path == "src/nullary_fn_value_probe.rs")
-        .collect();
-    assert_eq!(
-        modules.len(),
-        1,
-        "emission did not produce the specimen: {:?}",
-        result
-            .diagnostics
-            .iter()
-            .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-            .collect::<Vec<_>>()
-    );
-    let root = std::env::temp_dir().join(format!("gunbc-nullary-fn-value-{}", std::process::id()));
-    std::fs::create_dir(&root).expect("create isolated specimen directory");
-    let scratch = Scratch(root);
-    std::fs::write(
-        scratch.0.join("nullary_fn_value_probe.rs"),
-        &modules[0].content,
-    )
-    .expect("retain emitted bytes unchanged");
-    std::fs::write(
-        scratch.0.join("main.rs"),
+    let run = emitted::run("nullary_fn_value_probe",source(),|_| {},
         "pub use v1_compiler::*;\nmod nullary_fn_value_probe;\nfn main() { print!(\"{}\", nullary_fn_value_probe::probe()); }\n",
-    )
-    .expect("write harness around emitted module");
-    let executable = std::env::current_exe().expect("locate test executable");
-    let deps = executable.parent().expect("test dependency directory");
-    let output = Command::new("rustc")
-        .arg("--edition=2021")
-        .arg(scratch.0.join("main.rs"))
-        .arg("-L")
-        .arg(format!("dependency={}", deps.display()))
-        .arg("--extern")
-        .arg(format!(
-            "v1_compiler={}",
-            unique_rlib(deps, "v1_compiler").display()
-        ))
-        .arg("--extern")
-        .arg(format!("im={}", unique_rlib(deps, "im").display()))
-        .arg("--extern")
-        .arg(format!("serde={}", unique_rlib(deps, "serde").display()))
-        .arg("-o")
-        .arg(scratch.0.join("specimen"))
-        .output()
-        .expect("invoke rustc on emitted specimen");
-    assert!(
-        output.status.success(),
-        "emitted Rust refused:\n{}\n--- emitted ---\n{}",
-        String::from_utf8_lossy(&output.stderr),
-        modules[0].content
-    );
-    let run = Command::new(scratch.0.join("specimen"))
-        .output()
-        .expect("execute compiled specimen");
-    assert!(
-        run.status.success(),
-        "specimen failed: {}",
-        String::from_utf8_lossy(&run.stderr)
     );
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
