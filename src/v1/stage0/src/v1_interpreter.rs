@@ -8643,53 +8643,37 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     }
 
     if matches!(op, BinOp::Add) {
-        if let (Value::Str(a), Value::Str(b)) = (&left, &right) {
-            return Ok(str_value(format!("{}{}", a, b)));
-        }
-    }
-
-    if matches!(op, BinOp::Add) {
         match (&left, &right) {
-            (l, Value::Str(s)) => {
-                // String grounding: a string-like left operand concatenated with
-                // a native String realizes as a native `Value::Str`, never a
-                // mixed `[codepoint.., Str]` list (model↔realization).
-                if let Some(ls) = free_monoid_to_string(l) {
-                    return Ok(str_value(format!("{}{}", ls, s)));
+            (Value::Str(a), Value::Str(b)) => return Ok(str_value(format!("{a}{b}"))),
+            (other, Value::Str(s)) | (Value::Str(s), other) => {
+                let prepend = matches!(left, Value::Str(_));
+                // Only code-point chains can realize a string here. A native
+                // list always retains its element boundaries.
+                if let Some(text) = free_monoid_to_string(other) {
+                    return Ok(str_value(if prepend {
+                        format!("{s}{text}")
+                    } else {
+                        format!("{text}{s}")
+                    }));
                 }
-                if let Some(mut result) = free_monoid_to_vec(l) {
-                    if let Some(detail) = string_realization_straddle_detail(l, &result) {
+                if let Some(items) = value_to_list_carrier(other) {
+                    if let Some(detail) = string_realization_straddle_detail(other, &items) {
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
-                    result.push(Value::Str(s.clone()));
+                    let mut result = (*items).clone();
+                    if prepend {
+                        result.push_front(left);
+                    } else {
+                        result.push_back(right);
+                    }
                     return Ok(list_value(result));
                 }
             }
-            (Value::Str(s), r) => {
-                if let Some(rs) = free_monoid_to_string(r) {
-                    return Ok(str_value(format!("{}{}", s, rs)));
-                }
-                if let Some(result) = free_monoid_to_vec(r) {
-                    if let Some(detail) = string_realization_straddle_detail(r, &result) {
-                        return Err(InterpError::StringRealizationStraddle { detail });
-                    }
-                    let mut out = vec![Value::Str(s.clone())];
-                    out.extend(result);
-                    return Ok(list_value(out));
-                }
-            }
             _ => {
-                // A persistent RRB append, never an element copy: a `Value::List` operand is
-                // shared as-is and only a free-monoid chain is materialized.
-                if let (Some(a_items), Some(b_items)) =
+                if let (Some(a), Some(b)) =
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
-                    let mut result = (*a_items).clone();
-                    v1_rt::append_persistent(&mut result, (*b_items).clone());
-                    let joined = list_value(result);
-                    // PRODUCER 4 OF THE CONTRACT, operator spelling.
-                    eval_recompute_extend_concat_hash(ctx, &a_items, &b_items, &joined);
-                    return Ok(joined);
+                    return Ok(concat_lists(ctx, &a, &b));
                 }
             }
         }
@@ -11258,7 +11242,7 @@ fn try_v2_std_collection_map_primitive_grounding(
     if builtin_name == "get" {
         return Some(list_at_as_optional(args, ctx));
     }
-    match eval_builtin(builtin_name, args, ctx) {
+    match eval_builtin_inner(builtin_name, args, ctx) {
         Ok(Some(v)) => Some(Ok(v)),
         Ok(None) => Some(Err(InterpError::TypeError {
             msg: format!(
@@ -11418,7 +11402,7 @@ fn try_resolved_declaration_realization(
         crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
             primitive_name,
             projected_from,
-        } => match eval_builtin(primitive_name, args, ctx) {
+        } => match eval_builtin_inner(primitive_name, args, ctx) {
             Ok(Some(value)) => Some(Ok(value)),
             Err(error) => Some(Err(error)),
             // The projected declaration serves as the realization only when it HAS one: a
@@ -11890,7 +11874,7 @@ fn eval_call_unshared(
                     projected_from,
                 },
             ) => {
-                if let Some(value) = eval_builtin(primitive_name, &args, ctx)? {
+                if let Some(value) = eval_builtin_inner(primitive_name, &args, ctx)? {
                     #[cfg(test)]
                     capture_call_row(node, &func_name, Some(&target));
                     return Ok(value);
@@ -13518,9 +13502,9 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
     match semantics.as_deref() {
         Some(MethodSemantics::AlgebraMethodSemantics { method_def, .. }) => {
             let mn = authored_name_at(ctx.si(), method_def.clone());
-            eval_algebra_method(&mn, receiver_val, &args, env, ctx)
+            eval_algebra_method_inner(&mn, receiver_val, &args, env, ctx)
         }
-        _ => eval_algebra_method(&method_name, receiver_val, &args, env, ctx),
+        _ => eval_algebra_method_inner(&method_name, receiver_val, &args, env, ctx),
     }
 }
 
@@ -14742,16 +14726,6 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     })
 }
 
-fn eval_algebra_method(
-    method: &str,
-    receiver: Value,
-    args: &[Value],
-    env: &Rc<Env>,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    eval_algebra_method_inner(method, receiver, args, env, ctx)
-}
-
 /// Handler bodies for algebra method dispatch. Roster authority is
 /// `v1_interpreter_authored_roster_arms()`; generated `lookup_eval_algebra_method_inner`
 /// routes spellings before this macro matches on the generated enum variant.
@@ -14870,19 +14844,10 @@ macro_rules! v1_algebra_method_arms {
                         msg: "list_push not supported on String".to_string(),
                     });
                 }
-                let item = $args.first().cloned().unwrap_or(Value::Null);
-                match value_to_list_carrier(&$receiver) {
-                    Some(items) => {
-                        let mut result = (*items).clone();
-                        result.push_back(item.clone());
-                        let pushed = list_value(result);
-                        eval_recompute_extend_push_hash($ctx, &items, &item, &pushed);
-                        Ok(pushed)
-                    }
-                    None => Err(InterpError::TypeError {
-                        msg: format!("list_push on non-list: {}", $receiver.type_label()),
-                    }),
-                }
+                let items = value_to_list_carrier(&$receiver).ok_or_else(|| InterpError::TypeError {
+                    msg: format!("list_push on non-list: {}", $receiver.type_label()),
+                })?;
+                Ok(push_list_item($ctx, &items, $args.first().unwrap_or(&Value::Null)))
             },
 
             arm "method_call.concat" { "concat" | "append" | "push" } => {
@@ -14909,98 +14874,41 @@ macro_rules! v1_algebra_method_arms {
                         }
                     }
                 }
-                if let Ok(items) = expect_list(&$receiver, "concat") {
-                    // Fail-closed backstop (gunbc.design_argument::fail_closed): a native String arg meeting a
-                    // codepoint-bearing `Cons`-chain receiver here is the model↔realization
-                    // straddle grounding above did not dissolve — refuse rather than push the
-                    // `Str` into a mixed `[codepoint.., Str]` list. A `Value::List` receiver
-                    // is a generic collection (`[1].append("ab")` is a legitimate two-element
-                    // list) and a homogeneous `List<String>` carries no codepoint — both pass
-                    // (the `orig` representation guard).
-                    if $args.iter().any(|a| matches!(a, Value::Str(_))) {
-                        let snapshot: Vec<Value> = items.iter().cloned().collect();
-                        if let Some(detail) = string_realization_straddle_detail(&$receiver, &snapshot) {
-                            return Err(InterpError::StringRealizationStraddle { detail });
-                        }
-                    }
-                    let mut result = (*items).clone();
-                    // The one shape the concat producer can carry in O(1): a receiver joined to
-                    // exactly one list argument, which is `list_concat` under the method spelling.
-                    let mut concat_right: Option<Rc<RrbVector<Value>>> = None;
-                    // THIS arm also spells PUSH: `.push(x)` dispatches here, and one non-list
-                    // argument is a member append. Push is the contract's first producer, so the spelling
-                    // advances the parent's evidence through the SAME elementary `pushed` step the
-                    // free call and the interpreter's own constructor use - one derivation rule,
-                    // not a second push leaf.
-                    let mut pushed_single: Option<Value> = None;
-                    for arg in $args {
-                        if matches!(arg, Value::Str(_)) {
-                            result.push_back(arg.clone());
-                            if $args.len() == 1 {
-                                pushed_single = Some(arg.clone());
-                            }
-                        } else {
-                            match value_to_list_carrier(arg) {
-                                Some(other) => {
-                                    if $args.len() == 1 {
-                                        concat_right = Some(Rc::clone(&other));
-                                    }
-                                    v1_rt::append_persistent(&mut result, (*other).clone());
-                                }
-                                None => {
-                                    result.push_back(arg.clone());
-                                    concat_right = None;
-                                    if $args.len() == 1 {
-                                        pushed_single = Some(arg.clone());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let joined = list_value(result);
-                    if let Some(right) = concat_right {
-                        // PRODUCER 4 OF THE CONTRACT, method spelling.
-                        eval_recompute_extend_concat_hash($ctx, &items, &right, &joined);
-                    } else if let Some(item) = pushed_single.as_ref() {
-                        // PRODUCER 1 OF THE CONTRACT, method spelling: `.push(x)` IS a push, so it
-                        // carries the parent's evidence forward by one member.
-                        eval_recompute_extend_push_hash($ctx, &items, item, &joined);
-                    }
-                    return Ok(joined);
-                }
-                Err(InterpError::TypeError {
+                let items = value_to_list_carrier(&$receiver).ok_or_else(|| InterpError::TypeError {
                     msg: format!("cannot concat on {}", $receiver.type_label()),
-                })
+                })?;
+                if $args.iter().any(|a| matches!(a, Value::Str(_))) {
+                    if let Some(detail) = string_realization_straddle_detail(&$receiver, &items) {
+                        return Err(InterpError::StringRealizationStraddle { detail });
+                    }
+                }
+                // A single operand carries the same memo evidence as the
+                // corresponding free call. Variadic calls build one result.
+                if let [arg] = $args {
+                    return Ok(match non_string_list(arg) {
+                        Some(other) => concat_lists($ctx, &items, &other),
+                        None => push_list_item($ctx, &items, arg),
+                    });
+                }
+                let mut result = (*items).clone();
+                for arg in $args {
+                    match non_string_list(arg) {
+                        Some(other) => v1_rt::append_persistent(&mut result, (*other).clone()),
+                        None => result.push_back(arg.clone()),
+                    }
+                }
+                Ok(list_value(result))
             },
 
-            arm "method_call.length" { "length" | "count" | "size" } => match native_len(&$receiver) {
-                Some(n) => Ok(Value::Int(n)),
-                None => match free_monoid_to_vec(&$receiver) {
-                    Some(items) => Ok(Value::Int(items.len() as i64)),
-                    None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Int(m.len() as i64)),
-                        _ => Err(InterpError::TypeError {
-                            msg: format!("cannot get length of {}", $receiver.type_label()),
-                        }),
-                    },
-                },
-            },
+            arm "method_call.length" { "length" | "count" | "size" } =>
+                collection_len(&$receiver).map(Value::Int).ok_or_else(|| InterpError::TypeError {
+                    msg: format!("cannot get length of {}", $receiver.type_label()),
+                }),
 
-            // Known-method bridge parity: infer rewrites bare `is_empty(xs)` on import-stripped
-            // modules into a method call (the census never serves algebra template names), so
-            // eval implements the same member — emptiness via the shared length authority above.
-            arm "method_call.is_empty" { "is_empty" } => match native_len(&$receiver) {
-                Some(n) => Ok(Value::Bool(n == 0)),
-                None => match free_monoid_to_vec(&$receiver) {
-                    Some(items) => Ok(Value::Bool(items.is_empty())),
-                    None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Bool(m.is_empty())),
-                        _ => Err(InterpError::TypeError {
-                            msg: format!("cannot check is_empty of {}", $receiver.type_label()),
-                        }),
-                    },
-                },
-            },
+            arm "method_call.is_empty" { "is_empty" } =>
+                collection_len(&$receiver).map(|n| Value::Bool(n == 0)).ok_or_else(|| InterpError::TypeError {
+                    msg: format!("cannot check is_empty of {}", $receiver.type_label()),
+                }),
 
             arm "method_call.first" { "first" } => {
                 let items = expect_list(&$receiver, "first")?;
@@ -15014,7 +14922,7 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.reverse" { "reverse" } => {
                 let items = expect_list(&$receiver, "reverse")?;
-                Ok(list_value(items.iter().rev().cloned().collect::<Vec<_>>()))
+                Ok(list_value(items.iter().rev().cloned().collect::<RrbVector<_>>()))
             },
 
             arm "method_call.skip" { "skip" } => {
@@ -15113,24 +15021,18 @@ macro_rules! v1_algebra_method_arms {
             },
 
             arm "method_call.get" { "get" } => {
-                if matches!(&$receiver, Value::Str(_)) {
-                    let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                        msg: "get requires a key argument".to_string(),
-                    })?;
-                    raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, &$ctx))
-                } else if let Ok(items) = expect_list(&$receiver, "get") {
+                if let Some(items) = non_string_list(&$receiver) {
                     let idx = expect_int($args.first(), "get")?;
-                    Ok(list_get_at_optional(&items, idx, &$ctx))
-                } else {
-                    let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                        msg: "get requires a key argument".to_string(),
-                    })?;
-                    raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, &$ctx))
+                    return Ok(list_get_at_optional(&items, idx, $ctx));
                 }
+                let key = $args.first().ok_or_else(|| InterpError::TypeError {
+                    msg: "get requires a key argument".to_string(),
+                })?;
+                raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, $ctx))
             },
 
             // These 4 arms were absent here but present in the free-function builtin dispatch --
-            // eval_algebra_method (method/pipe calls) and that dispatch (direct calls) are two
+            // eval_algebra_method_inner (method/pipe calls) and that dispatch (direct calls) are two
             // diverged surfaces over one builtin set that should be one authority. Pure-eval
             // logic in scope of ROADMAP HAND kernel D (`v1_interpreter` pure-eval dissolution,
             // interpreter-kernel-d (plan doc deleted 2026-08-28)): dissolution trigger is the
@@ -23527,34 +23429,8 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
-/// THE RUNTIME-OPERATION TABLE, entered by a NAME THE CALLER SUPPLIES.
-///
-/// No caller reaches it with a call head's spelling any more: the two call-target rungs in
-/// `eval_call` pass the `primitive_name` the checker recorded for the occurrence (here, and in the
-/// pointer-keyed rung above it), and the method-dispatch sites below pass the operation they are
-/// implementing — whose remaining by-spelling family is `spelling-is-not-identity`'s, not this
-/// node's. Which arm runs is therefore the checker's answer and not a property of how the call
-/// happened to be written.
-fn eval_builtin(
-    name: &str,
-    args: &[(Option<String>, Value)],
-    ctx: &InterpContext,
-) -> InterpResult<Option<Value>> {
-    eval_builtin_inner(name, args, ctx)
-}
-
-/// Handler bodies for free-call builtin dispatch. Roster authority is
-/// `v1_interpreter_authored_roster_arms()` in `.dag`; generated
-/// `lookup_eval_builtin_inner` routes spellings before this macro matches on
-/// the generated enum variant for each arm identity.
-///
-/// Call-site locals are passed as identifiers (`$name`, `$positional`, `$ctx`) because
-/// macro_rules hygiene would not resolve them otherwise: arm bodies live here, values at the
-/// expansion site.
-///
-/// `name` is also re-bound here, not only threaded as `$name`: two arm bodies use it as an
-/// inline format capture (`"{name} requires ..."`), unreachable by token substitution; binding
-/// it inside THIS definition gives it the arms' hygiene context.
+// Direct calls use the primitive name recorded by the checker. Method
+// implementations name the operation they delegate to.
 macro_rules! v1_builtin_arms {
     ($cb:ident, $name:ident, $positional:ident, $ctx:ident) => {{
         #[allow(unused_variables)]
@@ -23670,15 +23546,9 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.get" { "get" } => match $positional.as_slice() {
-                [Value::List(items), idx_val] => {
-                    let idx = expect_int(Some(idx_val), "get")?;
-                    Ok(Some(list_get_at_optional(items, idx, &$ctx)))
-                }
-                [list_val, idx_val] if free_monoid_to_vec(list_val).is_some() => {
-                    let items = expect_list(list_val, "get")?;
-                    let idx = expect_int(Some(idx_val), "get")?;
-                    Ok(Some(list_get_at_optional(&items, idx, &$ctx)))
-                }
+                [list, idx] => value_to_list_carrier(list).map(|items| {
+                    Ok(list_get_at_optional(&items, expect_int(Some(idx), "get")?, $ctx))
+                }).transpose(),
                 _ => Ok(None),
             },
 
@@ -23721,59 +23591,29 @@ macro_rules! v1_builtin_arms {
                     return Ok(Some(str_value(result)));
                 }
                 match $positional.as_slice() {
-                    [a, b] => match (a, b) {
-                        (l, Value::Str(s)) => match free_monoid_to_vec(l) {
-                            Some(mut result) => {
-                                result.push(Value::Str(s.clone()));
-                                Ok(Some(list_value(result)))
-                            }
-                            None => Ok(None),
-                        },
-                        (Value::Str(s), r) => match free_monoid_to_vec(r) {
-                            Some(result) => {
-                                let mut out = vec![Value::Str(s.clone())];
-                                out.extend(result);
-                                Ok(Some(list_value(out)))
-                            }
-                            None => Ok(None),
-                        },
-                        _ => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                            (Some(a_items), Some(b_items)) => {
-                                let mut result = (*a_items).clone();
-                                v1_rt::append_persistent(&mut result, (*b_items).clone());
-                                let joined = list_value(result);
-                                // PRODUCER 4 OF THE CONTRACT, free `concat` spelling.
-                                eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
-                                Ok(Some(joined))
-                            }
-                            _ => Ok(None),
-                        },
-                    },
+                    [list, s @ Value::Str(_)] => Ok(value_to_list_carrier(list).map(|items| {
+                        let mut result = (*items).clone();
+                        result.push_back((*s).clone());
+                        list_value(result)
+                    })),
+                    [s @ Value::Str(_), list] => Ok(value_to_list_carrier(list).map(|items| {
+                        let mut result = (*items).clone();
+                        result.push_front((*s).clone());
+                        list_value(result)
+                    })),
+                    [a, b] => Ok(value_to_list_carrier(a).zip(value_to_list_carrier(b))
+                        .map(|(a, b)| concat_lists($ctx, &a, &b))),
                     _ => Ok(None),
                 }
             },
 
             arm "free_call.count" { "count" } => match $positional.first() {
-                Some(Value::List(items)) => Ok(Some(Value::Int(items.len() as i64))),
-                Some(v) => match free_monoid_to_vec(v) {
-                    Some(items) => Ok(Some(Value::Int(items.len() as i64))),
-                    None => Ok(None),
-                },
-                None => Ok(None),
+                Some(Value::Map(_) | Value::Set(_)) | None => Ok(None),
+                Some(v) => Ok(collection_len(v).map(Value::Int)),
             },
 
-            arm "free_call.reverse" { "reverse" } => match $positional.first() {
-                Some(Value::Str(_)) => Ok(None),
-                Some(v) => match free_monoid_to_vec(v) {
-                    Some(items) => {
-                        let mut r = items;
-                        r.reverse();
-                        Ok(Some(list_value(r)))
-                    }
-                    None => Ok(None),
-                },
-                None => Ok(None),
-            },
+            arm "free_call.reverse" { "reverse" } => Ok($positional.first().copied().and_then(non_string_list)
+                .map(|items| list_value(items.iter().rev().cloned().collect::<RrbVector<_>>()))),
 
             // THE ONE PLACE A MAC IS ACTUALLY COMPUTED, and it is a host builtin rather than a
             // shell transport for a specific reason: every shell form of HMAC
@@ -23906,24 +23746,13 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(str_value(v1_rt::trim(s))))
             },
 
-            arm "free_call.length" { "length" } => match $positional.first() {
-                Some(Value::Str(s)) => Ok(Some(Value::Int(s.string_length()))),
-                Some(v) => match native_len(v) {
-                    Some(n) => Ok(Some(Value::Int(n))),
-                    None => match free_monoid_to_vec(v) {
-                        Some(items) => Ok(Some(Value::Int(items.len() as i64))),
-                        None => Ok(None),
-                    },
-                },
-                None => Ok(None),
-            },
+            arm "free_call.length" { "length" } => Ok($positional.first().copied()
+                .and_then(collection_len).map(Value::Int)),
 
             arm "free_call.contains" { "contains" } => match $positional.as_slice() {
                 [Value::Str(s), Value::Str(sub), ..] => Ok(Some(Value::Bool(s.contains(sub.as_ref())))),
-                [xs, target, ..] => match free_monoid_to_vec(xs) {
-                    Some(items) => Ok(Some(Value::Bool(items.iter().any(|item| item == *target)))),
-                    None => Ok(None),
-                },
+                [xs, target, ..] => Ok(value_to_list_carrier(xs)
+                    .map(|items| Value::Bool(items.iter().any(|item| item == *target)))),
                 _ => Ok(None),
             },
 
@@ -23956,34 +23785,13 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.list_push" { "list_push" | "append" } => match $positional.as_slice() {
-                [list_val, item] if matches!(list_val, Value::Str(_)) => Ok(None),
-                [list_val, item] => match value_to_list_carrier(list_val) {
-                    Some(items) => {
-                        let mut result = (*items).clone();
-                        result.push_back((*item).clone());
-                        let pushed = list_value(result);
-                        eval_recompute_extend_push_hash($ctx, &items, item, &pushed);
-                        Ok(Some(pushed))
-                    }
-                    None => Ok(None),
-                },
+                [list, item] => Ok(non_string_list(list).map(|items| push_list_item($ctx, &items, item))),
                 _ => Ok(None),
             },
 
             arm "free_call.list_concat" { "list_concat" } => match $positional.as_slice() {
-                [a, b] if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) => Ok(None),
-                [a, b] => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
-                    (Some(a_items), Some(b_items)) => {
-                        let mut result = (*a_items).clone();
-                        v1_rt::append_persistent(&mut result, (*b_items).clone());
-                        let joined = list_value(result);
-                        // PRODUCER 4 OF THE CONTRACT — concat, O(1) in the two parents'
-                        // already-paid evidence by the polynomial identity.
-                        eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
-                        Ok(Some(joined))
-                    }
-                    _ => Ok(None),
-                },
+                [a, b] => Ok(non_string_list(a).zip(non_string_list(b))
+                    .map(|(a, b)| concat_lists($ctx, &a, &b))),
                 _ => Ok(None),
             },
 
@@ -24641,34 +24449,17 @@ pub(crate) fn performance_receipt_from_witness(
     }
 }
 
-/// O(1) length for values whose native realization tracks it, bypassing
-/// `free_monoid_to_vec`'s O(n) materialization. `parse_current_position` (v2 02_parse.dag)
-/// calls `length` on the full token stream every parse attempt — an O(n) clone per attempt,
-/// an O(n^2) tax the Rust-emitted realization never pays. Method-call `.length()` on native
-/// `Value::Str` routes through `v1_rt::string_length` so strings are not flattened into
-/// per-codepoint `Value`s (LIST-CARRIER-0 / materialize OOM). Free-call
-/// `length`/`string_length` already used `chars().count()` on `Str`; this closes the
-/// method-call gap only.
-pub(crate) fn native_len(val: &Value) -> Option<i64> {
+// Parsing asks for length repeatedly. Expanding a native token list or
+// string at each position makes the scan quadratic. Only modeled chains
+// need the free-monoid reader. Non-ASCII strings still count Unicode
+// scalars on each call. Cache that count if repeated scans become costly.
+fn collection_len(val: &Value) -> Option<i64> {
     match val {
         Value::List(items) => Some(items.len() as i64),
         Value::Map(m) => Some(m.len() as i64),
         Value::Set(s) => Some(s.len() as i64),
-        // Method-call `.length()` on a native `Value::Str` must not fall through to
-        // `free_monoid_to_vec` (one `Value` per codepoint). JSON parsing alone calls
-        // `.length()` O(n) times on the input buffer — O(n^2) allocations pinning
-        // multi-gigabyte RSS on ~500KB inputs (srv1 materialize_codex_runtime_bundle bisect,
-        // 2026-08-14).
-        //
-        // LIMIT: non-ASCII .length()/.count() stays O(n) per call via the chars() walk.
-        // REASON: the ASCII fast path covers the dominant repeated-query case, and non-ASCII
-        // strings in this corpus are constructed-then-queried-once-or-never, so a precomputed
-        // codepoint count would not amortize. The ASCII-in-practice half is AN ASSUMPTION about
-        // workloads, not a modeled fact — gunbc.design_argument::how_to_work: "n is small here" is not time-stable.
-        // NEXT-RUNG TRIGGER: a workload repeatedly length-querying the same non-ASCII string;
-        // then the amortization inverts and a carried count becomes correct.
         Value::Str(s) => Some(s.string_length()),
-        _ => None,
+        _ => free_monoid_to_vec(val).map(|items| items.len() as i64),
     }
 }
 
@@ -24680,20 +24471,20 @@ mod native_len_tests {
     fn native_len_str_avoids_free_monoid_materialization() {
         let big = str_value("a".repeat(50_000));
         let (calls_before, items_before) = flatten_counters_snapshot();
-        let n = native_len(&big).expect("native Str length");
+        let n = collection_len(&big).expect("native Str length");
         assert_eq!(n, 50_000);
         let (calls_after, items_after) = flatten_counters_snapshot();
         assert_eq!(
             (calls_after, items_after),
             (calls_before, items_before),
-            "native_len on Value::Str must not call free_monoid_to_vec"
+            "collection_len on Value::Str must not call free_monoid_to_vec"
         );
     }
 
     #[test]
     fn native_len_str_counts_unicode_scalar_length() {
         let s = str_value("é"); // one scalar, two UTF-8 bytes
-        assert_eq!(native_len(&s), Some(1));
+        assert_eq!(collection_len(&s), Some(1));
     }
 }
 
@@ -24815,7 +24606,7 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
 /// carrying a wrong-type mixed list) rather than fabricate. A homogeneous `List<String>`
 /// carries no codepoint and passes. Completeness insurance: any future un-grounded
 /// `FreeMonoid<Char>` × `Str` meeting point surfaces here as a loud error.
-fn string_realization_straddle_detail(orig: &Value, items: &[Value]) -> Option<String> {
+fn string_realization_straddle_detail(orig: &Value, items: &RrbVector<Value>) -> Option<String> {
     // A `Value::List` is a generic collection, never a straddled String (see
     // `free_monoid_to_string`); its `Int` elements are data, so an appended `Str` is a
     // legitimate heterogeneous element. Only a `Cons`-chain / `Str`-derived flattening carries
@@ -25055,7 +24846,22 @@ fn picked(xs: List<Int>) -> Optional<Int> { xs[1] }
                     run("reads.middle"),
                     list_value(vec![Value::Int(1), Value::Int(2)])
                 );
-                assert_ne!(run("reads.picked"), Value::Null);
+                // Index expressions expose the payload. The get primitive
+                // explicitly constructs Present or Absent.
+                assert_eq!(run("reads.picked"), Value::Int(1));
+                let one = optional_present(Value::Int(1), ctx);
+                let call = |name, args: &[_]| eval_builtin_inner(name, args, ctx).unwrap().unwrap();
+                let pair = [(None, list.clone()), (None, Value::Int(1))];
+                assert_eq!(call("get", &pair), one);
+                assert_eq!(call("contains", &pair), Value::Bool(true));
+                for name in ["count", "length"] {
+                    assert_eq!(call(name, &args), Value::Int(N as i64));
+                }
+                let reversed = call("reverse", &args);
+                assert_eq!(
+                    expect_list(&reversed, "reverse").unwrap().front(),
+                    Some(&Value::Int(N as i64 - 1))
+                );
                 assert_eq!(expect_int_list_flex(Some(&list), "ints").unwrap().len(), N);
                 assert!(
                     matches!(expect_float_list_flex(Some(&list), "floats"), Err(InterpError::TypeError { msg }) if msg == "floats expects a List<Float>, got element Int")
@@ -25068,12 +24874,60 @@ fn picked(xs: List<Int>) -> Optional<Int> { xs[1] }
                     before,
                     "value_to_list_carrier flattened a Value::List"
                 );
-                // RED CONTROL: the flattening read the get / count / chars_to_string arms used.
+                // An explicit flatten copies the whole list. A get on a
+                // two-element modeled list should copy each member once.
                 free_monoid_to_vec(&list).expect("a list is a free monoid");
-                assert_eq!(flatten_counters_snapshot().1 - before.1, N as u64);
+                assert_eq!(
+                    flatten_counters_snapshot(),
+                    (before.0 + 1, before.1 + N as u64)
+                );
+                let cons = variant_value(
+                    ctx,
+                    "FreeMonoid",
+                    "Cons",
+                    vec![
+                        ("head", Value::Int(0)),
+                        ("tail", list_value(vec![Value::Int(1)])),
+                    ],
+                );
+                assert_eq!(call("get", &[(None, cons), (None, Value::Int(1))]), one);
+                assert_eq!(
+                    flatten_counters_snapshot(),
+                    (before.0 + 2, before.1 + N as u64 + 2)
+                );
             },
         );
     }
+}
+
+// These operations distinguish a string operand from a list of code points.
+fn non_string_list(value: &Value) -> Option<Rc<RrbVector<Value>>> {
+    match value {
+        Value::Str(_) => None,
+        _ => value_to_list_carrier(value),
+    }
+}
+
+// Keep construction and the child memo evidence together across both call
+// forms and the list addition operator.
+fn push_list_item(ctx: &InterpContext, items: &Rc<RrbVector<Value>>, item: &Value) -> Value {
+    let mut result = (**items).clone();
+    result.push_back(item.clone());
+    let pushed = list_value(result);
+    eval_recompute_extend_push_hash(ctx, items, item, &pushed);
+    pushed
+}
+
+fn concat_lists(
+    ctx: &InterpContext,
+    left: &Rc<RrbVector<Value>>,
+    right: &Rc<RrbVector<Value>>,
+) -> Value {
+    let mut result = (**left).clone();
+    v1_rt::append_persistent(&mut result, (**right).clone());
+    let joined = list_value(result);
+    eval_recompute_extend_concat_hash(ctx, left, right, &joined);
+    joined
 }
 
 /// A list element read is the declared `Optional<T>` (v2 `list_at_optional` is the referent):
@@ -28499,13 +28353,13 @@ mod push_hash_extension_tests {
     }
 
     /// THROUGH THE PRODUCTION ARMS, never the helper: `i` selects the free-call arm
-    /// (`eval_builtin`) or the method arm (`eval_algebra_method_inner`), alternating so deleting
+    /// (`eval_builtin_inner`) or the method arm (`eval_algebra_method_inner`), alternating so deleting
     /// the extension from EITHER arm turns the test red (gunbc.design_argument::single_authority: deleting the
     /// integration must make a control fail).
     fn push(ctx: &InterpContext, xs: &Rc<RrbVector<Value>>, item: Value, i: i64) -> Value {
         let receiver = Value::List(xs.clone());
         if i % 2 == 0 {
-            eval_builtin("list_push", &[(None, receiver), (None, item)], ctx)
+            eval_builtin_inner("list_push", &[(None, receiver), (None, item)], ctx)
                 .expect("free list_push evaluates")
                 .expect("free list_push is a builtin")
         } else {
@@ -28562,7 +28416,7 @@ mod push_hash_extension_tests {
         }
     }
 
-    /// THROUGH THE PRODUCTION ARMS: even `i` is the free `map_insert` (`eval_builtin`), odd is the
+    /// THROUGH THE PRODUCTION ARMS: even `i` is the free `map_insert` (`eval_builtin_inner`), odd is the
     /// method `insert`, so deleting the extension from either arm turns the property red.
     fn insert(
         ctx: &InterpContext,
@@ -28573,7 +28427,7 @@ mod push_hash_extension_tests {
     ) -> Value {
         let receiver = Value::Map(m.clone());
         if i.is_multiple_of(2) {
-            eval_builtin("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
+            eval_builtin_inner("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
                 .expect("free map_insert evaluates")
                 .expect("free map_insert is a builtin")
         } else {
@@ -30517,7 +30371,7 @@ mod key_evidence_producer_tests {
         let xs = ints(&[3, 4, 5]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
         // Free builtin arm.
-        let pushed_free = eval_builtin(
+        let pushed_free = eval_builtin_inner(
             "list_push",
             &[(None, xs.clone()), (None, Value::Int(9))],
             &ctx,
@@ -30538,7 +30392,7 @@ mod key_evidence_producer_tests {
         // for itself and its pushed child is not eagerly entered either. Probed on the memo,
         // because keying on demand would fold it regardless.
         let unkeyed = ints(&[1, 2]);
-        let child = eval_builtin(
+        let child = eval_builtin_inner(
             "list_push",
             &[(None, unkeyed.clone()), (None, Value::Int(3))],
             &ctx,
@@ -30635,7 +30489,7 @@ mod key_evidence_producer_tests {
         let right = ints(&[3, 4, 5]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, left.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, right.clone())]);
-        let joined_free = eval_builtin(
+        let joined_free = eval_builtin_inner(
             "list_concat",
             &[(None, left.clone()), (None, right.clone())],
             &ctx,
@@ -30660,15 +30514,16 @@ mod key_evidence_producer_tests {
         let mut by_push = ints(&[3]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, by_push.clone())]);
         for k in [4i64, 5, 7] {
-            by_push = eval_builtin("list_push", &[(None, by_push), (None, Value::Int(k))], &ctx)
-                .expect("push chain")
-                .expect("list_push is a known builtin");
+            by_push =
+                eval_builtin_inner("list_push", &[(None, by_push), (None, Value::Int(k))], &ctx)
+                    .expect("push chain")
+                    .expect("list_push is a known builtin");
         }
         let half_a = ints(&[3, 4]);
         let half_b = ints(&[5, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, half_a.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, half_b.clone())]);
-        let by_concat = eval_builtin("list_concat", &[(None, half_a), (None, half_b)], &ctx)
+        let by_concat = eval_builtin_inner("list_concat", &[(None, half_a), (None, half_b)], &ctx)
             .expect("concat")
             .expect("list_concat is a known builtin");
         let drop_source = ints(&[0, 3, 4, 5, 7]);
@@ -31027,7 +30882,7 @@ mod suffix_witness_tests {
             "the unpaid side was entered by the concat producer"
         );
         let fresh_left = ints(&[0]);
-        let joined_free = eval_builtin(
+        let joined_free = eval_builtin_inner(
             "list_concat",
             &[(None, fresh_left.clone()), (None, paid.clone())],
             &ctx,
@@ -31040,9 +30895,10 @@ mod suffix_witness_tests {
         assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_op, &[1, 2, 3, 5, 6]);
         // The unpaid side LONGER than the paid one stays the ordinary derivation's job.
         let long_fresh = ints(&[7, 8, 9, 10]);
-        let not_carried = eval_builtin("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
-            .expect("concat builtin")
-            .expect("list_concat is a known builtin");
+        let not_carried =
+            eval_builtin_inner("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
+                .expect("concat builtin")
+                .expect("list_concat is a known builtin");
         assert!(
             !has_entry(&ctx, &not_carried),
             "an unpaid side longer than the paid one was folded"
@@ -31050,7 +30906,7 @@ mod suffix_witness_tests {
         // Neither side paid for: nothing is entered.
         let a = ints(&[1]);
         let b = ints(&[2]);
-        let child = eval_builtin("list_concat", &[(None, a), (None, b)], &ctx)
+        let child = eval_builtin_inner("list_concat", &[(None, a), (None, b)], &ctx)
             .expect("concat builtin")
             .expect("list_concat is a known builtin");
         assert!(!has_entry(&ctx, &child), "an unkeyed lineage was entered");
