@@ -9,3 +9,45 @@ data seed_build_input_members: std.types.List<v2.std.read_set.ReadSetMember> = [
   v2.std.read_set.ReadSetFile { path: "rust-toolchain.toml" },
   v2.std.read_set.ReadSetDir { path: ".cargo" },
 ]
+
+data seed_executable_package: String = "src/v1/stage0"
+data seed_linked_crates_path: String = "src/v1/stage0/linked_partition_crates.generated.txt"
+
+type SeedBuildSlice
+  = SeedBuildSliceRead { stamped: std.types.List<v2.std.read_set.ReadSetMember>, workspace: std.types.List<v2.std.read_set.ReadSetMember> }
+  | SeedBuildSliceUnreadable { reason: String }
+
+fn seed_stamped_members(crates: std.types.List<String>) -> std.types.List<v2.std.read_set.ReadSetMember> {
+  concat(
+    seed_build_input_members |> filter(m => v2.std.read_set.read_set_member_path(member: m) != "src/v1"),
+    concat([
+      v2.std.read_set.ReadSetFile { path: join([seed_executable_package, "/Cargo.toml"], "") },
+      v2.std.read_set.ReadSetFile { path: join([seed_executable_package, "/build.rs"], "") },
+      v2.std.read_set.ReadSetFile { path: seed_linked_crates_path },
+      v2.std.read_set.ReadSetDir { path: join([seed_executable_package, "/src"], "") },
+    ], map(crates, c => v2.std.read_set.ReadSetDir { path: c })),
+  )
+}
+
+fn seed_workspace_member_files(seed_paths: std.types.List<String>, crates: std.types.List<String>) -> std.types.List<v2.std.read_set.ReadSetMember> {
+  let packages = seed_paths
+    |> filter(p => ends_with(s: p, suffix: "/Cargo.toml") && count(split(s: p, delimiter: "/")) == 4)
+    |> map(p => substring(s: p, start: 0, end: string_length(s: p) - string_length(s: "/Cargo.toml")))
+    |> filter(d => d != seed_executable_package && !any(crates, c => c == d))
+  let wanted = flat_map(packages, d => [join([d, "/Cargo.toml"], ""), join([d, "/src/lib.rs"], ""), join([d, "/src/main.rs"], "")])
+  wanted |> filter(w => any(seed_paths, p => p == w)) |> map(w => v2.std.read_set.ReadSetFile { path: w })
+}
+
+fn seed_build_slice(linked: String?, paths: std.types.List<String>) -> SeedBuildSlice {
+  match linked {
+    std.optional.Absent => SeedBuildSliceRead { stamped: seed_build_input_members, workspace: [] }
+    std.optional.Present { value: text } => {
+      let crates = split(s: text, delimiter: "\n") |> map(l => std.algebra.trim(s: l)) |> filter(l => l != "" && !starts_with(s: l, prefix: "#"))
+      let seed_paths = paths |> filter(p => starts_with(s: p, prefix: "src/v1/"))
+      let missing = crates |> filter(c => !any(seed_paths, p => p == join([c, "/Cargo.toml"], "")))
+      if count(crates) == 0 { SeedBuildSliceUnreadable { reason: concat(seed_linked_crates_path, " names no crate") } }
+      else if count(missing) != 0 { SeedBuildSliceUnreadable { reason: join([seed_linked_crates_path, " names a crate the tree does not carry: ", join(missing, ", ")], "") } }
+      else { SeedBuildSliceRead { stamped: seed_stamped_members(crates: crates), workspace: seed_workspace_member_files(seed_paths: seed_paths, crates: crates) } }
+    }
+  }
+}

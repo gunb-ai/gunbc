@@ -78,7 +78,7 @@ data w_listed: std.types.List<String> = ["Cargo.toml", "dag/a.dag", "src/main.rs
 fn w_local_manifest(op: gunbc.compute.work_request.WorkOperation, listed: std.types.List<String>) -> String {
   let composition = gunbc.compute.work_provider_local.compute_operation_composition(op: op)
   let paths = gunbc.compute.work_provider_local.compute_composed_paths(composition: composition, listed: listed, gone: [])
-  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: map(paths, p => extdeps.crypto.hash.sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111"))) {
+  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, build_slice: test.claim.compute.build_slice_key_witness.slice_of(linked: none, paths: paths), paths: paths, digests: map(paths, p => extdeps.crypto.hash.sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111"))) {
     gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => manifest.hex as String
     gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => concat("refused: ", detail)
   }

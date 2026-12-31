@@ -15,8 +15,10 @@ fn w_digest(c: String) -> extdeps.crypto.hash.Digest {
 
 data w_paths: std.types.List<String> = [w_cargo_lock, w_seed_source, w_plan_file, w_claim_file]
 
+fn w_slice() -> gunbc.fabric.fabric_source_snapshot.SourceComposition { test.claim.compute.build_slice_key_witness.slice_of(linked: none, paths: w_paths) }
+
 fn w_manifests(lock: String, seed: String, plan: String, claim: String) -> gunbc.compute.work_provider_local.SubjectManifests {
-  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: w_paths, digests: [w_digest(c: lock), w_digest(c: seed), w_digest(c: plan), w_digest(c: claim)])
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, build_slice: w_slice(), paths: w_paths, digests: [w_digest(c: lock), w_digest(c: seed), w_digest(c: plan), w_digest(c: claim)])
 }
 
 fn w_tree(hex: String) -> extdeps.git.object_store.GitObjectId {
@@ -129,13 +131,13 @@ test fn a_corrupt_or_unreadable_stored_compiler_refuses_typed_and_starts_no_buil
 }
 
 test fn the_compiler_build_is_handed_only_build_slice_members_and_the_request_files() -> Bool {
-  let handed = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: w_paths, role: gunbc.compute.restricted_compile_source.CompilerBuildArchive)
+  let handed = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: w_paths, role: gunbc.compute.restricted_compile_source.CompilerBuildArchive { slice: w_slice() })
   let request_files = gunbc.compute.restricted_compile_source.restricted_compile_request_file_members()
   let sources = handed |> filter(h => !any(request_files, r => r == h))
   sources == [w_cargo_lock, w_seed_source]
-    && all(sources, p => gunbc.compute.work_provider_local.compute_subject_in_build_slice(path: p))
+    && all(sources, p => gunbc.compute.work_provider_local.compute_subject_in_composition(composition: w_slice(), path: p))
     && !any(handed, h => h == gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member() || h == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc_member())
-    && gunbc.compute.restricted_compile_source.restricted_compile_supplied_file_text(role: gunbc.compute.restricted_compile_source.CompilerBuildArchive) == ""
+    && gunbc.compute.restricted_compile_source.restricted_compile_supplied_file_text(role: gunbc.compute.restricted_compile_source.CompilerBuildArchive { slice: w_slice() }) == ""
     && gunbc.compute.restricted_compile_serve.restricted_compile_connection_identity_text(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, build_manifest_hex: w_build_hex(m: w_manifests(lock: "a", seed: "b", plan: "c", claim: "d"))) != ""
 }
 

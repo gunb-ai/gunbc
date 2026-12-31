@@ -1,0 +1,54 @@
+module test.claim.compute.build_slice_matches_the_stamp_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn ran(program: String, workdir: String, args: std.types.List<String>) -> String? {
+  match gunbc.compute.compute_exec.compute_exec(program: program, workdir: workdir, args: args) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: stdout }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  }
+}
+
+fn identity_line(checkout: String) -> String? {
+  match ran(program: "target/release/gunbc", workdir: ".", args: ["build-slice-identity", "--checkout", checkout]) {
+    std.optional.Absent => none
+    std.optional.Present { value: text } => split(s: text, delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "checkout")) |> first
+  }
+}
+
+fn listed_paths() -> std.types.List<String> {
+  match ran(program: "/usr/bin/git", workdir: ".", args: ["ls-files", "Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".cargo", "src/v1"]) {
+    std.optional.Absent => []
+    std.optional.Present { value: text } => split(s: text, delimiter: "\n") |> filter(l => l != "")
+  }
+}
+
+fn identity_of_the_handed_files(without: String) -> String? {
+  let paths = listed_paths()
+  match gunbc.compute.work_provider_local.compute_build_slice_read(directory: ".", paths: paths) {
+    gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail: _ } => none
+    gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition } => {
+      let handed = gunbc.compute.restricted_compile_source.restricted_compile_build_slice_paths(paths: paths, slice: composition) |> filter(p => p != without)
+      let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "slice")
+      if dir == "" { none } else {
+        let copied = ran(program: "/usr/bin/cp", workdir: ".", args: concat(concat(["--parents"], handed), [dir]))
+        let answer = match copied { std.optional.Absent => none  std.optional.Present { value: _ } => identity_line(checkout: dir) }
+        if test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir]) { answer } else { none }
+      }
+    }
+  }
+}
+
+test fn the_files_a_host_is_handed_carry_the_compilers_own_identity() -> Bool {
+  match identity_line(checkout: ".") {
+    std.optional.Absent => false
+    std.optional.Present { value: whole } => identity_of_the_handed_files(without: "") == std.optional.Present { value: whole }
+  }
+}
+
+test fn one_missing_source_file_does_not_carry_it() -> Bool {
+  match identity_line(checkout: ".") {
+    std.optional.Absent => false
+    std.optional.Present { value: whole } => identity_of_the_handed_files(without: "src/v1/stage0/src/main.rs") != std.optional.Present { value: whole }
+  }
+}

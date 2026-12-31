@@ -165,7 +165,7 @@ data restricted_compile_archive_permissions: String = "rw-r--r--"
 data restricted_compile_archive_owner_ids: String = "0/0"
 
 type RestrictedCompileArchiveRole
-  = CompilerBuildArchive
+  = CompilerBuildArchive { slice: gunbc.fabric.fabric_source_snapshot.SourceComposition }
   | OperationArchive { supplies_gunbc: Bool }
 
 fn restricted_compile_request_file_members() -> std.types.List<String> {
@@ -175,13 +175,13 @@ fn restricted_compile_request_file_members() -> std.types.List<String> {
   )
 }
 
-fn restricted_compile_build_slice_paths(paths: std.types.List<String>) -> std.types.List<String> {
-  filter(paths, p => gunbc.compute.work_provider_local.compute_subject_in_build_slice(path: p))
+fn restricted_compile_build_slice_paths(paths: std.types.List<String>, slice: gunbc.fabric.fabric_source_snapshot.SourceComposition) -> std.types.List<String> {
+  filter(paths, p => gunbc.compute.work_provider_local.compute_subject_in_composition(composition: slice, path: p))
 }
 
 fn restricted_compile_archive_members(paths: std.types.List<String>, role: RestrictedCompileArchiveRole) -> std.types.List<String> {
   match role {
-    CompilerBuildArchive => concat(restricted_compile_build_slice_paths(paths: paths), restricted_compile_request_file_members())
+    CompilerBuildArchive { slice } => concat(restricted_compile_build_slice_paths(paths: paths, slice: slice), restricted_compile_request_file_members())
     OperationArchive { supplies_gunbc } => concat(paths, concat(restricted_compile_request_file_members(), concat(
       [gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()],
       if supplies_gunbc { [gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc_member()] } else { [] as std.types.List<String> },
@@ -191,7 +191,7 @@ fn restricted_compile_archive_members(paths: std.types.List<String>, role: Restr
 
 fn restricted_compile_supplied_file_text(role: RestrictedCompileArchiveRole) -> String {
   match role {
-    CompilerBuildArchive => ""
+    CompilerBuildArchive { slice: _ } => ""
     OperationArchive { supplies_gunbc } => if supplies_gunbc { concat(gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc(), "\u{0}") } else { "" }
   }
 }

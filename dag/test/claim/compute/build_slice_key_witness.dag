@@ -28,8 +28,15 @@ fn digests(cargo_config: String, dag: String, v1: String, v2: String) -> std.typ
   [hex(c: cargo_config), hex(c: "2"), hex(c: "3"), hex(c: dag), hex(c: "5"), hex(c: v1), hex(c: v2)]
 }
 
+fn slice_of(linked: String?, paths: std.types.List<String>) -> gunbc.fabric.fabric_source_snapshot.SourceComposition {
+  match gunbc.compute.work_provider_local.compute_build_slice_of(linked: linked, paths: paths) {
+    gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition } => composition
+    gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail: _ } => gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition { directory_roots: [], file_paths: [] }
+  }
+}
+
 fn manifests(cargo_config: String, dag: String, v1: String, v2: String) -> gunbc.compute.work_provider_local.SubjectManifests {
-  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, build_slice: slice_of(linked: none, paths: base_paths), paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
 }
 
 fn subject_of(manifest: std.content_hash.Sha256Digest) -> gunbc.compute.work_request.WorkSubject {
@@ -79,13 +86,13 @@ fn claim_run_digests(artifact: String) -> std.types.List<extdeps.crypto.hash.Dig
 }
 
 fn claim_run_manifests(artifact: String) -> gunbc.compute.work_provider_local.SubjectManifests {
-  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_claim_run_source, paths: claim_run_paths, digests: claim_run_digests(artifact: artifact))
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_claim_run_source, build_slice: slice_of(linked: none, paths: claim_run_paths), paths: claim_run_paths, digests: claim_run_digests(artifact: artifact))
 }
 
 fn declared_projection_manifests(artifact: String) -> gunbc.compute.work_provider_local.SubjectManifests {
   let kept = filter(claim_run_paths, p => gunbc.compute.work_provider_local.compute_subject_in_declared_source(path: p))
   let kept_digests = std.algebra.zip_map(a: claim_run_paths, b: claim_run_digests(artifact: artifact), f: (p, d) => if gunbc.compute.work_provider_local.compute_subject_in_declared_source(path: p) { [d] } else { [] as std.types.List<extdeps.crypto.hash.Digest> }) |> flat_map(x => x)
-  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: kept, digests: kept_digests)
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, build_slice: slice_of(linked: none, paths: kept), paths: kept, digests: kept_digests)
 }
 
 fn claim_run_files(m: gunbc.compute.work_provider_local.SubjectManifests) -> Int {
@@ -111,8 +118,54 @@ test fn claim_run_RED_the_declared_source_projection_is_blind_to_an_artifacts_ch
 }
 
 test fn claim_run_RED_the_declared_source_composition_refuses_a_path_under_artifacts() -> Bool {
-  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: claim_run_paths, digests: claim_run_digests(artifact: "8")) {
+  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, build_slice: slice_of(linked: none, paths: claim_run_paths), paths: claim_run_paths, digests: claim_run_digests(artifact: "8")) {
     gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => std.algebra.string_contains(s: detail, pattern: "artifacts/bmc/run/capture.txt")
     gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest: _, files: _ } => false
   }
+}
+
+data linked_crates: String = "# generated\nsrc/v1/stage0_parse\nsrc/v1/stage0_infer\n"
+data linked_paths: std.types.List<String> = [
+  "Cargo.lock", "Cargo.toml", "dag/gunbc/a.dag", "src/v1/04_infer.dag", "src/v1/stage0/Cargo.toml", "src/v1/stage0/build.rs", "src/v1/stage0/linked_partition_crates.generated.txt",
+  "src/v1/stage0/src/main.rs", "src/v1/stage0/testdata/a.txt", "src/v1/stage0/tests/a.rs", "src/v1/stage0_infer/Cargo.toml", "src/v1/stage0_infer/src/lib.rs", "src/v1/stage0_parse/Cargo.toml",
+  "src/v1/stage0_parse/src/lib.rs", "src/v1/tests/Cargo.toml", "src/v1/tests/claim/a.dag", "src/v1/tests/src/lib.rs", "src/v1/tests/src/one_test.rs",
+]
+
+fn linked_key(changed: String) -> String {
+  build_key(m: gunbc.compute.work_provider_local.compute_subject_manifests(
+    composition: gunbc.compute.work_request.work_declared_source,
+    build_slice: slice_of(linked: std.optional.Present { value: linked_crates }, paths: linked_paths),
+    paths: linked_paths,
+    digests: map(linked_paths, p => hex(c: if p == changed { "a" } else { "1" }))))
+}
+
+fn keys_moved_by(paths: std.types.List<String>) -> std.types.List<String> {
+  let base = linked_key(changed: "")
+  paths |> filter(p => linked_key(changed: p) != base)
+}
+
+test fn a_file_the_compiler_is_not_built_from_moves_no_key() -> Bool {
+  keys_moved_by(paths: ["dag/gunbc/a.dag", "src/v1/04_infer.dag", "src/v1/stage0/testdata/a.txt", "src/v1/stage0/tests/a.rs", "src/v1/tests/claim/a.dag", "src/v1/tests/src/one_test.rs"]) == []
+}
+
+test fn every_file_the_compiler_is_built_from_moves_the_key() -> Bool {
+  let inputs = ["Cargo.lock", "Cargo.toml", "src/v1/stage0/Cargo.toml", "src/v1/stage0/build.rs", "src/v1/stage0/linked_partition_crates.generated.txt", "src/v1/stage0/src/main.rs", "src/v1/stage0_infer/Cargo.toml", "src/v1/stage0_infer/src/lib.rs", "src/v1/stage0_parse/src/lib.rs"]
+  keys_moved_by(paths: inputs) == inputs
+}
+
+test fn cargo_is_handed_the_manifest_and_target_of_a_crate_that_is_not_linked() -> Bool {
+  let handed = gunbc.compute.restricted_compile_source.restricted_compile_build_slice_paths(paths: linked_paths, slice: slice_of(linked: std.optional.Present { value: linked_crates }, paths: linked_paths))
+  (handed |> filter(p => starts_with(s: p, prefix: "src/v1/tests/"))) == ["src/v1/tests/Cargo.toml", "src/v1/tests/src/lib.rs"]
+}
+
+fn refused_naming(linked: String, words: String) -> Bool {
+  match gunbc.compute.work_provider_local.compute_build_slice_of(linked: std.optional.Present { value: linked }, paths: linked_paths) {
+    gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail } => std.algebra.string_contains(s: detail, pattern: words)
+    gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition: _ } => false
+  }
+}
+
+test fn a_crate_list_that_names_none_or_one_the_tree_lacks_refuses() -> Bool {
+  refused_naming(linked: "# generated\n", words: "names no crate")
+    && refused_naming(linked: concat(linked_crates, "src/v1/stage0_gone\n"), words: "src/v1/stage0_gone")
 }

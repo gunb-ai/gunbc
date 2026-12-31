@@ -213,8 +213,23 @@ fn compute_subject_in_declared_source(path: String) -> Bool {
   compute_subject_in_composition(composition: gunbc.compute.work_request.work_declared_source, path: path)
 }
 
-fn compute_subject_in_build_slice(path: String) -> Bool {
-  compute_subject_in_composition(composition: gunbc.compute.work_request.work_build_slice_source, path: path)
+type ComputeBuildSlice
+  = ComputeBuildSliceComposed { composition: gunbc.fabric.fabric_source_snapshot.SourceComposition }
+  | ComputeBuildSliceRefused { detail: String }
+
+fn compute_build_slice_of(linked: String?, paths: std.types.List<String>) -> ComputeBuildSlice {
+  match gunbc.seed_build_inputs.seed_build_slice(linked: linked, paths: paths) {
+    gunbc.seed_build_inputs.SeedBuildSliceUnreadable { reason } => ComputeBuildSliceRefused { detail: concat("the compiler's source files could not be named: ", reason) }
+    gunbc.seed_build_inputs.SeedBuildSliceRead { stamped, workspace } => ComputeBuildSliceComposed { composition: gunbc.compute.work_request.work_build_slice_composition(members: concat(stamped, workspace)) }
+  }
+}
+
+fn compute_build_slice_read(directory: String, paths: std.types.List<String>) -> ComputeBuildSlice {
+  if !any(paths, p => p == gunbc.seed_build_inputs.seed_linked_crates_path) { compute_build_slice_of(linked: none, paths: paths) } else {
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", gunbc.seed_build_inputs.seed_linked_crates_path], ""))
+    if read.success { compute_build_slice_of(linked: std.optional.Present { value: read.content }, paths: paths) }
+    else { ComputeBuildSliceRefused { detail: join([gunbc.seed_build_inputs.seed_linked_crates_path, " is unreadable: ", read.error], "") } }
+  }
 }
 
 type SourceDigestReading
@@ -254,13 +269,13 @@ type SubjectManifests
   = SubjectManifestsIdentified { manifest: std.content_hash.Sha256Digest, build_manifest: std.content_hash.Sha256Digest, files: Int }
   | SubjectManifestsRefused { detail: String }
 
-fn compute_subject_manifests(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, paths: std.types.List<String>, digests: std.types.List<extdeps.crypto.hash.Digest>) -> SubjectManifests {
+fn compute_subject_manifests(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, build_slice: gunbc.fabric.fabric_source_snapshot.SourceComposition, paths: std.types.List<String>, digests: std.types.List<extdeps.crypto.hash.Digest>) -> SubjectManifests {
   let files = std.algebra.zip_map(a: paths, b: digests, f: fn(p, d) { compute_source_file(path: p, digest: d) })
-  let slice = std.algebra.zip_map(a: paths, b: digests, f: fn(p, d) { if compute_subject_in_build_slice(path: p) { [compute_source_file(path: p, digest: d)] } else { [] as std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile> } }) |> flat_map(fs => fs)
+  let slice = std.algebra.zip_map(a: paths, b: digests, f: fn(p, d) { if compute_subject_in_composition(composition: build_slice, path: p) { [compute_source_file(path: p, digest: d)] } else { [] as std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile> } }) |> flat_map(fs => fs)
   match compute_source_digest(composition: composition, files: files) {
     SourceDigestRefused { detail } => SubjectManifestsRefused { detail: join(["manifest identity refused: ", detail], "") }
     SourceDigested { digest: manifest, files: n } =>
-      match compute_source_digest(composition: gunbc.compute.work_request.work_build_slice_source, files: slice) {
+      match compute_source_digest(composition: build_slice, files: slice) {
         SourceDigestRefused { detail } => SubjectManifestsRefused { detail: join(["build-slice manifest identity refused: ", detail], "") }
         SourceDigested { digest: build, files: _ } =>
           SubjectManifestsIdentified { manifest: manifest, build_manifest: build, files: n }
@@ -316,12 +331,16 @@ fn compute_manifest_of_files(directory: String, paths: std.types.List<String>, c
   match compute_digest_batches(directory: directory, paths: paths) {
     SubjectDigestsRefused { detail } => SubjectManifestRefused { detail: detail }
     SubjectDigestsRead { digests } =>
-      match compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
-        SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
-        SubjectManifestsIdentified { manifest, build_manifest, files } =>
-          match compute_toolchain_file_text(directory: directory, paths: paths) {
-            SubjectToolchainUnread { detail } => SubjectManifestRefused { detail: detail }
-            SubjectToolchainText { text } => SubjectManifestRead { manifest: manifest, build_manifest: build_manifest, files: files, toolchain_file: text }
+      match compute_build_slice_read(directory: directory, paths: paths) {
+        ComputeBuildSliceRefused { detail } => SubjectManifestRefused { detail: detail }
+        ComputeBuildSliceComposed { composition: build_slice } =>
+          match compute_subject_manifests(composition: composition, build_slice: build_slice, paths: paths, digests: digests) {
+            SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
+            SubjectManifestsIdentified { manifest, build_manifest, files } =>
+              match compute_toolchain_file_text(directory: directory, paths: paths) {
+                SubjectToolchainUnread { detail } => SubjectManifestRefused { detail: detail }
+                SubjectToolchainText { text } => SubjectManifestRead { manifest: manifest, build_manifest: build_manifest, files: files, toolchain_file: text }
+              }
           }
       }
   }

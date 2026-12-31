@@ -68,9 +68,11 @@ fn work_build_slice_file(m: v2.std.read_set.ReadSetMember) -> std.types.List<std
   }
 }
 
-data work_build_slice_source: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition {
-  directory_roots: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_directory(m: m)),
-  file_paths: flat_map(gunbc.seed_build_inputs.seed_build_input_members, m => work_build_slice_file(m: m)),
+fn work_build_slice_composition(members: std.types.List<v2.std.read_set.ReadSetMember>) -> gunbc.fabric.fabric_source_snapshot.SourceComposition {
+  gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition {
+    directory_roots: flat_map(members, m => work_build_slice_directory(m: m)),
+    file_paths: flat_map(members, m => work_build_slice_file(m: m)),
+  }
 }
 
 data work_declared_source_roots: std.types.List<std.types.NonEmptyStr> = ["dag" as std.types.NonEmptyStr, "src" as std.types.NonEmptyStr]

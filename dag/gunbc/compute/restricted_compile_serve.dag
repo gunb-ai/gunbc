@@ -1136,10 +1136,14 @@ fn restricted_compile_keyed(bundle: gunbc.compute.restricted_compile_units.Restr
           match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: lock.content)) {
             std.optional.Present { value: why } => RestrictedCompileSubjectRefused { text: why }
             std.optional.Absent =>
-              match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
-                gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
-                gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
-                  RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
+              match gunbc.compute.work_provider_local.compute_build_slice_read(directory: src, paths: paths) {
+                gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail } => RestrictedCompileSubjectRefused { text: detail }
+                gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition: build_slice } =>
+                  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, build_slice: build_slice, paths: paths, digests: digests) {
+                    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
+                    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
+                      RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
+                  }
               }
           }
         }
@@ -2755,14 +2759,19 @@ fn restricted_compile_archive_of(scratch: String, src: String, members: std.type
 }
 
 fn restricted_compile_compiler_connection(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, identity: String) -> RestrictedCompilerConnected {
-  let role = gunbc.compute.restricted_compile_source.CompilerBuildArchive
-  let wrote = restricted_compile_request_files_written(src: src, identity: restricted_compile_connection_identity_text(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, build_manifest_hex: build_manifest.hex as std.types.NonEmptyStr), path: "", claims: "", declared: _ => "", supplied: gunbc.compute.restricted_compile_source.restricted_compile_supplied_file_text(role: role))
-  if !wrote {
-    restricted_compile_compiler_not_connected(run: run, detail: "the compiler build's request files could not be written")
-  } else {
-    match restricted_compile_archive_of(scratch: scratch, src: src, members: gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: paths, role: role), name: "compiler-request") {
-      RestrictedCompileArchiveUnprepared { detail } => restricted_compile_compiler_not_connected(run: run, detail: detail)
-      RestrictedCompileArchived { archive } => restricted_compile_compiler_transfer(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity, archive: archive)
+  match gunbc.compute.work_provider_local.compute_build_slice_read(directory: src, paths: paths) {
+    gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail } => restricted_compile_compiler_not_connected(run: run, detail: detail)
+    gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition: build_slice } => {
+      let role = gunbc.compute.restricted_compile_source.CompilerBuildArchive { slice: build_slice }
+      let wrote = restricted_compile_request_files_written(src: src, identity: restricted_compile_connection_identity_text(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, build_manifest_hex: build_manifest.hex as std.types.NonEmptyStr), path: "", claims: "", declared: _ => "", supplied: gunbc.compute.restricted_compile_source.restricted_compile_supplied_file_text(role: role))
+      if !wrote {
+        restricted_compile_compiler_not_connected(run: run, detail: "the compiler build's request files could not be written")
+      } else {
+        match restricted_compile_archive_of(scratch: scratch, src: src, members: gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: paths, role: role), name: "compiler-request") {
+          RestrictedCompileArchiveUnprepared { detail } => restricted_compile_compiler_not_connected(run: run, detail: detail)
+          RestrictedCompileArchived { archive } => restricted_compile_compiler_transfer(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity, archive: archive)
+        }
+      }
     }
   }
 }
