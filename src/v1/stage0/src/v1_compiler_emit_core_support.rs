@@ -899,21 +899,18 @@ pub fn to_camel(name: String) -> String {
                 };
                 let rest_parts = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in {
-                        let mut __result = std::vec::Vec::new();
-                        for pair in parts
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                        {
+                    for pair in parts
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .filter_map(|pair| {
                             if (pair.0.clone() > 0) {
-                                __result.push(pair);
+                                std::option::Option::Some(pair)
+                            } else {
+                                std::option::Option::None
                             }
-                        }
-                        __result
-                    }
-                    .into_iter()
+                        })
                     {
                         __result.push(capitalize_first(pair.1.clone()));
                     }

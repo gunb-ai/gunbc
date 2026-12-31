@@ -106,6 +106,114 @@ fn review_verdict_of_word(doc: extdeps.languages.json.emit.JsonValue, word: Stri
   }
 }
 
+data review_account_member: String = "account"
+
+data review_account_derived_members: std.types.List<String> = ["decided", "determined_by", "told_apart_by", "follows_a_change", "shown_by"]
+
+data review_account_chosen_members: std.types.List<String> = ["decided", "chosen_by", "scope"]
+
+data review_account_nothing_members: std.types.List<String> = ["inspected", "decides_nothing_because"]
+
+type ReviewAccountEntry
+  = AnswerDerived { text: String }
+  | AnswerChosen { text: String }
+  | NothingDecided { text: String }
+
+fn review_account_member_is_named(doc: extdeps.languages.json.emit.JsonValue, member: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: member) {
+    extdeps.languages.json.parse.JsonMemberAbsent => false
+    _ => true
+  }
+}
+
+fn review_account_names_another_kind(doc: extdeps.languages.json.emit.JsonValue, members: std.types.List<String>) -> Bool {
+  let known = concat(concat(review_account_derived_members, review_account_chosen_members), review_account_nothing_members)
+  any(known, k => !any(members, m => m == k) && review_account_member_is_named(doc: doc, member: k))
+}
+
+fn review_account_text(doc: extdeps.languages.json.emit.JsonValue, members: std.types.List<String>) -> String? {
+  let values = map(members, m => match review_member_string(doc: doc, key: m) {
+    Present { value: v } => std.algebra.trim(s: v)
+    Absent => ""
+  })
+  if any(values, v => v == "") || review_account_names_another_kind(doc: doc, members: members) { none }
+  else { Present { value: join(fold(members, init: [], f: (acc, m) => match review_member_string(doc: doc, key: m) {
+    Present { value: v } => concat(acc, [join([m, ": ", v], "")])
+    Absent => acc
+  }), ", ") } }
+}
+
+fn review_account_entry_of(doc: extdeps.languages.json.emit.JsonValue) -> ReviewAccountEntry? {
+  match review_account_text(doc: doc, members: review_account_derived_members) {
+    Present { value: t } => Present { value: AnswerDerived { text: t } }
+    Absent => match review_account_text(doc: doc, members: review_account_chosen_members) {
+      Present { value: t } => Present { value: AnswerChosen { text: t } }
+      Absent => match review_account_text(doc: doc, members: review_account_nothing_members) {
+        Present { value: t } => Present { value: NothingDecided { text: t } }
+        Absent => none
+      }
+    }
+  }
+}
+
+fn review_account_entry_text(e: ReviewAccountEntry) -> String {
+  match e {
+    AnswerDerived { text } => text
+    AnswerChosen { text } => text
+    NothingDecided { text } => text
+  }
+}
+
+fn review_account_entry_decides_nothing(e: ReviewAccountEntry) -> Bool {
+  match e {
+    AnswerDerived { text: _ } => false
+    AnswerChosen { text: _ } => false
+    NothingDecided { text: _ } => true
+  }
+}
+
+fn review_account_of(doc: extdeps.languages.json.emit.JsonValue) -> std.types.List<ReviewAccountEntry> {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: review_account_member) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } => {
+      let entries = flat_map(elements, e => match review_account_entry_of(doc: e) { Present { value: x } => [x]  Absent => [] })
+      let nothing = count(filter(entries, e => review_account_entry_decides_nothing(e: e)))
+      if count(entries) != count(elements) || (nothing > 0 && count(entries) > 1) { [] } else { entries }
+    }
+    _ => []
+  }
+}
+
+fn review_verdict_decode_for(criterion_key: String, text: String) -> ReviewVerdictDecode {
+  let decoded = review_verdict_decode(text: text)
+  match decoded {
+    ReviewVerdictDecoded { verdict: ReviewApproved { summary } } =>
+      if !gunbc.roadmap.roadmap_review_criteria.review_criterion_owes_an_account(key: criterion_key) { decoded }
+      else {
+        let entries = match extdeps.languages.json.parse.parse_json_document(s: text) {
+          extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => review_account_of(doc: doc)
+          extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => []
+        }
+        if count(entries) == 0 { ReviewVerdictUndecodable { reason: join(["approve on ", criterion_key, " without a complete ", review_account_member], "") } }
+        else { ReviewVerdictDecoded { verdict: ReviewApproved { summary: join(concat([summary], map(entries, e => review_account_entry_text(e: e))), " | ") } } }
+      }
+    _ => decoded
+  }
+}
+
+fn review_account_shape(members: std.types.List<String>) -> String {
+  join(["{", join(map(members, m => join(["\"", m, "\": \"...\""], "")), ", "), "}"], "")
+}
+
+fn review_account_instruction() -> String {
+  join([
+    "An approve here must also carry \"", review_account_member, "\", an array that accounts for every answer the change specifies. Answers produced by one rule may share an entry, and an entry carries the members of one kind only. Without it the approve is not read as a verdict.\n",
+    "  - An answer derived from its causes: ", review_account_shape(members: review_account_derived_members), ". Say what was decided, the causes that determine it, how the inputs tell apart the cases that need different answers, what follows by itself when a cause changes and what someone would still have to edit, and the test that goes red when the derivation is bypassed.\n",
+    "  - A genuine independent choice: ", review_account_shape(members: review_account_chosen_members), ". Name the authority that made the choice and the scope it covers.\n",
+    "  - A change that specifies no answer: one entry only, ", review_account_shape(members: review_account_nothing_members), ".\n",
+    "If a consequence would have to be edited by hand after a cause changes, the answer to the question is yes: request changes.\n",
+  ], "")
+}
+
 fn review_verdict_key(v: HeadVerdict) -> String {
   match v {
     ReviewApproved { summary: _ } => "approved"
@@ -422,6 +530,7 @@ fn review_verdict_shape_text() -> String {
   join([
     "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\" | \"request_changes\" | \"cannot_judge\", ",
     "\"summary\": \"<one sentence, required for approve>\", ",
+    "\"", review_account_member, "\": [{...}] (required for approve when your brief asks for it), ",
     "\"reasons\": [{\"path\": \"<file>\", \"reason\": \"<what is wrong or missing>\"}] (required and non-empty for request_changes), ",
     "\"reason\": \"<which fact could not be established>\" (required for cannot_judge), ",
     "\"", review_verdict_invocation_member, "\": \"<the 32-hex $INVOCATION_ID named in your instructions>\"}",
@@ -463,7 +572,7 @@ type CriterionStanding
 fn criterion_standing(e: CriterionReviewEvidence) -> CriterionStanding {
   match e.source {
     ReviewReceiptPresent { text } =>
-      match review_verdict_decode(text: text) {
+      match review_verdict_decode_for(criterion_key: e.criterion_key, text: text) {
         ReviewVerdictDecoded { verdict: ReviewApproved { summary } } => CriterionApproved { key: e.criterion_key, summary: summary }
         ReviewVerdictDecoded { verdict: ReviewChangesRequested { reasons } } => CriterionChangesRequested { key: e.criterion_key, reasons: reasons }
         ReviewVerdictDecoded { verdict: ReviewCannotJudge { reason } } => CriterionCannotJudge { key: e.criterion_key, reason: reason }
@@ -617,21 +726,21 @@ fn review_rerun_refusal_reason(standings: std.types.List<CriterionStanding>) -> 
   }
 }
 
-fn review_receipt_is_approval(text: String) -> Bool {
-  match review_verdict_decode(text: text) {
+fn review_receipt_is_approval(criterion_key: String, text: String) -> Bool {
+  match review_verdict_decode_for(criterion_key: criterion_key, text: text) {
     ReviewVerdictDecoded { verdict: ReviewApproved { summary: _ } } => true
     _ => false
   }
 }
-fn review_receipt_present_is_approval(receipt: ReviewReceiptSource) -> Bool {
+fn review_receipt_present_is_approval(criterion_key: String, receipt: ReviewReceiptSource) -> Bool {
   match receipt {
-    ReviewReceiptPresent { text } => review_receipt_is_approval(text: text)
+    ReviewReceiptPresent { text } => review_receipt_is_approval(criterion_key: criterion_key, text: text)
     ReviewReceiptAbsent => false
     ReviewReceiptUnreadable { detail: _ } => false
   }
 }
-fn review_carried_approval(prior_receipts: std.types.List<ReviewReceiptSource>) -> ReviewReceiptSource {
-  match filter(prior_receipts, rcpt => review_receipt_present_is_approval(receipt: rcpt)).first() {
+fn review_carried_approval(criterion_key: String, prior_receipts: std.types.List<ReviewReceiptSource>) -> ReviewReceiptSource {
+  match filter(prior_receipts, rcpt => review_receipt_present_is_approval(criterion_key: criterion_key, receipt: rcpt)).first() {
     Present { value: r } => r
     Absent => ReviewReceiptAbsent
   }
@@ -830,6 +939,7 @@ fn conformance_answer_verdict(a: ConformanceAnswer) -> HeadVerdict {
 fn review_answer_instruction(a: gunbc.design_argument.ReviewAnswerAlgebra) -> String {
   match a {
     gunbc.design_argument.YesIsADefect => "Answer the criterion and only the criterion: approve means the answer to its question is no; request_changes means yes, with each reason naming the path and the tell.\n"
+    gunbc.design_argument.YesIsADefectNoIsAccounted => join([review_answer_instruction(a: gunbc.design_argument.YesIsADefect), review_account_instruction()], "")
     gunbc.design_argument.ConformanceThreeValued => "Answer the criterion and only the criterion, in one of three ways: the change conforms to the named homes (approve, summary saying which home it inhabits); it diverges and states its reason in the change itself (approve, summary quoting that reason); it diverges and states no reason (request_changes, each reason naming the path, the tell, and the home it should have inhabited).\n"
   }
 }

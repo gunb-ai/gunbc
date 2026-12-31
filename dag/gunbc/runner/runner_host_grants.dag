@@ -567,7 +567,7 @@ fn printer_state_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec
 }
 
 fn runner_host_sudoers_artifact_generated(host: product.host_identity.HostIdentity) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
-  match runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host }))) {
+  match runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.runner_host_sudoers_artifact(host: host))) {
       RunnerHostSudoersBodyProduced { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
       RunnerHostSudoersBodyRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
@@ -575,7 +575,7 @@ fn runner_host_sudoers_artifact_generated(host: product.host_identity.HostIdenti
 
 fn runner_host_sudoers_artifact_production(host: product.host_identity.HostIdentity) -> gunbc.generated_artifact_production.GeneratedArtifactProduction {
   gunbc.generated_artifact_production.GeneratedArtifactProduction {
-    artifact: gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host },
+    artifact: gunbc.generated_artifact.runner_host_sudoers_artifact(host: host),
     generate: fn() { runner_host_sudoers_artifact_generated(host: host) },
     extra_valid: gunbc.generated_artifact_production.artifact_generation_produced,
     provenance: none,

@@ -75,6 +75,31 @@ fn i_nonce_matches(i: std.attempt_workspace_identity.WorkspaceInvocation, nonce:
   (std.attempt_workspace_identity.workspace_invocation_nonce(invocation: i) as String) == nonce
 }
 
+fn ws_chunk_a() -> std.fabric_blob.FabricBlobAddress {
+  std.fabric_blob.FabricBlobAddress { key: test.claim.std.checkpointed_workspace_finalize_witness.ws_digest("0f1e2d3c4b5a69788796a5b4c3d2e1f00123456789abcdef0123456789abcdef") }
+}
+
+fn ws_chunk_b() -> std.fabric_blob.FabricBlobAddress {
+  std.fabric_blob.FabricBlobAddress { key: test.claim.std.checkpointed_workspace_finalize_witness.ws_digest("ab12cd34ef56789012345678901234567890abcdef1234567890abcdef1234ab") }
+}
+
+fn ws_stored_two(subject: String, slot: String, path_a: std.checked_paths.CheckedRelativePath, path_b: std.checked_paths.CheckedRelativePath) -> std.checkpointed_workspace.WorkspaceStoredEntry {
+  let entry = std.checkpointed_workspace.WorkspaceRevision {
+    writer: test.claim.std.checkpointed_workspace_finalize_witness.ws_writer(subject: subject, slot: slot, generation: 1),
+    parent: none,
+    entries: [
+      std.checkpointed_workspace.WorkspaceEntry { path: path_a, chunk: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_a(), size: std.measure.byte_size(count: 14) },
+      std.checkpointed_workspace.WorkspaceEntry { path: path_b, chunk: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_b(), size: std.measure.byte_size(count: 23) },
+    ],
+  }
+  let object = std.checkpointed_workspace.workspace_head_entry_object(entry: entry)
+  match std.checkpointed_workspace.workspace_stored_entry_of(asked: std.fabric_storage.fabric_object_ref_of(object: object), content: object, decoded: entry) {
+    std.checkpointed_workspace.WorkspaceStoredEntryAdmitted { stored: s } => s
+    std.checkpointed_workspace.WorkspaceStoredBytesCorrupt { fault: _ } => test.claim.std.checkpointed_workspace_finalize_witness.ws_committed(subject: "never", slot: "never", path: path_a)
+    std.checkpointed_workspace.WorkspaceStoredEntryMismatch { ref: _ } => test.claim.std.checkpointed_workspace_finalize_witness.ws_committed(subject: "never", slot: "never", path: path_a)
+  }
+}
+
 test fn a_candidate_naming_the_committed_ref_finalizes_and_the_plan_is_derived_from_the_admitted_facts() -> Bool {
   match std.checked_paths.admit_checked_relative_path(text: "src/main.rs") {
     std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
@@ -574,6 +599,133 @@ test fn a_candidate_naming_a_superseded_revision_of_the_same_workspace_is_refuse
     }
   }
 }
+test fn a_lost_object_is_unreadable_and_never_an_empty_workspace() -> Bool {
+  match std.checked_paths.admit_checked_relative_path(text: "src/a.txt") {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: path_a } =>
+      match std.checked_paths.admit_checked_relative_path(text: "src/b.txt") {
+        std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+        std.checked_paths.CheckedPathAdmitted { path: path_b } => {
+          let stored = test.claim.std.checkpointed_workspace_finalize_witness.ws_stored_two(subject: "stage-0-run-1", slot: "checkpoint-worker", path_a: path_a, path_b: path_b)
+          let head_ref = std.checkpointed_workspace.workspace_stored_entry_ref(stored: stored)
+          let head_object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.workspace_stored_entry_entry(stored: stored))
+          let absent = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingHeadAbsent)
+          let lost = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyAbsent { target: head_ref, fault: std.fabric_storage.FabricObjectMissing { object: head_ref } })
+          let here = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: head_ref, content: head_object })
+          let head_absent_is_nothing_committed = match absent {
+            std.checkpointed_workspace.WorkspaceNothingCommitted => true
+            std.checkpointed_workspace.WorkspaceRecovered { stored: _ } => false
+            std.checkpointed_workspace.WorkspaceUnreadable { cause: _ } => false
+          }
+          let lost_is_unreadable_naming_its_own_object = match lost {
+            std.checkpointed_workspace.WorkspaceNothingCommitted => false
+            std.checkpointed_workspace.WorkspaceRecovered { stored: _ } => false
+            std.checkpointed_workspace.WorkspaceUnreadable { cause: c } => match c {
+              std.checkpointed_workspace.RecoveryObjectAbsent { target: t, fault: f } =>
+                std.fabric_storage.fabric_object_ref_eq(a: t, b: head_ref) &&
+                (match f {
+                  std.fabric_storage.FabricObjectMissing { object: o } => std.fabric_storage.fabric_object_ref_eq(a: o, b: head_ref)
+                  _ => false
+                })
+              _ => false
+            }
+          }
+          let here_names_both_files_in_order = match here {
+            std.checkpointed_workspace.WorkspaceRecovered { stored: s } =>
+              match std.checkpointed_workspace.workspace_stored_entry_entry(stored: s) {
+                std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } => match es {
+                  std.algebra.Cons { head: e1, tail: t } => match t {
+                    std.algebra.Cons { head: e2, tail: rest } => match rest {
+                      std.algebra.Empty =>
+                        std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: std.checkpointed_workspace.workspace_head_entry_writer(entry: std.checkpointed_workspace.workspace_stored_entry_entry(stored: s)))) == std.attempt_workspace_identity.workspace_key_spelling(key: test.claim.std.checkpointed_workspace_finalize_witness.ws_key(subject: "stage-0-run-1", slot: "checkpoint-worker")) &&
+                        (std.checked_paths.checked_relative_path_text(path: e1.path) as String) == "src/a.txt" &&
+                        std.fabric_blob.fabric_blob_address_eq(a: e1.chunk, b: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_a()) &&
+                        std.measure.byte_size_count(b: e1.size) == 14 &&
+                        (std.checked_paths.checked_relative_path_text(path: e2.path) as String) == "src/b.txt" &&
+                        std.fabric_blob.fabric_blob_address_eq(a: e2.chunk, b: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_b()) &&
+                        std.measure.byte_size_count(b: e2.size) == 23
+                      _ => false
+                    }
+                    _ => false
+                  }
+                  _ => false
+                }
+                std.checkpointed_workspace.WorkspaceFence { writer: _, parent: _ } => false
+              }
+            std.checkpointed_workspace.WorkspaceNothingCommitted => false
+            std.checkpointed_workspace.WorkspaceUnreadable { cause: _ } => false
+          }
+          head_absent_is_nothing_committed && lost_is_unreadable_naming_its_own_object && here_names_both_files_in_order
+        }
+      }
+  }
+}
+
+test fn recovered_files_come_back_with_their_own_bytes_or_their_own_cause() -> Bool {
+  match std.checked_paths.admit_checked_relative_path(text: "src/a.txt") {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: path_a } =>
+      match std.checked_paths.admit_checked_relative_path(text: "src/b.txt") {
+        std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+        std.checked_paths.CheckedPathAdmitted { path: path_b } => {
+          let stored = test.claim.std.checkpointed_workspace_finalize_witness.ws_stored_two(subject: "stage-0-run-1", slot: "checkpoint-worker", path_a: path_a, path_b: path_b)
+          let head_ref = std.checkpointed_workspace.workspace_stored_entry_ref(stored: stored)
+          let head_object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.workspace_stored_entry_entry(stored: stored))
+          match std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: head_ref, content: head_object }) {
+            std.checkpointed_workspace.WorkspaceRecovered { stored: recovered } =>
+              match std.checkpointed_workspace.workspace_stored_entry_entry(stored: recovered) {
+                std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } => match es {
+                  std.algebra.Cons { head: e_a, tail: t } => match t {
+                    std.algebra.Cons { head: e_b, tail: rest } => match rest {
+                      std.algebra.Empty => {
+                        let first = std.checkpointed_workspace.workspace_file_recovery_of(entry: e_a, chunk: (std.optional.Present { value: std.checkpointed_workspace.WorkspaceChunkReading { address: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_a(), content: "the alpha bytes" as std.types.NonEmptyStr } }))
+                        let second_own = std.checkpointed_workspace.workspace_file_recovery_of(entry: e_b, chunk: (std.optional.Present { value: std.checkpointed_workspace.WorkspaceChunkReading { address: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_b(), content: "the beta bytes" as std.types.NonEmptyStr } }))
+                        let second_wrong_address = std.checkpointed_workspace.workspace_file_recovery_of(entry: e_b, chunk: (std.optional.Present { value: std.checkpointed_workspace.WorkspaceChunkReading { address: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_a(), content: "the beta bytes" as std.types.NonEmptyStr } }))
+                        let second_missing = std.checkpointed_workspace.workspace_file_recovery_of(entry: e_b, chunk: none)
+                        let first_ok = match first {
+                          std.checkpointed_workspace.WorkspaceFileBytes { path: p, content: c } => (p as String) == "src/a.txt" && (c as String) == "the alpha bytes"
+                          _ => false
+                        }
+                        let second_own_ok = match second_own {
+                          std.checkpointed_workspace.WorkspaceFileBytes { path: p, content: c } => (p as String) == "src/b.txt" && (c as String) == "the beta bytes"
+                          _ => false
+                        }
+                        let second_mismatch_ok = match second_wrong_address {
+                          std.checkpointed_workspace.WorkspaceFileUnavailable { path: p, cause: cause } =>
+                            (p as String) == "src/b.txt" &&
+                            (match cause {
+                              std.checkpointed_workspace.ChunkAddressMismatch { named: n, asked: q } => std.fabric_blob.fabric_blob_address_eq(a: n, b: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_a()) && std.fabric_blob.fabric_blob_address_eq(a: q, b: test.claim.std.checkpointed_workspace_finalize_witness.ws_chunk_b())
+                              _ => false
+                            })
+                          _ => false
+                        }
+                        let second_missing_ok = match second_missing {
+                          std.checkpointed_workspace.WorkspaceFileUnavailable { path: p, cause: cause } =>
+                            (p as String) == "src/b.txt" &&
+                            (match cause {
+                              std.checkpointed_workspace.ChunkNotSupplied => true
+                              _ => false
+                            })
+                          _ => false
+                        }
+                        first_ok && second_own_ok && second_mismatch_ok && second_missing_ok
+                      }
+                      _ => false
+                    }
+                    _ => false
+                  }
+                  _ => false
+                }
+                std.checkpointed_workspace.WorkspaceFence { writer: _, parent: _ } => false
+              }
+            std.checkpointed_workspace.WorkspaceNothingCommitted => false
+            std.checkpointed_workspace.WorkspaceUnreadable { cause: _ } => false
+          }
+        }
+      }
+  }
+}
+
 test fn a_recovered_entry_from_another_workspace_is_refused_even_when_the_candidate_matches_the_invocation() -> Bool {
   match std.checked_paths.admit_checked_relative_path(text: "src/main.rs") {
     std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
