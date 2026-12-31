@@ -1,0 +1,317 @@
+module extdeps.snia.sff_9402
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "members.snia.org/document/dl/27380"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.snia.sff_9402",
+      decl_name: "sff_9402",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type FixedEnd
+  = RootEnd
+  | EndpointEnd
+
+type Polarity
+  = Positive
+  | Negative
+
+type SidebandSet
+  = SetA
+  | SetB
+
+type SidebandLine
+  = BackplaneType
+  | Wake
+  | ReferenceClock { polarity: Polarity }
+  | TwoWireClock
+  | TwoWireData
+  | Reset
+  | Presence
+
+type Signal
+  = Ground
+  | TransmitterData { lane: std.nat.Nat, polarity: Polarity }
+  | ReceiverData { lane: std.nat.Nat, polarity: Polarity }
+  | Sideband { set: SidebandSet, line: SidebandLine }
+
+type RowMapping
+  = RowsCross
+  | RowsKept
+
+type RowHalf
+  = ClockHalf
+  | ControlHalf
+
+type LanePair {
+  lane: std.nat.Nat
+  positive: std.nat.Nat
+  negative: std.nat.Nat
+}
+
+type SidebandContacts {
+  set: SidebandSet
+  first: std.nat.Nat
+  second: std.nat.Nat
+  third: std.nat.Nat
+  fourth: std.nat.Nat
+}
+
+type EightLaneInterface {
+  connector: std.types.NonEmptyStr
+  contacts: std.nat.Nat
+  ground: std.types.List<std.nat.Nat>
+  lanes: std.types.List<LanePair>
+  sidebands: std.types.List<SidebandContacts>
+}
+
+type Assigned {
+  contact: extdeps.snia.sff_ta_1016.Contact
+  signal: Signal
+}
+
+type Guide {
+  designation: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
+  published_on: std.types.NonEmptyStr
+  eight_lane_74: EightLaneInterface
+  cable_rows: RowMapping
+  sidebands_are_to_be_isolated_in_the_cable: Bool
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data sff_9402: Guide = Guide {
+  designation: "SFF-9402",
+  revision: "1.1",
+  published_on: "2019-10-16",
+  eight_lane_74: EightLaneInterface {
+    connector: "SFF-8654 (74-circuit)",
+    contacts: 74,
+    ground: [1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37],
+    lanes: [
+      LanePair { lane: 0, positive: 2, negative: 3 },
+      LanePair { lane: 1, positive: 5, negative: 6 },
+      LanePair { lane: 2, positive: 14, negative: 15 },
+      LanePair { lane: 3, positive: 17, negative: 18 },
+      LanePair { lane: 4, positive: 20, negative: 21 },
+      LanePair { lane: 5, positive: 23, negative: 24 },
+      LanePair { lane: 6, positive: 32, negative: 33 },
+      LanePair { lane: 7, positive: 35, negative: 36 },
+    ],
+    sidebands: [
+      SidebandContacts { set: SetA, first: 8, second: 9, third: 11, fourth: 12 },
+      SidebandContacts { set: SetB, first: 26, second: 27, third: 29, fourth: 30 },
+    ],
+  },
+  cable_rows: RowsCross,
+  sidebands_are_to_be_isolated_in_the_cable: true,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+fn half_at(end: FixedEnd, row: extdeps.snia.sff_ta_1016.ContactRow) -> RowHalf {
+  match end {
+    RootEnd => match row {
+      extdeps.snia.sff_ta_1016.RowA => ClockHalf
+      extdeps.snia.sff_ta_1016.RowB => ControlHalf
+    }
+    EndpointEnd => match row {
+      extdeps.snia.sff_ta_1016.RowA => ControlHalf
+      extdeps.snia.sff_ta_1016.RowB => ClockHalf
+    }
+  }
+}
+
+fn lane_signal(end: FixedEnd, half: RowHalf, lane: std.nat.Nat, polarity: Polarity) -> Signal {
+  match end {
+    RootEnd => match half {
+      ClockHalf => ReceiverData { lane: lane, polarity: polarity }
+      ControlHalf => TransmitterData { lane: lane, polarity: polarity }
+    }
+    EndpointEnd => match half {
+      ClockHalf => TransmitterData { lane: lane, polarity: polarity }
+      ControlHalf => ReceiverData { lane: lane, polarity: polarity }
+    }
+  }
+}
+
+fn first_line(half: RowHalf) -> SidebandLine {
+  match half {
+    ClockHalf => BackplaneType
+    ControlHalf => TwoWireClock
+  }
+}
+
+fn second_line(half: RowHalf) -> SidebandLine {
+  match half {
+    ClockHalf => Wake
+    ControlHalf => TwoWireData
+  }
+}
+
+fn third_line(half: RowHalf) -> SidebandLine {
+  match half {
+    ClockHalf => ReferenceClock { polarity: Positive }
+    ControlHalf => Reset
+  }
+}
+
+fn fourth_line(half: RowHalf) -> SidebandLine {
+  match half {
+    ClockHalf => ReferenceClock { polarity: Negative }
+    ControlHalf => Presence
+  }
+}
+
+fn assigned(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat, signal: Signal) -> Assigned {
+  Assigned { contact: extdeps.snia.sff_ta_1016.contact(row: row, index: index), signal: signal }
+}
+
+fn row_assignment(interface: EightLaneInterface, end: FixedEnd, row: extdeps.snia.sff_ta_1016.ContactRow) -> std.types.List<Assigned> {
+  let half = half_at(end: end, row: row)
+  concat(
+    map(interface.ground, i => assigned(row: row, index: i, signal: Ground)),
+    concat(
+      flat_map(interface.lanes, l => [
+        assigned(row: row, index: l.positive, signal: lane_signal(end: end, half: half, lane: l.lane, polarity: Positive)),
+        assigned(row: row, index: l.negative, signal: lane_signal(end: end, half: half, lane: l.lane, polarity: Negative)),
+      ]),
+      flat_map(interface.sidebands, s => [
+        assigned(row: row, index: s.first, signal: Sideband { set: s.set, line: first_line(half: half) }),
+        assigned(row: row, index: s.second, signal: Sideband { set: s.set, line: second_line(half: half) }),
+        assigned(row: row, index: s.third, signal: Sideband { set: s.set, line: third_line(half: half) }),
+        assigned(row: row, index: s.fourth, signal: Sideband { set: s.set, line: fourth_line(half: half) }),
+      ]),
+    ),
+  )
+}
+
+fn reference_assignment(interface: EightLaneInterface, end: FixedEnd) -> std.types.List<Assigned> {
+  concat(
+    row_assignment(interface: interface, end: end, row: extdeps.snia.sff_ta_1016.RowA),
+    row_assignment(interface: interface, end: end, row: extdeps.snia.sff_ta_1016.RowB),
+  )
+}
+
+fn polarity_mark(polarity: Polarity) -> String {
+  match polarity {
+    Positive => "p"
+    Negative => "n"
+  }
+}
+
+fn polarity_sign(polarity: Polarity) -> String {
+  match polarity {
+    Positive => "+"
+    Negative => "-"
+  }
+}
+
+fn set_letter(set: SidebandSet) -> String {
+  match set {
+    SetA => "A"
+    SetB => "B"
+  }
+}
+
+fn signal_name(signal: Signal) -> String {
+  match signal {
+    Ground => "GND"
+    TransmitterData { lane, polarity } => join(["PET", polarity_mark(polarity: polarity), to_string(lane)], "")
+    ReceiverData { lane, polarity } => join(["PER", polarity_mark(polarity: polarity), to_string(lane)], "")
+    Sideband { set, line } => match line {
+      BackplaneType => join(["BP_TYPE", set_letter(set: set)], "")
+      Wake => join(["CWAKE", set_letter(set: set), "#"], "")
+      ReferenceClock { polarity } => join(["REFCLK", set_letter(set: set), polarity_sign(polarity: polarity)], "")
+      TwoWireClock => join(["2W-CLK", set_letter(set: set)], "")
+      TwoWireData => join(["2W-DATA", set_letter(set: set)], "")
+      Reset => join(["PERST", set_letter(set: set), "#"], "")
+      Presence => join(["CPRSNT", set_letter(set: set), "#"], "")
+    }
+  }
+}
+
+fn at_the_far_end(signal: Signal) -> Signal {
+  match signal {
+    Ground => Ground
+    TransmitterData { lane, polarity } => ReceiverData { lane: lane, polarity: polarity }
+    ReceiverData { lane, polarity } => TransmitterData { lane: lane, polarity: polarity }
+    Sideband { set, line } => Sideband { set: set, line: line }
+  }
+}
+
+fn is_ground(signal: Signal) -> Bool {
+  match signal {
+    Ground => true
+    TransmitterData { lane: _, polarity: _ } => false
+    ReceiverData { lane: _, polarity: _ } => false
+    Sideband { set: _, line: _ } => false
+  }
+}
+
+fn is_lane(signal: Signal) -> Bool {
+  match signal {
+    Ground => false
+    TransmitterData { lane: _, polarity: _ } => true
+    ReceiverData { lane: _, polarity: _ } => true
+    Sideband { set: _, line: _ } => false
+  }
+}
+
+fn is_sideband(signal: Signal) -> Bool {
+  match signal {
+    Ground => false
+    TransmitterData { lane: _, polarity: _ } => false
+    ReceiverData { lane: _, polarity: _ } => false
+    Sideband { set: _, line: _ } => true
+  }
+}
+
+fn assigns(assignment: std.types.List<Assigned>, contact: extdeps.snia.sff_ta_1016.Contact, signal: Signal) -> Bool {
+  any(assignment, a => extdeps.snia.sff_ta_1016.contact_eq(a: a.contact, b: contact) && signal_name(signal: a.signal) == signal_name(signal: signal))
+}
+
+fn each_contact_is_assigned_once(assignment: std.types.List<Assigned>, interface: EightLaneInterface) -> Bool {
+  count(assignment) == interface.contacts
+    && all(assignment, a => count(filter(assignment, b => extdeps.snia.sff_ta_1016.contact_eq(a: a.contact, b: b.contact))) == 1)
+}
+
+fn far_contact(mapping: RowMapping, contact: extdeps.snia.sff_ta_1016.Contact) -> extdeps.snia.sff_ta_1016.Contact {
+  match mapping {
+    RowsCross => extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.other_row(row: contact.row), index: contact.index)
+    RowsKept => contact
+  }
+}
+
+fn joined_by(mapping: RowMapping, root: std.types.List<Assigned>, endpoint: std.types.List<Assigned>) -> Bool {
+  count(root) == count(endpoint)
+    && all(root, r => assigns(assignment: endpoint, contact: far_contact(mapping: mapping, contact: r.contact), signal: at_the_far_end(signal: r.signal)))
+}
+
+fn row_mapping_joining(interface: EightLaneInterface, root: std.types.List<Assigned>, endpoint: std.types.List<Assigned>) -> RowMapping? {
+  let each_once = each_contact_is_assigned_once(assignment: root, interface: interface) && each_contact_is_assigned_once(assignment: endpoint, interface: interface)
+  let kept = each_once && joined_by(mapping: RowsKept, root: root, endpoint: endpoint)
+  let crossed = each_once && joined_by(mapping: RowsCross, root: root, endpoint: endpoint)
+  if kept && !crossed {
+    std.optional.Present { value: RowsKept }
+  } else if crossed && !kept {
+    std.optional.Present { value: RowsCross }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn designation_text(guide: Guide) -> String {
+  join([guide.designation as String, " rev ", guide.revision as String], "")
+}

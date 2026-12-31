@@ -6,21 +6,19 @@ type WiringStanding
   | WiringUnread { owed: std.types.NonEmptyStr }
 
 type HeldCable {
-  kit: std.types.NonEmptyStr
+  riser: extdeps.corgitech.crm82p116.RiserCard
   cables: std.nat.Nat
   length_centimetres: std.nat.Nat
-  lanes: std.nat.Nat
   evidence: product.electrical.continuity.EvidenceRef
   wiring: WiringStanding
 }
 
-data riser_kit_cable_wiring_owed: std.types.NonEmptyStr = "its contact-to-contact wiring table, from its seller: which contacts have their own conductor, which share one ground and which are open"
+data riser_kit_cable_wiring_owed: std.types.NonEmptyStr = "its contact-to-contact wiring table, from its seller: whether each row lands on the same row at the far plug, which contacts have their own conductor, which share one ground and which are open"
 
 data riser_kit_cable: HeldCable = HeldCable {
-  kit: "Corgitec CRM82P116 riser kit",
+  riser: extdeps.corgitech.crm82p116.crm82p116,
   cables: 2,
   length_centimetres: 60,
-  lanes: 8,
   evidence: product.electrical.continuity.OperatorStatement { stated_on: "2026-12-31", verbatim: "MCIO PCIe gen5 Device Adapter x8/x16 for GPU Server w/ 2x 60cm MCIO Gen5 Cables" },
   wiring: WiringUnread { owed: riser_kit_cable_wiring_owed },
 }
@@ -49,15 +47,16 @@ fn breakout_use(cable: HeldCable) -> BreakoutUse {
   }
 }
 
-fn plug_positions(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> std.nat.Nat? {
-  extdeps.connector.genesis_mcio_320_10813_03.positions_of_plug_with_lanes(wiring: published, lanes: cable.lanes)
+fn socket_contact_count(cable: HeldCable) -> std.nat.Nat {
+  count(cable.riser.socket_pins)
 }
 
-fn plug_is_the_reported_size(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> Bool {
-  match plug_positions(cable: cable, published: published) {
-    std.optional.Present { value: positions } => positions == report.contacts
-    std.optional.Absent => false
-  }
+fn plug_is_the_reported_size(cable: HeldCable, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> Bool {
+  socket_contact_count(cable: cable) == report.contacts
+}
+
+fn specimen_has_the_same_plug(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> Bool {
+  published.near.lanes == cable.riser.socket_lanes && published.near.positions == socket_contact_count(cable: cable)
 }
 
 fn published_wiring_words(published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> String {
@@ -72,15 +71,30 @@ fn published_wiring_words(published: extdeps.connector.genesis_mcio_320_10813_03
   ], "")
 }
 
-fn plug_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> String {
-  if plug_is_the_reported_size(cable: cable, published: published, report: report) {
-    join(["its ", to_string(cable.lanes), "-lane plug has the ", to_string(report.contacts), " positions reported for this socket"], "")
+fn standard_words(spec: extdeps.snia.sff_ta_1016.Specification) -> String {
+  join([
+    extdeps.snia.sff_ta_1016.designation_text(spec: spec),
+    if spec.reference_tables_define_a_pinout { " gives contact types that define a pinout" } else { " gives contact types that it says define no pinout" },
+    if spec.sideband_through_a_cable_is_set_by_the_application { " and leaves to the application whether a cable connects each sideband contact end to end" } else { " and fixes which sideband contacts a cable connects end to end" },
+  ], "")
+}
+
+fn plug_does_not_settle_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, spec: extdeps.snia.sff_ta_1016.Specification) -> String {
+  if specimen_has_the_same_plug(cable: cable, published: published) {
+    join([standard_words(spec: spec), "; ", published_wiring_words(published: published)], "")
   } else {
-    join(["its ", to_string(cable.lanes), "-lane plug is not established as the size reported for this socket"], "")
+    standard_words(spec: spec)
   }
 }
 
-fn breakout_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> String {
+fn plug_words(cable: HeldCable, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> String {
+  join([
+    "the riser's sockets ", extdeps.corgitech.crm82p116.socket_names(card: cable.riser), " each define ", to_string(socket_contact_count(cable: cable)),
+    if plug_is_the_reported_size(cable: cable, report: report) { " contacts, the count reported for this socket" } else { " contacts, not the count reported for this socket" },
+  ], "")
+}
+
+fn breakout_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, spec: extdeps.snia.sff_ta_1016.Specification) -> String {
   match breakout_use(cable: cable) {
     EveryContactSeparately => "By its wiring table it reaches every contact on its own conductor."
     PartOfTheSocket { own_conductor, on_common_ground, not_connected } => join([
@@ -89,16 +103,82 @@ fn breakout_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_32
     ], "")
     UnknownBeforeItsTable { owed } => join([
       "Owed before it serves as a breakout: ", owed as String, ". Its plug does not settle that: ",
-      published_wiring_words(published: published), ".",
+      plug_does_not_settle_words(cable: cable, published: published, spec: spec), ".",
     ], "")
   }
 }
 
-fn held_cable_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> String {
+fn riser_grounds_where_the_standard_puts_sidebands(cable: HeldCable, spec: extdeps.snia.sff_ta_1016.Specification) -> std.types.List<extdeps.snia.sff_ta_1016.Contact> {
+  extdeps.corgitech.crm82p116.grounds_at_sideband_type_locations(card: cable.riser, types: spec.with_sidebands_74)
+}
+
+fn guide_grounds_every_one(contacts: std.types.List<extdeps.snia.sff_ta_1016.Contact>, guide: extdeps.snia.sff_9402.Guide) -> Bool {
+  all(contacts, c => extdeps.snia.sff_9402.assigns(
+    assignment: extdeps.snia.sff_9402.reference_assignment(interface: guide.eight_lane_74, end: extdeps.snia.sff_9402.EndpointEnd),
+    contact: c,
+    signal: extdeps.snia.sff_9402.Ground,
+  ))
+}
+
+fn off_pattern_ground_words(cable: HeldCable, spec: extdeps.snia.sff_ta_1016.Specification, guide: extdeps.snia.sff_9402.Guide) -> String {
+  let off_pattern = riser_grounds_where_the_standard_puts_sidebands(cable: cable, spec: spec)
+  if count(off_pattern) == 0 {
+    join(["none of the grounds is at a location ", spec.designation as String, " types as sideband."], "")
+  } else {
+    join([
+      to_string(count(off_pattern)), " of the grounds (", join(map(off_pattern, c => extdeps.snia.sff_ta_1016.contact_text(c: c)), ", "),
+      ") are at locations ", spec.designation as String, " types as sideband, which ", extdeps.snia.sff_9402.designation_text(guide: guide),
+      if guide_grounds_every_one(contacts: off_pattern, guide: guide) { " grounds too." } else { " does not ground." },
+    ], "")
+  }
+}
+
+fn row_mapping_words(mapping: extdeps.snia.sff_9402.RowMapping) -> String {
+  match mapping {
+    extdeps.snia.sff_9402.RowsKept => "keeps its rows end to end"
+    extdeps.snia.sff_9402.RowsCross => "crosses its rows end to end"
+  }
+}
+
+fn guide_cable_row_words(mapping: extdeps.snia.sff_9402.RowMapping) -> String {
+  match mapping {
+    extdeps.snia.sff_9402.RowsKept => "keep theirs"
+    extdeps.snia.sff_9402.RowsCross => "cross theirs"
+  }
+}
+
+fn guide_cable_words(guide: extdeps.snia.sff_9402.Guide) -> String {
   join([
-    "The cable held here is one of the ", to_string(cable.cables), " cables, ", to_string(cable.length_centimetres), " cm each, of the ", cable.kit as String,
-    " (", product.electrical.continuity.evidence_ref_text(e: cable.evidence), "); ",
-    plug_words(cable: cable, published: published, report: report), ". ",
-    breakout_words(cable: cable, published: published),
+    guide_cable_row_words(mapping: guide.cable_rows),
+    if guide.sidebands_are_to_be_isolated_in_the_cable { " and tie no sideband signal to another" } else { "" },
+  ], "")
+}
+
+fn riser_row_words(cable: HeldCable, guide: extdeps.snia.sff_9402.Guide) -> String {
+  let table = join(["By ", extdeps.snia.sff_9402.designation_text(guide: guide), "'s eight-lane table for the ", guide.eight_lane_74.connector as String, " connector, a socket assigned as that table's root end reaches the riser's signals through "], "")
+  match extdeps.corgitech.crm82p116.row_mapping_from_the_guides_root(card: cable.riser, guide: guide) {
+    std.optional.Present { value: mapping } => join([table, "a cable that ", row_mapping_words(mapping: mapping), "; the guide's own cables ", guide_cable_words(guide: guide), "."], "")
+    std.optional.Absent => join([table, "neither a cable that keeps its rows nor one that crosses them."], "")
+  }
+}
+
+fn riser_end_words(cable: HeldCable, spec: extdeps.snia.sff_ta_1016.Specification, guide: extdeps.snia.sff_9402.Guide) -> String {
+  join([
+    "At the riser end each socket has ", to_string(count(extdeps.corgitech.crm82p116.ground_pins(card: cable.riser))), " ground contacts, ",
+    to_string(count(extdeps.corgitech.crm82p116.lane_pins(card: cable.riser))), " lane contacts and ",
+    to_string(count(extdeps.corgitech.crm82p116.sideband_pins(card: cable.riser))), " sideband contacts, ",
+    to_string(count(extdeps.corgitech.crm82p116.unconnected_pins(card: cable.riser))), " of them not connected; ",
+    off_pattern_ground_words(cable: cable, spec: spec, guide: guide), " ",
+    riser_row_words(cable: cable, guide: guide),
+  ], "")
+}
+
+fn held_cable_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport, spec: extdeps.snia.sff_ta_1016.Specification, guide: extdeps.snia.sff_9402.Guide) -> String {
+  join([
+    "The cable held here is one of the ", to_string(cable.cables), " cables, ", to_string(cable.length_centimetres), " cm each, of the ", extdeps.corgitech.crm82p116.card_name(card: cable.riser),
+    " riser kit (", product.electrical.continuity.evidence_ref_text(e: cable.evidence), "); ",
+    plug_words(cable: cable, report: report), ". ",
+    breakout_words(cable: cable, published: published, spec: spec), " ",
+    riser_end_words(cable: cable, spec: spec, guide: guide),
   ], "")
 }

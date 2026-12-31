@@ -1,0 +1,158 @@
+module test.claim.extdeps.sff_9402_witness
+
+
+fn guide() -> extdeps.snia.sff_9402.Guide {
+  extdeps.snia.sff_9402.sff_9402
+}
+
+fn root() -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  extdeps.snia.sff_9402.reference_assignment(interface: guide().eight_lane_74, end: extdeps.snia.sff_9402.RootEnd)
+}
+
+fn endpoint() -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  extdeps.snia.sff_9402.reference_assignment(interface: guide().eight_lane_74, end: extdeps.snia.sff_9402.EndpointEnd)
+}
+
+fn a(index: std.nat.Nat) -> extdeps.snia.sff_ta_1016.Contact {
+  extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowA, index: index)
+}
+
+fn b(index: std.nat.Nat) -> extdeps.snia.sff_ta_1016.Contact {
+  extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowB, index: index)
+}
+
+fn names_at(assignment: std.types.List<extdeps.snia.sff_9402.Assigned>, contact: extdeps.snia.sff_ta_1016.Contact) -> String {
+  join(map(filter(assignment, x => extdeps.snia.sff_ta_1016.contact_eq(a: x.contact, b: contact)), x => extdeps.snia.sff_9402.signal_name(signal: x.signal)), "|")
+}
+
+fn rows_exchanged(assignment: std.types.List<extdeps.snia.sff_9402.Assigned>) -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  map(assignment, x => extdeps.snia.sff_9402.assigned(row: extdeps.snia.sff_ta_1016.other_row(row: x.contact.row), index: x.contact.index, signal: x.signal))
+}
+
+fn one_row_twice(end: extdeps.snia.sff_9402.FixedEnd, row: extdeps.snia.sff_ta_1016.ContactRow) -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  concat(extdeps.snia.sff_9402.row_assignment(interface: guide().eight_lane_74, end: end, row: row), extdeps.snia.sff_9402.row_assignment(interface: guide().eight_lane_74, end: end, row: row))
+}
+
+fn crosses(mapping: extdeps.snia.sff_9402.RowMapping) -> Bool {
+  match mapping {
+    extdeps.snia.sff_9402.RowsCross => true
+    extdeps.snia.sff_9402.RowsKept => false
+  }
+}
+
+fn found_crossed(found: extdeps.snia.sff_9402.RowMapping?) -> Bool {
+  match found {
+    std.optional.Present { value: m } => crosses(mapping: m)
+    std.optional.Absent => false
+  }
+}
+
+fn found_kept(found: extdeps.snia.sff_9402.RowMapping?) -> Bool {
+  match found {
+    std.optional.Present { value: m } => !crosses(mapping: m)
+    std.optional.Absent => false
+  }
+}
+
+fn found_neither(found: extdeps.snia.sff_9402.RowMapping?) -> Bool {
+  match found {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+fn joining(root: std.types.List<extdeps.snia.sff_9402.Assigned>, endpoint: std.types.List<extdeps.snia.sff_9402.Assigned>) -> extdeps.snia.sff_9402.RowMapping? {
+  extdeps.snia.sff_9402.row_mapping_joining(interface: guide().eight_lane_74, root: root, endpoint: endpoint)
+}
+
+test fn each_end_assigns_each_of_seventy_four_contacts_once() -> Bool {
+  extdeps.snia.sff_9402.each_contact_is_assigned_once(assignment: root(), interface: guide().eight_lane_74)
+    && extdeps.snia.sff_9402.each_contact_is_assigned_once(assignment: endpoint(), interface: guide().eight_lane_74)
+    && count(root()) == 74 && count(endpoint()) == 74
+    && !extdeps.snia.sff_9402.each_contact_is_assigned_once(assignment: concat(root(), [extdeps.snia.sff_9402.assigned(row: extdeps.snia.sff_ta_1016.RowA, index: 1, signal: extdeps.snia.sff_9402.Ground)]), interface: guide().eight_lane_74)
+    && count(one_row_twice(end: extdeps.snia.sff_9402.RootEnd, row: extdeps.snia.sff_ta_1016.RowA)) == 74
+    && !extdeps.snia.sff_9402.each_contact_is_assigned_once(assignment: one_row_twice(end: extdeps.snia.sff_9402.RootEnd, row: extdeps.snia.sff_ta_1016.RowA), interface: guide().eight_lane_74)
+}
+
+test fn the_root_end_has_the_signals_of_the_guides_two_tables() -> Bool {
+  names_at(assignment: root(), contact: a(index: 1)) == "GND"
+    && names_at(assignment: root(), contact: a(index: 2)) == "PERp0"
+    && names_at(assignment: root(), contact: a(index: 3)) == "PERn0"
+    && names_at(assignment: root(), contact: a(index: 8)) == "BP_TYPEA"
+    && names_at(assignment: root(), contact: a(index: 9)) == "CWAKEA#"
+    && names_at(assignment: root(), contact: a(index: 10)) == "GND"
+    && names_at(assignment: root(), contact: a(index: 11)) == "REFCLKA+"
+    && names_at(assignment: root(), contact: a(index: 12)) == "REFCLKA-"
+    && names_at(assignment: root(), contact: a(index: 20)) == "PERp4"
+    && names_at(assignment: root(), contact: a(index: 26)) == "BP_TYPEB"
+    && names_at(assignment: root(), contact: a(index: 28)) == "GND"
+    && names_at(assignment: root(), contact: a(index: 30)) == "REFCLKB-"
+    && names_at(assignment: root(), contact: a(index: 36)) == "PERn7"
+    && names_at(assignment: root(), contact: b(index: 2)) == "PETp0"
+    && names_at(assignment: root(), contact: b(index: 8)) == "2W-CLKA"
+    && names_at(assignment: root(), contact: b(index: 9)) == "2W-DATAA"
+    && names_at(assignment: root(), contact: b(index: 10)) == "GND"
+    && names_at(assignment: root(), contact: b(index: 11)) == "PERSTA#"
+    && names_at(assignment: root(), contact: b(index: 12)) == "CPRSNTA#"
+    && names_at(assignment: root(), contact: b(index: 27)) == "2W-DATAB"
+    && names_at(assignment: root(), contact: b(index: 29)) == "PERSTB#"
+    && names_at(assignment: root(), contact: b(index: 35)) == "PETp7"
+    && names_at(assignment: root(), contact: b(index: 37)) == "GND"
+    && names_at(assignment: root(), contact: b(index: 38)) == ""
+}
+
+test fn the_endpoint_end_has_each_sideband_group_on_the_other_row() -> Bool {
+  names_at(assignment: endpoint(), contact: b(index: 2)) == "PETp0"
+    && names_at(assignment: endpoint(), contact: b(index: 8)) == "BP_TYPEA"
+    && names_at(assignment: endpoint(), contact: b(index: 11)) == "REFCLKA+"
+    && names_at(assignment: endpoint(), contact: b(index: 30)) == "REFCLKB-"
+    && names_at(assignment: endpoint(), contact: a(index: 2)) == "PERp0"
+    && names_at(assignment: endpoint(), contact: a(index: 8)) == "2W-CLKA"
+    && names_at(assignment: endpoint(), contact: a(index: 11)) == "PERSTA#"
+    && names_at(assignment: endpoint(), contact: a(index: 12)) == "CPRSNTA#"
+    && names_at(assignment: endpoint(), contact: a(index: 30)) == "CPRSNTB#"
+    && names_at(assignment: endpoint(), contact: a(index: 10)) == "GND"
+    && names_at(assignment: endpoint(), contact: b(index: 28)) == "GND"
+    && names_at(assignment: endpoint(), contact: b(index: 35)) == "PETp7"
+    && names_at(assignment: endpoint(), contact: a(index: 36)) == "PERn7"
+    && names_at(assignment: endpoint(), contact: b(index: 38)) == ""
+}
+
+test fn the_guides_own_cable_crosses_its_rows_and_that_joins_its_two_ends() -> Bool {
+  crosses(mapping: guide().cable_rows)
+    && extdeps.snia.sff_9402.joined_by(mapping: extdeps.snia.sff_9402.RowsCross, root: root(), endpoint: endpoint())
+    && !extdeps.snia.sff_9402.joined_by(mapping: extdeps.snia.sff_9402.RowsKept, root: root(), endpoint: endpoint())
+    && found_crossed(found: joining(root: root(), endpoint: endpoint()))
+    && !found_kept(found: joining(root: root(), endpoint: endpoint()))
+    && found_kept(found: joining(root: root(), endpoint: rows_exchanged(assignment: endpoint())))
+    && found_neither(found: joining(root: root(), endpoint: root()))
+    && guide().sidebands_are_to_be_isolated_in_the_cable
+}
+
+test fn two_tables_that_do_not_each_assign_every_contact_once_are_joined_by_no_cable() -> Bool {
+  let half_root = one_row_twice(end: extdeps.snia.sff_9402.RootEnd, row: extdeps.snia.sff_ta_1016.RowA)
+  let half_endpoint = one_row_twice(end: extdeps.snia.sff_9402.EndpointEnd, row: extdeps.snia.sff_ta_1016.RowB)
+  extdeps.snia.sff_9402.joined_by(mapping: extdeps.snia.sff_9402.RowsCross, root: half_root, endpoint: half_endpoint)
+    && !extdeps.snia.sff_9402.joined_by(mapping: extdeps.snia.sff_9402.RowsKept, root: half_root, endpoint: half_endpoint)
+    && found_neither(found: joining(root: half_root, endpoint: half_endpoint))
+    && found_neither(found: joining(root: root(), endpoint: half_endpoint))
+}
+
+test fn the_guide_grounds_contacts_ten_and_twenty_eight_of_each_row() -> Bool {
+  all([10, 28], i =>
+    extdeps.snia.sff_9402.assigns(assignment: root(), contact: a(index: i), signal: extdeps.snia.sff_9402.Ground)
+      && extdeps.snia.sff_9402.assigns(assignment: root(), contact: b(index: i), signal: extdeps.snia.sff_9402.Ground)
+      && extdeps.snia.sff_9402.assigns(assignment: endpoint(), contact: a(index: i), signal: extdeps.snia.sff_9402.Ground)
+      && extdeps.snia.sff_9402.assigns(assignment: endpoint(), contact: b(index: i), signal: extdeps.snia.sff_9402.Ground)
+      && extdeps.snia.sff_ta_1016.is_sideband_type(types: extdeps.snia.sff_ta_1016.sff_ta_1016.with_sidebands_74, index: i))
+    && !extdeps.snia.sff_9402.assigns(assignment: root(), contact: a(index: 9), signal: extdeps.snia.sff_9402.Ground)
+    && count(filter(root(), x => extdeps.snia.sff_9402.is_ground(signal: x.signal))) == 26
+    && count(filter(root(), x => extdeps.snia.sff_9402.is_lane(signal: x.signal))) == 32
+    && count(filter(root(), x => extdeps.snia.sff_9402.is_sideband(signal: x.signal))) == 16
+}
+
+test fn the_guide_is_named_by_its_designation_and_revision() -> Bool {
+  extdeps.snia.sff_9402.designation_text(guide: guide()) == "SFF-9402 rev 1.1"
+    && (guide().eight_lane_74.connector as String) == "SFF-8654 (74-circuit)"
+    && guide().eight_lane_74.contacts == 74
+}

@@ -1,0 +1,59 @@
+module test.claim.extdeps.sff_ta_1016_witness
+
+
+fn types() -> extdeps.snia.sff_ta_1016.ReferenceContactTypes {
+  extdeps.snia.sff_ta_1016.sff_ta_1016.with_sidebands_74
+}
+
+fn types_with(ground: std.types.List<std.nat.Nat>, signal: std.types.List<std.nat.Nat>, sideband: std.types.List<std.nat.Nat>) -> extdeps.snia.sff_ta_1016.ReferenceContactTypes {
+  extdeps.snia.sff_ta_1016.ReferenceContactTypes { contacts: types().contacts, ground_type: ground, signal_type: signal, sideband_type: sideband }
+}
+
+fn listed(indices: std.types.List<std.nat.Nat>, index: std.nat.Nat) -> Bool {
+  extdeps.snia.sff_ta_1016.index_listed(indices: indices, index: index)
+}
+
+fn every_location(t: extdeps.snia.sff_ta_1016.ReferenceContactTypes) -> std.types.List<std.nat.Nat> {
+  concat(t.ground_type, concat(t.signal_type, t.sideband_type))
+}
+
+fn each_row_location_has_one_type(t: extdeps.snia.sff_ta_1016.ReferenceContactTypes) -> Bool {
+  count(every_location(t: t)) + count(every_location(t: t)) == t.contacts
+    && all(every_location(t: t), i => i >= 1 && i <= count(every_location(t: t)) && count(filter(every_location(t: t), j => j == i)) == 1)
+}
+
+test fn the_reference_types_give_each_of_thirty_seven_contacts_a_row_one_type() -> Bool {
+  let t = types()
+  each_row_location_has_one_type(t: t)
+    && count(every_location(t: t)) == 37
+    && t.contacts == 74
+    && count(t.ground_type) == 11 && count(t.signal_type) == 16 && count(t.sideband_type) == 10
+    && !each_row_location_has_one_type(t: types_with(ground: concat(t.ground_type, [10]), signal: t.signal_type, sideband: t.sideband_type))
+    && !each_row_location_has_one_type(t: types_with(ground: t.ground_type, signal: t.signal_type, sideband: filter(t.sideband_type, i => i != 28)))
+    && !each_row_location_has_one_type(t: types_with(ground: concat(filter(t.ground_type, i => i != 4), [1]), signal: t.signal_type, sideband: t.sideband_type))
+}
+
+test fn contacts_eight_to_twelve_and_twenty_six_to_thirty_are_the_sideband_locations() -> Bool {
+  all([8, 9, 10, 11, 12, 26, 27, 28, 29, 30], i => extdeps.snia.sff_ta_1016.is_sideband_type(types: types(), index: i))
+    && all([1, 7, 13, 25, 31, 37], i => listed(indices: types().ground_type, index: i) && !extdeps.snia.sff_ta_1016.is_sideband_type(types: types(), index: i))
+    && all([2, 3, 14, 24, 32, 36], i => listed(indices: types().signal_type, index: i) && !extdeps.snia.sff_ta_1016.is_sideband_type(types: types(), index: i))
+    && !extdeps.snia.sff_ta_1016.is_sideband_type(types: types(), index: 38)
+    && !extdeps.snia.sff_ta_1016.is_sideband_type(types: types(), index: 0)
+}
+
+test fn the_standard_assigns_no_signals_and_leaves_sideband_wiring_to_the_application() -> Bool {
+  let s = extdeps.snia.sff_ta_1016.sff_ta_1016
+  !s.reference_tables_define_a_pinout
+    && s.sideband_through_a_cable_is_set_by_the_application
+    && extdeps.snia.sff_ta_1016.designation_text(spec: s) == "SFF-TA-1016 rev 1.3"
+}
+
+test fn a_contact_is_named_by_its_row_letter_and_index() -> Bool {
+  let a10 = extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowA, index: 10)
+  let b10 = extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowB, index: 10)
+  extdeps.snia.sff_ta_1016.contact_text(c: a10) == "A10"
+    && extdeps.snia.sff_ta_1016.contact_text(c: extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowB, index: 37)) == "B37"
+    && extdeps.snia.sff_ta_1016.contact_eq(a: a10, b: extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowA, index: 10))
+    && !extdeps.snia.sff_ta_1016.contact_eq(a: a10, b: b10)
+    && !extdeps.snia.sff_ta_1016.contact_eq(a: a10, b: extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.RowA, index: 11))
+}
