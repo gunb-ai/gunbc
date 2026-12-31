@@ -1537,7 +1537,7 @@ pub(super) fn parsed_file_references_in_tree(
     };
     let mut bound = Vec::new();
     for item in tree.children.iter() {
-        classify.collect_node_refs(item, ReferenceSlot::Expression, &mut bound);
+        collect_node_refs(&mut classify, item, ReferenceSlot::Expression, &mut bound);
     }
     // TWO CAUSES, NOT ONE, because they have different remedies: a binder refusal names a
     // syntax the collector must learn, and a reconciliation miss names an accounting defect in
@@ -1653,7 +1653,7 @@ pub(crate) fn reference_edges_for_file(
             }
         }
     }
-    for name in positions.names().chain(bare_type_names.iter()) {
+    for name in bare_reference_names(&positions).chain(bare_type_names.iter()) {
         // A kernel or container spelling binds no module (`is_substrate_vocabulary`), so
         // it is never an edge: `String` in `std.primitives` once resolved UniqueBare to
         // std.string_type, a module the resolver never loads for that spelling.

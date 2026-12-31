@@ -897,9 +897,7 @@ impl DeclarationWork {
                         targets.entry(owner).or_default().extend(op.service.clone());
                     }
                 }
-                references = refs
-                    .positions
-                    .names()
+                references = super::bare_reference_names(&refs.positions)
                     .chain(refs.authored_types.iter())
                     .cloned()
                     .collect();

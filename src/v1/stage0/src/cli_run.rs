@@ -2948,9 +2948,7 @@ fn for_each_reference_target(
     let dotted_local = declared.iter().any(|name| name.contains('.'));
     // `holds` may read the source layout. Order the set-derived names before
     // the first probe, since collecting the answers in order is too late.
-    let mut dotted_names: Vec<_> = refs
-        .positions
-        .names()
+    let mut dotted_names: Vec<_> = bare_reference_names(&refs.positions)
         .chain(refs.authored_types.iter())
         .filter(|name| name.contains('.'))
         .collect();
@@ -10272,10 +10270,8 @@ pub(crate) struct BarePositions {
     pub(crate) free_chains: Vec<Vec<String>>,
 }
 
-impl BarePositions {
-    fn names(&self) -> impl Iterator<Item = &String> {
-        self.undotted.union(&self.dotted_heads)
-    }
+fn bare_reference_names(positions: &BarePositions) -> impl Iterator<Item = &String> {
+    positions.undotted.union(&positions.dotted_heads)
 }
 
 impl ExprVarClassification<'_> {
@@ -10384,156 +10380,157 @@ enum ReferenceSlot {
     Receiver,
 }
 
-impl ExprVarClassification<'_> {
-    /// The parsed tree predates inference, so binding_kind cannot tell a lexical
-    /// variable from a free reference. Keep the enclosing binders in scope while
-    /// visiting the subtree, then restore the caller's scope.
-    fn collect_node_refs(
-        &mut self,
-        node: &Rc<Node>,
-        slot: ReferenceSlot,
-        bound: &mut Vec<(String, ExprVarClass)>,
-    ) {
-        use crate::v1_std_core::ExprData;
-        use ReferenceSlot::*;
+/// The parsed tree predates inference, so binding_kind cannot tell a lexical
+/// variable from a free reference. Keep the enclosing binders in scope while
+/// visiting the subtree, then restore the caller's scope.
+fn collect_node_refs(
+    classify: &mut ExprVarClassification<'_>,
+    node: &Rc<Node>,
+    slot: ReferenceSlot,
+    bound: &mut Vec<(String, ExprVarClass)>,
+) {
+    use crate::v1_std_core::ExprData;
+    use ReferenceSlot::*;
 
-        let expr = &*node.expr_data;
-        let mut receiver_spine = false;
-        match expr {
-            ExprData::ExprFieldAccess { .. } => {
-                if let Some((chain, head)) = ref_field_chain(node) {
-                    if longest_declared_module_prefix(&chain, &mut *self.module_exists).is_some() {
-                        self.module_path_heads.insert(Rc::as_ptr(head));
+    let expr = &*node.expr_data;
+    let mut receiver_spine = false;
+    match expr {
+        ExprData::ExprFieldAccess { .. } => {
+            if let Some((chain, head)) = ref_field_chain(node) {
+                if longest_declared_module_prefix(&chain, &mut *classify.module_exists).is_some() {
+                    classify.module_path_heads.insert(Rc::as_ptr(head));
+                }
+                classify.dotted_head_nodes.insert(Rc::as_ptr(head));
+                // Only maximal chains denote edges. A receiver prefix might
+                // otherwise resolve independently to an unrelated parent.
+                if !matches!(slot, Receiver) {
+                    if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                        classify.bare_positions.free_chains.push(chain.clone());
                     }
-                    self.dotted_head_nodes.insert(Rc::as_ptr(head));
-                    // Only maximal chains denote edges. A receiver prefix might
-                    // otherwise resolve independently to an unrelated parent.
-                    if !matches!(slot, Receiver) {
-                        if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                            self.bare_positions.free_chains.push(chain.clone());
-                        }
-                        self.chains.push(chain);
-                    }
-                    receiver_spine = true;
+                    classify.chains.push(chain);
+                }
+                receiver_spine = true;
+            }
+        }
+        ExprData::ExprMethodCall { .. } => {
+            // Method names resolve through the receiver. Keep the chain for
+            // service lookup without recording the method as a free callee.
+            if let Some((chain, _)) = ref_field_chain(node) {
+                if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                    classify.bare_positions.free_chains.push(chain);
                 }
             }
-            ExprData::ExprMethodCall { .. } => {
-                // Method names resolve through the receiver. Keep the chain for
-                // service lookup without recording the method as a free callee.
-                if let Some((chain, _)) = ref_field_chain(node) {
-                    if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                        self.bare_positions.free_chains.push(chain);
+            if let Some(receiver) = node.children.get(0) {
+                if matches!(&*receiver.expr_data, ExprData::ExprVar { .. }) {
+                    classify.dotted_head_nodes.insert(Rc::as_ptr(receiver));
+                }
+            }
+        }
+        _ => {}
+    }
+
+    let restore_to = bound.len();
+    binder_names_of(node, classify, bound);
+    if !matches!(slot, RecordField) {
+        match expr {
+            ExprData::ExprVar { .. } if !node.name.is_empty() => {
+                let binding = bound
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == &node.name)
+                    .map(|(_, class)| *class);
+                let head = matches!(slot, Receiver)
+                    && classify.module_path_heads.contains(&Rc::as_ptr(node));
+                if classify.classify(binding, head) {
+                    if classify.dotted_head_nodes.contains(&Rc::as_ptr(node)) {
+                        classify
+                            .bare_positions
+                            .dotted_heads
+                            .insert(node.name.clone());
+                    } else {
+                        classify.bare_positions.undotted.insert(node.name.clone());
                     }
                 }
-                if let Some(receiver) = node.children.get(0) {
-                    if matches!(&*receiver.expr_data, ExprData::ExprVar { .. }) {
-                        self.dotted_head_nodes.insert(Rc::as_ptr(receiver));
-                    }
+            }
+            ExprData::ExprCall { .. } if !node.name.is_empty() => {
+                if !bound.iter().any(|(n, _)| n == &node.name) {
+                    classify.bare_positions.undotted.insert(node.name.clone());
+                    classify.bare_positions.callees.insert(node.name.clone());
                 }
+            }
+            ExprData::ExprRecordLit { .. } => {
+                if !node.name.is_empty() {
+                    classify.bare_positions.undotted.insert(node.name.clone());
+                }
+                for field in node.children.iter().chain(node.properties.iter()) {
+                    collect_node_refs(classify, field, RecordField, bound);
+                }
+                bound.truncate(restore_to);
+                return;
             }
             _ => {}
         }
-
-        let restore_to = bound.len();
-        binder_names_of(node, self, bound);
-        if !matches!(slot, RecordField) {
-            match expr {
-                ExprData::ExprVar { .. } if !node.name.is_empty() => {
-                    let binding = bound
-                        .iter()
-                        .rev()
-                        .find(|(n, _)| n == &node.name)
-                        .map(|(_, class)| *class);
-                    let head = matches!(slot, Receiver)
-                        && self.module_path_heads.contains(&Rc::as_ptr(node));
-                    if self.classify(binding, head) {
-                        if self.dotted_head_nodes.contains(&Rc::as_ptr(node)) {
-                            self.bare_positions.dotted_heads.insert(node.name.clone());
-                        } else {
-                            self.bare_positions.undotted.insert(node.name.clone());
-                        }
-                    }
-                }
-                ExprData::ExprCall { .. } if !node.name.is_empty() => {
-                    if !bound.iter().any(|(n, _)| n == &node.name) {
-                        self.bare_positions.undotted.insert(node.name.clone());
-                        self.bare_positions.callees.insert(node.name.clone());
-                    }
-                }
-                ExprData::ExprRecordLit { .. } => {
-                    if !node.name.is_empty() {
-                        self.bare_positions.undotted.insert(node.name.clone());
-                    }
-                    for field in node.children.iter().chain(node.properties.iter()) {
-                        self.collect_node_refs(field, RecordField, bound);
-                    }
-                    bound.truncate(restore_to);
-                    return;
-                }
-                _ => {}
-            }
-            if let Some(MatchPattern::VariantPattern { name, .. }) = node.match_pattern.as_deref() {
-                if !name.is_empty() {
-                    self.bare_positions.undotted.insert(name.clone());
-                }
+        if let Some(MatchPattern::VariantPattern { name, .. }) = node.match_pattern.as_deref() {
+            if !name.is_empty() {
+                classify.bare_positions.undotted.insert(name.clone());
             }
         }
-
-        // A let binds over later siblings. Its value still reads the outer
-        // scope. A loop variable likewise enters scope after the collection.
-        let siblings_restore_to = bound.len();
-        for (idx, child) in node.children.iter().enumerate() {
-            let slot = if receiver_spine && idx == 0 {
-                Receiver
-            } else {
-                Expression
-            };
-            self.collect_node_refs(child, slot, bound);
-            if matches!(&*child.expr_data, ExprData::ExprLet) {
-                if child.name.is_empty() {
-                    self.refuse_binder("let binding", "binding carries no name");
-                } else {
-                    bound.push((child.name.clone(), ExprVarClass::BoundByLet));
-                }
-            }
-            if idx == 0 && matches!(expr, ExprData::ExprForEach) {
-                let name = crate::v1_std_core::foreach_variable_at(
-                    node.clone(),
-                    self.source_indices.clone(),
-                );
-                if name.is_empty() {
-                    self.refuse_binder("for binding", "no authored name recoverable from its span");
-                } else {
-                    bound.push((name, ExprVarClass::BoundByForEach));
-                }
-            }
-        }
-        bound.truncate(siblings_restore_to);
-        for p in node.params.iter() {
-            if let Some(t) = &p.type_annotation {
-                collect_type_ref_names(t, &mut self.bare_positions.undotted);
-            }
-            // Defaults resolve at module scope, outside the parameter bindings.
-            if let Some(default) = crate::v1_std_core::param_node_default_value(p.clone()) {
-                self.collect_node_refs(&default, Expression, &mut Vec::new());
-            }
-        }
-        if let Some(body) = &node.body {
-            self.collect_node_refs(body, Expression, bound);
-        }
-        if let Some(t) = &node.type_annotation {
-            collect_type_ref_names(t, &mut self.bare_positions.undotted);
-        }
-        for child in node
-            .uses
-            .iter()
-            .chain(node.properties.iter())
-            .chain(node.transport.iter())
-        {
-            self.collect_node_refs(child, Expression, bound);
-        }
-        bound.truncate(restore_to);
     }
+
+    // A let binds over later siblings. Its value still reads the outer
+    // scope. A loop variable likewise enters scope after the collection.
+    let siblings_restore_to = bound.len();
+    for (idx, child) in node.children.iter().enumerate() {
+        let slot = if receiver_spine && idx == 0 {
+            Receiver
+        } else {
+            Expression
+        };
+        collect_node_refs(classify, child, slot, bound);
+        if matches!(&*child.expr_data, ExprData::ExprLet) {
+            if child.name.is_empty() {
+                classify.refuse_binder("let binding", "binding carries no name");
+            } else {
+                bound.push((child.name.clone(), ExprVarClass::BoundByLet));
+            }
+        }
+        if idx == 0 && matches!(expr, ExprData::ExprForEach) {
+            let name = crate::v1_std_core::foreach_variable_at(
+                node.clone(),
+                classify.source_indices.clone(),
+            );
+            if name.is_empty() {
+                classify.refuse_binder("for binding", "no authored name recoverable from its span");
+            } else {
+                bound.push((name, ExprVarClass::BoundByForEach));
+            }
+        }
+    }
+    bound.truncate(siblings_restore_to);
+    for p in node.params.iter() {
+        if let Some(t) = &p.type_annotation {
+            collect_type_ref_names(t, &mut classify.bare_positions.undotted);
+        }
+        // Defaults resolve at module scope, outside the parameter bindings.
+        if let Some(default) = crate::v1_std_core::param_node_default_value(p.clone()) {
+            collect_node_refs(classify, &default, Expression, &mut Vec::new());
+        }
+    }
+    if let Some(body) = &node.body {
+        collect_node_refs(classify, body, Expression, bound);
+    }
+    if let Some(t) = &node.type_annotation {
+        collect_type_ref_names(t, &mut classify.bare_positions.undotted);
+    }
+    for child in node
+        .uses
+        .iter()
+        .chain(node.properties.iter())
+        .chain(node.transport.iter())
+    {
+        collect_node_refs(classify, child, Expression, bound);
+    }
+    bound.truncate(restore_to);
 }
 
 fn pick_importless_bare<'a>(
@@ -12549,7 +12546,9 @@ mod reference_collector_binder_fixtures {
         )
         .expect("supported binders and reconciled occurrences");
         // Keep the two mutations in the fixture, outside the production walk.
-        let mut names: BTreeSet<_> = refs.positions.names().cloned().collect();
+        let mut names: BTreeSet<_> = super::bare_reference_names(&refs.positions)
+            .cloned()
+            .collect();
         match policy {
             BinderPolicy::Real => {}
             BinderPolicy::EverythingBound => names.clear(),
