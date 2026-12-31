@@ -199,7 +199,7 @@ fn answer_after(record: gunbc.live_deploy.instance_move_approval.KeptApprovalRec
     standing: fn(escalation, expires) { gunbc.auth.approval_gate.StandingReadAt { standing: standing, observed_at: later } }, poll: base.poll }) {
     gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability: _ } => "held"
     gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason: _ } => "pending"
-    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason: _, spent } => if spent { "spent" } else { "refused" }
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent } => if spent { "spent" } else if string_contains(s: reason, pattern: "409") { "filed again" } else { "refused" }
   }
 }
 
@@ -211,8 +211,10 @@ test fn a_repeated_move_takes_up_the_decision_made_in_between_and_files_nothing(
   answer_after(record: same_record(), standing: approved_standing(revision: intent_revision())) == "held"
     && answer_after(record: same_record(), standing: denied_standing()) == "spent"
     && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollUnreadable { detail: "down" as std.types.NonEmptyStr }) == "refused"
-    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollNotFiled) == "refused"
-    && answer_after(record: gunbc.live_deploy.instance_move_approval.NoApprovalRecord, standing: approved_standing(revision: intent_revision())) == "refused"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollStillPending) == "pending"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollExpired) == "spent"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollNotFiled) == "filed again"
+    && answer_after(record: gunbc.live_deploy.instance_move_approval.NoApprovalRecord, standing: approved_standing(revision: intent_revision())) == "filed again"
 }
 
 fn answer_on(record: gunbc.live_deploy.instance_move_approval.KeptApprovalRecord) -> String {

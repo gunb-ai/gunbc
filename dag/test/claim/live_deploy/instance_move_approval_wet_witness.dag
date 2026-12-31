@@ -87,3 +87,30 @@ test fn a_kept_record_is_replaced_and_one_that_cannot_be_read_or_removed_is_said
     first == "none" && kept == ["one", "two"] && gone && !blocked && made && unread == "unread" && !stuck && removed.success
   }
 }
+
+fn spent_after(dir: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> String {
+  let ports = gunbc.live_deploy.instance_move_approval.instance_move_approval_ports(record_dir: dir)
+  let _written = ports.keep("one")
+  let outcome = gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() {
+    if kept_body(ports: ports) == "none" { exit } else { std.process.ExitFailure { code: 9, reason: "ran with the record in place" } }
+  })
+  let code = match outcome { std.process.ExitSuccess => 0  std.process.ExitFailure { code, reason: _ } => code }
+  join([to_string(value: code), " ", kept_body(ports: ports)], "")
+}
+
+test fn an_approval_is_taken_away_before_the_approved_steps_and_comes_back_only_for_a_repeat() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-move-approval.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let dir = tmp.path as String as std.types.NonEmptyStr
+    let seen = [spent_after(dir: dir, exit: std.process.ExitSuccess),
+      spent_after(dir: dir, exit: std.process.ExitFailure { code: 1, reason: "failed" }),
+      spent_after(dir: dir, exit: std.process.ExitFailure { code: 75, reason: "busy" })]
+    let path = gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: dir)
+    let gone = gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: dir)
+    let without = match gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() { std.process.ExitSuccess }) { std.process.ExitSuccess => "ran"  std.process.ExitFailure { code: _, reason: _ } => "nothing ran" }
+    let made = extdeps.shell.shell.Mkdir.Parents(path: concat(path, "/x") as std.types.FilePath).success
+    let stuck = match gunbc.live_deploy.instance_release_move.instance_move_spent(record_dir: dir, run: fn() { std.process.ExitSuccess }) { std.process.ExitSuccess => "ran"  std.process.ExitFailure { code: _, reason: _ } => "nothing ran" }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String as std.types.FilePath)
+    seen == ["0 none", "1 none", "75 one"] && gone && without == "nothing ran" && made && stuck == "nothing ran" && removed.success
+  }
+}
