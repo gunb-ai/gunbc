@@ -91,7 +91,7 @@ pub fn admit_test_operand(
 }
 
 pub fn test_operand_set_form_refusal_rendered(operand: String) -> String {
-    v1_rt::concat(v1_rt::concat("gunbc test: ".to_string(), operand.clone()), " denotes a SET of targets outside every route's universe (the native test route and the claim route); no executor enumerates that population, and a set form is never widened into another route".to_string())
+    [(["gunbc test: ", (operand).as_str()].concat()).as_str(), " denotes a SET of targets outside every route's universe (the native test route and the claim route); no executor enumerates that population, and a set form is never widened into another route"].concat()
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -275,14 +275,19 @@ pub fn admit_test_operands(
 }
 
 pub fn test_operand_refusal_rendered(operand: String, cause: Rc<TargetPatternRefusal>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "gunbc test: operand is not an admitted target pattern: ".to_string(),
-            operand.clone(),
-        ),
-        v1_rt::concat(
-            "\n  cause: ".to_string(),
-            crate::extdeps_bazel_target_pattern::target_pattern_refusal_text(cause),
-        ),
-    )
+    [
+        ([
+            "gunbc test: operand is not an admitted target pattern: ",
+            (operand).as_str(),
+        ]
+        .concat())
+        .as_str(),
+        ([
+            "\n  cause: ",
+            (crate::extdeps_bazel_target_pattern::target_pattern_refusal_text(cause)).as_str(),
+        ]
+        .concat())
+        .as_str(),
+    ]
+    .concat()
 }

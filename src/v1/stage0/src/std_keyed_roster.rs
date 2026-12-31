@@ -197,7 +197,7 @@ pub fn keyed_roster_insert<K: Clone, V: Clone>(
                 incoming: incoming.clone(),
             }),
             std::option::Option::None => Rc::new(KeyedRosterInsert::KeyedRosterInserted {
-                rows: v1_rt::concat(rows.clone(), Rc::new(vec![incoming.clone()])),
+                rows: v1_rt::rc_list_push(rows.clone(), incoming.clone()),
             }),
         },
     }
@@ -215,7 +215,7 @@ pub fn keyed_roster_insert_into_unique<K: Clone, V: Clone>(
             incoming: incoming.clone(),
         }),
         std::option::Option::None => Rc::new(KeyedRosterInsert::KeyedRosterInserted {
-            rows: v1_rt::concat(rows.clone(), Rc::new(vec![incoming.clone()])),
+            rows: v1_rt::rc_list_push(rows.clone(), incoming.clone()),
         }),
     }
 }

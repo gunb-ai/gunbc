@@ -114,11 +114,11 @@ pub struct EmittedModuleGraph {
 }
 
 pub fn emitted_workspace_package(unit_id: NonEmptyStr) -> String {
-    v1_rt::concat("v2-emitted-".to_string(), unit_id.clone())
+    ["v2-emitted-", (unit_id.clone()).as_str()].concat()
 }
 
 pub fn emitted_workspace_crate_dir(package: String) -> String {
-    v1_rt::concat("src/v1/".to_string(), package.clone())
+    ["src/v1/", (package).as_str()].concat()
 }
 
 pub fn emitted_workspace_lookup(m: Rc<HashMap<String, String>>, key: String) -> Option<String> {
@@ -523,7 +523,7 @@ pub fn emitted_workspace_build_from_emission(
 Rc::new(EmittedWorkspaceBuildOutcome::EmittedWorkspaceBuildPlanned {
     build: Rc::new(EmittedWorkspaceBuild {
     layout: layout.clone(),
-    rows: v1_rt::concat(layout.rows.clone(), Rc::new(vec![top.clone()])),
+    rows: v1_rt::rc_list_push(layout.rows.clone(), top.clone()),
     top_package: crate_name.clone(),
     bin_name: bin_name.clone(),
     bin_source_path: crate::extdeps_rust_cargo::cargo_target_source_path(Rc::new(CargoTarget::Bin {
@@ -651,24 +651,24 @@ pub fn emitted_workspace_edge_refusal_message(cause: Rc<EmittedEdgeRefusal>) -> 
             from: f,
             to: t,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat("EmitterReverseEdge ".to_string(), f.clone()),
-                " -> ".to_string(),
-            ),
-            t.clone(),
-        ),
+        } => [
+            "EmitterReverseEdge ",
+            (f.clone()).as_str(),
+            " -> ",
+            (t.clone()).as_str(),
+        ]
+        .concat(),
         crate::gunbc_crate_partition::EmittedEdgeRefusal::EmittedEdgeEndpointOutsideDag {
             from: f,
             to: t,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat("EmittedEdgeEndpointOutsideDag ".to_string(), f.clone()),
-                " -> ".to_string(),
-            ),
-            t.clone(),
-        ),
+        } => [
+            "EmittedEdgeEndpointOutsideDag ",
+            (f).as_str(),
+            " -> ",
+            (t).as_str(),
+        ]
+        .concat(),
     }
 }
 
@@ -677,12 +677,12 @@ pub fn emitted_workspace_refusal_message(cause: Rc<EmittedWorkspaceRefusal>) -> 
     crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspaceEdgeMergeRefused { cause: c, .. } => emitted_workspace_edge_refusal_message(c.clone()),
     crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspacePartitionRefused { cause: c, .. } => match (*c.clone()).clone() {
     crate::gunbc_crate_partition::ResolvePartitionRefusalCause::PolicyTargetCountNotPositive { policy: _, .. } => "PolicyTargetCountNotPositive".to_string(),
-    crate::gunbc_crate_partition::ResolvePartitionRefusalCause::AssignmentOmitsModule { module_id: m, .. } => v1_rt::concat("AssignmentOmitsModule ".to_string(), m.clone()),
-    crate::gunbc_crate_partition::ResolvePartitionRefusalCause::AssignmentNamesModuleOutsideDag { module_id: m, .. } => v1_rt::concat("AssignmentNamesModuleOutsideDag ".to_string(), m.clone()),
+    crate::gunbc_crate_partition::ResolvePartitionRefusalCause::AssignmentOmitsModule { module_id: m, .. } => ["AssignmentOmitsModule ", (m.clone()).as_str()].concat(),
+    crate::gunbc_crate_partition::ResolvePartitionRefusalCause::AssignmentNamesModuleOutsideDag { module_id: m, .. } => ["AssignmentNamesModuleOutsideDag ", (m.clone()).as_str()].concat(),
     crate::gunbc_crate_partition::ResolvePartitionRefusalCause::PartitionRustAdmissibilityRefused { cause: _, .. } => "PartitionRustAdmissibilityRefused".to_string(),
     crate::gunbc_crate_partition::ResolvePartitionRefusalCause::PartitionEmittedEdgeRefused { cause: e, .. } => emitted_workspace_edge_refusal_message(e.clone()),
 },
-    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspaceUnitHasNoRow { unit_id: u, .. } => v1_rt::concat("UnitHasNoRow ".to_string(), u.clone()),
+    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspaceUnitHasNoRow { unit_id: u, .. } => ["UnitHasNoRow ", (u.clone()).as_str()].concat(),
     crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspaceNoDiscriminatingEdge => "NoDiscriminatingEdge".to_string(),
 }
 }

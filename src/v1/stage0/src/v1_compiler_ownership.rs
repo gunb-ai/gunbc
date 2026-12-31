@@ -474,7 +474,7 @@ pub fn walk_expr(
                             accum.clone(),
                             vn.clone(),
                             EdgeKind::Projected,
-                            v1_rt::concat(".".to_string(), f.clone()),
+                            [".", (f).as_str()].concat(),
                             bk.clone(),
                             texpr.span.start.clone(),
                             std::option::Option::None,

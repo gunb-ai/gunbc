@@ -95,12 +95,12 @@ pub fn build_adjacency_views(
             |acc: Rc<CallGraphAdjacencyViews>, edge: Rc<GraphEdge>| {
                 let forward_neighbors =
                     match v1_rt::lookup(&acc.forward.clone(), edge.caller.clone()) {
-                        Some(ns) => v1_rt::concat(ns.clone(), Rc::new(vec![edge.callee.clone()])),
+                        Some(ns) => v1_rt::rc_list_push(ns.clone(), edge.callee.clone()),
                         std::option::Option::None => Rc::new(vec![edge.callee.clone()]),
                     };
                 let reverse_neighbors =
                     match v1_rt::lookup(&acc.reverse.clone(), edge.callee.clone()) {
-                        Some(ns) => v1_rt::concat(ns.clone(), Rc::new(vec![edge.caller.clone()])),
+                        Some(ns) => v1_rt::rc_list_push(ns.clone(), edge.caller.clone()),
                         std::option::Option::None => Rc::new(vec![edge.caller.clone()]),
                     };
                 Rc::new(CallGraphAdjacencyViews {

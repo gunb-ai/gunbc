@@ -12183,13 +12183,21 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     Present { value: realized_bridge } => realized_bridge.passes_by_ref
     Absent => rust_runtime_bridge_passes_receiver_by_ref(function_name: runtime_primitive_name)
   }
+  if is_rt && func == "concat" && callee == none && !bridge_takes_receiver_by_ref && count(filled_args) >= 2 {
+    return emit_rust_concat(operands: filled_args |> map(a => v1.std.core.arg_value(n: a)), source_indices: scope.type_env.source_indices, render: (idx, expr, borrow) =>
+      let typed = rust_argument_emit_info(application_plan: application_plan, idx: idx, emit_info: emit_info)
+      let arg_scope = lambda_argument_scope(arg: expr, scope: scope)
+      if borrow {
+        emit_typed_expr_base(texpr: expr, registry: registry, scope: arg_scope, depth: depth, shared_types: shared_types, emit_info: typed)
+      } else {
+        emit_cloned_arg(texpr: expr, registry: registry, scope: arg_scope, depth: depth, shared_types: shared_types, emit_info: typed)
+      }
+    )
+  }
   let arg_strs = filled_args |> enumerate |> map(pair =>
     let idx = pair.first
     let a = pair.second
-    let typed_emit_info = match application_plan |> skip(idx) |> first {
-      Present { value: application } => v1.compiler.infer_emit_info.emit_info_with_expected_type(emit_info: emit_info, expected_type: Present { value: application.formal.substitution_basis })
-      Absent => emit_info
-    }
+    let typed_emit_info = rust_argument_emit_info(application_plan: application_plan, idx: idx, emit_info: emit_info)
     let arg_emit_info = if callee != none && !is_rt { user_call_lambda_emit_info(arg: v1.std.core.arg_value(n: a), emit_info: typed_emit_info, si: scope.type_env.source_indices) } else { typed_emit_info }
     let arg_scope = lambda_argument_scope(arg: v1.std.core.arg_value(n: a), scope: scope)
     if bridge_takes_receiver_by_ref && idx == 0 {
@@ -12268,11 +12276,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
       "\")"
     )
   } else {
-    if is_rt && func == "concat" && all_args |> count > 2 {
-      emit_nested_rt_concat(remaining: all_args, acc: "", shared_types: shared_types)
-    } else {
-      concat(func_name, "(", args_str, ")")
-    }
+    concat(func_name, "(", args_str, ")")
   }
   match callee {
     Present { value: info } =>
@@ -12328,13 +12332,75 @@ fn fill_op_default_args(ordered: List<v1.std.core.Node>, op_params: List<v1.std.
   concat(named_ordered, unnamed_args)
 }
 
-fn emit_nested_rt_concat(remaining: List<String>, acc: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
-  match remaining |> first {
-    Absent => acc
-    Present { value: arg } =>
-      let next_acc = if acc == "" { arg }
-        else { concat("v1_rt::concat(", acc, ", ", arg, ")") }
-      emit_nested_rt_concat(remaining: remaining |> skip(1), acc: next_acc, shared_types: shared_types)
+fn rust_argument_emit_info(application_plan: List<v1.std.core.ResolvedCallFormal>, idx: Int, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> v1.compiler.infer_emit_info.EmitGraphInfo {
+  match application_plan |> skip(idx) |> first {
+    Present { value: application } => v1.compiler.infer_emit_info.emit_info_with_expected_type(emit_info: emit_info, expected_type: Present { value: application.formal.substitution_basis })
+    Absent => emit_info
+  }
+}
+
+type RustTextSegment
+  = RustTextLiteral { text: String }
+  | RustTextExpression { position: Int, expr: v1.std.core.Node }
+
+type RustTextAssembly {
+  segments: List<RustTextSegment>
+  literals: List<String>
+}
+
+fn rust_text_segments(run: RustTextAssembly) -> List<RustTextSegment> {
+  if count(run.literals) == 0 { run.segments } else {
+    list_push(run.segments, RustTextLiteral { text: join(run.literals, separator: "") })
+  }
+}
+
+fn rust_text_assembly(operands: List<v1.std.core.Node>) -> List<RustTextSegment> {
+  let run = operands |> enumerate |> fold(init: RustTextAssembly { segments: [], literals: [] }, f: (acc, pair) =>
+    match v1.std.core.expr_literal_string_optional(expr: pair.second) {
+      Present { value: text } => RustTextAssembly { segments: acc.segments, literals: list_push(acc.literals, text) }
+      Absent => RustTextAssembly {
+        segments: list_push(rust_text_segments(run: acc), RustTextExpression { position: pair.first, expr: pair.second }),
+        literals: []
+      }
+    }
+  )
+  rust_text_segments(run: run)
+}
+
+fn emit_rust_concat(operands: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, render: fn(Int, v1.std.core.Node, Bool) -> String) -> String {
+  let text = operands |> any(e => v1.std.core.expr_literal_string_optional(expr: e) != none || is_string_typed_expr(e: e, source_indices: source_indices))
+  if text {
+    let segments = rust_text_assembly(operands: operands)
+    if count(segments) == 1 {
+      match segments |> first {
+        Present { value: RustTextLiteral { text: s } } =>
+          return v1.compiler.emit.emit_literal(value: std.syntax.LitStr { value: s }, target: v1.compiler.artifact.Rust)
+        Present { value: RustTextExpression { position: idx, expr: e } } => return render(idx, e, false)
+        Absent => {}
+      }
+    }
+    let pieces = segments |> map(segment => match segment {
+      RustTextLiteral { text: s } => v1.compiler.emit.emit_string_literal(s: s, suffix: "")
+      RustTextExpression { position: idx, expr: e } => concat("(", render(idx, e, true), ").as_str()")
+    })
+    return concat("[", join(pieces, separator: ", "), "].concat()")
+  }
+  let extensions = operands |> enumerate |> skip(1) |> map(pair =>
+    let expr = pair.second
+    let singleton = match expr.expr_data {
+      v1.std.core.ExprListLit => count(expr.children) == 1 && !rust_list_lit_holds_callables(texpr: expr)
+      _ => false
+    }
+    match expr.children |> first {
+      Present { value: item } =>
+        if singleton { extdeps.languages.rust.emit.RustSingletonElement { element: render(pair.first, item, false) } }
+        else { extdeps.languages.rust.emit.RustListOperand { operand: render(pair.first, expr, false) } }
+      Absent => extdeps.languages.rust.emit.RustListOperand { operand: render(pair.first, expr, false) }
+    }
+  )
+  match operands |> first {
+    Present { value: head } => extdeps.languages.rust.emit.rust_list_assembly(head: render(0, head, false), extensions: extensions)
+    Absent => emit_rust_compile_error_expr(message: "concat requires an operand")
   }
 }
 
@@ -12985,10 +13051,14 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
       } else if method_name == "string_contains" {
         emit_rust_generic_method_call(method_name: "string_contains", receiver: receiver, args: args, result_type: result_type, runtime_bridge: true, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else if method_name == "concat" {
-        let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-        let arg_strs = args |> map(a => emit_typed_expr(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
-        let all_arg_strs = concat([recv_str], arg_strs)
-        emit_nested_rt_concat(remaining: all_arg_strs, acc: "", shared_types: shared_types)
+        let operands = concat([receiver], args |> map(a => v1.std.core.arg_value(n: a)))
+        emit_rust_concat(operands: operands, source_indices: scope.type_env.source_indices, render: (idx, expr, borrow) =>
+          if borrow {
+            emit_typed_expr_base(texpr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+          } else {
+            emit_typed_expr(texpr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+          }
+        )
       } else if method_name == "first" {
         emit_rust_first_method_call(receiver: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else {

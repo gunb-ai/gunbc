@@ -241,7 +241,7 @@ impl LiteralElaborationRefusal {
 
 pub fn literal_elaboration_refusal_message(cause: Rc<LiteralElaborationRefusal>) -> String {
     match (*cause.clone()).clone() {
-    crate::std_literal_elaboration::LiteralElaborationRefusal::HomomorphismDuplicated { source_kind: k, destination: d, row_count: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("literal elaboration: ".to_string(), literal_source_kind_label(k.clone())), " into ".to_string()), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " has more than one declared homomorphism (gunbc.structural_realization_bindings authoring defect)".to_string()),
+    crate::std_literal_elaboration::LiteralElaborationRefusal::HomomorphismDuplicated { source_kind: k, destination: d, row_count: n, .. } => ["literal elaboration: ", (literal_source_kind_label(k.clone())).as_str(), " into ", (d.module_path.clone()).as_str(), ".", (d.decl_name.clone()).as_str(), " has more than one declared homomorphism (gunbc.structural_realization_bindings authoring defect)"].concat(),
 }
 }
 
@@ -574,11 +574,11 @@ pub fn signed_coproduct_reading(
 pub fn signed_view_disagreement_message(reason: Rc<SignedViewDisagreement>) -> String {
     match (*reason.clone()).clone() {
     crate::std_literal_elaboration::SignedViewDisagreement::SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)".to_string(),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArity { constructor_count: c, .. } => v1_rt::concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ".to_string(), crate::std_integer::int_to_decimal_string(c.clone())),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmsCoincide { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names `".to_string(), c.clone()), "` as both the non-negative and the negative constructor".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmNotDeclared { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names the constructor `".to_string(), c.clone()), "`, which the declaration does not declare".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmPayloadNotSole { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("its row names `".to_string(), f.clone()), "` as the payload of `".to_string()), c.clone()), "`, which is not that constructor's one field".to_string()),
-    crate::std_literal_elaboration::SignedViewDisagreement::SignedPayloadNotNatural { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the payload `".to_string(), f.clone()), "` of `".to_string()), c.clone()), "` is not declared at a grounded natural carrier (a Peano view whose range starts at 0)".to_string()),
+    crate::std_literal_elaboration::SignedViewDisagreement::SignedArity { constructor_count: c, .. } => ["its row declares a signed view, which folds exactly two constructors, and the declaration has ", (crate::std_integer::int_to_decimal_string(c.clone())).as_str()].concat(),
+    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmsCoincide { constructor: c, .. } => ["its row names `", (c).as_str(), "` as both the non-negative and the negative constructor"].concat(),
+    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmNotDeclared { constructor: c, .. } => ["its row names the constructor `", (c).as_str(), "`, which the declaration does not declare"].concat(),
+    crate::std_literal_elaboration::SignedViewDisagreement::SignedArmPayloadNotSole { constructor: c, payload: f, .. } => ["its row names `", (f).as_str(), "` as the payload of `", (c).as_str(), "`, which is not that constructor's one field"].concat(),
+    crate::std_literal_elaboration::SignedViewDisagreement::SignedPayloadNotNatural { constructor: c, payload: f, .. } => ["the payload `", (f).as_str(), "` of `", (c).as_str(), "` is not declared at a grounded natural carrier (a Peano view whose range starts at 0)"].concat(),
     crate::std_literal_elaboration::SignedViewDisagreement::SignedPayloadsDiffer => "its two signed arms' payloads are declared at different natural carriers".to_string(),
 }
 }
@@ -701,67 +701,74 @@ pub fn kernel_crossing_refusal_message(cause: Rc<KernelCrossingRefusal>) -> Stri
             from: f,
             to: t,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("Signedness change from ".to_string(), f.decl_name.clone()),
-                        " to ".to_string(),
-                    ),
-                    t.decl_name.clone(),
-                ),
-                ". ".to_string(),
-            ),
-            crate::std_integer_width_construction::integer_width_checked_conversion_remedy(),
-        ),
+        } => [
+            "Signedness change from ",
+            (f.decl_name.clone()).as_str(),
+            " to ",
+            (t.decl_name.clone()).as_str(),
+            ". ",
+            (crate::std_integer_width_construction::integer_width_checked_conversion_remedy())
+                .as_str(),
+        ]
+        .concat(),
         crate::std_literal_elaboration::KernelCrossingRefusal::CarrierNotGrounded {
             carrier: c,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(c.module_path.clone(), ".".to_string()),
-            c.decl_name.clone(),
-        ),
+        } => [
+            ([(c.module_path.clone()).as_str(), "."].concat()).as_str(),
+            (c.decl_name.clone()).as_str(),
+        ]
+        .concat(),
         crate::std_literal_elaboration::KernelCrossingRefusal::CarrierGroundedTwice {
             carrier: c,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(c.module_path.clone(), ".".to_string()),
-            v1_rt::concat(
-                c.decl_name.clone(),
-                " is grounded by more than one row, so the route is not unique".to_string(),
-            ),
-        ),
+        } => [
+            ([(c.module_path.clone()).as_str(), "."].concat()).as_str(),
+            ([
+                (c.decl_name.clone()).as_str(),
+                " is grounded by more than one row, so the route is not unique",
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat(),
         crate::std_literal_elaboration::KernelCrossingRefusal::WidthExtentNotIncluded {
             from: f,
             to: t,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(f.decl_name.clone(), " is not inside ".to_string()),
-                    t.decl_name.clone(),
-                ),
-                ". ".to_string(),
-            ),
-            crate::std_integer_width_construction::integer_width_checked_conversion_remedy(),
-        ),
+        } => [
+            (f.decl_name.clone()).as_str(),
+            " is not inside ",
+            (t.decl_name.clone()).as_str(),
+            ". ",
+            (crate::std_integer_width_construction::integer_width_checked_conversion_remedy())
+                .as_str(),
+        ]
+        .concat(),
         crate::std_literal_elaboration::KernelCrossingRefusal::ExtentNotIncluded {
             from: f,
             to: t,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(f.module_path.clone(), ".".to_string()),
-                f.decl_name.clone(),
-            ),
-            v1_rt::concat(
-                " is not inside ".to_string(),
-                v1_rt::concat(
-                    v1_rt::concat(t.module_path.clone(), ".".to_string()),
-                    t.decl_name.clone(),
-                ),
-            ),
-        ),
+        } => [
+            ([
+                ([(f.module_path.clone()).as_str(), "."].concat()).as_str(),
+                (f.decl_name.clone()).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            ([
+                " is not inside ",
+                ([
+                    ([(t.module_path.clone()).as_str(), "."].concat()).as_str(),
+                    (t.decl_name.clone()).as_str(),
+                ]
+                .concat())
+                .as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat(),
     }
 }
 

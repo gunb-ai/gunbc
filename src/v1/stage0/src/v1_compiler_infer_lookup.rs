@@ -416,7 +416,7 @@ pub fn qualified_owner_callable_candidates(
     } else {
         match crate::v1_compiler_infer_env::symbol_index_lookup(
             type_env.symbol_index.clone(),
-            v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
+            [([(owner).as_str(), "."].concat()).as_str(), (leaf).as_str()].concat(),
         ) {
             Some(node) => {
                 if (callable_kind_admits(node.clone(), true)
@@ -425,7 +425,7 @@ pub fn qualified_owner_callable_candidates(
                 {
                     Rc::new(vec![callable_candidate_from_declaration(
                         type_env.clone(),
-                        v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
+                        [([(owner).as_str(), "."].concat()).as_str(), (leaf).as_str()].concat(),
                         owner.clone(),
                         node.clone(),
                     )])
@@ -665,10 +665,7 @@ pub fn constructor_declaration_for_admission(
 ) -> Rc<ConstructorDeclarationLookup> {
     {
         let decl_name = crate::v1_std_core::qualified_last_segment(name);
-        let qualified = v1_rt::concat(
-            v1_rt::concat(owner_module_path.clone(), ".".to_string()),
-            decl_name.clone(),
-        );
+        let qualified = [(owner_module_path).as_str(), ".", (decl_name).as_str()].concat();
         let identity = Rc::new(ExactDeclarationIdentity {
             owner_module_path: owner_module_path.clone(),
             decl_name: decl_name.clone(),

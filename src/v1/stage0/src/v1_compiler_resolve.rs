@@ -784,15 +784,15 @@ pub fn check_duplicate_modules(modules: Rc<Vec<Rc<NamedModuleInput>>>) -> Rc<Vec
                 if is_dup.clone() {
                     Rc::new(DuplicateCheckState {
                         seen_names: state.seen_names.clone(),
-                        diagnostics: v1_rt::concat(
+                        diagnostics: v1_rt::rc_list_push(
                             state.diagnostics.clone(),
-                            Rc::new(vec![crate::v1_std_core::make_error_node(
+                            crate::v1_std_core::make_error_node(
                                 Rc::new(CompilerDiagnostic::DuplicateModule {
                                     name: m_name.clone(),
                                     span: m.input.module.span.clone(),
                                 }),
                                 m_name.clone(),
-                            )]),
+                            ),
                         ),
                     })
                 } else {

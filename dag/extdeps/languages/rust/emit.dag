@@ -246,6 +246,22 @@ fn rust_refusing_int_operator_helper(op: std.syntax.BinOp) -> String? {
 
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
 
+type RustListExtension
+  = RustSingletonElement { element: String }
+  | RustListOperand { operand: String }
+
+fn rust_list_assembly(head: String, extensions: List<RustListExtension>) -> String {
+  let opens = extensions |> reverse |> map(step => match step {
+    RustSingletonElement { element: _ } => "v1_rt::rc_list_push("
+    RustListOperand { operand: _ } => "v1_rt::concat("
+  })
+  let closes = extensions |> map(step => match step {
+    RustSingletonElement { element: e } => concat(", ", e, ")")
+    RustListOperand { operand: xs } => concat(", ", xs, ")")
+  })
+  concat(join(opens, separator: ""), head, join(closes, separator: ""))
+}
+
 type RustHostBridgeShape {
   primitive: std.primitive_projection.PrimitiveIdentity
   bridge_name: String

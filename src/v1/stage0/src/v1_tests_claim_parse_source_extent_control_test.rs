@@ -183,10 +183,14 @@ pub fn uncovered_occurrences(source: String) -> Rc<Vec<String>> {
             .iter()
             .cloned()
             {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(e.projection.authored_name.clone(), "@".to_string()),
-                    (e.projection.diagnostic_span.start.clone()).to_string(),
-                ));
+                __result.push(
+                    [
+                        (e.projection.authored_name.clone()).as_str(),
+                        "@",
+                        ((e.projection.diagnostic_span.start.clone()).to_string()).as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         })

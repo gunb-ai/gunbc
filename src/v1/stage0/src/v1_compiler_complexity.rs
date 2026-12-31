@@ -5673,7 +5673,7 @@ pub fn bounded_recursive_cost(
         let p = crate::std_computation::size_bound_param(target.bound.clone());
         match p.clone() {
             Some(v) => {
-                let var = v1_rt::concat("n_".to_string(), v.clone());
+                let var = ["n_", (v).as_str()].concat();
                 Rc::new(CostExpr::CostSum {
                     binder: var.clone(),
                     upper: Rc::new(SizeExpr::SizeVar { name: var.clone() }),
@@ -5681,7 +5681,7 @@ pub fn bounded_recursive_cost(
                 })
             }
             std::option::Option::None => Rc::new(CostExpr::CostUnknown {
-                reason: v1_rt::concat("same-argument recursion in ".to_string(), func_name.clone()),
+                reason: ["same-argument recursion in ", (func_name).as_str()].concat(),
             }),
         }
     }
@@ -5696,7 +5696,7 @@ pub fn bounded_scc_cost(
         let p = crate::std_computation::size_bound_param(target.bound.clone());
         match p.clone() {
             Some(v) => {
-                let var = v1_rt::concat("n_".to_string(), v.clone());
+                let var = ["n_", (v).as_str()].concat();
                 Rc::new(CostExpr::CostSum {
                     binder: var.clone(),
                     upper: Rc::new(SizeExpr::SizeVar { name: var.clone() }),
@@ -5704,13 +5704,15 @@ pub fn bounded_scc_cost(
                 })
             }
             std::option::Option::None => Rc::new(CostExpr::CostUnknown {
-                reason: v1_rt::concat(
-                    "same-argument mutual recursion in ".to_string(),
-                    match members.clone().first().cloned() {
+                reason: [
+                    "same-argument mutual recursion in ",
+                    (match members.clone().first().cloned() {
                         Some(n) => n.clone(),
                         std::option::Option::None => "scc".to_string(),
-                    },
-                ),
+                    })
+                    .as_str(),
+                ]
+                .concat(),
             }),
         }
     }
@@ -7772,7 +7774,7 @@ pub fn receiver_size_var(
 pub fn size_binder_name(size: Rc<SizeExpr>) -> String {
     match (*size.clone()).clone() {
         crate::v1_compiler_complexity::SizeExpr::SizeLen { collection: c, .. } => {
-            v1_rt::concat("_".to_string(), c.clone())
+            ["_", (c).as_str()].concat()
         }
         crate::v1_compiler_complexity::SizeExpr::SizeVar { name: n, .. } => n.clone(),
         _ => "_i".to_string(),
@@ -8238,7 +8240,7 @@ pub fn format_size(size: Rc<SizeExpr>) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*size.clone()).clone() {
             crate::v1_compiler_complexity::SizeExpr::SizeLen { collection: c, .. } => {
-                v1_rt::concat(v1_rt::concat("|".to_string(), c.clone()), "|".to_string())
+                ["|", (c).as_str(), "|"].concat()
             }
             crate::v1_compiler_complexity::SizeExpr::SizeVar { name: n, .. } => n.clone(),
             crate::v1_compiler_complexity::SizeExpr::SizeConst { value: v, .. } => {
@@ -8246,22 +8248,22 @@ pub fn format_size(size: Rc<SizeExpr>) -> String {
             }
             crate::v1_compiler_complexity::SizeExpr::SizeAdd {
                 left: l, right: r, ..
-            } => v1_rt::concat(
-                v1_rt::concat(format_size(l.clone()), " + ".to_string()),
-                format_size(r.clone()),
-            ),
+            } => [
+                (format_size(l.clone())).as_str(),
+                " + ",
+                (format_size(r.clone())).as_str(),
+            ]
+            .concat(),
             crate::v1_compiler_complexity::SizeExpr::SizeMax {
                 left: l, right: r, ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("max(".to_string(), format_size(l.clone())),
-                        ", ".to_string(),
-                    ),
-                    format_size(r.clone()),
-                ),
-                ")".to_string(),
-            ),
+            } => [
+                "max(",
+                (format_size(l.clone())).as_str(),
+                ", ",
+                (format_size(r.clone())).as_str(),
+                ")",
+            ]
+            .concat(),
         }
     })
 }
@@ -8422,71 +8424,60 @@ pub fn normalize_asymptotic(expr: Rc<CostExpr>) -> Rc<CostExpr> {
 pub fn format_cost_class(expr: Rc<CostExpr>) -> String {
     match (*expr.clone()).clone() {
         crate::v1_compiler_complexity::CostExpr::CostConst { value: _, .. } => "O(1)".to_string(),
-        crate::v1_compiler_complexity::CostExpr::CostExtern { name: n, .. } => v1_rt::concat(
-            v1_rt::concat("O(extern(".to_string(), n.clone()),
-            "))".to_string(),
-        ),
+        crate::v1_compiler_complexity::CostExpr::CostExtern { name: n, .. } => {
+            ["O(extern(", (n).as_str(), "))"].concat()
+        }
         crate::v1_compiler_complexity::CostExpr::CostUnknown { reason: _, .. } => {
             "O(?)".to_string()
         }
         crate::v1_compiler_complexity::CostExpr::CostSum {
             upper: u, body: bd, ..
         } => match (*bd.clone()).clone() {
-            crate::v1_compiler_complexity::CostExpr::CostConst { value: _, .. } => v1_rt::concat(
-                v1_rt::concat("O(".to_string(), format_size(u.clone())),
-                ")".to_string(),
-            ),
-            _ => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("O(".to_string(), format_size(u.clone())),
-                        " * ".to_string(),
-                    ),
-                    format_cost_inner(bd.clone()),
-                ),
-                ")".to_string(),
-            ),
+            crate::v1_compiler_complexity::CostExpr::CostConst { value: _, .. } => {
+                ["O(", (format_size(u.clone())).as_str(), ")"].concat()
+            }
+            _ => [
+                "O(",
+                (format_size(u.clone())).as_str(),
+                " * ",
+                (format_cost_inner(bd.clone())).as_str(),
+                ")",
+            ]
+            .concat(),
         },
         crate::v1_compiler_complexity::CostExpr::CostAdd {
             left: l, right: r, ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("O(".to_string(), format_cost_inner(l.clone())),
-                    " + ".to_string(),
-                ),
-                format_cost_inner(r.clone()),
-            ),
-            ")".to_string(),
-        ),
+        } => [
+            "O(",
+            (format_cost_inner(l.clone())).as_str(),
+            " + ",
+            (format_cost_inner(r.clone())).as_str(),
+            ")",
+        ]
+        .concat(),
         crate::v1_compiler_complexity::CostExpr::CostMul {
             left: l, right: r, ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("O(".to_string(), parenthesize_additive_cost(l.clone())),
-                    " * ".to_string(),
-                ),
-                parenthesize_additive_cost(r.clone()),
-            ),
-            ")".to_string(),
-        ),
+        } => [
+            "O(",
+            (parenthesize_additive_cost(l.clone())).as_str(),
+            " * ",
+            (parenthesize_additive_cost(r.clone())).as_str(),
+            ")",
+        ]
+        .concat(),
         crate::v1_compiler_complexity::CostExpr::CostMax {
             left: l, right: r, ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("O(max(".to_string(), format_cost_inner(l.clone())),
-                    ", ".to_string(),
-                ),
-                format_cost_inner(r.clone()),
-            ),
-            "))".to_string(),
-        ),
-        crate::v1_compiler_complexity::CostExpr::CostLog { argument: a, .. } => v1_rt::concat(
-            v1_rt::concat("O(log ".to_string(), format_size(a.clone())),
-            ")".to_string(),
-        ),
+        } => [
+            "O(max(",
+            (format_cost_inner(l.clone())).as_str(),
+            ", ",
+            (format_cost_inner(r.clone())).as_str(),
+            "))",
+        ]
+        .concat(),
+        crate::v1_compiler_complexity::CostExpr::CostLog { argument: a, .. } => {
+            ["O(log ", (format_size(a.clone())).as_str(), ")"].concat()
+        }
     }
 }
 
@@ -8500,58 +8491,54 @@ pub fn format_cost_inner(expr: Rc<CostExpr>) -> String {
                 crate::v1_compiler_complexity::CostExpr::CostConst { value: _, .. } => {
                     format_size(u.clone())
                 }
-                _ => v1_rt::concat(
-                    v1_rt::concat(format_size(u.clone()), " * ".to_string()),
-                    format_cost_inner(bd.clone()),
-                ),
+                _ => [
+                    (format_size(u.clone())).as_str(),
+                    " * ",
+                    (format_cost_inner(bd.clone())).as_str(),
+                ]
+                .concat(),
             },
             crate::v1_compiler_complexity::CostExpr::CostAdd {
                 left: l, right: r, ..
-            } => v1_rt::concat(
-                v1_rt::concat(format_cost_inner(l.clone()), " + ".to_string()),
-                format_cost_inner(r.clone()),
-            ),
+            } => [
+                (format_cost_inner(l.clone())).as_str(),
+                " + ",
+                (format_cost_inner(r.clone())).as_str(),
+            ]
+            .concat(),
             crate::v1_compiler_complexity::CostExpr::CostMul {
                 left: l, right: r, ..
             } => {
                 let left_str = match (*l.clone()).clone() {
-                    crate::v1_compiler_complexity::CostExpr::CostAdd { .. } => v1_rt::concat(
-                        v1_rt::concat("(".to_string(), format_cost_inner(l.clone())),
-                        ")".to_string(),
-                    ),
+                    crate::v1_compiler_complexity::CostExpr::CostAdd { .. } => {
+                        ["(", (format_cost_inner(l.clone())).as_str(), ")"].concat()
+                    }
                     _ => format_cost_inner(l.clone()),
                 };
                 let right_str = match (*r.clone()).clone() {
-                    crate::v1_compiler_complexity::CostExpr::CostAdd { .. } => v1_rt::concat(
-                        v1_rt::concat("(".to_string(), format_cost_inner(r.clone())),
-                        ")".to_string(),
-                    ),
+                    crate::v1_compiler_complexity::CostExpr::CostAdd { .. } => {
+                        ["(", (format_cost_inner(r.clone())).as_str(), ")"].concat()
+                    }
                     _ => format_cost_inner(r.clone()),
                 };
-                v1_rt::concat(
-                    v1_rt::concat(left_str.clone(), " * ".to_string()),
-                    right_str.clone(),
-                )
+                [(left_str).as_str(), " * ", (right_str).as_str()].concat()
             }
             crate::v1_compiler_complexity::CostExpr::CostMax {
                 left: l, right: r, ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("max(".to_string(), format_cost_inner(l.clone())),
-                        ", ".to_string(),
-                    ),
-                    format_cost_inner(r.clone()),
-                ),
-                ")".to_string(),
-            ),
+            } => [
+                "max(",
+                (format_cost_inner(l.clone())).as_str(),
+                ", ",
+                (format_cost_inner(r.clone())).as_str(),
+                ")",
+            ]
+            .concat(),
             crate::v1_compiler_complexity::CostExpr::CostLog { argument: a, .. } => {
-                v1_rt::concat("log ".to_string(), format_size(a.clone()))
+                ["log ", (format_size(a.clone())).as_str()].concat()
             }
-            crate::v1_compiler_complexity::CostExpr::CostExtern { name: n, .. } => v1_rt::concat(
-                v1_rt::concat("extern(".to_string(), n.clone()),
-                ")".to_string(),
-            ),
+            crate::v1_compiler_complexity::CostExpr::CostExtern { name: n, .. } => {
+                ["extern(", (n).as_str(), ")"].concat()
+            }
             crate::v1_compiler_complexity::CostExpr::CostUnknown { reason: _, .. } => {
                 "?".to_string()
             }
@@ -8561,10 +8548,9 @@ pub fn format_cost_inner(expr: Rc<CostExpr>) -> String {
 
 pub fn parenthesize_additive_cost(expr: Rc<CostExpr>) -> String {
     match (*expr.clone()).clone() {
-        crate::v1_compiler_complexity::CostExpr::CostAdd { .. } => v1_rt::concat(
-            v1_rt::concat("(".to_string(), format_cost_inner(expr.clone())),
-            ")".to_string(),
-        ),
+        crate::v1_compiler_complexity::CostExpr::CostAdd { .. } => {
+            ["(", (format_cost_inner(expr.clone())).as_str(), ")"].concat()
+        }
         _ => format_cost_inner(expr.clone()),
     }
 }
@@ -8600,12 +8586,14 @@ pub fn short_var_name(index: i64) -> String {
                                         if (index.clone() == 9) {
                                             "w".to_string()
                                         } else {
-                                            v1_rt::concat(
-                                                "x".to_string(),
-                                                crate::v1_compiler_emit_core_support::to_string(
+                                            [
+                                                "x",
+                                                (crate::v1_compiler_emit_core_support::to_string(
                                                     index.clone(),
-                                                ),
-                                            )
+                                                ))
+                                                .as_str(),
+                                            ]
+                                            .concat()
                                         }
                                     }
                                 }
@@ -8666,24 +8654,16 @@ pub fn build_legend(size_names: Rc<Vec<String>>) -> Rc<Legend> {
                                     short.clone(),
                                 ),
                                 suffix: if (acc.suffix.clone() == "".to_string()) {
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(" where ".to_string(), short.clone()),
-                                            " = ".to_string(),
-                                        ),
-                                        name.clone(),
-                                    )
+                                    [" where ", (short).as_str(), " = ", (name).as_str()].concat()
                                 } else {
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(acc.suffix.clone(), ", ".to_string()),
-                                                short.clone(),
-                                            ),
-                                            " = ".to_string(),
-                                        ),
-                                        name.clone(),
-                                    )
+                                    [
+                                        (acc.suffix.clone()).as_str(),
+                                        ", ",
+                                        (short).as_str(),
+                                        " = ",
+                                        (name).as_str(),
+                                    ]
+                                    .concat()
                                 },
                             })
                         },
@@ -8783,7 +8763,11 @@ pub fn classify_complexity(expr: Rc<CostExpr>) -> String {
         let size_names = collect_size_vars(normalized.clone());
         let legend = build_legend(size_names);
         let substituted = substitute_cost(normalized.clone(), legend.substitution.clone());
-        v1_rt::concat(format_cost_class(substituted), legend.suffix.clone())
+        [
+            (format_cost_class(substituted)).as_str(),
+            (legend.suffix.clone()).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -9263,9 +9247,9 @@ pub fn cost_of_expr(
                                 }),
                                 table: ar.table.clone(),
                             }),
-                            branch_costs: v1_rt::concat(
+                            branch_costs: v1_rt::rc_list_push(
                                 acc.branch_costs.clone(),
-                                Rc::new(vec![ar.summary.work.clone()]),
+                                ar.summary.work.clone(),
                             ),
                         })
                     },
@@ -9660,16 +9644,18 @@ pub fn get_or_compute_summary(
                         let miss_summary = Rc::new(ComplexitySummary {
                             peak_space: std::option::Option::None,
                             work: Rc::new(CostExpr::CostUnknown {
-                                reason: v1_rt::concat(
-                                    "internal function missing from index: ".to_string(),
-                                    func_name.clone(),
-                                ),
+                                reason: [
+                                    "internal function missing from index: ",
+                                    (func_name).as_str(),
+                                ]
+                                .concat(),
                             }),
                             span: Rc::new(CostExpr::CostUnknown {
-                                reason: v1_rt::concat(
-                                    "internal function missing from index: ".to_string(),
-                                    func_name.clone(),
-                                ),
+                                reason: [
+                                    "internal function missing from index: ",
+                                    (func_name).as_str(),
+                                ]
+                                .concat(),
                             }),
                             output_size: v1_rt::rc_empty_map::<String, Rc<CostExpr>>(),
                             certainty: Certainty::Conservative,
@@ -10082,13 +10068,13 @@ let stack_bound = if entry.is_tail_recursive.clone() {
                             } else {
                                 crate::std_induction::derive_bound(param_name.clone(), 1, factor.clone(), 0)
                             };
-v1_rt::concat(pacc.clone(), Rc::new(vec![Rc::new(StructuralBoundResult {
+v1_rt::rc_list_push(pacc.clone(), Rc::new(StructuralBoundResult {
     func_name: entry.name.clone(),
     param: param_name.clone(),
     recurrence_bound: recurrence.clone(),
     stack_bound: stack_bound.clone(),
     span: entry.span.clone(),
-})]))
+}))
 },
     std::option::Option::None => pacc.clone(),
 }
@@ -10245,13 +10231,13 @@ pub fn build_complexity_report(
                     let new_processed =
                         v1_rt::rc_map_insert(acc.processed.clone(), func_name.clone(), true);
                     let new_violations = if is_unknown_cost(sr.summary.work.clone()) {
-                        v1_rt::concat(
+                        v1_rt::rc_list_push(
                             acc.violations.clone(),
-                            Rc::new(vec![Rc::new(ComplexityViolation {
+                            Rc::new(ComplexityViolation {
                                 func_name: func_name.clone(),
                                 reason: extract_unknown_reason(sr.summary.work.clone()),
                                 span: entry.span.clone(),
-                            })]),
+                            }),
                         )
                     } else {
                         acc.violations.clone()

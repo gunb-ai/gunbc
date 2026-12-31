@@ -89,7 +89,6 @@ pub struct ScanResult {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceRef {
     pub file: String,
-    pub text: String,
     pub source_chars: Rc<Vec<i64>>,
 }
 
@@ -299,7 +298,6 @@ pub fn tokenize_artifact(
         let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
-            text: source.clone(),
             source_chars: c.clone(),
         });
         let initial = Rc::new(TokPos {
@@ -882,8 +880,8 @@ pub fn scan_token(
                 });
             }
         }
-        let ch_text = v1_rt::substring(
-            &source.text.clone(),
+        let ch_text = source_substring(
+            source.clone(),
             pos.pos.clone(),
             v1_rt::int_add(pos.pos.clone(), 1),
         );

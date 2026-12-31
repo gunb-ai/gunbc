@@ -29,13 +29,13 @@ pub fn inputs_in_consumer_module(
     consumer: String,
 ) -> Rc<OccurrenceBindingCandidateInputs> {
     Rc::new(crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs {
-    module_paths: inputs.module_paths.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>>>, row: Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>| v1_rt::concat(acc, Rc::new(vec![match (row.occurrence.value.clone() == declaration.value.clone()) {
+    module_paths: inputs.module_paths.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>>>, row: Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>| v1_rt::rc_list_push(acc, match (row.occurrence.value.clone() == declaration.value.clone()) {
     true => row.clone(),
     false => Rc::new(crate::std_occurrence_binding_candidates::OccurrenceModulePathRow {
     occurrence: row.occurrence.clone(),
     module_path: consumer.clone(),
 }),
-}]))),
+})),
     exposure_rows: inputs.exposure_rows.clone(),
     authored_order_rows: inputs.authored_order_rows.clone(),
 })

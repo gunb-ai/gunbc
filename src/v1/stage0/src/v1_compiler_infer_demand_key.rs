@@ -25,10 +25,12 @@ pub struct DemandKeyRow {
 }
 
 pub fn demand_key_segment(s: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat((v1_rt::string_length(&s)).to_string(), ":".to_string()),
-        s.clone(),
-    )
+    [
+        ((v1_rt::string_length(&s)).to_string()).as_str(),
+        ":",
+        (s).as_str(),
+    ]
+    .concat()
 }
 
 pub fn demand_key_row_of_call(
@@ -49,16 +51,13 @@ pub fn demand_key_row_of_call(
                         Rc::new(vec![Rc::new(DemandKeyRow {
                             call: texpr.clone(),
                             target: crate::v1_std_core::call_semantics_target(cs.clone()),
-                            key: v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "c".to_string(),
-                                        demand_key_segment(owner.clone()),
-                                    ),
-                                    demand_key_segment(decl.clone()),
-                                ),
-                                "()".to_string(),
-                            ),
+                            key: [
+                                "c",
+                                (demand_key_segment(owner.clone())).as_str(),
+                                (demand_key_segment(decl.clone())).as_str(),
+                                "()",
+                            ]
+                            .concat(),
                             callees: Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
                                 crate::v1_std_core::DeclaredCallableIdentity {
                                     owner_module_path: owner.clone(),
@@ -576,10 +575,9 @@ pub fn declaration_reads(
         let sidecar = if ((coproducts.clone().len() as i64) == 0) {
             Rc::new(vec![])
         } else {
-            Rc::new(vec![module_demand(v1_rt::concat(
-                owner.clone(),
-                "_contracts".to_string(),
-            ))])
+            Rc::new(vec![module_demand(
+                [(owner).as_str(), "_contracts"].concat(),
+            )])
         };
         let wire = if ((coproducts.clone().len() as i64) == 0) {
             Rc::new(vec![])
@@ -1131,7 +1129,11 @@ pub fn wire_key(target: Rc<SourceDemand>) -> String {
         let owner = demand_key_segment(target.module_path.clone());
         match target.decl_name.clone() {
             std::option::Option::None => owner.clone(),
-            Some(name) => v1_rt::concat(owner.clone(), demand_key_segment(name.clone())),
+            Some(name) => [
+                (owner).as_str(),
+                (demand_key_segment(name.clone())).as_str(),
+            ]
+            .concat(),
         }
     }
 }
@@ -1314,10 +1316,8 @@ pub fn service_operation_keys(
                                     .cloned()
                                     {
                                         __result.push(Rc::new(OperationKey {
-                                            name: v1_rt::concat(
-                                                v1_rt::concat(service.clone(), ".".to_string()),
-                                                operation.clone(),
-                                            ),
+                                            name: [(service).as_str(), ".", (operation).as_str()]
+                                                .concat(),
                                             span: op.span.clone(),
                                         }));
                                     }
