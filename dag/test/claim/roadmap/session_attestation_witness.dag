@@ -156,3 +156,47 @@ test fn a_note_request_signs_who_asks_who_worked_and_who_manages() -> Bool {
   let fields = gunbc.roadmap.roadmap_fabric_write.fabric_write_signed_fields(action: gunbc.roadmap.roadmap_fabric_write.FabricRecordNote)
   all(["node", "repo", "pr", "note", "revision", "worker_session", "manager_session", "session", "issued_at_ms"], f => any(fields, x => x == f))
 }
+
+fn recorded(sessions: std.types.List<String>, source: String) -> std.types.List<gunbc.roadmap.session_attestation.RecordedBuilders> {
+  [gunbc.roadmap.session_attestation.RecordedBuilders { piece: "one-piece", sessions: sessions, stated_by: "calm-elk-1", source: source }]
+}
+
+fn held_on_record(session: String, claimed: std.types.List<String>, branches: std.types.List<String>, rows: std.types.List<gunbc.roadmap.session_attestation.RecordedBuilders>) -> Bool {
+  match gunbc.roadmap.session_attestation.note_authority(claim: claim(session: session, manager: session), claimed: claimed, branches: branches, rows: [], recorded: rows) {
+    gunbc.roadmap.session_attestation.NoteAuthorityHeld { words: _ } => true
+    gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason: _ } => false
+  }
+}
+
+test fn recorded_builders_speak_only_where_the_log_and_the_branches_do_not() -> Bool {
+  let row = recorded(sessions: ["eager-ant-688"], source: "the brief")
+  [held_on_record("tidy-fox-2", [], ["test-defaults-remote"], row),
+    held_on_record("tidy-fox-2", [], [worker_branch, "test-defaults-remote"], row),
+    held_on_record("tidy-fox-2", [], ["session/calm-elk-1", "test-defaults-remote"], row),
+    held_on_record("tidy-fox-2", ["calm-elk-1"], ["test-defaults-remote"], row),
+    held_on_record("tidy-fox-2", [], ["session/calm-elk-1"], row),
+    held_on_record("tidy-fox-2", [], ["test-defaults-remote"], [])] == [true, true, false, false, false, false]
+}
+
+test fn a_recorded_builder_never_accepts_the_piece() -> Bool {
+  let row = recorded(sessions: ["eager-ant-688", "tidy-fox-2"], source: "the brief")
+  [held_on_record("tidy-fox-2", [], ["test-defaults-remote"], row), held_on_record("eager-ant-688", [], ["test-defaults-remote"], row), held_on_record("deep-ant-617", [], ["test-defaults-remote"], row)] == [false, false, true]
+}
+
+test fn a_record_without_a_source_or_with_two_rows_says_nothing() -> Bool {
+  let row = recorded(sessions: ["eager-ant-688"], source: "the brief")
+  [held_on_record("tidy-fox-2", [], [], recorded(sessions: ["eager-ant-688"], source: " ")), held_on_record("tidy-fox-2", [], [], recorded(sessions: [], source: "the brief")), held_on_record("tidy-fox-2", [], [], concat(row, row)), held_on_record("tidy-fox-2", [], [], row)] == [false, false, false, true]
+}
+
+test fn every_recorded_piece_is_accepted_by_its_delegate_and_by_none_of_its_builders() -> Bool {
+  let records = gunbc.roadmap.session_attestation.recorded_builders
+  count(records) > 0 && all(records, r => {
+    let builders = gunbc.roadmap.session_attestation.builders_on_record(rows: records, piece: r.piece)
+    let accepts = fn(who, worker) { match gunbc.roadmap.session_attestation.note_authority(
+      claim: gunbc.roadmap.session_attestation.NoteClaim { session: who, worker: worker, manager: "", piece: r.piece }, claimed: [], branches: ["unnamed"], rows: gunbc.roadmap.session_attestation.delegations) {
+      gunbc.roadmap.session_attestation.NoteAuthorityHeld { words: _ } => true
+      gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason: _ } => false
+    } }
+    count(builders) > 0 && all(builders, b => accepts("deep-ant-617", b) && !accepts(b, b))
+  })
+}
