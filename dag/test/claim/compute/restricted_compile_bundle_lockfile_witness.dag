@@ -20,13 +20,15 @@ fn lockfile_verdict(approved: gunbc.compute.restricted_compile_units.RestrictedC
     std.optional.Absent => std.process.exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
     std.optional.Present { value: bundle } =>
       match read {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read, so its external packages are unknown: ", error], ""))
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
-          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: bundle.external_packages_sha256, lock_text: content) {
+          let packages = gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: content)
+          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: packages) {
             std.optional.Absent => std.process.ExitSuccess
-            std.optional.Present { value: why } => std.process.exit_failure(reason: join([
-              why, ". ", lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", ")),
-            ], ""))
+            std.optional.Present { value: why } => std.process.exit_failure(reason: match packages {
+              gunbc.compute.restricted_compile_units.ExternalPackagesDiffer { observed: _, approved: _ } => join([why, ". ", lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", "))], "")
+              _ => why
+            })
           }
         }
       }
@@ -112,7 +114,7 @@ test fn a_local_package_does_not_stand_in_for_an_external_one() -> Bool {
 }
 
 test fn a_lockfile_the_reader_does_not_know_refuses() -> Bool {
-  let why = "Cargo.lock could not be read: "
+  let why = "Cargo.lock could not be read, so its external packages are unknown: "
   w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[patch.unused]]\nname = \"beta\"\nversion = \"9.0.0\"\n"]), why: why)
     && w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[package]]\nname = \"gamma\"\nversion = \"1.0.0\"\nsource = \"git+https://example.org/gamma#1\"\n"]), why: why)
     && w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[package]]\nname = \"gamma\"\nversion = \"1.0.0\"\n source = \"x\"\n"]), why: why)
@@ -120,6 +122,15 @@ test fn a_lockfile_the_reader_does_not_know_refuses() -> Bool {
     && w_refused_for(text: w_lock(packages: [w_alpha, w_beta, "\n[[package]]\nname = \"gamma\"\nversion = \"1.0.0\"\ndependencies = [\n"]), why: why)
     && w_refused_for(text: concat(w_alpha, w_beta), why: why)
     && w_refused_for(text: "", why: why)
+}
+
+test fn the_order_of_packages_does_not_matter() -> Bool {
+  w_holds(text: w_lock(packages: [w_beta, w_local(name: "ours"), w_alpha]))
+}
+
+test fn an_unreadable_lockfile_is_not_told_to_build_a_bundle() -> Bool {
+  let v = lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "" })
+  !verdict_held(v: v) && !std.algebra.string_contains(s: verdict_reason(v: v), pattern: "new approved bundles")
 }
 
 test fn a_refusal_says_a_new_bundle_comes_first() -> Bool {

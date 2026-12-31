@@ -168,7 +168,7 @@ fn restricted_compile_bundle_build_run(root: String, repository: String, revisio
           else if std.content_hash.sha256_hex_of_text(text: lock.content) != (bundle.lockfile_sha256.hex as String) {
             rcb_failed(reason: join(["the revision's Cargo.lock is ", std.content_hash.sha256_hex_of_text(text: lock.content), ", not the approved set's ", bundle.lockfile_sha256.hex as String], ""))
           } else {
-            match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: bundle.external_packages_sha256, lock_text: lock.content) {
+            match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: lock.content)) {
               std.optional.Present { value: why } => rcb_failed(reason: why)
               std.optional.Absent => restricted_compile_bundle_assemble_run(root: root, bundle: bundle, build: build, parts: parts, lock_text: lock.content)
             }
