@@ -103,7 +103,7 @@ type CircuitTrip {
 
 type SharedPowerCircuit {
   identity: std.decl_ref.DeclarationRef
-  wiring: extdeps.standards.nfpa_70.Wiring
+  installation: extdeps.standards.nfpa_70.Installation
   label: std.types.NonEmptyStr
   members: std.types.List<product.host_identity.HostIdentity>
   rating: CircuitRating
@@ -173,7 +173,7 @@ data assumed_load_power_factor: AssumedPowerFactor = AssumedPowerFactor {
 data strip_current: std.measure.Ampere = extdeps.power.yishu_surge_strip.yishu_10_ft_surge_strip_listing.maximum_current
 
 data surge_strip: SharedPowerCircuit = SharedPowerCircuit {
-  wiring: extdeps.standards.nfpa_70.CordConnectedProduct,
+  installation: extdeps.standards.nfpa_70.CordConnectedProduct,
   identity: surge_strip_srv3_srv4,
   label: join(["surge strip (", figures_text(current: strip_current, at: assumed_supply_voltage, power_factor: assumed_load_power_factor), ")"], "") as std.types.NonEmptyStr,
   members: [
@@ -204,8 +204,10 @@ data breaker_a_current: std.measure.Ampere = std.measure.ampere(count: 20)
 data breaker_b_current: std.measure.Ampere = std.measure.ampere(count: 20)
 data breaker_remote_location_1_current: std.measure.Ampere = std.measure.ampere(count: 15)
 
+data breaker_listing: extdeps.standards.nfpa_70.DeviceListing = extdeps.standards.nfpa_70.ListingUnread { read_obligation: "read on the breaker's label whether it is listed for continuous operation at 100 % of its rating" as std.types.NonEmptyStr }
+
 data breaker_a_circuit: SharedPowerCircuit = SharedPowerCircuit {
-  wiring: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardRated },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: breaker_listing },
   identity: breaker_a,
   label: breaker_label(carrying: "breaker carrying srv1 + srv2 + srv3 + srv4 + butch", current: breaker_a_current),
   members: [
@@ -228,7 +230,7 @@ data breaker_a_circuit: SharedPowerCircuit = SharedPowerCircuit {
 }
 
 data breaker_b_circuit: SharedPowerCircuit = SharedPowerCircuit {
-  wiring: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardRated },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: breaker_listing },
   identity: breaker_b,
   label: breaker_label(carrying: "breaker carrying john + john-tok + sam + ken + bobo + lionel", current: breaker_b_current),
   members: [
@@ -252,7 +254,7 @@ data breaker_b_circuit: SharedPowerCircuit = SharedPowerCircuit {
 }
 
 data breaker_remote_location_1_circuit: SharedPowerCircuit = SharedPowerCircuit {
-  wiring: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardRated },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: breaker_listing },
   identity: breaker_remote_location_1,
   label: breaker_label(carrying: "breaker at remote_location_1 carrying dan", current: breaker_remote_location_1_current),
   members: [

@@ -387,8 +387,9 @@ fn resolve_circuit(inputs: CapDerivationInputs, c: gunbc.fleet.fleet_power_circu
     gunbc.fleet.fleet_power_circuit.RatingOperatorStated { stated_current: _, at: _, power_factor: _, stated_by: r } =>
       if gunbc.design_ruling.ruling_is_rostered(reference: r) { [] as std.types.List<HeadroomNeed> } else { [CircuitRatingUnreadNeed { circuit: c.identity, read_obligation: unrostered_statement_obligation(what: "the circuit's stated rating", r: r) }] }
   }
-  let share = extdeps.standards.nfpa_70.continuous_share(wiring: c.wiring, code: inputs.continuous_fraction)
-  let fraction_needs = if !extdeps.standards.nfpa_70.code_sets_the_share(wiring: c.wiring) || standing_is_grounded(s: inputs.continuous_fraction.standing) { [] as std.types.List<HeadroomNeed> } else { [ContinuousFractionUngrounded { read_obligation: standing_obligation(s: inputs.continuous_fraction.standing, fallback: "unstated" as std.types.NonEmptyStr) }] }
+  let allowed = gunbc.fleet.circuit_allowable_load.allowable_load(rating: 100, installation: c.installation, code: inputs.continuous_fraction)
+  let share = std.measure.percent(count: allowed.limit)
+  let fraction_needs = if !gunbc.fleet.circuit_allowable_load.rests_on_the_rule(load: allowed) || standing_is_grounded(s: inputs.continuous_fraction.standing) { [] as std.types.List<HeadroomNeed> } else { [ContinuousFractionUngrounded { read_obligation: standing_obligation(s: inputs.continuous_fraction.standing, fallback: "unstated" as std.types.NonEmptyStr) }] }
   let resolutions = map(c.members, m => resolve_host_facts(inputs: inputs, host: m))
   let member_needs = flat_map(c.members, m => match resolve_host_facts(inputs: inputs, host: m) {
     HostFactsResolved { facts: _ } => [] as std.types.List<HeadroomNeed>

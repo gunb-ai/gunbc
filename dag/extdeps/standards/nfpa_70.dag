@@ -27,22 +27,28 @@ type ContinuousLoadFraction {
 
 data device_rating_per_continuous_load: std.measure.Percent = std.measure.percent(count: 125)
 
-type OvercurrentDevice = StandardRated | ListedForFullLoad
+type DeviceListing
+  = StandardListing
+  | ListedForFullLoad
+  | ListingUnread { read_obligation: std.types.NonEmptyStr }
 
-type Wiring
-  = InstalledCircuit { device: OvercurrentDevice }
+type Installation
+  = InstalledCircuit { device: DeviceListing }
   | CordConnectedProduct
 
-fn continuous_share(wiring: Wiring, code: ContinuousLoadFraction) -> std.measure.Percent {
-  match wiring {
-    InstalledCircuit { device: StandardRated } => code.fraction
-    InstalledCircuit { device: ListedForFullLoad } => std.measure.percent(count: 100)
-    CordConnectedProduct => std.measure.percent(count: 100)
-  }
-}
+type RuleReach
+  = RuleApplies
+  | RuleExempts { because: std.types.NonEmptyStr }
+  | RuleReachUnknown { read_obligation: std.types.NonEmptyStr }
+  | NoRuleOnRecord { read_obligation: std.types.NonEmptyStr }
 
-fn code_sets_the_share(wiring: Wiring) -> Bool {
-  match wiring { InstalledCircuit { device: _ } => true  CordConnectedProduct => false }
+fn continuous_load_rule_reach(installation: Installation) -> RuleReach {
+  match installation {
+    InstalledCircuit { device: StandardListing } => RuleApplies
+    InstalledCircuit { device: ListedForFullLoad } => RuleExempts { because: "the device and its enclosure are listed for continuous operation at full rating" }
+    InstalledCircuit { device: ListingUnread { read_obligation: o } } => RuleReachUnknown { read_obligation: o }
+    CordConnectedProduct => NoRuleOnRecord { read_obligation: "Read NFPA 70 and the product's own listing standard, UL 1363, for a continuous-load rule on a cord-connected power tap; the summaries read name only the installed branch circuit and feeder." }
+  }
 }
 
 data nec_continuous_load_fraction: ContinuousLoadFraction = ContinuousLoadFraction {

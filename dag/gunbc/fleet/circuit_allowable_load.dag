@@ -1,0 +1,44 @@
+module gunbc.fleet.circuit_allowable_load
+
+
+type LoadBound
+  = RatingOfTheEquipment { limit: std.nat.Nat }
+  | ContinuousLoadRule { limit: std.nat.Nat, unsettled: std.types.NonEmptyStr? }
+
+type AllowableLoad {
+  limit: std.nat.Nat
+  bounds: std.types.List<LoadBound>
+  unsettled: std.types.List<std.types.NonEmptyStr>
+}
+
+fn limit_of(b: LoadBound) -> std.nat.Nat {
+  match b { RatingOfTheEquipment { limit: l } => l  ContinuousLoadRule { limit: l, unsettled: _ } => l }
+}
+
+fn rule_bounds(rating: std.nat.Nat, reach: extdeps.standards.nfpa_70.RuleReach, code: extdeps.standards.nfpa_70.ContinuousLoadFraction) -> std.types.List<LoadBound> {
+  let share = rating * std.measure.percent_count(p: code.fraction) / 100
+  match reach {
+    extdeps.standards.nfpa_70.RuleApplies => [ContinuousLoadRule { limit: share, unsettled: std.optional.Absent }]
+    extdeps.standards.nfpa_70.RuleReachUnknown { read_obligation: o } => [ContinuousLoadRule { limit: share, unsettled: std.optional.Present { value: o } }]
+    extdeps.standards.nfpa_70.RuleExempts { because: _ } => []
+    extdeps.standards.nfpa_70.NoRuleOnRecord { read_obligation: _ } => []
+  }
+}
+
+fn unsettled_in(reach: extdeps.standards.nfpa_70.RuleReach) -> std.types.List<std.types.NonEmptyStr> {
+  match reach {
+    extdeps.standards.nfpa_70.RuleReachUnknown { read_obligation: o } => [join(["the continuous-load rule is taken to apply, which is not known: ", o as String], "") as std.types.NonEmptyStr]
+    extdeps.standards.nfpa_70.NoRuleOnRecord { read_obligation: o } => [join(["no continuous-load rule is on record for it, so its rating alone bounds it: ", o as String], "") as std.types.NonEmptyStr]
+    _ => []
+  }
+}
+
+fn allowable_load(rating: std.nat.Nat, installation: extdeps.standards.nfpa_70.Installation, code: extdeps.standards.nfpa_70.ContinuousLoadFraction) -> AllowableLoad {
+  let reach = extdeps.standards.nfpa_70.continuous_load_rule_reach(installation: installation)
+  let bounds = concat([RatingOfTheEquipment { limit: rating }], rule_bounds(rating: rating, reach: reach, code: code))
+  AllowableLoad { limit: fold(bounds, init: rating, f: (least, b) => std.nat.nat_min(a: least, b: limit_of(b: b))), bounds: bounds, unsettled: unsettled_in(reach: reach) }
+}
+
+fn rests_on_the_rule(load: AllowableLoad) -> Bool {
+  any(load.bounds, b => match b { ContinuousLoadRule { limit: _, unsettled: _ } => true  RatingOfTheEquipment { limit: _ } => false })
+}

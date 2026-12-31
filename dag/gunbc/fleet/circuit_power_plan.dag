@@ -287,7 +287,9 @@ fn rated_volt_amperes(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> 
   }
 }
 
-fn goal_of(rating: std.nat.Nat, wiring: extdeps.standards.nfpa_70.Wiring) -> std.nat.Nat { rating * std.measure.percent_count(p: extdeps.standards.nfpa_70.continuous_share(wiring: wiring, code: extdeps.standards.nfpa_70.nec_continuous_load_fraction)) / 100 }
+fn allowable_on(rating: std.nat.Nat, installation: extdeps.standards.nfpa_70.Installation) -> gunbc.fleet.circuit_allowable_load.AllowableLoad { gunbc.fleet.circuit_allowable_load.allowable_load(rating: rating, installation: installation, code: extdeps.standards.nfpa_70.nec_continuous_load_fraction) }
+
+fn goal_of(rating: std.nat.Nat, installation: extdeps.standards.nfpa_70.Installation) -> std.nat.Nat { allowable_on(rating: rating, installation: installation).limit }
 
 fn fits_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat, goal: std.nat.Nat, factor: std.measure.Permille) -> Bool {
   forecast_eased(machines: machines, factor: factor, load: LoadWithoutBuilds).volt_amperes <= goal
@@ -330,7 +332,7 @@ fn circuit_planning(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, machi
     std.optional.Absent => CircuitNotPlanned { circuit: c, cause: "its rating is not on record" as std.types.NonEmptyStr }
     std.optional.Present { value: r } =>
       if carried.length() < c.members.length() { CircuitNotPlanned { circuit: c, cause: "a machine on it could not be planned" as std.types.NonEmptyStr } }
-      else { CircuitPlanned { plan: CircuitPlan { circuit: c, rating: r, goal: goal_of(rating: r, wiring: c.wiring), machines: carried } } }
+      else { CircuitPlanned { plan: CircuitPlan { circuit: c, rating: r, goal: goal_of(rating: r, installation: c.installation), machines: carried } } }
   }
 }
 
@@ -502,7 +504,7 @@ fn work_that_is_not_counted(p: CircuitPlan) -> std.types.NonEmptyStr {
 }
 
 fn conditions_on(p: CircuitPlan) -> std.types.List<std.types.NonEmptyStr> {
-  concat(concat([work_that_is_not_counted(p: p)], map(gunbc.fleet.fleet_power_circuit.circuit_assumptions(c: p.circuit), a => a.assumed)), flat_map(p.machines, m => machine_conditions(m: m)))
+  concat(concat([work_that_is_not_counted(p: p)], concat(allowable_on(rating: p.rating, installation: p.circuit.installation).unsettled, map(gunbc.fleet.fleet_power_circuit.circuit_assumptions(c: p.circuit), a => a.assumed))), flat_map(p.machines, m => machine_conditions(m: m)))
 }
 
 data builds_assume: std.types.List<std.types.NonEmptyStr> = [
