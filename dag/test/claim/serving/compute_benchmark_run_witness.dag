@@ -286,7 +286,8 @@ test fn changing_only_the_limit_leaves_a_withdrawn_card_withdrawn() -> Bool {
 }
 
 test fn a_trial_leaves_the_router_at_the_published_number() -> Bool {
-  let watching = fn(limit) { fn(step) { if has(step: step, words: ["keep", limit]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "router told", reason: "" } } else { never_restarts(drained: false)(step) } } }
+  let otherwise = never_restarts(drained: false)
+  let watching = fn(limit) { fn(step) { if has(step: step, words: ["keep", limit]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "router told", reason: "" } } else { otherwise(step) } } }
   let tried = fn(limit, published) { ending(o: gunbc.instruments.compute_benchmark_run.trial_requests(act: watching(limit), b: card(), requests: 2, published: published)) }
   tried("1", 1) == "router told" && tried("2", 1) == "done" && tried("1", 3) == "fewer than the router sends"
 }
