@@ -125,10 +125,6 @@ fn rest_from(ws: std.types.List<String>, i: Int) -> String {
   join(ws |> skip(n: i), " ")
 }
 
-fn nonempty_or(text: String, fallback: String) -> std.types.NonEmptyStr {
-  (if text == "" { fallback } else { text }) as std.types.NonEmptyStr
-}
-
 fn decode_ref(word: String) -> std.fabric_storage.FabricObjectRef? {
   std.fabric_storage.fabric_object_ref_of_wire(wire: word)
 }
@@ -153,18 +149,18 @@ fn decode_fault(ws: std.types.List<String>, i: Int, line: String) -> std.fabric_
   let detail = rest_from(ws: ws, i: i + 1)
   match word_at(ws: ws, i: i) {
     "missing" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => std.fabric_storage.FabricObjectMissing { object: o }  Absent => undecodable(line: line) }
-    "corrupt" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => std.fabric_storage.FabricObjectCorrupt { object: o, detail: nonempty_or(text: rest_from(ws: ws, i: i + 2), fallback: "unspecified") }  Absent => undecodable(line: line) }
-    "name" => std.fabric_storage.FabricHeadNameRefused { name: nonempty_or(text: detail, fallback: "unnamed") }
+    "corrupt" => match gunbc.fabric.fabric_storage_wire.decode_ref(word: gunbc.fabric.fabric_storage_wire.word_at(ws: ws, i: i + 1)) { Present { value: o } => std.fabric_storage.FabricObjectCorrupt { object: o, detail: "the door says its stored object is corrupt" as std.types.NonEmptyStr }  Absent => gunbc.fabric.fabric_storage_wire.undecodable(line: line) }
+    "name" => std.fabric_storage.FabricHeadNameRefused { name: "a head name the door refused" as std.types.NonEmptyStr }
     "writer-absent" => if detail == "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginAbsent } } else { undecodable(line: line) }
     "writer-unattested" => if detail == "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested } } else { undecodable(line: line) }
-    "writer-peer" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
-    "writer-partition" => if length(ws) == i + 3 && word_at(ws: ws, i: i + 1) != "" && word_at(ws: ws, i: i + 2) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr, head: word_at(ws: ws, i: i + 2) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
-    "writer-login" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
-    "unreachable" => std.fabric_storage.FabricStoreUnreachable { detail: nonempty_or(text: detail, fallback: "unspecified") }
+    "writer-peer" => if length(ws) == i + 2 && gunbc.fabric.fabric_storage_wire.word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: "the door saw" as std.types.NonEmptyStr } } } else { gunbc.fabric.fabric_storage_wire.undecodable(line: line) }
+    "writer-partition" => if length(ws) == i + 3 && gunbc.fabric.fabric_storage_wire.word_at(ws: ws, i: i + 1) != "" && gunbc.fabric.fabric_storage_wire.word_at(ws: ws, i: i + 2) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: "the door saw" as std.types.NonEmptyStr, head: "the door saw" as std.types.NonEmptyStr } } } else { gunbc.fabric.fabric_storage_wire.undecodable(line: line) }
+    "writer-login" => if length(ws) == i + 2 && gunbc.fabric.fabric_storage_wire.word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: "the door saw" as std.types.NonEmptyStr } } } else { gunbc.fabric.fabric_storage_wire.undecodable(line: line) }
+    "unreachable" => std.fabric_storage.FabricStoreUnreachable { detail: "the door says its store was unreachable" as std.types.NonEmptyStr }
     "undecodable" => std.fabric_storage.FabricReplyUndecodable { detail: (if detail == "empty reply" { "empty reply" } else { "the reply is not a line this protocol has" }) as std.types.NonEmptyStr }
-    "store-publish" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } }
-    "store-malformed" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
-    "store-read-refused" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
+    "store-publish" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "the door says its store refused publication" as std.types.NonEmptyStr } }
+    "store-malformed" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: "the door says its stored head is unreadable" as std.types.NonEmptyStr } } }
+    "store-read-refused" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "the door says its store refused the head read" as std.types.NonEmptyStr } } }
     "store-content-missing" => match std.content_hash.content_hash_from_structural_digest(digest: detail) { Present { value: h } => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: h } } }  Absent => undecodable(line: line) }
     "store-exhausted" => match parse_int(s: detail) { Present { value: h } => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } }  Absent => undecodable(line: line) }
     "store-bound" => match parse_int(s: detail) { Present { value: b } => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: b } } }  Absent => undecodable(line: line) }
