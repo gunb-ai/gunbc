@@ -1254,7 +1254,7 @@ pub fn v1_freemonoid_struct_debug_impl(
             let mut __result = Vec::new();
             for f in children.iter().cloned() {
                 __result.push({
-                    let ident = crate::v1_compiler_emit::emit_ident(
+                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                         RenderTarget::Rust,
                     );
@@ -1300,7 +1300,7 @@ pub fn v1_freemonoid_struct_partial_eq_impl(
             let mut __result = Vec::new();
             for f in children.iter().cloned() {
                 __result.push({
-                    let ident = crate::v1_compiler_emit::emit_ident(
+                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                         RenderTarget::Rust,
                     );
@@ -1374,13 +1374,15 @@ pub fn v1_freemonoid_enum_debug_impl(
                             let fields = Rc::new({
                                 let mut __result = Vec::new();
                                 for f in variant.children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            f.clone(),
+                                    __result.push(
+                                        crate::v1_compiler_emit_core_support::emit_ident(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                f.clone(),
+                                            ),
+                                            RenderTarget::Rust,
                                         ),
-                                        RenderTarget::Rust,
-                                    ));
+                                    );
                                 }
                                 __result
                             });
@@ -1464,13 +1466,15 @@ pub fn v1_freemonoid_enum_partial_eq_impl(
                             let fields = Rc::new({
                                 let mut __result = Vec::new();
                                 for f in variant.children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            f.clone(),
+                                    __result.push(
+                                        crate::v1_compiler_emit_core_support::emit_ident(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                f.clone(),
+                                            ),
+                                            RenderTarget::Rust,
                                         ),
-                                        RenderTarget::Rust,
-                                    ));
+                                    );
                                 }
                                 __result
                             });
@@ -1655,13 +1659,15 @@ pub fn v1_set_enum_debug_impl(
                             let fields = Rc::new({
                                 let mut __result = Vec::new();
                                 for f in variant.children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            f.clone(),
+                                    __result.push(
+                                        crate::v1_compiler_emit_core_support::emit_ident(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                f.clone(),
+                                            ),
+                                            RenderTarget::Rust,
                                         ),
-                                        RenderTarget::Rust,
-                                    ));
+                                    );
                                 }
                                 __result
                             });
@@ -1743,13 +1749,15 @@ pub fn v1_set_enum_partial_eq_impl(
                             let fields = Rc::new({
                                 let mut __result = Vec::new();
                                 for f in variant.children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            f.clone(),
+                                    __result.push(
+                                        crate::v1_compiler_emit_core_support::emit_ident(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                f.clone(),
+                                            ),
+                                            RenderTarget::Rust,
                                         ),
-                                        RenderTarget::Rust,
-                                    ));
+                                    );
                                 }
                                 __result
                             });
@@ -2005,7 +2013,7 @@ pub fn v1_set_struct_debug_impl(
             let mut __result = Vec::new();
             for f in children.iter().cloned() {
                 __result.push({
-                    let ident = crate::v1_compiler_emit::emit_ident(
+                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                         RenderTarget::Rust,
                     );
@@ -2049,7 +2057,7 @@ pub fn v1_set_struct_partial_eq_impl(
             let mut __result = Vec::new();
             for f in children.iter().cloned() {
                 __result.push({
-                    let ident = crate::v1_compiler_emit::emit_ident(
+                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                         RenderTarget::Rust,
                     );
@@ -5139,7 +5147,7 @@ pub fn v1_shared_codec_struct_impl(
         let field_names = Rc::new({
             let mut __result = Vec::new();
             for f in children.iter().cloned() {
-                __result.push(crate::v1_compiler_emit::emit_ident(
+                __result.push(crate::v1_compiler_emit_core_support::emit_ident(
                     crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                     RenderTarget::Rust,
                 ));
@@ -5167,7 +5175,7 @@ pub fn v1_shared_codec_struct_impl(
             {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                             RenderTarget::Rust,
                         ))
@@ -5201,7 +5209,7 @@ pub fn v1_shared_codec_struct_impl(
             {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                             RenderTarget::Rust,
                         ))
@@ -5252,7 +5260,7 @@ pub fn v1_shared_codec_struct_impl(
                 __result.push(
                     [
                         "        self.",
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
                             RenderTarget::Rust,
                         ))
@@ -5334,13 +5342,15 @@ pub fn v1_shared_codec_enum_impl(
                             let fields = Rc::new({
                                 let mut __result = Vec::new();
                                 for f in pair.1.clone().children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            f.clone(),
+                                    __result.push(
+                                        crate::v1_compiler_emit_core_support::emit_ident(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                f.clone(),
+                                            ),
+                                            RenderTarget::Rust,
                                         ),
-                                        RenderTarget::Rust,
-                                    ));
+                                    );
                                 }
                                 __result
                             });
@@ -5401,13 +5411,15 @@ pub fn v1_shared_codec_enum_impl(
                             let fields = Rc::new({
                                 let mut __result = Vec::new();
                                 for f in pair.1.clone().children.clone().iter().cloned() {
-                                    __result.push(crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            f.clone(),
+                                    __result.push(
+                                        crate::v1_compiler_emit_core_support::emit_ident(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                f.clone(),
+                                            ),
+                                            RenderTarget::Rust,
                                         ),
-                                        RenderTarget::Rust,
-                                    ));
+                                    );
                                 }
                                 __result
                             });

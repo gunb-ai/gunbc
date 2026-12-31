@@ -318,7 +318,7 @@ pub fn emit_py_mock_prop_setup(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     [
-        (crate::v1_compiler_emit::emit_ident(
+        (crate::v1_compiler_emit_core_support::emit_ident(
             crate::v1_std_core::field_init_node_name_at(mock_prop.clone(), source_indices.clone()),
             RenderTarget::Python,
         ))
@@ -340,7 +340,7 @@ pub fn emit_py_module(
 ) -> Rc<TextFile> {
     {
         let m = typed_module.module.clone();
-        let scope = crate::v1_compiler_emit::module_emit_scope(typed_module.clone());
+        let scope = crate::v1_compiler_emit_core_support::module_emit_scope(typed_module.clone());
         let si = scope.type_env.source_indices.clone();
         let mod_name_str = crate::v1_std_core::authored_name_at(si.clone(), m.clone());
         let prelude = emit_py_prelude(typed_module.clone());
@@ -735,7 +735,7 @@ pub fn emit_py_dataclass_field_from_child(child: Rc<Node>, env: Rc<TypeEnv>) -> 
         };
         [
             "    ",
-            (crate::v1_compiler_emit::emit_ident(
+            (crate::v1_compiler_emit_core_support::emit_ident(
                 crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone()),
                 RenderTarget::Python,
             ))
@@ -943,8 +943,11 @@ pub fn emit_py_fn_def(
                 [
                     (kw).as_str(),
                     " ",
-                    (crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Python))
-                        .as_str(),
+                    (crate::v1_compiler_emit_core_support::emit_ident(
+                        name.clone(),
+                        RenderTarget::Python,
+                    ))
+                    .as_str(),
                     "(",
                     (params_str).as_str(),
                     ")",
@@ -975,8 +978,11 @@ pub fn emit_py_fn_def(
                 [
                     (kw).as_str(),
                     " ",
-                    (crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Python))
-                        .as_str(),
+                    (crate::v1_compiler_emit_core_support::emit_ident(
+                        name.clone(),
+                        RenderTarget::Python,
+                    ))
+                    .as_str(),
                     "(",
                     (params_str).as_str(),
                     ")",
@@ -1007,7 +1013,7 @@ pub fn emit_py_func_def(
 ) -> String {
     {
         let depth = 0;
-        let service_names = match crate::v1_compiler_emit::lookup_item_by_identity(
+        let service_names = match crate::v1_compiler_emit_core_support::lookup_item_by_identity(
             registry.clone(),
             Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: scope.module_name.clone(),
@@ -1056,7 +1062,8 @@ pub fn emit_py_func_def(
             (items.async_prefix.clone()).as_str(),
             (items.func_keyword.clone()).as_str(),
             " ",
-            (crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Python)).as_str(),
+            (crate::v1_compiler_emit_core_support::emit_ident(name.clone(), RenderTarget::Python))
+                .as_str(),
             "(",
             (params_str).as_str(),
             ")",
@@ -1093,7 +1100,7 @@ pub fn emit_py_func_params(
             for u in uses.iter().cloned() {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::resource_use_name_at(
                                 u.clone(),
                                 source_indices.clone(),
@@ -1284,7 +1291,8 @@ pub fn emit_py_shell_call(
         .concat();
         [
             "import subprocess\nresult = subprocess.run(\n    [\"",
-            (crate::v1_compiler_emit::emit_ident(op_name, RenderTarget::Python)).as_str(),
+            (crate::v1_compiler_emit_core_support::emit_ident(op_name, RenderTarget::Python))
+                .as_str(),
             "\"],\n    cwd=self.working_dir or \".\",\n    env=",
             (env_str).as_str(),
             ",\n    capture_output=True, text=True,\n)\nreturn result.stdout",
@@ -1337,7 +1345,7 @@ pub fn emit_py_capability_method(cap_node: Rc<Node>, env: Rc<TypeEnv>) -> String
             for p in cap_node.params.clone().iter().cloned() {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::param_node_name_at(
                                 p.clone(),
                                 env.source_indices.clone(),
@@ -1382,7 +1390,7 @@ pub fn emit_py_capability_method(cap_node: Rc<Node>, env: Rc<TypeEnv>) -> String
                 .clone())
             .as_str(),
             " ",
-            (crate::v1_compiler_emit::emit_ident(
+            (crate::v1_compiler_emit_core_support::emit_ident(
                 crate::v1_compiler_infer_env::authored_name(env.clone(), cap_node.clone()),
                 RenderTarget::Python,
             ))
