@@ -186,3 +186,20 @@ test fn a_call_of_an_unnamed_function_parameter_is_refused() -> gunbc.instrument
     subject: "variable:_",
   )
 }
+
+test fn a_variant_written_as_unnamed_is_refused_where_it_is_read_without_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.each_lambda_parameter_has_its_own_type_witness.refused(
+    reader: "type Choice = _ | Second\n\nfn read() -> lp.reader.Choice {\n  _\n}\n",
+    diagnostic_class: "InternalError",
+    subject: "variable:_",
+  )
+}
+
+test fn the_list_of_a_types_variants_is_accepted_with_a_variant_written_as_unnamed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module lp.reader\n\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\n\ntype Choice = _ | Second\n\nfn kind(value: lp.reader.Choice) -> v2.std.node.Symbol {\n  ^Choice\n}\n\nfn read() -> v2.std.diagnostic.Outcome<List<lp.reader.Choice>> {\n  coproduct_nullary_inhabitants(type_name: ^Choice, discriminant_of: lp.reader.kind)\n}\n")),
+    emitted_file: "src/lp_reader.rs",
+    includes: ["pub fn read"],
+    excludes: [],
+  )
+}

@@ -1748,7 +1748,8 @@ pub fn reads_an_unnamed_binding(
 ) -> bool {
     match (*texpr.expr_data.clone()).clone() {
         crate::v1_std_core::ExprData::ExprVar {
-            binding_kind: _, ..
+            binding_kind: std::option::Option::None,
+            ..
         } => is_anonymous_bound_name(crate::v1_std_core::expr_var_name_at(
             texpr.clone(),
             source_indices.clone(),
