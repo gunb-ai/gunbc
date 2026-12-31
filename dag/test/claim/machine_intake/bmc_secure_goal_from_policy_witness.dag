@@ -1,0 +1,53 @@
+module test.claim.machine_intake.bmc_secure_goal_from_policy_witness
+
+data altrad_key: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey = gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key()
+
+fn fixture_secret_ref() -> extdeps.cloud.gcp.secret_ref.SecretRef {
+  extdeps.cloud.gcp.secret_ref.SecretRef {
+    project: gunbc.auth.github_gcp_federation.fleet_secrets_project_id,
+    secret: "fixture-accessor" as std.types.NonEmptyStr,
+    version: "1" as std.types.NonEmptyStr,
+    hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
+  }
+}
+
+fn fixture_evidence(label: String) -> gunbc.machine_intake.receipt.EvidenceRef {
+  gunbc.machine_intake.receipt.EvidenceRef { label: label as std.types.NonEmptyStr, digest: std.content_hash.content_hash_of_value(value: label) }
+}
+
+test fn w_altrad_builds_the_goal_shared_by_door_and_install() -> Bool {
+  match gunbc.machine_intake.bmc_secure.bmc_secure_goal_from_credential_policy_row(board: altrad_key.board, firmware: altrad_key.firmware, managed_account: "bmc-admin" as std.types.NonEmptyStr, accessor: fixture_secret_ref(), credential_epoch: 7) {
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } =>
+      bundle.generation_is_published == false
+        && bundle.served_surfaces.length() == 1
+        && bundle.goal.managed.account == ("bmc-admin" as std.types.NonEmptyStr)
+        && bundle.goal.published_break_glass.account == ("bmc-admin" as std.types.NonEmptyStr)
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: _ } => false
+  }
+}
+
+test fn w_no_credential_policy_row_is_refused_by_name() -> Bool {
+  let other_firmware = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: "9.9.9" as std.types.NonEmptyStr)
+  match gunbc.machine_intake.bmc_secure.bmc_secure_goal_from_credential_policy_row(board: altrad_key.board, firmware: other_firmware, managed_account: "bmc-admin" as std.types.NonEmptyStr, accessor: fixture_secret_ref(), credential_epoch: 7) {
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: cause } => match cause {
+      gunbc.machine_intake.bmc_secure.NoCredentialPolicyRow { board: _, firmware: _ } => true
+      _ => false
+    }
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: _ } => false
+  }
+}
+
+test fn w_credential_store_not_measured_is_refused_by_name() -> Bool {
+  let row = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow {
+    key: altrad_key,
+    factory_login: gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: fixture_evidence("fixture-factory-accepted") },
+    store: gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured,
+  }
+  match gunbc.machine_intake.bmc_secure.bmc_secure_goal_under_store(board: altrad_key.board, firmware: altrad_key.firmware, policy: row, managed_account: "bmc-admin" as std.types.NonEmptyStr, accessor: fixture_secret_ref(), credential_epoch: 7, generation_is_published: true) {
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: cause } => match cause {
+      gunbc.machine_intake.bmc_secure.CredentialStoreNotMeasured { board: _, firmware: _ } => true
+      _ => false
+    }
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: _ } => false
+  }
+}

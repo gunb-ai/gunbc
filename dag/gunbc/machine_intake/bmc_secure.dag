@@ -1122,6 +1122,79 @@ type BmcSecureGoal {
   policy: gunbc.machine_intake.phase.MachineQualificationPolicy
 }
 
+type BmcSecureGoalRefusal
+  = NoCredentialPolicyRow { board: extdeps.board_authority.BoardAuthorityRef, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | FactoryLoginBehaviourNotMeasured { board: extdeps.board_authority.BoardAuthorityRef, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | CredentialStoreNotMeasured { board: extdeps.board_authority.BoardAuthorityRef, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+
+type BmcSecureGoalBundle sole_constructor {
+  goal: BmcSecureGoal
+  policy: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow
+  generation_is_published: Bool
+  served_surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>
+}
+
+type BmcSecureGoalBuild
+  = BmcSecureGoalBuilt { bundle: BmcSecureGoalBundle }
+  | BmcSecureGoalRefused { cause: BmcSecureGoalRefusal }
+
+fn bmc_secure_goal_from_credential_policy_row(
+  board: extdeps.board_authority.BoardAuthorityRef,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  managed_account: std.types.NonEmptyStr,
+  accessor: extdeps.cloud.gcp.secret_ref.SecretRef,
+  credential_epoch: Int,
+) -> BmcSecureGoalBuild {
+  let key = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey { board: board, firmware: firmware }
+  match gunbc.machine_intake.bmc_credential_policy.bmc_credential_policy_for(key: key) {
+    std.optional.Absent => BmcSecureGoalRefused { cause: NoCredentialPolicyRow { board: board, firmware: firmware } }
+    std.optional.Present { value: policy } =>
+      match policy.factory_login {
+        gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured =>
+          BmcSecureGoalRefused { cause: FactoryLoginBehaviourNotMeasured { board: board, firmware: firmware } }
+        gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: _ } =>
+          bmc_secure_goal_under_store(board: board, firmware: firmware, policy: policy, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch, generation_is_published: true)
+        gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange { requirement: _, evidence: _ } =>
+          bmc_secure_goal_under_store(board: board, firmware: firmware, policy: policy, managed_account: managed_account, accessor: accessor, credential_epoch: credential_epoch, generation_is_published: false)
+      }
+  }
+}
+
+fn bmc_secure_goal_under_store(
+  board: extdeps.board_authority.BoardAuthorityRef,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  policy: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow,
+  managed_account: std.types.NonEmptyStr,
+  accessor: extdeps.cloud.gcp.secret_ref.SecretRef,
+  credential_epoch: Int,
+  generation_is_published: Bool,
+) -> BmcSecureGoalBuild {
+  match policy.store {
+    gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured =>
+      BmcSecureGoalRefused { cause: CredentialStoreNotMeasured { board: board, firmware: firmware } }
+    gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount { surfaces: shared_surfaces } => {
+      let managed_reference = ManagedCredentialReference {
+        account: managed_account,
+        role: extdeps.bmc.types.AccountRoleAdministrator,
+        secret: accessor,
+        credential_epoch: credential_epoch,
+      }
+      BmcSecureGoalBuilt {
+        bundle: BmcSecureGoalBundle {
+          goal: BmcSecureGoal {
+            managed: managed_reference,
+            published_break_glass: managed_reference,
+            policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.ProdRisk),
+          },
+          policy: policy,
+          generation_is_published: generation_is_published,
+          served_surfaces: shared_surfaces.map(s => s.surface),
+        },
+      }
+    }
+  }
+}
+
 type BmcSecureStateFinding
   = ConjunctionFinding { cause: BmcSecureRefusalCause }
   | BreakGlassGenerationRejected
