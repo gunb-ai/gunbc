@@ -16,6 +16,10 @@ fn text_of(keys: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> String {
   join(map(keys, k => concat(extdeps.ssh.keys.ssh_public_key_line(k: k), "\n")), "")
 }
 
+fn dump_of(text: String) -> String {
+  join(map(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)), o => concat(" ", extdeps.numeric.base16.byte_hex_lower(v: o))), "")
+}
+
 fn automation_only() -> std.types.List<extdeps.ssh.keys.SshPublicKey> { [gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key] }
 
 fn stranger() -> extdeps.ssh.keys.SshPublicKey { gunbc.host.host_authorized_keys_reconcile.srv3_observed_briansrls_srv1_key }
@@ -59,7 +63,7 @@ fn readings_on(host: product.host_identity.HostIdentity, uid: Int, keys: std.typ
   gunbc.host.administrator_access_converge.AdministratorAccessReadings {
     read: read_on(host: host, uid: uid, keys: keys, password: password),
     account: ok(stdout: "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"),
-    keys: ok(stdout: text_of(keys: keys)),
+    keys_dump: ok(stdout: dump_of(text: text_of(keys: keys))),
     password_logins: exited(code: 1),
   }
 }
@@ -141,7 +145,8 @@ fn plan_word(r: gunbc.host.administrator_access_converge.AdministratorAccessRead
 test fn the_plan_keeps_the_keys_that_stand_and_appends_only_the_missing_ones() -> Bool {
   match gunbc.host.administrator_access_converge.access_plan_of(host: subject_host, readings: readings(uid: 1000, keys: automation_only(), password: "yes")) {
     gunbc.host.administrator_access_converge.AccessChanges { change: c } =>
-      starts_with(s: c.keys_after, prefix: c.keys_before)
+      c.keys_before == text_of(keys: automation_only())
+        && starts_with(s: c.keys_after, prefix: c.keys_before)
         && (c.keys_path as String) == "/home/ubuntu/.ssh/authorized_keys"
         && c.added_principals == ["briansrls", "node-orch"]
         && c.closes_password_login
@@ -149,6 +154,14 @@ test fn the_plan_keeps_the_keys_that_stand_and_appends_only_the_missing_ones() -
     gunbc.host.administrator_access_converge.AccessAsWanted => false
     gunbc.host.administrator_access_converge.AccessPlanRefused { cause: _ } => false
   }
+}
+
+test fn a_keys_file_that_is_not_a_whole_dump_refuses_before_any_request() -> Bool {
+  let answered = dump => match gunbc.host.administrator_access_converge.keys_file_of_dump(dump: dump) {
+    gunbc.host.administrator_access_converge.KeysFileRead { text: _ } => true
+    gunbc.host.administrator_access_converge.KeysFileNotRead { cause: _ } => false
+  }
+  answered(ok(stdout: " 41 0a")) && !answered(ok(stdout: " 41 0")) && !answered(ok(stdout: " c3 a9")) && !answered(exited(code: 1))
 }
 
 test fn a_file_without_a_last_newline_gains_one_before_the_new_key() -> Bool {
@@ -262,11 +275,18 @@ test fn only_a_grant_for_this_very_change_counts() -> Bool {
     && answered(route: gunbc.host.administrator_access_approval.AccessChangeRoute { file_and_wait: fn(r) { granted(r: asked(c: change_of(logins: "none", before: "", closes: true))) } }) == "no the approval names another change"
 }
 
-fn legacy_machine_readings(uid: Int) -> gunbc.host.administrator_access_converge.AdministratorAccessPlan {
-  gunbc.host.administrator_access_converge.access_plan_of(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, readings: readings_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, uid: uid, keys: automation_only(), password: "yes"))
+fn legacy_machine_plan(host: product.host_identity.HostIdentity, uid: Int) -> gunbc.host.administrator_access_converge.AdministratorAccessPlan {
+  gunbc.host.administrator_access_converge.access_plan_of(host: host, readings: readings_on(host: host, uid: uid, keys: automation_only(), password: "yes"))
 }
 
-test fn the_first_legacy_machine_is_on_record_under_its_own_numbers() -> Bool {
-  match legacy_machine_readings(uid: 1002) { gunbc.host.administrator_access_converge.AccessChanges { change: c } => c.added_principals == ["briansrls", "node-orch"]  _ => false }
-    && match legacy_machine_readings(uid: 1000) { gunbc.host.administrator_access_converge.AccessPlanRefused { cause: _ } => true  _ => false }
+fn on_record_only_under(host: product.host_identity.HostIdentity, uid: Int, not_uid: Int) -> Bool {
+  match legacy_machine_plan(host: host, uid: uid) { gunbc.host.administrator_access_converge.AccessChanges { change: c } => c.added_principals == ["briansrls", "node-orch"]  _ => false }
+    && match legacy_machine_plan(host: host, uid: not_uid) { gunbc.host.administrator_access_converge.AccessPlanRefused { cause: _ } => true  _ => false }
+}
+
+test fn each_legacy_machine_is_on_record_under_its_own_numbers() -> Bool {
+  on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, uid: 1002, not_uid: 1000)
+    && on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, uid: 1002, not_uid: 1000)
+    && on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, uid: 1000, not_uid: 1002)
+    && on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, uid: 1000, not_uid: 1002)
 }

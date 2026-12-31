@@ -20,6 +20,10 @@
 
 pub use v1_stage0_runtime::{NonEmptyBTreeSet, NonEmptyVec};
 
+pub mod extdeps_languages_string_literal {
+    pub use v1_stage0_extdeps_languages::extdeps_languages_string_literal::*;
+}
+
 pub mod gunbc_rust_emitted_crate {
     pub use v1_stage0_std_core::gunbc_rust_emitted_crate::*;
 }
@@ -37,19 +41,19 @@ pub mod v1_compiler_artifact {
 }
 
 pub mod v1_compiler_infer_env {
-    pub use v1_stage0_v1_infer::v1_compiler_infer_env::*;
+    pub use v1_stage0_v1_semantics::v1_compiler_infer_env::*;
 }
 
 pub mod v1_compiler_infer_items {
-    pub use v1_stage0_v1_infer::v1_compiler_infer_items::*;
+    pub use v1_stage0_v1_semantics::v1_compiler_infer_items::*;
 }
 
 pub mod v1_compiler_infer_service {
-    pub use v1_stage0_v1_infer::v1_compiler_infer_service::*;
+    pub use v1_stage0_v1_semantics::v1_compiler_infer_service::*;
 }
 
 pub mod v1_compiler_infer_types {
-    pub use v1_stage0_v1_infer::v1_compiler_infer_types::*;
+    pub use v1_stage0_v1_semantics::v1_compiler_infer_types::*;
 }
 
 pub mod v1_compiler_languages {
@@ -57,7 +61,7 @@ pub mod v1_compiler_languages {
 }
 
 pub mod v1_compiler_parse {
-    pub use v1_stage0_v1_infer::v1_compiler_parse::*;
+    pub use v1_stage0_v1_parse::v1_compiler_parse::*;
 }
 
 pub mod v1_rt {

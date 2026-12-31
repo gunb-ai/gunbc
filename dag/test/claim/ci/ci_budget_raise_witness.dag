@@ -47,17 +47,17 @@ fn refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.BudgetAdmission, minutes
 
 test fn a_grant_for_another_budget_does_not_admit() -> Bool {
   let a = approvals(budget: fixture_budget_ref(), introduced: 35, raises: [gunbc.ci.ci_budget_raise.serve_entry_verdict_step_raised_to_45_minutes_grant])
-  refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 40), approvals: a), minutes: 40, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes)
+  refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 40), approvals: a), minutes: 40, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)
     && runs_at(minutes: 40, a: a, n: 35)
-    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 30), approvals: a), minutes: 30, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes)
-    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 67), approvals: a), minutes: 67, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes)
+    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 30), approvals: a), minutes: 30, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)
+    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 67), approvals: a), minutes: 67, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)
 }
 
 test fn a_grant_for_the_right_budget_covers_only_its_signed_minutes() -> Bool {
   let a = approvals(budget: serve_entry_budget_ref(), introduced: 30, raises: [gunbc.ci.ci_budget_raise.serve_entry_verdict_step_raised_to_45_minutes_grant])
   match gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 45), approvals: a) {
     gunbc.ci.ci_budget_raise.BudgetAdmitted { minutes: x, coverage: c } =>
-      minutes_equal(x: x, n: 45) && match c { gunbc.ci.ci_budget_raise.CoveredByGrant { grant: g } => minutes_equal(x: g.raised_to, n: 45) && names(r: g.ruling, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes)  _ => false }
+      minutes_equal(x: x, n: 45) && match c { gunbc.ci.ci_budget_raise.CoveredByGrant { grant: g } => minutes_equal(x: g.raised_to, n: 45) && names(r: g.ruling, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)  _ => false }
     _ => false
   }
     && runs_at(minutes: 45, a: a, n: 45)
@@ -70,12 +70,12 @@ test fn the_cold_reset_step_is_admitted_and_emitted_at_67_under_its_signed_grant
   same_ref(a: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.budget, b: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_bmc_cold_reset", decl_name: "mtcollins1_bmc_cold_reset_step_timeout_minutes"))
     && minutes_equal(x: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.introduced.minutes, n: 35)
     && count(gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.raises) == 1
-    && all(gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.raises, g => names(r: g.ruling, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes) && minutes_equal(x: g.raised_to, n: 67) && same_ref(a: g.budget, b: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.budget))
+    && all(gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.raises, g => names(r: g.ruling, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes) && minutes_equal(x: g.raised_to, n: 67) && same_ref(a: g.budget, b: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_approvals.budget))
     && minutes_equal(x: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_required_minutes(), n: 67)
     && std.measure.second_count(s: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_allowance()) == 4020
     && match gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_budget_admission() {
          gunbc.ci.ci_budget_raise.BudgetAdmitted { minutes: x, coverage: c } =>
-           minutes_equal(x: x, n: 67) && match c { gunbc.ci.ci_budget_raise.CoveredByGrant { grant: g } => names(r: g.ruling, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes)  _ => false }
+           minutes_equal(x: x, n: 67) && match c { gunbc.ci.ci_budget_raise.CoveredByGrant { grant: g } => names(r: g.ruling, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes)  _ => false }
          _ => false
        }
     && minutes_equal(x: gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_step_timeout_minutes(), n: 67)

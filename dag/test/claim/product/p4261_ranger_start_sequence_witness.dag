@@ -78,3 +78,76 @@ test fn the_forced_state_is_off_the_ladder_and_a_real_start_needs_amps() -> Bool
     && product.p4261.ranger_start_sequence.estimated_milliamps(state: extdeps.nvidia.ranger_tray.JustAfterPowerOn) > 4000
     && product.p4261.ranger_start_sequence.estimated_milliamps(state: extdeps.nvidia.ranger_tray.RunningAtOwnerLimits) > 9000
 }
+
+fn matches_reported_console(path: extdeps.nvidia.ranger_tray.ModuleConsole) -> Bool {
+  path.controller_uart == 3 && path.baud == 115200 && (path.service as String) == "obmc-console"
+    && path.logged && path.served_over_ssh && path.via_management_cable
+    && match path.identified_cable { std.optional.Absent => true, _ => false }
+    && match path.contact { std.optional.Absent => true, _ => false }
+}
+
+test fn the_same_console_shows_different_first_stages_without_identifying_a_contact() -> Bool {
+  let dv2 = extdeps.nvidia.ranger_tray.separate_dv2_report
+  let dv5 = extdeps.nvidia.ranger_tray.working_e1_boot
+  test.claim.product.p4261_ranger_start_sequence_witness.matches_reported_console(path: dv2.first_stage_observation_path)
+    && test.claim.product.p4261_ranger_start_sequence_witness.matches_reported_console(path: dv5.observed_via)
+    && (dv2.module_part as String) == "699-2G530-0204-DV2" && dv2.modules_installed == 1 && dv2.socket_mask == 15
+    && dv2.nvlink_lane_groups_attempted == 1 && !dv2.clock_locked
+    && (dv5.module_part as String) == "699-2G530-0215-DV5" && !dv5.earlier_output_seen
+    && dv5.banner_mb1_ms == 154 && dv5.mask_mb1_ms == 184 && dv5.socket_mask == 1 && dv5.socket_id == 0
+    && dv5.uphy_init_mb1_ms == 343 && dv5.uphy0_configuration == 1
+    && dv5.login_after_power_min_seconds == 150 && dv5.login_after_power_max_seconds == 180
+    && match product.p4261.ranger_start_sequence.console_finding(observation: product.p4261.ranger_start_sequence.Mb1Observed { socket_mask: dv2.socket_mask }) {
+      product.p4261.ranger_start_sequence.FirmwareSeenWithOtherMask => true, _ => false,
+    }
+    && match product.p4261.ranger_start_sequence.console_finding(observation: product.p4261.ranger_start_sequence.Mb1Observed { socket_mask: dv5.socket_mask }) {
+      product.p4261.ranger_start_sequence.FirmwareSeenWithReferenceMask => true, _ => false,
+    }
+}
+
+test fn an_unverified_local_console_and_a_quiet_verified_path_are_different_observations() -> Bool {
+  !product.p4261.ranger_start_sequence.is_on_ladder(s: product.p4261.ranger_start_sequence.lot_e1_218_standing)
+    && match product.p4261.ranger_start_sequence.console_finding(observation: product.p4261.ranger_start_sequence.lot_e1_218_console) {
+      product.p4261.ranger_start_sequence.ObservationPathNeeded => true, _ => false,
+    }
+    && match product.p4261.ranger_start_sequence.console_finding(observation: product.p4261.ranger_start_sequence.QuietOnVerifiedPath) {
+      product.p4261.ranger_start_sequence.NoBannerInWindow => true, _ => false,
+    }
+    && any(product.p4261.ranger_start_sequence.first_boot_lines(), line => line.contains("UART3 at 115200") && line.contains("obmc-console"))
+    && any(product.p4261.ranger_start_sequence.first_boot_lines(), line => line.contains("1.3.1.5-th500-66838280-928fb25f") && line.contains("Coldboot-BSS"))
+}
+
+test fn the_bare_k1_reached_the_run_request_and_was_then_quiesced() -> Bool {
+  let k = extdeps.nvidia.p4261_k1_chassis.k1_standby_report
+  !k.module_present && k.factory_cables_connected && k.tray_supply_volts == 48 && k.j20_supplied_separately
+    && k.input_volts == 12 && k.board_input_milliamps == 265 && k.earlier_without_controller_milliamps == 40
+    && product.p4261.ranger_start_sequence.k1_supply_milliwatts(report: k) == 3180 && k.hsc_reported_milliwatts == 2570
+    && k.standby_good_after_enable_about_seconds == 1 && k.fpga_ready_after_standby_good_about_seconds == 8
+    && product.p4261.ranger_start_sequence.fpga_ready_after_enable_about_seconds(report: k) == 9
+    && k.controller_start_completed && k.run_requested_automatically && !k.run_power_good_seen && k.host_marked_quiesced
+    && match product.p4261.ranger_start_sequence.reported_run_peak(report: k) {
+      std.optional.Present { value: peak } => match peak { product.p4261.ranger_start_sequence.RangerRunRequested => true, _ => false },
+      std.optional.Absent => false,
+    }
+}
+
+test fn observed_k1_intervals_leave_the_two_per_wait_script_limits_intact() -> Bool {
+  let waits = product.p4261.ranger_start_sequence.k1_wait_comparisons(report: extdeps.nvidia.p4261_k1_chassis.k1_standby_report)
+  count(waits) == 2 && all(waits, w => w.script_limit_seconds == 20)
+    && any(waits, w => extdeps.nvidia.gracebmc_ranger.same_signal(a: w.signal, b: extdeps.nvidia.gracebmc_ranger.StbyPowerPg)
+      && w.reported_interval_seconds == 25 && !w.approximate_interval)
+    && any(waits, w => extdeps.nvidia.gracebmc_ranger.same_signal(a: w.signal, b: extdeps.nvidia.gracebmc_ranger.RunPowerPg)
+      && w.reported_interval_seconds == 120 && w.approximate_interval)
+    && count(product.p4261.ranger_start_sequence.compare_wait(script: extdeps.nvidia.gracebmc_ranger.script_standby,
+      awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg, interval: 120, approximate: true)) == 0
+}
+
+test fn a_reported_bundle_can_be_missing_the_controller() -> Bool {
+  let supply = extdeps.nvidia.ranger_tray.tray_sourcing_report
+  supply.trays_without_baseboards && supply.front_io_and_power_boards_included
+    && supply.baseboard_cables_included == count(extdeps.nvidia.ranger_tray.ranger_management_cables)
+    && supply.missing_controller_supplied_later && !supply.separate_offerings_seen
+    && !supply.original_reseller_reported_more_stock && !supply.found_outside_ebay
+    && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("2026-12-24") && l.contains("4 baseboard cables"))
+    && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("J18 DC-SCM"))
+}

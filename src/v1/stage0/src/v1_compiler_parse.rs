@@ -2007,14 +2007,12 @@ pub fn parse_int_literal_value(tokens: Rc<TokenStream>) -> Rc<IntLitResult> {
                             value: 0,
                             tokens: tokens.clone(),
                             err: Some(parse_error(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "internal: ShLitInt token text not parseable as int: '"
-                                            .to_string(),
-                                        t.text.clone(),
-                                    ),
-                                    "'".to_string(),
-                                ),
+                                [
+                                    "internal: ShLitInt token text not parseable as int: '",
+                                    (t.text.clone()).as_str(),
+                                    "'",
+                                ]
+                                .concat(),
                                 token_span(tok.clone()),
                             )),
                         }),
@@ -2492,11 +2490,12 @@ pub fn keyword_may_bind_as_pattern_name(text: String, env: Rc<ParseEnvironment>)
 
 pub fn reserved_keyword_pattern_binder_error(text: String, span: Rc<SourceSpan>) -> Rc<ErrorNode> {
     parse_error(
-        v1_rt::concat(
-            v1_rt::concat("pattern binder '".to_string(), text.clone()),
-            "' is a reserved keyword, not a binder name; rename it to a non-keyword identifier"
-                .to_string(),
-        ),
+        [
+            "pattern binder '",
+            (text).as_str(),
+            "' is a reserved keyword, not a binder name; rename it to a non-keyword identifier",
+        ]
+        .concat(),
         span,
     )
 }
@@ -2551,10 +2550,11 @@ pub fn shape_display_name(shape: TokenShape) -> String {
 
 pub fn token_display_name(token: Rc<Token>) -> String {
     if is_keyword_shape(token.shape.clone()) {
-        v1_rt::concat(
-            "keyword '".to_string(),
-            v1_rt::concat(token.text.clone(), "'".to_string()),
-        )
+        [
+            "keyword '",
+            ([(token.text.clone()).as_str(), "'"].concat()).as_str(),
+        ]
+        .concat()
     } else {
         shape_display_name(token.shape.clone())
     }
@@ -2562,10 +2562,9 @@ pub fn token_display_name(token: Rc<Token>) -> String {
 
 pub fn expected_token_name(expected: Rc<ExpectedToken>) -> String {
     match (*expected.clone()).clone() {
-        crate::v1_compiler_parse::ExpectedToken::ExpectKeyword { text: kw, .. } => v1_rt::concat(
-            "keyword '".to_string(),
-            v1_rt::concat(kw.clone(), "'".to_string()),
-        ),
+        crate::v1_compiler_parse::ExpectedToken::ExpectKeyword { text: kw, .. } => {
+            ["keyword '", ([(kw).as_str(), "'"].concat()).as_str()].concat()
+        }
         crate::v1_compiler_parse::ExpectedToken::ExpectLBrace => "LBrace".to_string(),
         crate::v1_compiler_parse::ExpectedToken::ExpectRBrace => "RBrace".to_string(),
         crate::v1_compiler_parse::ExpectedToken::ExpectLParen => "LParen".to_string(),
@@ -2690,7 +2689,7 @@ pub fn expect_ident(tokens: Rc<TokenStream>) -> Rc<NameResult> {
                     span: token_span(tok.clone()),
                     tokens: tokens.clone(),
                     err: Some(parse_error(
-                        v1_rt::concat("expected identifier, found ".to_string(), found.clone()),
+                        ["expected identifier, found ", (found).as_str()].concat(),
                         token_span(tok.clone()),
                     )),
                 })
@@ -2739,7 +2738,7 @@ pub fn expect_name(tokens: Rc<TokenStream>, env: Rc<ParseEnvironment>) -> Rc<Nam
                             span: token_span(tok.clone()),
                             tokens: tokens.clone(),
                             err: Some(parse_error(
-                                v1_rt::concat("expected name, found ".to_string(), found.clone()),
+                                ["expected name, found ", (found).as_str()].concat(),
                                 token_span(tok.clone()),
                             )),
                         })
@@ -3379,8 +3378,7 @@ pub fn parse_dotted_ident_rest(
                     });
                     {
                         let __tco_0 = r.tokens.clone();
-                        let __tco_1 =
-                            v1_rt::concat(v1_rt::concat(acc, ".".to_string()), r.name.clone());
+                        let __tco_1 = [(acc).as_str(), ".", (r.name.clone()).as_str()].concat();
                         let __tco_2 = extended;
                         let __tco_3 = env;
                         __tco_loop_tokens = __tco_0;
@@ -4666,7 +4664,7 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
     import: err_import.clone(),
     tokens: tokens.clone(),
     ctx: ctx.clone(),
-    err: Some(parse_error(v1_rt::concat("import of `".to_string(), v1_rt::concat(mod_path.clone(), "` binds no names: a member list of arity zero names a module and imports none of it, which is a declaration with no content. Write the members, or delete the import.".to_string())), mod_path_span.clone())),
+    err: Some(parse_error(["import of `", ([(mod_path).as_str(), "` binds no names: a member list of arity zero names a module and imports none of it, which is a declaration with no content. Write the members, or delete the import."].concat()).as_str()].concat(), mod_path_span.clone())),
 });
                 }
                 let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
@@ -4980,13 +4978,16 @@ pub fn parse_item_prefix(
                 tokens: tokens.clone(),
                 ctx: ctx.clone(),
                 err: Some(parse_error(
-                    v1_rt::concat(
-                        "expected return type annotation (-> Type) for '".to_string(),
-                        v1_rt::concat(
-                            form.keyword.clone(),
-                            v1_rt::concat(" ".to_string(), name.clone()),
-                        ),
-                    ),
+                    [
+                        "expected return type annotation (-> Type) for '",
+                        ([
+                            (form.keyword.clone()).as_str(),
+                            ([" ", (name).as_str()].concat()).as_str(),
+                        ]
+                        .concat())
+                        .as_str(),
+                    ]
+                    .concat(),
                     token_span(token_stream_first(tokens.clone())),
                 )),
             });
@@ -6734,13 +6735,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         tokens: tokens.clone(),
                         ctx: ctx.clone(),
                         err: Some(parse_error(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "unknown where predicate `".to_string(),
-                                    pred_name.clone(),
-                                ),
-                                "`".to_string(),
-                            ),
+                            ["unknown where predicate `", (pred_name).as_str(), "`"].concat(),
                             token_span(token_stream_first(tokens.clone())),
                         )),
                     }),
@@ -8375,7 +8370,7 @@ pub fn parse_fn_body_from_prefix(
     item: named_dummy.clone(),
     tokens: prefix.tokens.clone(),
     ctx: prefix.ctx.clone(),
-    err: Some(parse_error(v1_rt::concat("generic effectful declaration is not realized: `".to_string(), v1_rt::concat(name.clone(), "` carries both type parameters and a `uses` row. No emitter plumbs type parameters through the effectful path -- the Rust, Python and Go effectful emitters each construct the resource-aware body directly and none routes through the generic-fn split. Declare it with type parameters and no `uses`, or with a `uses` row and no type parameters.".to_string())), name_span.clone())),
+    err: Some(parse_error(["generic effectful declaration is not realized: `", ([(name).as_str(), "` carries both type parameters and a `uses` row. No emitter plumbs type parameters through the effectful path -- the Rust, Python and Go effectful emitters each construct the resource-aware body directly and none routes through the generic-fn split. Declare it with type parameters and no `uses`, or with a `uses` row and no type parameters."].concat()).as_str()].concat(), name_span.clone())),
 });
         }
         let tokens = skip_newlines(prefix.tokens.clone());
@@ -9637,7 +9632,7 @@ pub fn parse_config_fields(
     config: dummy_cfg.clone(),
     tokens: tokens.clone(),
     ctx: ctx.clone(),
-    err: Some(parse_error(v1_rt::concat(v1_rt::concat("service config has no field `".to_string(), fname.clone()), "`; the declared fields are `endpoint`, `auth`, `auth_input`, `auth_source` and `rate_limit`".to_string()), r.span.clone())),
+    err: Some(parse_error(["service config has no field `", (fname).as_str(), "`; the declared fields are `endpoint`, `auth`, `auth_input`, `auth_source` and `rate_limit`"].concat(), r.span.clone())),
 });
                     }
                 }
@@ -10174,10 +10169,8 @@ pub fn parse_rest_fields(
                                                     let __tco_5 = query;
                                                     let __tco_6 = request_body;
                                                     let __tco_7 = response_format;
-                                                    let __tco_8 = v1_rt::concat(
-                                                        headers,
-                                                        Rc::new(vec![field.clone()]),
-                                                    );
+                                                    let __tco_8 =
+                                                        v1_rt::rc_list_push(headers, field.clone());
                                                     __tco_loop_tokens = __tco_0;
                                                     __tco_loop_ctx = __tco_1;
                                                     __tco_loop_base_url = __tco_2;
@@ -10194,7 +10187,7 @@ pub fn parse_rest_fields(
     transport: dummy.clone(),
     tokens: tokens.clone(),
     ctx: ctx.clone(),
-    err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport rest has no field `".to_string(), fname.clone()), "`; the declared fields are `base_url`, `method`, `path`, `query`, `body`, `response_format`, `headers`, `auth_basic` and `tls`".to_string()), r.span.clone())),
+    err: Some(parse_error(["transport rest has no field `", (fname).as_str(), "`; the declared fields are `base_url`, `method`, `path`, `query`, `body`, `response_format`, `headers`, `auth_basic` and `tls`"].concat(), r.span.clone())),
 });
                                             }
                                         }
@@ -10481,7 +10474,7 @@ pub fn parse_shell_fields(
     transport: dummy.clone(),
     tokens: r2.tokens.clone(),
     ctx: ctx.clone(),
-    err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport shell has no field `".to_string(), fname.clone()), "`; the declared fields are `argv`, `stdin`, `stdin_file` and `wall_deadline`".to_string()), r.span.clone())),
+    err: Some(parse_error(["transport shell has no field `", (fname).as_str(), "`; the declared fields are `argv`, `stdin`, `stdin_file` and `wall_deadline`"].concat(), r.span.clone())),
 });
                         }
                     }
@@ -10626,13 +10619,12 @@ pub fn parse_file_fields(
                             tokens: tokens.clone(),
                             ctx: r3.ctx.clone(),
                             err: Some(parse_error(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "transport file has no field `".to_string(),
-                                        fname.clone(),
-                                    ),
-                                    "`; the declared fields are `path` and `verb`".to_string(),
-                                ),
+                                [
+                                    "transport file has no field `",
+                                    (fname).as_str(),
+                                    "`; the declared fields are `path` and `verb`",
+                                ]
+                                .concat(),
                                 r.span.clone(),
                             )),
                         });
@@ -11650,20 +11642,14 @@ pub fn status_expr_to_str(
 }
 
 pub fn int_to_string(value: i64) -> String {
-    if (value.clone() == 0) {
-        "0".to_string()
+    if (value.clone() >= 0) {
+        crate::v1_std_core::integer_text(value.clone())
     } else {
-        {
-            let digits = int_to_string_acc(value.clone(), Rc::new(vec![]));
-            digits.clone().join(&"".to_string())
-        }
+        negative_literal_digits(value.clone(), "".to_string())
     }
 }
 
-pub fn int_to_string_acc(
-    mut __tco_loop_value: i64,
-    mut __tco_loop_acc: Rc<Vec<String>>,
-) -> Rc<Vec<String>> {
+pub fn negative_literal_digits(mut __tco_loop_value: i64, mut __tco_loop_acc: String) -> String {
     {
         loop {
             #[allow(unused_mut)]
@@ -11674,48 +11660,14 @@ pub fn int_to_string_acc(
                 break acc.clone();
             } else {
                 let rest = v1_rt::int_div(value.clone(), 10);
-                let digit = v1_rt::int_sub(value.clone(), v1_rt::int_mul(rest.clone(), 10));
-                let digit_chars = Rc::new(vec![
-                    "0".to_string(),
-                    "1".to_string(),
-                    "2".to_string(),
-                    "3".to_string(),
-                    "4".to_string(),
-                    "5".to_string(),
-                    "6".to_string(),
-                    "7".to_string(),
-                    "8".to_string(),
-                    "9".to_string(),
-                ]);
-                let ch = match Rc::new({
-                    let mut __result = Vec::new();
-                    for p in Rc::new(
-                        digit_chars
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
-                        if (p.0.clone() == digit.clone()) {
-                            __result.push(p);
-                        }
-                    }
-                    __result
-                })
-                .first()
-                .cloned()
-                {
-                    Some(p) => p.1.clone(),
-                    std::option::Option::None => "?".to_string(),
+                let ch = if (value.clone() == v1_rt::int_mul(rest.clone(), 10)) {
+                    "0".to_string()
+                } else {
+                    "?".to_string()
                 };
                 {
                     let __tco_0 = rest.clone();
-                    let __tco_1 = v1_rt::concat(Rc::new(vec![ch.clone()]), acc);
+                    let __tco_1 = [(ch).as_str(), (acc).as_str()].concat();
                     __tco_loop_value = __tco_0;
                     __tco_loop_acc = __tco_1;
                     continue;
@@ -11748,37 +11700,40 @@ pub fn node_to_name_str(
             && ((effective_n.children.clone().len() as i64) == 2));
         if is_keyed_container.clone() {
             match effective_n.children.clone().last().cloned() {
-                Some(ch) => v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(opt_prefix.clone(), effective_name.clone()),
-                        "_".to_string(),
-                    ),
-                    node_to_name_str(ch.clone(), source_indices.clone()),
-                ),
+                Some(ch) => [
+                    (opt_prefix).as_str(),
+                    (effective_name).as_str(),
+                    "_",
+                    (node_to_name_str(ch.clone(), source_indices.clone())).as_str(),
+                ]
+                .concat(),
                 std::option::Option::None => {
-                    v1_rt::concat(opt_prefix.clone(), effective_name.clone())
+                    [(opt_prefix).as_str(), (effective_name).as_str()].concat()
                 }
             }
         } else {
             if (effective_n.type_annotation.clone() != std::option::Option::None) {
                 match effective_n.children.clone().first().cloned() {
-                    Some(ch) => v1_rt::concat(
-                        opt_prefix.clone(),
-                        node_to_name_str(ch.clone(), source_indices.clone()),
-                    ),
+                    Some(ch) => [
+                        (opt_prefix).as_str(),
+                        (node_to_name_str(ch.clone(), source_indices.clone())).as_str(),
+                    ]
+                    .concat(),
                     std::option::Option::None => {
-                        v1_rt::concat(opt_prefix.clone(), effective_name.clone())
+                        [(opt_prefix).as_str(), (effective_name).as_str()].concat()
                     }
                 }
             } else {
                 if crate::std_types::is_container_type(effective_name.clone()) {
                     match effective_n.children.clone().first().cloned() {
-                        Some(ch) => v1_rt::concat(
-                            v1_rt::concat(opt_prefix.clone(), "List_".to_string()),
-                            node_to_name_str(ch.clone(), source_indices.clone()),
-                        ),
+                        Some(ch) => [
+                            (opt_prefix).as_str(),
+                            "List_",
+                            (node_to_name_str(ch.clone(), source_indices.clone())).as_str(),
+                        ]
+                        .concat(),
                         std::option::Option::None => {
-                            v1_rt::concat(opt_prefix.clone(), effective_name.clone())
+                            [(opt_prefix).as_str(), (effective_name).as_str()].concat()
                         }
                     }
                 } else {
@@ -11787,17 +11742,17 @@ pub fn node_to_name_str(
                             let is_conj = (effective_n.connective.clone() == Connective::Conj);
                             let is_disj = (effective_n.connective.clone() == Connective::Disj);
                             if is_conj.clone() {
-                                v1_rt::concat(opt_prefix.clone(), "Record".to_string())
+                                [(opt_prefix).as_str(), "Record"].concat()
                             } else {
                                 if is_disj.clone() {
-                                    v1_rt::concat(opt_prefix.clone(), "Union".to_string())
+                                    [(opt_prefix).as_str(), "Union"].concat()
                                 } else {
-                                    v1_rt::concat(opt_prefix.clone(), effective_name.clone())
+                                    [(opt_prefix).as_str(), (effective_name).as_str()].concat()
                                 }
                             }
                         }
                     } else {
-                        v1_rt::concat(opt_prefix.clone(), effective_name.clone())
+                        [(opt_prefix).as_str(), (effective_name).as_str()].concat()
                     }
                 }
             }
@@ -11873,7 +11828,7 @@ pub fn parse_exit_entries_acc(
                     _ => r3.tokens.clone(),
                 };
                 let code_str = status_expr_to_str(code, ctx.source_indices.clone());
-                let prop_name = v1_rt::concat("exit_".to_string(), code_str.clone());
+                let prop_name = ["exit_", (code_str).as_str()].concat();
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -11963,13 +11918,13 @@ pub fn parse_op_requires_clause(
                         tokens: rest.clone(),
                         ctx: property_mint.ctx.clone(),
                         err: Some(parse_error(
-                            v1_rt::concat(
-                                "`requires ".to_string(),
-                                v1_rt::concat(
-                                    word.clone(),
-                                    "` is a whole clause and takes no member".to_string(),
-                                ),
-                            ),
+                            [
+                                "`requires ",
+                                ([(word).as_str(), "` is a whole clause and takes no member"]
+                                    .concat())
+                                .as_str(),
+                            ]
+                            .concat(),
                             span.clone(),
                         )),
                     })
@@ -12082,8 +12037,8 @@ pub fn operation_requires_declaration(
     {
         let members = Rc::new({
             let mut __result = Vec::new();
-            for p in Rc::new({
-                let mut __result = Vec::new();
+            for p in {
+                let mut __result = std::vec::Vec::new();
                 for p in op.properties.clone().iter().cloned() {
                     if (crate::v1_std_core::field_init_node_name_at(
                         p.clone(),
@@ -12094,9 +12049,8 @@ pub fn operation_requires_declaration(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.extend((*p.children.clone()).iter().cloned());
             }
@@ -12271,14 +12225,12 @@ pub fn parse_status_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
                             expr: crate::v1_std_core::make_expr_error_node(
                                 Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                                 ExprErrorKind::InternalExprError,
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "internal: ShLitInt token text not parseable as int: '"
-                                            .to_string(),
-                                        tok.clone().unwrap().text.clone(),
-                                    ),
-                                    "'".to_string(),
-                                ),
+                                [
+                                    "internal: ShLitInt token text not parseable as int: '",
+                                    (tok.clone().unwrap().text.clone()).as_str(),
+                                    "'",
+                                ]
+                                .concat(),
                                 span.clone(),
                             ),
                             tokens: tokens.clone(),
@@ -12516,7 +12468,7 @@ pub fn parse_response_entries_acc(
                 }
                 let status_str = status_expr_to_str(status, ctx.source_indices.clone());
                 let type_name = node_to_name_str(r3.type_expr.clone(), ctx.source_indices.clone());
-                let prop_name = v1_rt::concat("response_".to_string(), status_str.clone());
+                let prop_name = ["response_", (status_str).as_str()].concat();
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -12731,7 +12683,7 @@ pub fn parse_mock_response_entries_acc(
                     _ => r3.tokens.clone(),
                 };
                 let status_str = status_expr_to_str(status, ctx.source_indices.clone());
-                let prop_name = v1_rt::concat("mock_".to_string(), status_str.clone());
+                let prop_name = ["mock_", (status_str).as_str()].concat();
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -15080,11 +15032,12 @@ pub fn parse_expr_loop(
                                                                 tokens: r.tokens.clone(),
                                                                 ctx: r.ctx.clone(),
                                                                 err: Some(parse_error(
-                                                                    v1_rt::concat(
-                                                                        "unknown binary operator: "
-                                                                            .to_string(),
-                                                                        op_tok.text.clone(),
-                                                                    ),
+                                                                    [
+                                                                        "unknown binary operator: ",
+                                                                        (op_tok.text.clone())
+                                                                            .as_str(),
+                                                                    ]
+                                                                    .concat(),
                                                                     loop_span.clone(),
                                                                 )),
                                                             });
@@ -15534,7 +15487,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
     err: Some(parse_error("no std.reflection::discriminant primitive projection row for primitive_discriminant".to_string(), span.clone())),
 }),
     Some(projection_row) => {
-                let caret_callee_path = v1_rt::concat(v1_rt::concat(projection_row.declaration.module_path.clone(), ".".to_string()), projection_row.declaration.decl_name.clone());
+                let caret_callee_path = [([(projection_row.declaration.module_path.clone()).as_str(), "."].concat()).as_str(), (projection_row.declaration.decl_name.clone()).as_str()].concat();
 let callee = crate::v1_std_core::make_named_expr_node(callee_mint.identity.clone(), caret_callee_path.clone(), Rc::new(ExprData::ExprVar {
     binding_kind: std::option::Option::None,
 }), Rc::new(vec![]), std::option::Option::None, call_span.clone(), crate::v1_std_core::kernel_span(caret_callee_path.clone()));
@@ -15663,14 +15616,12 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
                             expr: crate::v1_std_core::make_expr_error_node(
                                 Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                                 ExprErrorKind::InternalExprError,
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "internal: ShLitInt token text not parseable as int: '"
-                                            .to_string(),
-                                        tok.clone().unwrap().text.clone(),
-                                    ),
-                                    "'".to_string(),
-                                ),
+                                [
+                                    "internal: ShLitInt token text not parseable as int: '",
+                                    (tok.clone().unwrap().text.clone()).as_str(),
+                                    "'",
+                                ]
+                                .concat(),
                                 span.clone(),
                             ),
                             tokens: tokens.clone(),
@@ -15894,13 +15845,13 @@ pub fn parse_ident_expr(
                         crate::v1_std_core::make_expr_node(
                             identity,
                             Rc::new(ExprData::ExprLambda),
-                            v1_rt::concat(
+                            v1_rt::rc_list_push(
                                 Rc::new(vec![r.expr.clone()]),
-                                Rc::new(vec![parsed_name_leaf(
+                                parsed_name_leaf(
                                     param_mint.identity.clone(),
                                     name.clone(),
                                     span.clone(),
-                                )]),
+                                ),
                             ),
                             std::option::Option::None,
                             span.clone(),
@@ -15979,14 +15930,12 @@ pub fn parse_is_arm_test(
                 tokens: r.tokens.clone(),
                 ctx: ctx.clone(),
                 err: Some(parse_error(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "`is` must name a constructor (an uppercase arm spelling), got '"
-                                .to_string(),
-                            name.clone(),
-                        ),
-                        "'".to_string(),
-                    ),
+                    [
+                        "`is` must name a constructor (an uppercase arm spelling), got '",
+                        (name).as_str(),
+                        "'",
+                    ]
+                    .concat(),
                     r.span.clone(),
                 )),
             });
@@ -17411,11 +17360,12 @@ pub fn parse_expr_loop_no_brace(
                                                                 tokens: r.tokens.clone(),
                                                                 ctx: r.ctx.clone(),
                                                                 err: Some(parse_error(
-                                                                    v1_rt::concat(
-                                                                        "unknown binary operator: "
-                                                                            .to_string(),
-                                                                        op_tok.text.clone(),
-                                                                    ),
+                                                                    [
+                                                                        "unknown binary operator: ",
+                                                                        (op_tok.text.clone())
+                                                                            .as_str(),
+                                                                    ]
+                                                                    .concat(),
                                                                     loop_span.clone(),
                                                                 )),
                                                             });
@@ -17869,14 +17819,12 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
                             tokens: tokens.clone(),
                             ctx: ctx.clone(),
                             err: Some(parse_error(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "internal: ShLitInt token text not parseable as int: '"
-                                            .to_string(),
-                                        tok.clone().unwrap().text.clone(),
-                                    ),
-                                    "'".to_string(),
-                                ),
+                                [
+                                    "internal: ShLitInt token text not parseable as int: '",
+                                    (tok.clone().unwrap().text.clone()).as_str(),
+                                    "'",
+                                ]
+                                .concat(),
                                 span.clone(),
                             )),
                         })
@@ -18807,35 +18755,24 @@ pub fn duplicate_member_error(
                 {
                     let subject = match role.clone() {
                         crate::v1_compiler_parse::ParsedMemberRole::FieldDeclarationName => {
-                            v1_rt::concat(
-                                v1_rt::concat("duplicate field '".to_string(), name.clone()),
-                                "' in declaration".to_string(),
-                            )
+                            ["duplicate field '", (name).as_str(), "' in declaration"].concat()
                         }
                         crate::v1_compiler_parse::ParsedMemberRole::VariantDeclarationName => {
-                            v1_rt::concat(
-                                v1_rt::concat("duplicate variant '".to_string(), name.clone()),
-                                "' in declaration".to_string(),
-                            )
+                            ["duplicate variant '", (name).as_str(), "' in declaration"].concat()
                         }
                         crate::v1_compiler_parse::ParsedMemberRole::FieldInitializerName => {
-                            v1_rt::concat(
-                                v1_rt::concat("duplicate field '".to_string(), name.clone()),
-                                "' in record literal".to_string(),
-                            )
+                            ["duplicate field '", (name).as_str(), "' in record literal"].concat()
                         }
                     };
                     Some(parse_error(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(subject.clone(), ": first at ".to_string()),
-                                    member_position(ctx.clone(), first.clone()),
-                                ),
-                                ", again at ".to_string(),
-                            ),
-                            member_position(ctx.clone(), span.clone()),
-                        ),
+                        [
+                            (subject).as_str(),
+                            ": first at ",
+                            (member_position(ctx.clone(), first.clone())).as_str(),
+                            ", again at ",
+                            (member_position(ctx.clone(), span.clone())).as_str(),
+                        ]
+                        .concat(),
                         span.clone(),
                     ))
                 }
@@ -18846,10 +18783,12 @@ pub fn duplicate_member_error(
 
 pub fn member_position(ctx: Rc<ParseContext>, span: Rc<SourceSpan>) -> String {
     match (*crate::v1_std_core::locate_span(span, ctx.source_indices.clone())).clone() {
-        crate::v1_std_core::SpanLocation::Located { at: at, .. } => v1_rt::concat(
-            v1_rt::concat(int_to_string(at.start_line.clone()), ":".to_string()),
-            int_to_string(at.start_col.clone()),
-        ),
+        crate::v1_std_core::SpanLocation::Located { at: at, .. } => [
+            (int_to_string(at.start_line.clone())).as_str(),
+            ":",
+            (int_to_string(at.start_col.clone())).as_str(),
+        ]
+        .concat(),
         crate::v1_std_core::SpanLocation::Unlocated { cause: cause, .. } => {
             crate::v1_std_core::unlocated_cause_phrase(cause.clone())
         }
@@ -19543,13 +19482,13 @@ pub fn interp_body_error_message(err: Option<Rc<ErrorNode>>) -> String {
         let inner = match err.clone() {
             Some(e) => match (*e.diagnostic.clone()).clone() {
                 crate::v1_std_core::CompilerDiagnostic::ParseError { message: m, .. } => {
-                    v1_rt::concat(m.clone(), " — ".to_string())
+                    [(m).as_str(), " — "].concat()
                 }
                 _ => "".to_string(),
             },
             std::option::Option::None => "".to_string(),
         };
-        v1_rt::concat("in string interpolation: ".to_string(), v1_rt::concat(inner.clone(), "a '{' followed by an identifier begins interpolation inside a string literal; for a literal brace write \\{ (shell strings: \"$\\{VAR:-default}\")".to_string()))
+        ["in string interpolation: ", ([(inner).as_str(), "a '{' followed by an identifier begins interpolation inside a string literal; for a literal brace write \\{ (shell strings: \"$\\{VAR:-default}\")"].concat()).as_str()].concat()
     }
 }
 
