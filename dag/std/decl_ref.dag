@@ -137,3 +137,57 @@ fn declaration_ref_identity(reference: DeclarationRef) -> std.content_hash.Fnv1a
   }
   std.content_hash.content_hash_combine_structural(left: module_part, right: std.content_hash.content_hash_combine_structural(left: name_part, right: field_part))
 }
+
+type RequestedDeclarationRefusal {
+  requested: String
+  empty_component: Int
+}
+
+type RequestedDeclarationReading
+  = RequestedDeclarationNamed { reference: DeclarationRef }
+  | RequestedDeclarationRefused { refusal: RequestedDeclarationRefusal }
+
+fn requested_declaration_first_empty_component(components: std.types.List<String>) -> Int? {
+  let scan = std.algebra.fold_list(
+    xs: components,
+    empty: std.algebra.StepPositionScan { next: 0, found: std.optional.Absent },
+    cons: fn(acc, component) {
+      match acc.found {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if component == "" {
+            std.algebra.StepPositionScan { next: acc.next + 1, found: std.optional.Present { value: acc.next } }
+          } else {
+            std.algebra.StepPositionScan { next: acc.next + 1, found: std.optional.Absent }
+          }
+      }
+    }
+  )
+  scan.found
+}
+
+fn requested_declaration(entry_module: String, requested: String) -> RequestedDeclarationReading {
+  let components = std.host_text.string_split_on(s: requested, delimiter: ".")
+  match requested_declaration_first_empty_component(components: components) {
+    std.optional.Present { value: at } =>
+      RequestedDeclarationRefused { refusal: RequestedDeclarationRefusal { requested: requested, empty_component: at } }
+    std.optional.Absent => match std.algebra.list_last(xs: components) {
+      std.optional.Present { value: member } =>
+        if std.algebra.length(xs: components) == 1 {
+          RequestedDeclarationNamed { reference: decl_ref(module_path: entry_module, decl_name: member) }
+        } else {
+          RequestedDeclarationNamed { reference: decl_ref(module_path: std.host_text.concat_separated(fields: std.algebra.list_init(xs: components), separator: "."), decl_name: member) }
+        }
+      std.optional.Absent =>
+        RequestedDeclarationRefused { refusal: RequestedDeclarationRefusal { requested: requested, empty_component: 0 } }
+    }
+  }
+}
+
+fn requested_declaration_refusal_text(refusal: RequestedDeclarationRefusal) -> String {
+  concat("requested declaration '", refusal.requested, "' has an empty name at dotted component ", to_string(value: refusal.empty_component), "; a request is a declaration name, or a module path and a declaration name joined by dots")
+}
+
+fn declaration_ref_dotted_path(reference: DeclarationRef) -> String {
+  concat(reference.module_path as String, ".", reference.decl_name as String)
+}
