@@ -230,7 +230,7 @@ fn config_row_paths(id: product.host_identity.HostIdentity) -> std.types.List<St
     else {
       match std.list.first_where(gunbc.serving.strata_card_unit.strata_card_hosts, h => product.host_identity.host_identity_eq(a: h.install.host, b: id)) {
         std.optional.Absent => [] as std.types.List<String>
-        std.optional.Present { value: h } => flat_map(h.cards, row => [gunbc.serving.strata_card_unit.strata_card_config_path(i: h.install, deployment: gunbc.serving.strata_names.strata_card_deployment(names: h.install.names, card: row.card))])
+        std.optional.Present { value: h } => map(h.cards, row => gunbc.serving.strata_card_unit.strata_card_config_path(i: h.install, deployment: gunbc.serving.strata_names.strata_card_deployment(names: h.install.names, card: row.card)))
       }
     }
 }
