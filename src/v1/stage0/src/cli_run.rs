@@ -465,18 +465,21 @@ pub(crate) use crate::release_locus_seed_constants_generated::{
     GUNBC_WORKSPACE_ROOT_ENV, RELEASE_LOCUS_TREE_RECEIPT_NAME,
 };
 
-fn spawn_workspace_root_env() -> Option<String> {
+fn spawn_workspace_root_env() -> Option<PathBuf> {
     std::env::var_os(GUNBC_WORKSPACE_ROOT_ENV)
-        .map(|named| named.to_string_lossy().into_owned())
-        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .filter(|named| !named.to_string_lossy().trim().is_empty())
 }
 
 /// The resolver over supplied values, so a test can drive the env arm without touching the
 /// process environment: `spawn` set → the locus or a refusal, never the walk; `spawn` unset → the
 /// `.git`-ancestor walk exactly as before.
-pub(crate) fn workspace_root_resolve(spawn: Option<&str>, start_cwd: &Path) -> PathBuf {
+pub(crate) fn workspace_root_resolve(
+    spawn: Option<&(impl AsRef<Path> + ?Sized)>,
+    start_cwd: &Path,
+) -> PathBuf {
     if let Some(named) = spawn {
-        return spawn_workspace_root_admitted(Path::new(named));
+        return spawn_workspace_root_admitted(named.as_ref());
     }
     for dir in start_cwd.ancestors() {
         if dir.join(".git").exists() {

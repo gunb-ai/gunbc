@@ -57,31 +57,17 @@ fn same_file(one: &str, other: &str) -> Option<bool> {
 
 pub fn admit_entry(entry_spelling: &str, root: &Path) -> Result<AdmittedEntry, EntryRefusal> {
     let shape = rule::entry_shape(entry_spelling.to_string(), root_as_text(root));
-    let facts = match &*rule::entry_probes(shape, folder_as_text()) {
-        rule::ProbePlan::ProbeNothing { shape } => Rc::new(rule::EntryFacts::FactsRefused {
-            shape: shape.clone(),
-        }),
-        rule::ProbePlan::ProbeUnreadableFolder {
-            shape,
-            display,
-            cause,
-        } => rule::facts_folder_unreadable(shape.clone(), display.clone(), cause.clone()),
-        rule::ProbePlan::ProbeRootOnly { shape, read } => {
-            rule::facts_root_only(shape.clone(), probe(read))
-        }
-        rule::ProbePlan::ProbeFolderToo {
-            shape,
-            read,
-            other,
-            folder,
-        } => rule::facts_after_probes(
-            shape.clone(),
-            folder.clone(),
-            probe(read),
-            probe(other),
+    let plan = rule::entry_probes(shape, folder_as_text());
+    let (root_answer, folder_answer, same_answer) = match &*plan {
+        rule::ProbePlan::ProbeRootOnly { read, .. } => (Some(probe(read)), None, None),
+        rule::ProbePlan::ProbeFolderToo { read, other, .. } => (
+            Some(probe(read)),
+            Some(probe(other)),
             same_file(read, other),
         ),
+        _ => (None, None, None),
     };
+    let facts = rule::facts_of_plan(plan, root_answer, folder_answer, same_answer);
     match rule::entry_verdict(facts).as_ref() {
         rule::EntryVerdict::Found { entry } => Ok(entry.as_ref().clone()),
         rule::EntryVerdict::Refused { refusal } => Err(refusal.as_ref().clone()),
@@ -104,10 +90,7 @@ pub fn plain_cause_text(cause: &rule::NotPlainCause) -> String {
 }
 
 pub(crate) fn not_plain(typed: &str, cause: &rule::NotPlainCause) -> EntryRefusal {
-    let reason = Rc::new(rule::EntryRefusalReason::ReasonNotPlain { cause: *cause });
-    EntryRefusal {
-        phase: rule::entry_refusal_phase(reason.clone()),
-        text: rule::entry_refusal_sentence(reason, typed.to_string(), String::new(), String::new()),
-        missing: false,
-    }
+    rule::not_plain_refusal(*cause, typed.to_string())
+        .as_ref()
+        .clone()
 }

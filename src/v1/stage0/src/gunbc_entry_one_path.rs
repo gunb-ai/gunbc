@@ -314,6 +314,24 @@ pub fn not_plain_absolute_cause() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn not_plain_remedy() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "name the file with a plain path from the workspace root, or give its absolute path inside the root".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn not_plain_absolute_remedy() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "name the file with a plain path from the workspace root".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn root_not_text_cause() -> String {
     thread_local! {
         static CACHED: String = {
@@ -375,6 +393,22 @@ pub fn folder_unavailable_cause() -> String {
         };
     }
     CACHED.with(|c: &String| c.clone())
+}
+
+pub fn no_answer_cause() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "the host gave no answer for that candidate, so it was never examined".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn not_plain_remedy_text(cause: NotPlainCause) -> String {
+    match cause.clone() {
+    crate::gunbc_entry_one_path::NotPlainCause::NotPlainAbsolute => crate::gunbc_entry_one_path::not_plain_absolute_remedy(),
+    _ => crate::gunbc_entry_one_path::not_plain_remedy(),
+}
 }
 
 pub fn not_plain_cause_text(cause: NotPlainCause) -> String {
@@ -710,6 +744,67 @@ pub fn twin_of_probes(root_probe: Rc<PathProbe>, folder_probe: Rc<PathProbe>, sa
 }
 }
 
+pub fn no_answer_facts(shape: Rc<EntryShape>, read: String) -> Rc<EntryFacts> {
+    {
+        let reason = Rc::new(EntryRefusalReason::ReasonProbeUnreadable {
+    read: read.clone(),
+    cause: crate::gunbc_entry_one_path::no_answer_cause(),
+});
+match (*shape.clone()).clone() {
+    crate::gunbc_entry_one_path::EntryShape::RelativeShape { shape: s, .. } => Rc::new(EntryFacts::FactsRefused {
+    shape: Rc::new(ShapeRefusal {
+    spelling: s.spelling.clone(),
+    root: s.root.clone(),
+    reason: reason.clone(),
+}),
+}),
+    crate::gunbc_entry_one_path::EntryShape::AbsoluteShape { shape: s, .. } => Rc::new(EntryFacts::FactsRefused {
+    shape: Rc::new(ShapeRefusal {
+    spelling: s.spelling.clone(),
+    root: s.root.clone(),
+    reason: reason.clone(),
+}),
+}),
+    crate::gunbc_entry_one_path::EntryShape::RefusedShape { shape: s, .. } => Rc::new(EntryFacts::FactsRefused {
+    shape: s.clone(),
+}),
+}
+}
+}
+
+pub fn facts_probe_unreadable(spelling: String, root: String, read: String) -> Rc<EntryFacts> {
+    Rc::new(EntryFacts::FactsRefused {
+    shape: Rc::new(ShapeRefusal {
+    spelling: spelling.clone(),
+    root: root.clone(),
+    reason: Rc::new(EntryRefusalReason::ReasonProbeUnreadable {
+    read: read.clone(),
+    cause: crate::gunbc_entry_one_path::no_answer_cause(),
+}),
+}),
+})
+}
+
+pub fn facts_of_plan(plan: Rc<ProbePlan>, root_probe: crate::std_optional::Optional<Rc<PathProbe>>, folder_probe: crate::std_optional::Optional<Rc<PathProbe>>, same: crate::std_optional::Optional<bool>) -> Rc<EntryFacts> {
+    match (*plan.clone()).clone() {
+    crate::gunbc_entry_one_path::ProbePlan::ProbeNothing { shape: shape, .. } => Rc::new(EntryFacts::FactsRefused {
+    shape: shape.clone(),
+}),
+    crate::gunbc_entry_one_path::ProbePlan::ProbeUnreadableFolder { shape, display, cause, .. } => facts_folder_unreadable(shape.clone(), display.clone(), cause.clone()),
+    crate::gunbc_entry_one_path::ProbePlan::ProbeRootOnly { shape, read, .. } => match root_probe.clone() {
+    Some(under_root) => facts_root_only(shape.clone(), under_root.clone()),
+    std::option::Option::None => no_answer_facts(shape.clone(), read.clone()),
+},
+    crate::gunbc_entry_one_path::ProbePlan::ProbeFolderToo { shape, read, other, folder, .. } => match root_probe.clone() {
+    std::option::Option::None => facts_probe_unreadable(shape.spelling.clone(), shape.root.clone(), read.clone()),
+    Some(root_answer) => match folder_probe.clone() {
+    std::option::Option::None => facts_probe_unreadable(shape.spelling.clone(), shape.root.clone(), other.clone()),
+    Some(folder_answer) => facts_after_probes(shape.clone(), folder.clone(), root_answer.clone(), folder_answer.clone(), same),
+},
+},
+}
+}
+
 pub fn facts_after_probes(shape: Rc<ShapeRelative>, folder: String, root_probe: Rc<PathProbe>, folder_probe: Rc<PathProbe>, same: crate::std_optional::Optional<bool>) -> Rc<EntryFacts> {
     match (*root_probe.clone()).clone() {
     crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => Rc::new(EntryFacts::FactsRelative {
@@ -731,6 +826,19 @@ pub fn reason_is_missing(reason: Rc<EntryRefusalReason>) -> bool {
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissing => true,
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissingFolderHolds { folder_display: _, .. } => true,
     _ => false,
+}
+}
+
+pub fn not_plain_refusal(cause: NotPlainCause, spelling: String) -> Rc<EntryRefusal> {
+    {
+        let reason = Rc::new(EntryRefusalReason::ReasonNotPlain {
+    cause: cause.clone(),
+});
+Rc::new(EntryRefusal {
+    phase: entry_refusal_phase(reason.clone()),
+    text: entry_refusal_sentence(reason.clone(), spelling, "".to_string(), "".to_string()),
+    missing: reason_is_missing(reason.clone()),
+})
 }
 }
 
@@ -844,7 +952,7 @@ pub fn entry_refusal_phase(reason: Rc<EntryRefusalReason>) -> String {
 
 pub fn entry_refusal_sentence(reason: Rc<EntryRefusalReason>, spelling: String, root: String, read: String) -> String {
     match (*reason.clone()).clone() {
-    crate::gunbc_entry_one_path::EntryRefusalReason::ReasonNotPlain { cause: cause, .. } => ["the entry `", ([(spelling).as_str(), (["` is not a plain path. cause: ", ([(not_plain_cause_text(cause.clone())).as_str(), ". remedy: name the file with a plain path from the workspace root, or give its absolute path inside the root."].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
+    crate::gunbc_entry_one_path::EntryRefusalReason::ReasonNotPlain { cause: cause, .. } => ["the entry `", ([(spelling).as_str(), (["` is not a plain path. cause: ", ([(not_plain_cause_text(cause.clone())).as_str(), ([". remedy: ", (not_plain_remedy_text(cause.clone())).as_str()].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonOutside => ["the entry `", ([(spelling).as_str(), (["` is outside the workspace root ", ([(quoted(root.clone())).as_str(), ". cause: it is an absolute path and that root holds no such file. remedy: name a file inside the checkout, or run from the checkout that holds the file."].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissing => missing_sentence(spelling.clone(), root.clone(), read.clone(), "".to_string()),
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissingFolderHolds { folder_display: folder_display, .. } => missing_sentence(spelling.clone(), root.clone(), read.clone(), [", though the folder the reader runs in holds ", (quoted(folder_display.clone())).as_str()].concat()),

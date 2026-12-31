@@ -115,6 +115,10 @@ data not_plain_impure_cause: String = "a path component steps out of its folder 
 
 data not_plain_absolute_cause: String = "the spelling is absolute, and this route names files only from the workspace root: folded to a relative key an absolute path would lose the fact that it was absolute"
 
+data not_plain_remedy: String = "name the file with a plain path from the workspace root, or give its absolute path inside the root"
+
+data not_plain_absolute_remedy: String = "name the file with a plain path from the workspace root"
+
 data root_not_text_cause: String = "the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one meant"
 
 data root_backslash_cause: String = "the workspace root holds a `\\`, which the keying rewrites to `/`, so a route would follow another file than the one meant"
@@ -128,6 +132,15 @@ data folder_unreadable_cause: String = "the folder the reader runs in could not 
 data folder_no_text_cause: String = "the folder path is no UTF-8 text"
 
 data folder_unavailable_cause: String = "the working directory is unavailable: "
+
+data no_answer_cause: String = "the host gave no answer for that candidate, so it was never examined"
+
+fn not_plain_remedy_text(cause: gunbc.entry_one_path.NotPlainCause) -> String {
+  match cause {
+    gunbc.entry_one_path.NotPlainAbsolute {} => gunbc.entry_one_path.not_plain_absolute_remedy
+    _ => gunbc.entry_one_path.not_plain_remedy
+  }
+}
 
 fn not_plain_cause_text(cause: gunbc.entry_one_path.NotPlainCause) -> String {
   match cause {
@@ -399,6 +412,37 @@ fn twin_of_probes(root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunb
   }
 }
 
+fn no_answer_facts(shape: gunbc.entry_one_path.EntryShape, read: String) -> gunbc.entry_one_path.EntryFacts {
+  let reason = gunbc.entry_one_path.ReasonProbeUnreadable { read: read, cause: gunbc.entry_one_path.no_answer_cause }
+  match shape {
+    gunbc.entry_one_path.RelativeShape { shape: s } => gunbc.entry_one_path.FactsRefused { shape: gunbc.entry_one_path.ShapeRefusal { spelling: s.spelling, root: s.root, reason: reason } }
+    gunbc.entry_one_path.AbsoluteShape { shape: s } => gunbc.entry_one_path.FactsRefused { shape: gunbc.entry_one_path.ShapeRefusal { spelling: s.spelling, root: s.root, reason: reason } }
+    gunbc.entry_one_path.RefusedShape { shape: s } => gunbc.entry_one_path.FactsRefused { shape: s }
+  }
+}
+
+fn facts_probe_unreadable(spelling: String, root: String, read: String) -> gunbc.entry_one_path.EntryFacts {
+  gunbc.entry_one_path.FactsRefused { shape: gunbc.entry_one_path.ShapeRefusal { spelling: spelling, root: root, reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: read, cause: gunbc.entry_one_path.no_answer_cause } } }
+}
+
+fn facts_of_plan(plan: gunbc.entry_one_path.ProbePlan, root_probe: std.optional.Optional<gunbc.entry_one_path.PathProbe>, folder_probe: std.optional.Optional<gunbc.entry_one_path.PathProbe>, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.EntryFacts {
+  match plan {
+    gunbc.entry_one_path.ProbeNothing { shape: shape } => gunbc.entry_one_path.FactsRefused { shape: shape }
+    gunbc.entry_one_path.ProbeUnreadableFolder { shape: shape, display: display, cause: cause } => gunbc.entry_one_path.facts_folder_unreadable(shape: shape, display: display, cause: cause)
+    gunbc.entry_one_path.ProbeRootOnly { shape: shape, read: read } => match root_probe {
+      std.optional.Present { value: under_root } => gunbc.entry_one_path.facts_root_only(shape: shape, under_root: under_root)
+      std.optional.Absent => gunbc.entry_one_path.no_answer_facts(shape: shape, read: read)
+    }
+    gunbc.entry_one_path.ProbeFolderToo { shape: shape, read: read, other: other, folder: folder } => match root_probe {
+      std.optional.Absent => gunbc.entry_one_path.facts_probe_unreadable(spelling: shape.spelling, root: shape.root, read: read)
+      std.optional.Present { value: root_answer } => match folder_probe {
+        std.optional.Absent => gunbc.entry_one_path.facts_probe_unreadable(spelling: shape.spelling, root: shape.root, read: other)
+        std.optional.Present { value: folder_answer } => gunbc.entry_one_path.facts_after_probes(shape: shape, folder: folder, root_probe: root_answer, folder_probe: folder_answer, same: same)
+      }
+    }
+  }
+}
+
 fn facts_after_probes(shape: gunbc.entry_one_path.ShapeRelative, folder: String, root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunbc.entry_one_path.PathProbe, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.EntryFacts {
   match root_probe {
     gunbc.entry_one_path.CouldNotRead { cause: _ } =>
@@ -417,6 +461,15 @@ fn reason_is_missing(reason: gunbc.entry_one_path.EntryRefusalReason) -> Bool {
     gunbc.entry_one_path.ReasonMissing {} => true
     gunbc.entry_one_path.ReasonMissingFolderHolds { folder_display: _ } => true
     _ => false
+  }
+}
+
+fn not_plain_refusal(cause: gunbc.entry_one_path.NotPlainCause, spelling: String) -> gunbc.entry_one_path.EntryRefusal {
+  let reason = gunbc.entry_one_path.ReasonNotPlain { cause: cause }
+  gunbc.entry_one_path.EntryRefusal {
+    phase: gunbc.entry_one_path.entry_refusal_phase(reason: reason),
+    text: gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: "", read: ""),
+    missing: gunbc.entry_one_path.reason_is_missing(reason: reason)
   }
 }
 
@@ -492,7 +545,7 @@ fn entry_refusal_phase(reason: gunbc.entry_one_path.EntryRefusalReason) -> Strin
 fn entry_refusal_sentence(reason: gunbc.entry_one_path.EntryRefusalReason, spelling: String, root: String, read: String) -> String {
   match reason {
     gunbc.entry_one_path.ReasonNotPlain { cause: cause } =>
-      concat("the entry `", concat(spelling, concat("` is not a plain path. cause: ", concat(gunbc.entry_one_path.not_plain_cause_text(cause: cause), ". remedy: name the file with a plain path from the workspace root, or give its absolute path inside the root."))))
+      concat("the entry `", concat(spelling, concat("` is not a plain path. cause: ", concat(gunbc.entry_one_path.not_plain_cause_text(cause: cause), concat(". remedy: ", gunbc.entry_one_path.not_plain_remedy_text(cause: cause))))))
     gunbc.entry_one_path.ReasonOutside {} =>
       concat("the entry `", concat(spelling, concat("` is outside the workspace root ", concat(gunbc.entry_one_path.quoted(text: root), ". cause: it is an absolute path and that root holds no such file. remedy: name a file inside the checkout, or run from the checkout that holds the file."))))
     gunbc.entry_one_path.ReasonMissing {} =>
