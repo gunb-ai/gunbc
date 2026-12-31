@@ -288,13 +288,38 @@ test fn a_recovery_names_the_request_it_calls_over() -> Bool {
   test.claim.fleet.site_router_container_mode_witness.asks(run: other) == 0 && test.claim.fleet.site_router_container_mode_witness.has(text: other.exit, word: "with request=1") && test.claim.fleet.site_router_container_mode_witness.asks(run: named) == 1 && test.claim.fleet.site_router_container_mode_witness.has(text: named.calls, word: "record open 2 waits until 300;")
 }
 
-test fn a_confirmation_whose_record_cannot_be_closed_says_both() -> Bool {
-  let run = test.claim.fleet.site_router_container_mode_witness.route_run(start: test.claim.fleet.site_router_container_mode_witness.FakeRouter { on: 1, attempts: 0, pending_until: 0, now: 0, power_cut_at: 0 }, route: fn(_scope) {
+fn on_with_a_record_changed_meanwhile(text: std.types.NonEmptyStr) -> test.claim.fleet.site_router_container_mode_witness.RouteRun {
+  test.claim.fleet.site_router_container_mode_witness.route_run(start: test.claim.fleet.site_router_container_mode_witness.FakeRouter { on: 1, attempts: 0, pending_until: 0, now: 0, power_cut_at: 0 }, route: fn(_scope) {
     let _ = gunbc.fleet.site_router_container_mode.write_container_mode_record(router: gunbc.fleet.site_router_site.site_router_01.router, expected: std.durable_compare_and_set.ExpectSlotAbsent, text: gunbc.fleet.site_router_container_mode.container_mode_record_open)
-    let other_run = fn(_scope) { match gunbc.fleet.site_router_container_mode.close_container_mode_record(router: gunbc.fleet.site_router_site.site_router_01.router, request: 1) { std.optional.Absent => true  std.optional.Present { value: _ } => false } }
-    gunbc.fleet.site_router_container_mode.enable_container_mode_over(site: gunbc.fleet.site_router_site.site_router_01, before: test.claim.fleet.site_router_container_mode_witness.router_read(identity: "router-01", container: "false"), api: test.claim.fleet.site_router_container_mode_witness.once_before_looking(api: test.claim.fleet.site_router_container_mode_witness.fake_api(answering: test.claim.fleet.site_router_container_mode_witness.AnswersAsDocumented), first: other_run), earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsUnknown)
+    let other_run = fn(_scope) { match gunbc.fleet.site_router_container_mode.write_container_mode_record(router: gunbc.fleet.site_router_site.site_router_01.router, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 1 }, text: text) { _ => true } }
+    let exit = gunbc.fleet.site_router_container_mode.enable_container_mode_over(site: gunbc.fleet.site_router_site.site_router_01, before: test.claim.fleet.site_router_container_mode_witness.router_read(identity: "router-01", container: "false"), api: test.claim.fleet.site_router_container_mode_witness.once_before_looking(api: test.claim.fleet.site_router_container_mode_witness.fake_api(answering: test.claim.fleet.site_router_container_mode_witness.AnswersAsDocumented), first: other_run), earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsUnknown)
+    let _ = test.claim.fleet.site_router_container_mode_witness.noted(call: concat("record ", test.claim.fleet.site_router_container_mode_witness.record_text()))
+    exit
   })
-  test.claim.fleet.site_router_container_mode_witness.has(text: run.exit, word: "failure: ") && test.claim.fleet.site_router_container_mode_witness.has(text: run.receipt, word: "container mode confirmed") && test.claim.fleet.site_router_container_mode_witness.has(text: run.receipt, word: "could not be closed") && test.claim.fleet.site_router_container_mode_witness.has(text: run.receipt, word: "another run has changed it")
+}
+
+test fn a_confirmation_whose_record_stays_open_says_both() -> Bool {
+  let run = test.claim.fleet.site_router_container_mode_witness.on_with_a_record_changed_meanwhile(text: gunbc.fleet.site_router_container_mode.container_mode_record_open)
+  test.claim.fleet.site_router_container_mode_witness.has(text: run.calls, word: "record open 2;") && test.claim.fleet.site_router_container_mode_witness.has(text: run.exit, word: "failure: ")
+    && test.claim.fleet.site_router_container_mode_witness.has(text: run.receipt, word: "container mode confirmed") && test.claim.fleet.site_router_container_mode_witness.has(text: run.receipt, word: "the record stands open at request 2")
+}
+
+test fn a_record_another_run_closed_is_closed() -> Bool {
+  let run = test.claim.fleet.site_router_container_mode_witness.on_with_a_record_changed_meanwhile(text: gunbc.fleet.site_router_container_mode.container_mode_record_over)
+  run.exit == "success" && test.claim.fleet.site_router_container_mode_witness.has(text: run.calls, word: "record over 2;") && !test.claim.fleet.site_router_container_mode_witness.has(text: run.receipt, word: "could not establish")
+}
+
+test fn naming_a_request_that_is_not_the_latest_sends_nothing() -> Bool {
+  let after_two = fn(said) {
+    test.claim.fleet.site_router_container_mode_witness.route_run(start: test.claim.fleet.site_router_container_mode_witness.FakeRouter { on: 0, attempts: 0, pending_until: 0, now: 0, power_cut_at: 8 }, route: fn(_scope) {
+      let _ = gunbc.fleet.site_router_container_mode.write_container_mode_record(router: gunbc.fleet.site_router_site.site_router_01.router, expected: std.durable_compare_and_set.ExpectSlotAbsent, text: gunbc.fleet.site_router_container_mode.container_mode_record_open)
+      let _ = gunbc.fleet.site_router_container_mode.write_container_mode_record(router: gunbc.fleet.site_router_site.site_router_01.router, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 1 }, text: gunbc.fleet.site_router_container_mode.container_mode_record_over)
+      gunbc.fleet.site_router_container_mode.enable_container_mode_over(site: gunbc.fleet.site_router_site.site_router_01, before: test.claim.fleet.site_router_container_mode_witness.router_read(identity: "router-01", container: "false"), api: test.claim.fleet.site_router_container_mode_witness.fake_api(answering: test.claim.fleet.site_router_container_mode_witness.AnswersAsDocumented), earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestSaidToBeOver { request: said })
+    })
+  }
+  let stale = after_two(1)
+  let latest = after_two(2)
+  test.claim.fleet.site_router_container_mode_witness.asks(run: stale) == 0 && test.claim.fleet.site_router_container_mode_witness.has(text: stale.exit, word: "the latest request on record is 2") && latest.exit == "success" && test.claim.fleet.site_router_container_mode_witness.asks(run: latest) == 1
 }
 
 test fn an_unreadable_clock_withdraws_the_call_without_saying_the_time_is_over() -> Bool {
