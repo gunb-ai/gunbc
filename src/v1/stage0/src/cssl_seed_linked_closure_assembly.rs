@@ -85,28 +85,9 @@ pub fn dag_entry_rust_module(dag_path: &Path) -> Result<String, AssemblyError> {
 }
 
 fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {
-    use std::io::Read;
-    let mut file = fs::File::open(path)?;
     let mut hasher = sha2::Sha256::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
+    std::io::copy(&mut fs::File::open(path)?, &mut hasher)?;
     Ok(format!("{:x}", hasher.finalize()))
-}
-
-/// Use the same emitted manifest reader as stage0 regeneration.
-/// Lines without the declared prefix contribute no path.
-fn declared_emitted_paths(manifest: &Path) -> Result<Vec<String>, AssemblyError> {
-    let content = fs::read_to_string(manifest)?;
-    Ok(emitted_population_paths_from_manifest(content)
-        .iter()
-        .cloned()
-        .collect())
 }
 
 /// The emit-artifact sanitize scaffold is DISSOLVED (2026-07-23): its last rule
@@ -153,7 +134,7 @@ pub fn assemble_seed_linked_closure(out_dir: &Path, entry_dag: &Path) -> Result<
             path: manifest_path,
         });
     }
-    let declared = declared_emitted_paths(&manifest_path)?;
+    let declared = emitted_population_paths_from_manifest(fs::read_to_string(&manifest_path)?);
     if declared.is_empty() {
         return Err(AssemblyError::EmptyPopulationManifest {
             path: manifest_path,
@@ -167,12 +148,7 @@ pub fn assemble_seed_linked_closure(out_dir: &Path, entry_dag: &Path) -> Result<
     let entry_name = format!("{entry_mod}.rs");
     let entry_file = declared
         .iter()
-        .find(|path| {
-            Path::new(path)
-                .file_name()
-                .map(|n| n == entry_name.as_str())
-                .unwrap_or(false)
-        })
+        .find(|path| Path::new(path).file_name() == Some(entry_name.as_ref()))
         .map(|path| out_dir.join(path))
         .ok_or_else(|| AssemblyError::MissingEntryFile {
             path: src_dir.join(&entry_name),
@@ -183,10 +159,10 @@ pub fn assemble_seed_linked_closure(out_dir: &Path, entry_dag: &Path) -> Result<
 
     let entry_hash_before = sha256_hex(&entry_file)?;
 
-    for declared_path in declared {
-        if !out_dir.join(&declared_path).is_file() {
+    for declared_path in declared.iter() {
+        if !out_dir.join(declared_path).is_file() {
             return Err(AssemblyError::RefusedDeclaredMember {
-                declared_path,
+                declared_path: declared_path.clone(),
                 reason: "declared emitted path missing from out_dir".to_string(),
             });
         }
