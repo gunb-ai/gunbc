@@ -196,7 +196,7 @@ fn swapped_later(root: String) -> Bool {
   let repo = concat(root, "/repo")
   let work = put(repo: repo, files: ["src/old"], text: alike(top: "new", line: "a"))
   let main = swapped(repo: repo, text: "swap")
-  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == guessed
 }
 
 fn swapped_by_the_work(root: String) -> Bool {
@@ -204,7 +204,20 @@ fn swapped_by_the_work(root: String) -> Bool {
   let repo = concat(root, "/repo")
   let work = swapped(repo: repo, text: "swap")
   let main = put(repo: repo, files: ["src/new"], text: alike(top: "later", line: "b"))
-  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == concat("overlaid ", work)
+  ready && said(c: built(root: root, name: "one", main: main, merges: [work])) == guessed
+}
+
+data guessed: String = "The work can be undone on main only by guessing how later changes relate to it"
+
+fn mode_beside(root: String) -> Bool {
+  let ready = fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = put(repo: repo, files: ["src/a"], text: "old")
+  let work = put(repo: repo, files: ["src/a"], text: "new")
+  let marked = git(dir: repo, args: ["update-index", "--chmod=+x", "src/a"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "mode"])
+  let main = git(dir: repo, args: ["rev-parse", "HEAD"])
+  ready && base != work && marked == "" && made == "" && said(c: built(root: root, name: "one", main: main, merges: [work])) == guessed
 }
 
 fn in_scratch(body: fn(String) -> Bool) -> Bool {
@@ -225,6 +238,8 @@ test fn work_that_main_already_removed_proves_nothing() -> Bool { in_scratch(bod
 test fn a_file_that_only_looks_like_the_changed_one_stays_as_it_is() -> Bool { in_scratch(body: root => swapped_later(root: root)) }
 
 test fn a_later_change_is_not_carried_into_the_file_that_comes_back() -> Bool { in_scratch(body: root => swapped_by_the_work(root: root)) }
+
+test fn a_mode_changed_beside_the_work_sends_nothing_to_the_merge() -> Bool { in_scratch(body: root => mode_beside(root: root)) }
 
 test fn a_file_later_made_executable_is_not_deleted() -> Bool { in_scratch(body: root => later_executable(root: root)) }
 
