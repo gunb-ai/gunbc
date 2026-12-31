@@ -3329,7 +3329,7 @@ pub fn local_names_into(
             .cloned()
             .fold(acc.clone(), |names: Rc<BTreeSet<String>>, name: String| {
                 v1_rt::rc_set_insert(
-                    names,
+                    v1_rt::rc_set_insert(names, name.clone()),
                     crate::v1_compiler_emit_core_support::emit_ident(
                         name.clone(),
                         RenderTarget::Rust,
@@ -32201,11 +32201,7 @@ pub fn fm_head_bind_lets(head_binds: Rc<Vec<String>>, cursor_param: String) -> S
                         [
                             (acc.out.clone()).as_str(),
                             "let ",
-                            (crate::v1_compiler_emit_core_support::emit_ident(
-                                hb.clone(),
-                                RenderTarget::Rust,
-                            ))
-                            .as_str(),
+                            (hb).as_str(),
                             " = ",
                             (fm_head_read(cursor_param.clone(), acc.index.clone())).as_str(),
                             ".clone(); ",
@@ -32256,24 +32252,11 @@ pub fn fm_spine_binds(
             "".to_string()
         } else {
             if (len.clone() == 0) {
-                [
-                    "let ",
-                    (crate::v1_compiler_emit_core_support::emit_ident(
-                        tail_bind.clone(),
-                        RenderTarget::Rust,
-                    ))
-                    .as_str(),
-                    " = __fm.clone(); ",
-                ]
-                .concat()
+                ["let ", (tail_bind).as_str(), " = __fm.clone(); "].concat()
             } else {
                 [
                     "let ",
-                    (crate::v1_compiler_emit_core_support::emit_ident(
-                        tail_bind.clone(),
-                        RenderTarget::Rust,
-                    ))
-                    .as_str(),
+                    (tail_bind).as_str(),
                     ": Rc<Vec<_>> = Rc::new(__fm.skip(",
                     (crate::v1_compiler_emit_core_support::to_string(len.clone())).as_str(),
                     ")); ",
@@ -38605,12 +38588,12 @@ pub fn cursor_reads_are_plain(
                         {
                             if {
                                 let mut __found = false;
-                                for b in pattern_binder_names(
-                                    crate::v1_std_core::arm_pattern(arm.clone()),
-                                    si.clone(),
-                                )
-                                .iter()
-                                .cloned()
+                                for b in
+                                    crate::v1_compiler_infer_queries::descent_pattern_bound_names(
+                                        crate::v1_std_core::arm_pattern(arm.clone()),
+                                    )
+                                    .iter()
+                                    .cloned()
                                 {
                                     if (b.clone() == p.clone()) {
                                         __found = true;
@@ -38679,39 +38662,6 @@ pub fn cursor_mentions(
         }
         __found
     }
-}
-
-pub fn pattern_binder_names(
-    pattern: Rc<MatchPattern>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<String>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::Bind { declaration: d, .. } => {
-                Rc::new(vec![d.name.clone()])
-            }
-            crate::v1_std_core::MatchPattern::VariantPattern {
-                field_bindings: fbs,
-                ..
-            } => Rc::new({
-                let mut __result = Vec::new();
-                for fb in fbs.iter().cloned() {
-                    for __item in (*pattern_binder_names(
-                        crate::v1_std_core::field_binding_pattern(fb.clone()),
-                        si.clone(),
-                    ))
-                    .iter()
-                    .cloned()
-                    {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
-            crate::v1_std_core::MatchPattern::LitPattern { value: _, .. } => Rc::new(vec![]),
-            crate::v1_std_core::MatchPattern::Wildcard => Rc::new(vec![]),
-        }
-    })
 }
 
 pub fn tco_match_scrut_type_name(
@@ -38903,50 +38853,18 @@ pub fn cursor_walk(
                         {
                             cursor_walk_fail()
                         } else {
-                            arm_list.iter().cloned().fold(
-                                cursor_walk_ok(Rc::new(vec![])),
-                                |acc: Rc<CursorWalk>, arm: Rc<Node>| {
-                                    let binders = pattern_binder_names(
-                                        crate::v1_std_core::arm_pattern(arm.clone()),
-                                        si.clone(),
-                                    );
-                                    let guard_mentions =
-                                        match crate::v1_std_core::arm_guard(arm.clone()) {
-                                            Some(g) => !cursor_escapes_only(
-                                                g.clone(),
-                                                p.clone(),
-                                                in_tails.clone(),
-                                                si.clone(),
-                                            ),
-                                            std::option::Option::None => false,
-                                        };
-                                    if (guard_mentions.clone() || {
-                                        let mut __found = false;
-                                        for b in binders.iter().cloned() {
-                                            if cursor_name_in(names.clone(), b.clone()) {
-                                                __found = true;
-                                                break;
-                                            }
-                                        }
-                                        __found
-                                    }) {
-                                        cursor_walk_fail()
-                                    } else {
-                                        cursor_walk_join(
-                                            acc,
-                                            cursor_walk(
-                                                crate::v1_std_core::arm_body(arm.clone()),
-                                                p.clone(),
-                                                in_tails.clone(),
-                                                fn_name.clone(),
-                                                param_names.clone(),
-                                                emit_info.clone(),
-                                                si.clone(),
-                                            ),
-                                        )
-                                    }
-                                },
-                            )
+                            arm_list.iter().cloned().fold(cursor_walk_ok(Rc::new(vec![])), |acc: Rc<CursorWalk>, arm: Rc<Node>| {
+                                let binders = crate::v1_compiler_infer_queries::descent_pattern_bound_names(crate::v1_std_core::arm_pattern(arm.clone()));
+let guard_mentions = match crate::v1_std_core::arm_guard(arm.clone()) {
+    Some(g) => !cursor_escapes_only(g.clone(), p.clone(), in_tails.clone(), si.clone()),
+    std::option::Option::None => false,
+};
+if (guard_mentions.clone() || { let mut __found = false; for b in binders.iter().cloned() { if cursor_name_in(names.clone(), b.clone()) { __found = true; break; } } __found }) {
+                                    cursor_walk_fail()
+                                } else {
+                                    cursor_walk_join(acc, cursor_walk(crate::v1_std_core::arm_body(arm.clone()), p.clone(), in_tails.clone(), fn_name.clone(), param_names.clone(), emit_info.clone(), si.clone()))
+                                }
+})
                         }
                     }
                 }

@@ -91,10 +91,6 @@ test fn a_call_in_a_service_input_file_beside_a_lambda_parameter_of_its_name_has
   test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "service Tool {\n  operation Run {\n    input { people: List<String> }\n    output { exit_code: Int from \"exit_code\" }\n    readonly\n    transport shell { argv: [\"true\"], stdin_file: join(people |> filter(named => lp.reader.named(person: lp.reader.Person { name: named })), \"\") as std.types.FilePath }\n    exit { 0 => Unit  nonzero => Unit }\n    mock_response { 0 => { exit_code: 0 } \"hermetic\" }\n  }\n}\n\nfn read() -> Int {\n  lp.reader.Tool.Run(people: [\"a\"]).exit_code\n}\n", includes: ["if crate::lp_reader::named(Rc::new(Person {"], excludes: [])
 }
 
-test fn names_in_a_list_pattern_are_written_as_their_uses_are() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn read(items: std.algebra.FreeMonoid<Int>) -> Int {\n  match items {\n    std.algebra.Cons { head: firstOne, tail: restOf } => firstOne + lp.reader.read(items: restOf)\n    std.algebra.Empty => 0\n  }\n}\n", includes: ["let first_one = (*__fm)[0].clone(); let rest_of: Rc<Vec<_>> = Rc::new(__fm.skip(1)); v1_rt::int_add(first_one.clone(), read(rest_of.clone()))"], excludes: [])
-}
-
-test fn a_name_for_the_whole_list_is_written_as_its_use_is() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn total(items: std.algebra.FreeMonoid<Int>) -> Int {\n  items |> fold(init: 0, f: (sum, item) => sum + item)\n}\n\nfn read(items: std.algebra.FreeMonoid<Int>) -> Int {\n  match items {\n    std.algebra.Empty => 0\n    allOf => 10 + lp.reader.total(items: allOf)\n  }\n}\n", includes: ["let all_of = __fm.clone(); v1_rt::int_add(10, total(all_of.clone()))"], excludes: [])
+test fn a_call_beside_a_list_pattern_name_with_its_rust_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn move(count: Int) -> Int {\n  count * 2\n}\n\nfn read(items: std.algebra.FreeMonoid<Int>) -> Int {\n  match items {\n    std.algebra.Cons { head: move_, tail: _ } => lp.reader.move(count: 21)\n    std.algebra.Empty => 0\n  }\n}\n", includes: ["crate::lp_reader::move_(21)"], excludes: [])
 }

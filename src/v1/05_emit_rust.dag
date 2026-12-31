@@ -1236,7 +1236,7 @@ fn local_names_bound_at(n: v1.std.core.Node, source_indices: Map<String, v1.std.
 
 fn local_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Set<String>) -> Set<String> {
   let here = v1.compiler.emit_rust.local_names_bound_at(n: n, source_indices: source_indices)
-    |> fold(init: acc, f: (names, name) => set_insert(names, v1.compiler.emit_core_support.emit_ident(name: name, target: v1.compiler.artifact.Rust)))
+    |> fold(init: acc, f: (names, name) => set_insert(set_insert(names, name), v1.compiler.emit_core_support.emit_ident(name: name, target: v1.compiler.artifact.Rust)))
   let children = concat(n.children, n.properties) |> fold(init: here, f: (names, c) => local_names_into(n: c, source_indices: source_indices, acc: names))
   let transport = match n.transport {
     std.optional.Present { value: t } => local_names_into(n: t, source_indices: source_indices, acc: children)
@@ -11966,7 +11966,7 @@ fn fm_head_bind_lets(head_binds: List<String>, cursor_param: String) -> String {
   let folded = head_binds |> fold(init: FmBindAcc { index: 0, out: "" }, f: (acc, hb) =>
     FmBindAcc {
       index: acc.index + 1,
-      out: if hb == "_" { acc.out } else { concat(acc.out, "let ", v1.compiler.emit_core_support.emit_ident(name: hb, target: v1.compiler.artifact.Rust), " = ", v1.compiler.emit_rust.fm_head_read(cursor_param: cursor_param, index: acc.index), ".clone(); ") }
+      out: if hb == "_" { acc.out } else { concat(acc.out, "let ", hb, " = ", fm_head_read(cursor_param: cursor_param, index: acc.index), ".clone(); ") }
     })
   folded.out
 }
@@ -11984,9 +11984,9 @@ fn fm_spine_binds(len: Int, head_binds: List<String>, tail_bind: String, exact: 
   let tail_let = if exact || tail_bind == "_" || tail_bind == "" || cursor_param != "" {
     ""
   } else if len == 0 {
-    concat("let ", v1.compiler.emit_core_support.emit_ident(name: tail_bind, target: v1.compiler.artifact.Rust), " = __fm.clone(); ")
+    concat("let ", tail_bind, " = __fm.clone(); ")
   } else {
-    concat("let ", v1.compiler.emit_core_support.emit_ident(name: tail_bind, target: v1.compiler.artifact.Rust), ": Rc<Vec<_>> = Rc::new(__fm.skip(", v1.compiler.emit_core_support.to_string(value: len), ")); ")
+    concat("let ", tail_bind, ": Rc<Vec<_>> = Rc::new(__fm.skip(", v1.compiler.emit_core_support.to_string(value: len), ")); ")
   }
   concat(head_lets, tail_let)
 }
@@ -14079,7 +14079,7 @@ fn cursor_reads_are_plain(node: v1.std.core.Node, p: String, si: Map<String, v1.
       v1.std.core.ExprLet =>
         v1.std.core.let_binding_name_at(texpr: node, source_indices: si) != p && node.children |> all(c => cursor_reads_are_plain(node: c, p: p, si: si))
       v1.std.core.ExprMatch =>
-        let rebinds = v1.std.core.match_arm_nodes(texpr: node) |> any(arm => pattern_binder_names(pattern: v1.std.core.arm_pattern(n: arm), si: si) |> any(b => b == p))
+        let rebinds = v1.std.core.match_arm_nodes(texpr: node) |> any(arm => v1.compiler.infer_queries.descent_pattern_bound_names(pattern: v1.std.core.arm_pattern(n: arm)) |> any(b => b == p))
         !rebinds && node.children |> all(c => cursor_reads_are_plain(node: c, p: p, si: si))
       _ => node.children |> all(c => cursor_reads_are_plain(node: c, p: p, si: si))
     }
@@ -14092,16 +14092,6 @@ fn cursor_name_in(names: List<String>, name: String) -> Bool {
 
 fn cursor_mentions(node: v1.std.core.Node, names: List<String>, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   names |> any(nm => expr_references_var(node: node, var_name: nm, source_indices: si))
-}
-
-fn pattern_binder_names(pattern: v1.std.core.MatchPattern, si: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
-  match pattern {
-    Bind { declaration: d } => [d.name]
-    VariantPattern { name: _, parent_enum: _, field_bindings: fbs, parent_identity: _ } =>
-      fbs |> flat_map(fb => pattern_binder_names(pattern: v1.std.core.field_binding_pattern(n: fb), si: si))
-    LitPattern { value: _ } => []
-    v1.std.core.Wildcard => []
-  }
 }
 
 fn tco_match_scrut_type_name(scrutinee: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> String {
@@ -14168,7 +14158,7 @@ fn cursor_walk(n: v1.std.core.Node, p: String, in_tails: List<String>, fn_name: 
           cursor_walk_fail()
         } else {
           arm_list |> fold(init: cursor_walk_ok(tails: []), f: (acc, arm) =>
-            let binders = pattern_binder_names(pattern: v1.std.core.arm_pattern(n: arm), si: si)
+            let binders = v1.compiler.infer_queries.descent_pattern_bound_names(pattern: v1.std.core.arm_pattern(n: arm))
             let guard_mentions = match v1.std.core.arm_guard(n: arm) {
               Present { value: g } => !cursor_escapes_only(node: g, p: p, in_tails: in_tails, si: si)
               Absent => false
