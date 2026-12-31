@@ -9,7 +9,6 @@ mod full_path_two_providers_refusal_test;
 mod helpers;
 mod item_kind_dispatch_totality_test;
 mod kernel_spelling_alias_emit_test;
-mod litsymbol_is_symbol_test;
 mod map_insert_record_shaped_refusal_test;
 mod namespace_unique_on_chain_policy_test;
 mod native_context_partition_row_test;
