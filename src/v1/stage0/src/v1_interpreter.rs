@@ -39,14 +39,14 @@ use crate::v1_std_core::{
     field_access_field_at, field_binding_name_at, field_binding_pattern, field_init_node_name_at,
     field_init_node_value, find_property, foreach_body, foreach_collection, foreach_variable_at,
     if_condition, if_else_branch, if_then_branch, import_is_all, import_specific_names_at,
-    index_base, index_expr, is_file_transport, is_rest_transport, is_shell_transport, lambda_body,
-    lambda_param_names_at, let_binding_name_at, let_body, let_value, match_arm_nodes,
-    match_scrutinee, method_arg_nodes, method_receiver, param_node_default_value,
-    param_node_name_at, param_node_type_expr, qualified_last_segment, record_lit_type_name_at,
-    return_value, slice_base, slice_end, slice_start, transport_stdin, transport_wall_deadline,
-    type_name_compatible, unaryop_operand, Cardinality, Connective, ExprData, FieldAccessStyle,
-    FieldSummary, FieldValueShape, InferredNode, MatchPattern, MethodSemantics, NewlineIndex, Node,
-    StringPart, UnaryOpKind, VarBindingKind,
+    index_base, index_expr, inferred_to_node, is_file_transport, is_rest_transport,
+    is_shell_transport, lambda_body, lambda_param_names_at, let_binding_name_at, let_body,
+    let_value, match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
+    param_node_default_value, param_node_name_at, param_node_type_expr, qualified_last_segment,
+    record_lit_type_name_at, return_value, slice_base, slice_end, slice_start, transport_stdin,
+    transport_wall_deadline, type_name_compatible, unaryop_operand, Cardinality, Connective,
+    ExprData, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, MatchPattern,
+    MethodSemantics, NewlineIndex, Node, StringPart, UnaryOpKind, VarBindingKind,
 };
 
 #[path = "bounded_shell_host_drain.rs"]
@@ -14164,10 +14164,7 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     if let Some(rhs) = item.children.iter().next().cloned() {
         return Some(rhs);
     }
-    match item.inferred.as_deref() {
-        Some(InferredNode::Resolved { node }) => Some(node.clone()),
-        _ => None,
-    }
+    item.inferred.clone().and_then(inferred_to_node)
 }
 
 #[cfg(test)]
@@ -19060,16 +19057,10 @@ fn transport_outcome_output_field(
     ctx: &InterpContext,
     outcome_type: &str,
 ) -> Option<String> {
-    let return_type = match op_node.inferred.as_deref()? {
-        InferredNode::Resolved { node } => node,
-        _ => return None,
-    };
-    return_type.children.iter().find_map(|field| {
-        let field_type = match field.inferred.as_deref()? {
-            InferredNode::Resolved { node } => node,
-            _ => return None,
-        };
-        let type_name = authored_name_at(ctx.si(), field_type.clone());
+    let output = op_node.inferred.clone().and_then(inferred_to_node)?;
+    output.children.iter().find_map(|field| {
+        let field_type = field.inferred.clone().and_then(inferred_to_node)?;
+        let type_name = authored_name_at(ctx.si(), field_type);
         (type_name.rsplit('.').next() == Some(outcome_type))
             .then(|| authored_name_at(ctx.si(), field.clone()))
     })
@@ -19519,26 +19510,9 @@ fn decide_rest_exchange(
     if !(200..300).contains(&status) {
         return refused(rest_status_refused_value(ctx, status, body));
     }
-    let mapped = if response_format == "Text" {
-        map_response_to_value(&body, op_node, ctx)
-    } else {
-        let json = match serde_json::from_str::<serde_json::Value>(&body) {
-            Ok(json) => json,
-            Err(_) => {
-                let cause = rest_body_not_json_cause(body.len());
-                return refused(rest_body_undecodable_value(ctx, status, cause));
-            }
-        };
-        match map_response_to_value_json(&json, op_node, ctx) {
-            Ok(mapped) => mapped,
-            Err(refusal) => {
-                return refused(rest_body_undecodable_value(
-                    ctx,
-                    status,
-                    rest_response_declared_cause(&refusal),
-                ));
-            }
-        }
+    let mapped = match map_response_to_value(&body, response_format, op_node, ctx) {
+        Ok(value) => value,
+        Err(cause) => return refused(rest_body_undecodable_value(ctx, status, cause)),
     };
     if let Some(missing) = rest_payload_null_fields(&mapped, op_node, ctx) {
         let cause = rest_body_null_members_cause(&missing);
@@ -20180,56 +20154,48 @@ fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> Int
     Ok(filled)
 }
 
-fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return str_value(text),
-    };
-    let children = &return_type.children;
-    if children.is_empty() {
-        return str_value(text);
-    }
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        fields.push((ctx.sym(&field_name), str_value(text)));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-    Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    }
-}
-
-fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
-    let Some(crate::v1_std_core::InferredNode::Resolved { node }) = child.inferred.as_deref()
+// A response without declared fields keeps its original carrier. With fields,
+// both formats use the same declared names and record order. Only JSON reads
+// the field mapping and decodes its declared type.
+fn map_response_to_value(
+    body: &str,
+    response_format: &str,
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+) -> Result<Value, String> {
+    let json = (response_format != "Text")
+        .then(|| serde_json::from_str::<serde_json::Value>(body))
+        .transpose()
+        .map_err(|_| rest_body_not_json_cause(body.len()))?;
+    let Some(output) = op_node
+        .inferred
+        .clone()
+        .and_then(inferred_to_node)
+        .filter(|node| !node.children.is_empty())
     else {
-        return false;
+        return Ok(match json {
+            Some(value) => json_to_value(&value, ctx),
+            None => str_value(body),
+        });
     };
-    wire_container(node, ctx) == Some("List")
+    let mut fields = Vec::with_capacity(output.children.len());
+    for child in output.children.iter() {
+        let name = authored_name_at(ctx.si(), child.clone());
+        let value = match &json {
+            Some(json) => rest_json_output_field(json, child, &name, output.children.len(), ctx)
+                .map_err(|cause| rest_response_declared_cause(&cause))?,
+            None => str_value(body),
+        };
+        fields.push((ctx.sym(&name), value));
+    }
+    Ok(Value::Record {
+        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
+        fields: Rc::new(sorted_fields(fields)),
+    })
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
     child.return_cardinality == Cardinality::CardOptional
-}
-
-fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
-    op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node),
-            _ => None,
-        })
-        .map(|return_type| {
-            return_type
-                .children
-                .iter()
-                .filter(|child| rest_declared_member_is_nullable(child, ctx))
-                .map(|child| authored_name_at(ctx.si(), child.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// WHICH NAMES THESE ARE: the members of a response that were left uninhabited, and whether every one
@@ -20238,7 +20204,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 ///
 /// Names out of the declaration tree may be published on a credential path -- they are facts about this
 /// repository, the same class of fact `rest_response_declared_cause` already publishes as its located
-/// field. Names the RESPONSE presented may not, and `map_response_to_value_json` / `map_response_to_value`
+/// field. Names the RESPONSE presented may not, and `map_response_to_value` / `map_response_to_value`
 /// fall through to `json_to_value` when the output type resolves to no children at all, which puts the
 /// body's own keys into the record. Hence `declared`, computed once from the declaration here.
 pub struct RestNullMembers {
@@ -20266,25 +20232,7 @@ impl RestMemberPath {
     }
 }
 
-fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
-    op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node),
-            _ => None,
-        })
-        .map(|return_type| {
-            return_type
-                .children
-                .iter()
-                .map(|child| authored_name_at(ctx.si(), child.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value_json` stores a declared field under its
+/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value` stores a declared field under its
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
@@ -20314,7 +20262,7 @@ fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bo
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES, for one presented value of one declared
-/// field. The authority and its bounds are documented on `rest_declared_uninhabited_member_paths`.
+/// field. The authority and its bounds are documented on `rest_payload_null_fields`.
 fn rest_declared_field_uninhabited_members(
     field: &Rc<Node>,
     value: &Value,
@@ -20457,183 +20405,101 @@ fn rest_declared_type_uninhabited_members(
     })
 }
 
-/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
-///
-/// `rest_payload_null_fields` below is the ONE authority for which declared members a response left
-/// uninhabited, and `decide_rest_exchange` consults it for every observed body: the wet transport's
-/// real response and a witness frame's `RestReplayExchangeFound` observation are decided by the same
-/// call, so what is admitted here is admitted on both routes and nothing can be looser on replay
-/// than it is in production. It used to stop at the mapped ROOT, and the root was not the whole
-/// contract. The type-directed decode builds a nested record out of the members the BODY presented,
-/// so a required member of a nested declaration could be answered by OMITTING it; and it answers a
-/// JSON null with `Value::Null` before asking what the declared type was, so null could inhabit a
-/// member the declaration does not make optional. Both shapes were refused at the root and admitted
-/// one level down -- the failure `gunbc.recurring_failure_mode.rest_response_coproduct_decoded_type_blind`
-/// records ("a null admitted at a non-optional declared field"), at the depth its repair did not reach.
-///
-/// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
-/// authored name -- which is what lets the refusal publish it on a credential path. Where the
-/// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
-/// refuse a shape it has not been told about.
-fn rest_declared_uninhabited_member_paths(
-    mapped: &Value,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> Vec<RestMemberPath> {
-    let Some(return_type) = op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node.clone()),
-            _ => None,
-        })
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for child in return_type.children.iter() {
-        let member_name = authored_name_at(ctx.si(), child.clone());
-        // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
-        // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name) else {
-            continue;
-        };
-        if matches!(presented, Value::Null) {
-            continue;
-        }
-        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
-    }
-    out
-}
-
+/// Both live and replayed responses pass through this check. Root fields keep
+/// their mapped order, followed by nested paths in declaration order. Only
+/// declared names and indices computed by the interpreter may be published.
 fn rest_payload_null_fields(
     mapped: &Value,
     op_node: &Rc<Node>,
     ctx: &InterpContext,
 ) -> Option<RestNullMembers> {
-    let optional = rest_optional_output_field_names(op_node, ctx);
-    let declared = rest_output_declared_field_names(op_node, ctx);
-    match mapped {
-        Value::Record { fields, .. } => {
-            // Each root name carries WHO VOUCHEs FOR IT, decided where the name is built and never from
-            // how it reads. Today every name here is one `map_response_to_value_json` assembled from a
-            // declared child -- a body-shaped mapping arrives as `Value::Map`, which has no names to
-            // name -- but this is the one place a name could arrive from the body, so it is vouched for
-            // only by a lookup against the declared output field names. A key like `"a.b"` or
-            // `"weird[0]"` would be a key the response chose: punctuation is not a receipt, and it stays
-            // unpublished exactly as `"message"` does.
-            let mut paths: Vec<RestMemberPath> = fields
-                .iter()
-                .filter(|(name, value)| matches!(value, Value::Null) && !optional.contains(name.0))
-                .map(|(name, _)| name.0.to_owned())
-                .map(|name| {
-                    if declared.contains(&name) {
-                        RestMemberPath::Declared(name)
-                    } else {
-                        RestMemberPath::Presented(name)
-                    }
-                })
-                .collect();
-            // THE SAME TEST BELOW THE ROOT. The filter above names the declared members the mapped
-            // root left uninhabited; the walk below names the ones a NESTED declaration left
-            // uninhabited, by dotted path. One authority decides both, and `decide_rest_exchange`
-            // consults it for the real transport's body and for a witness frame's replayed body
-            // alike, so neither route can admit a shape the other refuses. The walk reads every name
-            // off the resolved declaration and computes its own indices, so what it returns is
-            // `Declared` by construction -- it is never re-checked against a spelling.
-            for nested in rest_declared_uninhabited_member_paths(mapped, op_node, ctx) {
-                if !paths.iter().any(|path| path.name() == nested.name()) {
-                    paths.push(nested);
-                }
-            }
-            if paths.is_empty() {
-                None
-            } else {
-                // Every name must be vouched for, not just most of them: one body-shaped record in a
-                // mixed set would put a presented key on the credential path beside the declared names,
-                // so a single `Presented` arm withholds the whole set.
-                Some(RestNullMembers {
-                    declared: paths
-                        .iter()
-                        .all(|path| matches!(path, RestMemberPath::Declared(_))),
-                    paths: paths.iter().map(|path| path.name().to_string()).collect(),
-                })
-            }
+    let fields = match mapped {
+        Value::Record { fields, .. } => fields,
+        Value::Null => {
+            return Some(RestNullMembers {
+                paths: vec!["<mapped-null>".to_string()],
+                declared: false,
+            })
         }
-        // No record at all: there is no name to vouch for, only the fact that one was expected.
-        Value::Null => Some(RestNullMembers {
-            paths: vec!["<mapped-null>".to_string()],
-            declared: false,
-        }),
-        _ => None,
+        _ => return None,
+    };
+
+    let mut declared = std::collections::BTreeMap::new();
+    let mut nested = Vec::new();
+    if let Some(output) = op_node.inferred.clone().and_then(inferred_to_node) {
+        for child in output.children.iter() {
+            let name = authored_name_at(ctx.si(), child.clone());
+            if let Some(value) = mapped_member(mapped, &name).filter(|v| !matches!(v, Value::Null))
+            {
+                rest_declared_field_uninhabited_members(child, value, &name, ctx, &mut nested);
+            }
+            // Preserve the optional set's union if a name occurs more than once.
+            *declared.entry(name).or_insert(false) |= rest_declared_member_is_nullable(child, ctx);
+        }
     }
+
+    let mut paths = Vec::new();
+    for (name, value) in fields.iter() {
+        if matches!(value, Value::Null) {
+            paths.push(match declared.get(name.0) {
+                Some(true) => continue,
+                Some(false) => RestMemberPath::Declared(name.0.to_owned()),
+                None => RestMemberPath::Presented(name.0.to_owned()),
+            });
+        }
+    }
+    // A matching spelling must never upgrade a presented name to a declared one.
+    for path in nested {
+        if !paths.iter().any(|p| p.name() == path.name()) {
+            paths.push(path);
+        }
+    }
+    (!paths.is_empty()).then(|| RestNullMembers {
+        declared: paths
+            .iter()
+            .all(|path| matches!(path, RestMemberPath::Declared(_))),
+        paths: paths
+            .into_iter()
+            .map(|p| match p {
+                RestMemberPath::Declared(name) | RestMemberPath::Presented(name) => name,
+            })
+            .collect(),
+    })
 }
 
-fn map_response_root_into_payload_field(
+fn rest_json_output_field(
     json: &serde_json::Value,
     child: &Rc<Node>,
+    name: &str,
+    payload_count: usize,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    if rest_output_child_is_list(child, ctx) {
-        if json.is_array() {
-            decode_json_by_declared_field(json, child, ctx)
-        } else {
-            Ok(Value::Null)
-        }
-    } else if json.is_array() {
-        Ok(Value::Null)
-    } else {
-        decode_json_by_declared_field(json, child, ctx)
-    }
-}
-
-fn map_response_to_value_json(
-    json: &serde_json::Value,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> Result<Value, RestResponseDecodeRefusal> {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return Ok(json_to_value(json, ctx)),
+    let from = extract_from_key(child, ctx);
+    let member = match &from {
+        Some(path) => json.pointer(&format!("/{path}")),
+        None => json.get(name),
     };
-    let children = &return_type.children;
-    if children.is_empty() {
-        return Ok(json_to_value(json, ctx));
-    }
-
-    let payload_count = children.len();
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        let from_key = extract_from_key(child, ctx);
-        let val = match from_key {
-            Some(path) => {
-                let pointer = format!("/{}", path);
-                match json.pointer(&pointer) {
-                    Some(v) => decode_json_by_declared_field(v, child, ctx)?,
-                    None => Value::Null,
-                }
+    let value = match member {
+        Some(value) => decode_json_by_declared_field(value, child, ctx)?,
+        // An explicit mapping never falls back to the whole body. Only a
+        // single implicit field may consume it, with matching array shape.
+        None if from.is_none() && payload_count == 1 => {
+            let list = child
+                .inferred
+                .clone()
+                .and_then(inferred_to_node)
+                .is_some_and(|node| wire_container(&node, ctx) == Some("List"));
+            if list == json.is_array() {
+                decode_json_by_declared_field(json, child, ctx)?
+            } else {
+                Value::Null
             }
-            None => match json.get(&field_name) {
-                Some(v) => decode_json_by_declared_field(v, child, ctx)?,
-                None if payload_count == 1 => {
-                    map_response_root_into_payload_field(json, child, ctx)?
-                }
-                None => Value::Null,
-            },
-        };
-        let val = match val {
-            Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
-            val => declared_optional_field(child, val, ctx),
-        };
-        fields.push((ctx.sym(&field_name), val));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
+        }
+        None => Value::Null,
+    };
+    Ok(match value {
+        Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
+        value => declared_optional_field(child, value, ctx),
     })
 }
 
@@ -20875,7 +20741,7 @@ fn decode_json_by_declared_field(
             Some(InferredNode::Resolved { .. })
         )
     {
-        // `map_response_to_value_json` decides by the declaration whether this is absence.
+        // `map_response_to_value` decides by the declaration whether this is absence.
         return Ok(Value::Null);
     }
     let path = authored_name_at(ctx.si(), field.clone());
