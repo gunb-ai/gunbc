@@ -249,7 +249,7 @@ fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult
       rs.length() == cards
         && rs.all(c => c.devices.length() == 1 && c.active_slots == 1 && c.admitted_conversations == 1
           && std.measure.byte_size_count(b: c.retention_budget) == 0
-          && std.measure.byte_size_count(b: c.memory_max) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_layout.qwen4_compact_sm89_no_pack_profile.replica_base_ram)))
+          && std.measure.byte_size_count(b: c.memory_max) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.profile.replica_base_ram)))
         && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
         && (match e.live { gunbc.serving.serving_layout.ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
     gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
@@ -291,7 +291,7 @@ test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figu
 
 test fn witness_device_slot_retention_refuses_a_requirement_above_its_slots() -> Bool {
   let two = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 2 }
-  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, r: two)) {
+  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.srv4_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, r: two)) {
     std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 2 && k == 1
     _ => false
   }

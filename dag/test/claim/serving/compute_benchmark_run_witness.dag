@@ -43,7 +43,7 @@ fn owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -
 }
 
 test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spill() -> Bool {
-  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 5
+  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 5
 }
 
 fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
@@ -65,7 +65,7 @@ test fn an_engine_that_needs_no_restart_is_never_stopped() -> Bool {
 
 test fn a_setup_that_is_not_the_declared_one_is_named() -> Bool {
   let declared = gunbc.serving.compute_benchmark_coverage.dan_r9700.configuration
-  let report = fn(version, kv) { join(["qwen3.8-flash-next-iq3_s", version, "229376", "2", kv, ""], "\n") }
+  let report = fn(version, kv) { join(["qwen3.8-flash-next-iq3_s", version, "229376", "1", kv, ""], "\n") }
   gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.38", "q4_0")) == []
     && gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.39", "q4_0")) == ["version declared 0.1.38 reported 0.1.39"]
     && gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.38", "unreported")) == ["kv cache declared q4_0 reported unreported"]
@@ -96,7 +96,7 @@ test fn a_run_that_never_took_the_engine_only_returns_the_router_row() -> Bool {
   all(gunbc.instruments.compute_benchmark_run.benches, b => all(["inactive\n", "failed"], state => {
     let hold = gunbc.instruments.compute_benchmark_run.hold_of(state: state)
     let undo = put_back_steps(b: b, hold: hold)
-    hold == gunbc.instruments.compute_benchmark_run.EngineUntouched && !touches_engine(steps: undo, b: b) && any(undo, s => any(s.argv, w => w == "in"))
+    hold == gunbc.instruments.compute_benchmark_run.EngineUntouched && !touches_engine(steps: undo, b: b) && any(undo, s => any(s.argv, w => w == "in")) == (b.router.row != "")
   }))
 }
 

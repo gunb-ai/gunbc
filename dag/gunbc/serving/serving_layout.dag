@@ -671,7 +671,9 @@ fn qwen4_compact_in_device(slots: std.nat.Nat) -> ServingRetention {
   }
 }
 
-data ada_requests: std.nat.Nat = gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada)
+data srv3_card_requests: std.nat.Nat = gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada)
+
+data srv4_card_requests: std.nat.Nat = gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada)
 
 data t10_requests: std.nat.Nat = gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.lionel_t10)
 
@@ -690,25 +692,29 @@ fn qwen4_compact_sm89_profile(slots: std.nat.Nat, fixed_vram: gunbc.serving.serv
   }
 }
 
-data qwen4_compact_sm89_no_pack_profile: ServingBackendProfile = qwen4_compact_sm89_profile(
-  slots: ada_requests,
+fn qwen4_compact_sm89_no_pack_profile(slots: std.nat.Nat) -> ServingBackendProfile { qwen4_compact_sm89_profile(
+  slots: slots,
   fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 12527)), provenance: "nvidia-smi memory.used 12650 MiB at load with STRATA_Q4_NO_PACK=1 (srv3 GPU0 2026-12-19 and srv4 GPU0 2026-12-20, the same figure), less the 0.12 GiB of KV mapped at load: trunk 2.11 GiB, experts 8.00 GiB (all 10,240 on the card), MTP 0.45 GiB, packed S8 copies 0.00 GiB, plus CUDA context and scratch" as std.types.NonEmptyStr },
   packing: "STRATA_Q4_NO_PACK=1",
-)
+) }
 
 data qwen4_compact_sm89_packed_profile: ServingBackendProfile = qwen4_compact_sm89_profile(
-  slots: ada_requests,
+  slots: srv3_card_requests,
   fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 14435)), provenance: "nvidia-smi memory.used 14558 MiB at load with the packed S8 copies on (1.44 GiB; the launch dan runs), srv3 GPU0 2026-12-19, less the 0.12 GiB of KV mapped at load. Measured consequence: 1,393 MiB stayed free, so by 211K tokens the KV had taken ~2.2 GiB of experts and decode read ~770 MB/s over PCIe from pinned host memory" as std.types.NonEmptyStr },
   packing: "packed S8 copies",
 )
 
-data rtx_2000_ada_sm89_card_class: ServingCardClass = ServingCardClass {
+fn rtx_2000_ada_class(requests: std.nat.Nat) -> ServingCardClass { ServingCardClass {
   name: "rtx2000ada" as std.types.NonEmptyStr,
   board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
-  launch: qwen4_compact_per_card_launch(cuda_arch: "89", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack, requests: ada_requests),
-  profile: qwen4_compact_sm89_no_pack_profile,
+  launch: qwen4_compact_per_card_launch(cuda_arch: "89", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack, requests: requests),
+  profile: qwen4_compact_sm89_no_pack_profile(slots: requests),
   memory_high: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)), provenance: "MemoryHigh=6G on both srv3 per-card units and srv4's card 0 (2026-12-19/20): at it the kernel reclaimed the PLE table's clean page cache the load leaves charged to the unit, holding memory.current at 5.6-5.86 GB with no memory.events max; an 18 GiB MemoryMax with no MemoryHigh was crossed at load (19.33 GB peak)" as std.types.NonEmptyStr },
-}
+} }
+
+data rtx_2000_ada_sm89_card_class: ServingCardClass = rtx_2000_ada_class(requests: srv3_card_requests)
+
+data srv4_card_class: ServingCardClass = rtx_2000_ada_class(requests: srv4_card_requests)
 
 data tesla_t10_sm75_card_class: ServingCardClass = ServingCardClass {
   name: "t10" as std.types.NonEmptyStr,
@@ -765,11 +771,11 @@ data srv4_grant: ServingResourceGrant = ServingResourceGrant {
   shared: [],
   swap_bound: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "MemorySwapMax=0 on the per-card unit srv4 ran, 2026-12-20" as std.types.NonEmptyStr },
   charging: per_card_charging(host: "srv4"),
-  devices: serving_card_devices(class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows),
+  devices: serving_card_devices(class: srv4_card_class, cards: srv4_card_rows),
 }
 
 data srv4_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_per_card_layout(g: srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, r: serving_context_ceiling_requirement),
+  result: serving_per_card_layout(g: srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: srv4_card_class, cards: srv4_card_rows, r: serving_context_ceiling_requirement),
   q: ServingLiveUnqualified { obligation: "srv4 ran card 0 of this configuration by hand under a transient unit (2026-12-20: load and short decodes, then one 211,420-token turn at its 30 W cap -- host memory flat, PCIe RX ~1.6 MB/s, no expert taken by the KV), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling on both cards, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
 )
 
