@@ -25019,36 +25019,42 @@ mod wall_deadline_kill_tests {
     }
 
     #[cfg(target_os = "linux")]
+    fn assert_sleep_group(
+        ctx: &super::InterpContext,
+        ceiling: Option<std::time::Duration>,
+        own_group: bool,
+    ) {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("5");
+        configure_shell_process_group_for_wall_kill(&mut cmd, ctx, ceiling);
+        let mut child = cmd.spawn().expect("spawn sleep");
+        let pid = child.id();
+        let group = pgid_of(pid);
+        let expected = if own_group {
+            pid as i32
+        } else {
+            pgid_of(std::process::id())
+        };
+        // Reap the probe even if its group disagrees with the expectation.
+        if own_group && group == pid as i32 {
+            kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
+        } else {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+        assert_eq!(
+            group, expected,
+            "own group {own_group}, leg ceiling {ceiling:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn armed_wall_deadline_spawns_the_child_as_its_own_process_group_leader() {
         let armed = wet_ctx();
         let _scope = armed.enter_evaluation_budget("process-group", None, Some(60_000));
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &armed, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pid as i32,
-            "armed: the child must lead its own group"
-        );
-        kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
-        let _ = child.wait();
-
-        let unarmed = wet_ctx();
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &unarmed, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pgid_of(std::process::id()),
-            "unarmed: the child stays in our group"
-        );
-        let _ = child.kill();
-        let _ = child.wait();
+        assert_sleep_group(&armed, None, true);
+        assert_sleep_group(&wet_ctx(), None, false);
     }
 
     /// Review 96950: the process group exists only where a ceiling exists. Two cases, one
@@ -25067,46 +25073,14 @@ mod wall_deadline_kill_tests {
     #[test]
     fn group_is_armed_only_where_a_ceiling_exists() {
         // (a) no ceiling at all: the child must remain in OUR group.
-        let bare = wet_ctx();
-        assert!(
-            bare.witness_wall_deadline.get().is_none(),
-            "precondition: the outer witness budget is unarmed"
-        );
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &bare, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pgid_of(std::process::id()),
-            "no ceiling armed: the child must stay in our foreground group so Ctrl-C reaches it"
-        );
-        let _ = child.kill();
-        let _ = child.wait();
-
-        // (b) per-leg ceiling only: the child must lead its own group.
-        let leg_only = wet_ctx();
-        assert!(
-            leg_only.witness_wall_deadline.get().is_none(),
-            "precondition: the outer witness budget is still unarmed"
-        );
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &leg_only,
-            Some(std::time::Duration::from_secs(2)),
-        );
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pid as i32,
-            "a per-leg ceiling alone must arm the group so the per-leg kill is total"
-        );
-        kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
-        let _ = child.wait();
+        for ceiling in [None, Some(std::time::Duration::from_secs(2))] {
+            let ctx = wet_ctx();
+            assert!(
+                ctx.witness_wall_deadline.get().is_none(),
+                "outer budget must be unarmed"
+            );
+            assert_sleep_group(&ctx, ceiling, ceiling.is_some());
+        }
     }
 
     #[test]
@@ -25183,18 +25157,21 @@ mod wall_deadline_kill_tests {
     /// Green control: a fast `echo` under a GENEROUS per-leg deadline is a normal completion —
     /// exit 0 and NOT an overrun. Without this the red test above would also pass against a sink
     /// that always reports overran, proving nothing.
-    #[test]
-    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+    fn green_leg(
+        text: &str,
+        stream: fn() -> Stdio,
+        arm_seconds: u64,
+    ) -> super::bounded_shell_host_drain::ShellCaptureResult {
         let ctx = wet_ctx();
         let mut cmd = Command::new("echo");
-        cmd.arg("green")
+        cmd.arg(text)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(stream())
+            .stderr(stream());
         configure_shell_process_group_for_wall_kill(
             &mut cmd,
             &ctx,
-            Some(std::time::Duration::from_secs(2)),
+            Some(std::time::Duration::from_secs(arm_seconds)),
         );
         let child = cmd.spawn().expect("spawn echo");
         let (output_opt, overran) = wait_child_honoring_wall_deadline(
@@ -25209,6 +25186,12 @@ mod wall_deadline_kill_tests {
         assert!(!overran, "a fast green leg must not report overran");
         let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success(), "the green leg must exit 0");
+        output
+    }
+
+    #[test]
+    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+        green_leg("green", Stdio::null, 2);
     }
 
     /// Output-preservation control for the fleet leg's completion half (side-chat review of the
@@ -25222,35 +25205,9 @@ mod wall_deadline_kill_tests {
     /// above cannot notice.
     #[test]
     fn green_leg_under_per_leg_deadline_preserves_captured_output() {
-        let ctx = wet_ctx();
         let expected = "fleet-leg-output-preserved";
         let expected_bytes = format!("{expected}\n").into_bytes();
-        let mut cmd = Command::new("echo");
-        cmd.arg(expected)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &ctx,
-            Some(std::time::Duration::from_secs(30)),
-        );
-        let child = cmd.spawn().expect("spawn echo");
-        let (output_opt, overran) = wait_child_honoring_wall_deadline(
-            child,
-            &ctx,
-            "echo",
-            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
-            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-            Some(std::time::Duration::from_secs(30)),
-        )
-        .expect("a green leg under a generous deadline must succeed");
-        assert!(
-            !overran,
-            "a fast green leg must not report overran, or its output is not a completion's output"
-        );
-        let output = output_opt.expect("non-overrun wait always captures");
-        assert!(output.exit_status.success(), "the green leg must exit 0");
+        let output = green_leg(expected, Stdio::piped, 30);
         assert!(
             !output.stdout.truncated,
             "the leg's stdout must be retained whole, not truncated: {:?}",
@@ -28700,7 +28657,7 @@ mod witness_carrier {
     /// named by `FILE_PATH` the same way. Nothing about what the witness measures, or the route
     /// it is driven through, depends on the location: the file is read from its path and resolved
     /// exactly as the CLI resolves an entry file.
-    pub(crate) fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
+    fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
         let manifest = env!("CARGO_MANIFEST_DIR");
         let ws = std::fs::canonicalize(format!("{manifest}/../../.."))
             .expect("the repository root anchors");
@@ -28723,14 +28680,14 @@ mod witness_carrier {
         graph
     }
 
-    pub(crate) fn run_witness(
-        ctx: &InterpContext,
-        function: &str,
-        args: &[(Option<String>, Value)],
-    ) -> InterpResult<Value> {
-        // The production host route: the entry is looked up in the resolved graph the
-        // production resolve route built, and the interpreter's own call path runs it.
-        run_in_context_with_args(ctx, function, args)
+    pub(super) fn witness_context(
+        graph: &crate::v1_compiler_infer_items::ResolvedGraph,
+    ) -> InterpContext {
+        crate::cli_run::make_eval_context(
+            graph,
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        )
     }
 }
 
@@ -28864,7 +28821,6 @@ mod derivation_rule_tests {
 mod key_evidence_producer_tests {
     use super::witness_carrier::*;
     use super::*;
-    use crate::cli_run::CliInterpreterContext;
 
     #[test]
     fn the_push_arms_carry_evidence_equal_to_a_fresh_derivation() {
@@ -28917,18 +28873,14 @@ mod key_evidence_producer_tests {
         // witness carrier's `tail_of` - deleting the extension from that match arm turns it
         // red.
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         // The gate is #12066's: the tail arm extends only a parent a key derivation already
         // paid for, so the control pays for the argument root first (as the walk's own key
         // path does at every step) and then demands the tail through the interpreter.
         let arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, arg.clone())]);
         reset_list_key_evidence_work();
-        let out = run_witness(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
+        let out = run_in_context_with_args(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
         assert_eq!(list_items(&out).len(), 2);
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[4, 7]);
         assert!(list_key_evidence_work().constructor_derivations >= 1);
@@ -28955,14 +28907,10 @@ mod key_evidence_producer_tests {
         // (`xs[lo..hi]`, ExprSlice -> eval_slice), so the production route is the carrier's
         // `ranged`, driven by the interpreter's own slice arm.
         let graph = witness_graph();
-        let rctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let rctx = witness_context(&graph);
         let wide = ints(&[3, 4, 5, 7, 11]);
         let _ = eval_recompute_key(&rctx, &node(), &[(None, wide.clone())]);
-        let ranged = run_witness(
+        let ranged = run_in_context_with_args(
             &rctx,
             "ranged",
             &[(None, wide), (None, Value::Int(1)), (None, Value::Int(4))],
@@ -29043,14 +28991,10 @@ mod key_evidence_producer_tests {
             eval_algebra_method_inner("take", trim_source, &[Value::Int(4)], &Env::empty(), &ctx)
                 .expect("take four");
         let graph = witness_graph();
-        let sctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let sctx = witness_context(&graph);
         let wide2 = ints(&[1, 3, 4, 5, 7, 8]);
         let _ = eval_recompute_key(&sctx, &node(), &[(None, wide2.clone())]);
-        let by_slice = run_witness(
+        let by_slice = run_in_context_with_args(
             &sctx,
             "ranged",
             &[(None, wide2), (None, Value::Int(1)), (None, Value::Int(5))],
@@ -29100,31 +29044,41 @@ mod key_evidence_producer_tests {
 mod suffix_witness_tests {
     use super::witness_carrier::*;
     use super::*;
-    use crate::cli_run::CliInterpreterContext;
 
     const N: i64 = 6528;
 
-    fn walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, (u64, u64, u64)) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
+    // Both walks must key at least n distinct demands. Test the absolute
+    // ceiling as well as the doubling bound so a cheap quadratic walk fails too.
+    fn walk_work(function: &str) -> [(ListKeyEvidenceWork, u64); 2] {
+        let samples = [N, 2 * N].map(|scale| {
+            let xs = ints(&(0..scale).collect::<Vec<_>>());
+            let graph = witness_graph();
+            let ctx = witness_context(&graph);
+            set_eval_call_memo_enabled(&ctx, true);
+            reset_list_key_evidence_work();
+            let (hits, misses) = eval_call_memo_counters(&ctx);
+            let out = run_in_context_with_args(&ctx, function, &[(None, xs)]).expect(function);
+            let (hits_after, misses_after) = eval_call_memo_counters(&ctx);
+            let work = list_key_evidence_work();
+            assert_eq!(int_value(&out), scale, "{function}");
+            assert!(
+                misses_after - misses >= scale as u64,
+                "{function} at {scale} skipped demands"
+            );
+            assert!(
+                work.total() <= 24 * scale as u64 + 4096,
+                "{function} at {scale} exceeded the linear ceiling. {work:?}"
+            );
+            (work, hits_after - hits)
+        });
+        // One tail and one push per suffix step cost about 20.5 units. A
+        // single 16-member RRB node's allowance (4096) covers fixed costs.
+        let [(n, _), (twice, _)] = &samples;
+        assert!(
+            twice.total() <= 2 * n.total() + 4096,
+            "{function} exceeded the doubling bound. n {n:?}, 2n {twice:?}"
         );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        // THIS context's counters, not the process-wide ones: a parallel test must not be
-        // able to move the positive control.
-        let (hits0, misses0) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "suffix_sum_twice", &[(None, xs)])
-            .expect("suffix_sum_twice evaluates");
-        let (hits1, misses1) = eval_call_memo_counters(&ctx);
-        (
-            int_value(&out),
-            list_key_evidence_work(),
-            (hits1 - hits0, misses1 - misses0, 0),
-        )
+        samples
     }
 
     #[test]
@@ -29133,18 +29087,14 @@ mod suffix_witness_tests {
         // producer function returns the ordered contents the contract promises, and the
         // carried evidence equals the cold fold of the same contents.
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         let wide = ints(&[0, 3, 4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, wide.clone())]);
         // The tail through the carrier's `Cons` match, against an INDEPENDENT expectation
         // (the fold built by hand from the member hashes), not against the production fold.
         let tail_arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_arg.clone())]);
-        let out = run_witness(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
+        let out = run_in_context_with_args(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
         assert!(
             has_entry(&ctx, &out),
             "the Cons tail arm left no carried entry"
@@ -29156,21 +29106,21 @@ mod suffix_witness_tests {
             }
             ev.content_hash()
         });
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "dropped_front",
             &[(None, wide.clone()), (None, Value::Int(1))],
         )
         .expect("dropped_front");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[3, 4, 5, 7, 9]);
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "kept_front",
             &[(None, wide.clone()), (None, Value::Int(3))],
         )
         .expect("kept_front");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4]);
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "ranged",
             &[
@@ -29188,99 +29138,30 @@ mod suffix_witness_tests {
         let tail_half = ints(&[4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, head_half.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_half.clone())]);
-        let out =
-            run_witness(&ctx, "joined", &[(None, head_half), (None, tail_half)]).expect("joined");
+        let out = run_in_context_with_args(&ctx, "joined", &[(None, head_half), (None, tail_half)])
+            .expect("joined");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4, 5, 7, 9]);
-        let _ = run_witness(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
-        let _ = run_witness(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
+        let _ = run_in_context_with_args(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
+        let _ =
+            run_in_context_with_args(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
     }
 
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn suffix_recursion_key_work_is_bounded_linearly_at_n_and_2n() {
-        // THE RED CONTROL. The witness walk (receipt #17505's shape) must pay, per step,
-        // O(1) key-evidence work: a bounded number of constructor derivations, member
-        // reads and mixes - never a re-derivation of the remaining suffix. The bound is
-        // stated as an absolute linear ceiling (with the per-step constants of the
-        // implementation: one tail derivation + one push derivation + their member reads
-        // + key-path reads), so it is NOT the ratio claim the old keying could fake by
-        // cheap constants: the quadratic witness at these sizes is orders above the
-        // ceiling. The same claim at 2n is what a restored-old-keying probe fails at with
-        // the quadratic count.
-        let (value_n, work_n, counters_n) = walk_work(N);
-        let (value_2n, work_2n, counters_2n) = walk_work(2 * N);
+        let [(work_n, hits_n), (work_2n, hits_2n)] = walk_work("suffix_sum_twice");
         eprintln!(
             "list-key-evidence work: n={N} total={:?}, 2n={} total={:?}",
             work_n.total(),
             2 * N,
             work_2n.total()
         );
-        assert_eq!(value_n, N, "the walk must count the even members, twice");
-        assert_eq!(
-            value_2n,
-            2 * N,
-            "the doubled walk must count the even members, twice"
-        );
-        // POSITIVE CONTROL: keys are still built and used - the walk keyed its calls
-        // (misses), repeated equal demands hit (hits), entries exist.
-        // POSITIVE CONTROL: keys are BUILT (the walk's n+1 distinct demands miss) and USED
-        // (the carrier's repeated equal demand hits, once per size).
+        // Both sizes must hit on the repeated equal demand.
         assert!(
-            counters_n.0 >= 1,
-            "the repeated equal demand must hit: {counters_n:?}"
-        );
-        assert!(
-            counters_n.1 >= N as u64,
-            "the walk's distinct demands must miss: {counters_n:?}"
-        );
-        assert!(
-            counters_2n.0 >= 1,
-            "the repeated equal demand must hit at 2n: {counters_2n:?}"
-        );
-        assert!(
-            counters_2n.1 >= 2 * (N as u64),
-            "the doubled walk's demands must miss: {counters_2n:?}"
+            hits_n > 0 && hits_2n > 0,
+            "hits at n and 2n were {hits_n} and {hits_2n}"
         );
         assert!(work_n.evidence_entries > 0 && work_2n.evidence_entries > 0);
-        // LINEAR CEILING at both sizes. The model per walk step is a constant amount of
-        // field arithmetic: one front-drop derivation (4 mixes) + one push derivation
-        // (3 mixes) + the member-hash reads those constructors need + the entries they
-        // publish + the key path's reads of the carried evidence, including the two finalizer
-        // mixes each content hash charges. That is what the measured 20.5 units per element
-        // at n = 6,528 (133,840 / 6,528) is made of, and the ceiling charges 24 units per
-        // element (measured plus ~17%) with a 4,096 constant for the walk's fixed-size setup.
-        // It is an ABSOLUTE bound, so a keying that folds each fresh suffix is refused by the
-        // count itself - not by a ratio the old keying could satisfy with cheap constants.
-        let ceiling = |scale: i64| 24 * scale + 4096;
-        assert!(
-            work_n.total() as i64 <= ceiling(N),
-            "key-evidence work at n exceeded the linear ceiling: {:?} > {}",
-            work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            work_2n.total() as i64 <= ceiling(2 * N),
-            "key-evidence work at 2n exceeded the linear ceiling: {:?} > {}",
-            work_2n.total(),
-            ceiling(2 * N)
-        );
-        // The doubling step cannot leave the linear band. This is an UPPER bound on W(2n)
-        // (a lower bound like `2 * W(n) <= 3 * W(2n) / 2 + c` is satisfied by a quadrupling,
-        // so it cannot be the contract). The work model is Theta(n): two linear families
-        // (n front-drop derivations + n push derivations, each a fixed number of member
-        // reads and field operations) plus per-finalization constant field arithmetic, so
-        // doubling may at most double W plus a per-element allowance for the fixed-size
-        // reads and constructor derivations the extra scale brings. 4,096 is one 16-member
-        // RRB node's worth of member reads: far above the real per-element constant
-        // (measured W(n) = 133,840 against W(2n) = 267,665 <= 271,776, i.e. 20.5 units per
-        // element), and orders of magnitude below any quadratic excess (the restored old
-        // keying at the same sizes: 80,127,113 and 320,089,003).
-        assert!(
-            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
-            "work did not scale like n: total(n)={}, total(2n)={}",
-            work_n.total(),
-            work_2n.total()
-        );
         // The odometer is not a constant: the walk really produced evidence.
         assert!(
             work_n.constructor_derivations >= N as u64,
@@ -29292,22 +29173,6 @@ mod suffix_witness_tests {
         );
     }
 
-    fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        let (_, misses0) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
-        let (_, misses1) = eval_call_memo_counters(&ctx);
-        (int_value(&out), list_key_evidence_work(), misses1 - misses0)
-    }
-
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
@@ -29317,49 +29182,19 @@ mod suffix_witness_tests {
         // the accumulator's evidence at every step and the next key cold-folded the whole
         // accumulator -- quadratic in n. With the unpaid side folded by the push rule the walk is
         // one carried-range derivation, one concat derivation and one member read per step.
-        let (value_n, work_n, misses_n) = append_walk_work(N);
-        let (value_2n, work_2n, misses_2n) = append_walk_work(2 * N);
+        let [(work_n, _), (work_2n, _)] = walk_work("append_sum");
         eprintln!(
             "append-walk key-evidence work: n={N} total={} {work_n:?}, 2n={} total={} {work_2n:?}",
             work_n.total(),
             2 * N,
             work_2n.total(),
         );
-        assert_eq!(value_n, N, "the walk keeps every member");
-        assert_eq!(value_2n, 2 * N, "the doubled walk keeps every member");
-        // POSITIVE CONTROL: the walk's calls really were keyed (each step is a distinct demand).
-        assert!(misses_n >= N as u64, "the walk's demands must be keyed");
-        assert!(
-            misses_2n >= 2 * (N as u64),
-            "the doubled walk's demands must be keyed"
-        );
-        // Every step but the first: the seed `[]` is shorter than the first `[h]`, so that one
-        // child is folded cold (one member) by the next key, and every later step carries it.
         assert!(
             work_n.constructor_derivations >= (N - 1) as u64,
             "the concat producer must derive the child's evidence at every step after the first"
         );
         // THE SAME ABSOLUTE CEILING AND DOUBLING BAND AS THE SUFFIX WALK. The quadratic arm at
         // these sizes cold-folds on the order of n^2 / 2 members, orders above both bounds.
-        let ceiling = |scale: i64| 24 * scale + 4096;
-        assert!(
-            work_n.total() as i64 <= ceiling(N),
-            "append-walk key-evidence work at n exceeded the linear ceiling: {} > {}",
-            work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            work_2n.total() as i64 <= ceiling(2 * N),
-            "append-walk key-evidence work at 2n exceeded the linear ceiling: {} > {}",
-            work_2n.total(),
-            ceiling(2 * N)
-        );
-        assert!(
-            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
-            "append-walk work did not scale like n: total(n)={}, total(2n)={}",
-            work_n.total(),
-            work_2n.total()
-        );
     }
 
     #[test]
@@ -29420,25 +29255,19 @@ mod suffix_witness_tests {
         // answer, no key use.
         let xs = ints(&(0..1024i64).collect::<Vec<_>>());
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         // The comparison arm is enabled EXPLICITLY (the default is an environment read, and
         // this test's claim is about the two realizations, not about a default).
         set_eval_call_memo_enabled(&ctx, true);
         let (on_hits0, on_misses0) = eval_call_memo_counters(&ctx);
-        let on = run_witness(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
+        let on =
+            run_in_context_with_args(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
         let (on_hits1, on_misses1) = eval_call_memo_counters(&ctx);
-        let ctx_off = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx_off = witness_context(&graph);
         set_eval_call_memo_enabled(&ctx_off, false);
         let (hits0, misses0) = eval_call_memo_counters(&ctx_off);
-        let off = run_witness(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
+        let off =
+            run_in_context_with_args(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
         let (hits1, misses1) = eval_call_memo_counters(&ctx_off);
         assert_eq!(on, off, "memo state changed the value");
         assert_eq!(int_value(&on), 512);
