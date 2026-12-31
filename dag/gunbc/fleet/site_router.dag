@@ -594,6 +594,13 @@ fn read_back_site_router(site: gunbc.fleet.site_router_site.SiteRouterSite, user
   gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: password, remaining: remaining, done: fn(_i) { false })
 }
 
+fn container_mode_is_read_as_on(i: gunbc.fleet.site_router.SiteRouterInspection) -> Bool {
+  match i {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: o, assessment: _ } => o.platform.container_mode
+    _ => false
+  }
+}
+
 fn inspection_waits_for_a_person(i: gunbc.fleet.site_router.SiteRouterInspection) -> Bool {
   match gunbc.fleet.site_router.decide_site_router(i: i) {
     std.upsert_decision.Apply { plan: changes } => gunbc.fleet.site_router.plan_waits_for_a_person(changes: changes)
@@ -961,16 +968,17 @@ fn enable_container_mode_named_site_router_at(site: gunbc.fleet.site_router_site
         gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection)), ok: false)
       } else {
         let requested = gunbc.fleet.site_router.apply_site_router_change(base: before.base, username: username, password: p, auth_key: std.optional.Absent, change: gunbc.fleet.site_router.EnableRouterContainerMode)
-        let after = gunbc.fleet.site_router.read_back_site_router(site: site, username: username, password: p, remaining: gunbc.fleet.site_router.site_router_readback_reads)
-        match after.inspection {
-          std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
-            gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: after.inspection)), ok: true)
-          _ => gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_requested_line(
+        let after = gunbc.fleet.site_router.read_back_site_router_until(site: site, username: username, password: p, remaining: gunbc.fleet.site_router.site_router_readback_reads, done: gunbc.fleet.site_router.container_mode_is_read_as_on)
+        let line = gunbc.fleet.site_router.site_router_inspection_line(i: after.inspection)
+        if gunbc.fleet.site_router.container_mode_is_read_as_on(i: after.inspection) {
+          gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: line), ok: true)
+        } else {
+          gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_requested_line(
             requested: match requested {
               gunbc.fleet.site_router.SiteRouterApplyRefused { change: _, refusal: r } => extdeps.transports.rest.rest_refusal_text(o: r)
               _ => "answered"
             },
-            inspection: site_router_inspection_line(i: after.inspection),
+            inspection: line,
           ), ok: false)
         }
       }

@@ -1377,3 +1377,14 @@ test fn container_mode_is_asked_for_in_a_job_that_outlives_the_request() -> Bool
   test.fixture.site_router_entry_frame.text_has(text: text, words: ["refused: ", "http://10.206.133.1/rest/execute"])
     && extdeps.mikrotik.routeros.routeros_container_mode_on_command == "/system/device-mode/update container=yes"
 }
+
+fn container_mode_seen(container: String) -> Bool {
+  gunbc.fleet.site_router.container_mode_is_read_as_on(i: gunbc.fleet.site_router.inspect_site_router(
+    site: gunbc.fleet.site_router_site.site_router_01,
+    read: gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: container) },
+  ))
+}
+
+test fn container_mode_counts_as_on_while_other_settings_are_still_to_do() -> Bool {
+  test.claim.fleet.site_router_witness.container_mode_seen(container: "true") && !test.claim.fleet.site_router_witness.container_mode_seen(container: "false")
+}
