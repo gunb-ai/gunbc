@@ -87,7 +87,7 @@ pub fn sorted_ascending(xs: Rc<Vec<i64>>) -> bool {
 pub fn postcondition_holds(parsed: Rc<ParseWithTableResult>) -> bool {
     {
         let ids = Rc::new({
-            let mut __keyed: Vec<_> = published_ids(parsed.clone())
+            let mut __keyed: std::vec::Vec<_> = published_ids(parsed.clone())
                 .iter()
                 .cloned()
                 .map(|__e: i64| {
@@ -134,7 +134,7 @@ pub fn chain_terms_loop(
                 break acc.clone();
             } else {
                 {
-                    let __tco_0 = v1_rt::concat(acc, Rc::new(vec![next.clone()]));
+                    let __tco_0 = v1_rt::rc_list_push(acc, next.clone());
                     let __tco_1 = v1_rt::int_add(next.clone(), 1);
                     let __tco_2 = upto;
                     __tco_loop_acc = __tco_0;
@@ -148,25 +148,22 @@ pub fn chain_terms_loop(
 }
 
 pub fn chain_source(terms: i64) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "module zqxalloc.user\n\ndata zqx_chain: Int = ".to_string(),
-            chain_terms(terms)
-                .iter()
-                .cloned()
-                .fold("".to_string(), |s: String, k: i64| {
-                    if (s.clone() == "".to_string()) {
-                        (k.clone()).to_string()
-                    } else {
-                        v1_rt::concat(
-                            v1_rt::concat(s.clone(), " + ".to_string()),
-                            (k.clone()).to_string(),
-                        )
-                    }
-                }),
-        ),
-        "\n".to_string(),
-    )
+    [
+        "module zqxalloc.user\n\ndata zqx_chain: Int = ",
+        (chain_terms(terms)
+            .iter()
+            .cloned()
+            .fold("".to_string(), |s: String, k: i64| {
+                if (s.clone() == "".to_string()) {
+                    (k.clone()).to_string()
+                } else {
+                    [(s).as_str(), " + ", ((k.clone()).to_string()).as_str()].concat()
+                }
+            }))
+        .as_str(),
+        "\n",
+    ]
+    .concat()
 }
 
 pub fn long_left_associated_chain_postcondition() -> bool {
@@ -325,122 +322,145 @@ pub fn ancestors_string(xs: Rc<Vec<OccurrenceId>>) -> String {
         } else {
             let h = (*__fm)[0].clone();
             let t: Rc<Vec<_>> = Rc::new(__fm.skip(1));
-            v1_rt::concat(
-                v1_rt::concat(";".to_string(), (h.value.clone()).to_string()),
-                ancestors_string(t.clone()),
-            )
+            [
+                ([";", ((h.value.clone()).to_string()).as_str()].concat()).as_str(),
+                (ancestors_string(t.clone())).as_str(),
+            ]
+            .concat()
         }
     })
 }
 
 pub fn index_content_row(e: Rc<OccurrenceIndexEntry>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            (e.projection.occurrence.value.clone()).to_string(),
-                            ";".to_string(),
-                        ),
-                        e.projection.authored_name.clone(),
-                    ),
-                    ";".to_string(),
-                ),
-                v1_rt::concat(
-                    v1_rt::concat(e.projection.diagnostic_span.file.clone(), ";".to_string()),
-                    (e.projection.diagnostic_span.start.clone()).to_string(),
-                ),
-            ),
-            ";".to_string(),
-        ),
-        v1_rt::concat(
-            v1_rt::concat(
-                (e.projection.diagnostic_span.end.clone()).to_string(),
-                ";".to_string(),
-            ),
-            v1_rt::concat(
-                (e.containment.terminal.value.clone()).to_string(),
-                ancestors_string(e.containment.ancestors.clone()),
-            ),
-        ),
-    )
+    [
+        ([
+            ([
+                ((e.projection.occurrence.value.clone()).to_string()).as_str(),
+                ";",
+                (e.projection.authored_name.clone()).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            ";",
+            ([
+                (e.projection.diagnostic_span.file.clone()).as_str(),
+                ";",
+                ((e.projection.diagnostic_span.start.clone()).to_string()).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat())
+        .as_str(),
+        ";",
+        ([
+            ((e.projection.diagnostic_span.end.clone()).to_string()).as_str(),
+            ";",
+            ([
+                ((e.containment.terminal.value.clone()).to_string()).as_str(),
+                (ancestors_string(e.containment.ancestors.clone())).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat())
+        .as_str(),
+    ]
+    .concat()
 }
 
 pub fn declaration_content_row(e: Rc<DeclarationOccurrence>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat((e.occurrence.value.clone()).to_string(), ";".to_string()),
-                        category_string(e.category.clone()),
-                    ),
-                    ";".to_string(),
-                ),
-                v1_rt::concat(
-                    v1_rt::concat(e.diagnostic_span.file.clone(), ";".to_string()),
-                    (e.diagnostic_span.start.clone()).to_string(),
-                ),
-            ),
-            ";".to_string(),
-        ),
-        v1_rt::concat(
-            v1_rt::concat((e.diagnostic_span.end.clone()).to_string(), ";".to_string()),
-            v1_rt::concat(
-                (e.containment.terminal.value.clone()).to_string(),
-                ancestors_string(e.containment.ancestors.clone()),
-            ),
-        ),
-    )
+    [
+        ([
+            ([
+                ((e.occurrence.value.clone()).to_string()).as_str(),
+                ";",
+                (category_string(e.category.clone())).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            ";",
+            ([
+                (e.diagnostic_span.file.clone()).as_str(),
+                ";",
+                ((e.diagnostic_span.start.clone()).to_string()).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat())
+        .as_str(),
+        ";",
+        ([
+            ((e.diagnostic_span.end.clone()).to_string()).as_str(),
+            ";",
+            ([
+                ((e.containment.terminal.value.clone()).to_string()).as_str(),
+                (ancestors_string(e.containment.ancestors.clone())).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat())
+        .as_str(),
+    ]
+    .concat()
 }
 
 pub fn reference_content_row(e: Rc<ReferenceOccurrence>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat((e.occurrence.value.clone()).to_string(), ";".to_string()),
-                        category_string(e.category.clone()),
-                    ),
-                    ";".to_string(),
-                ),
-                v1_rt::concat(
-                    v1_rt::concat(e.diagnostic_span.file.clone(), ";".to_string()),
-                    (e.diagnostic_span.start.clone()).to_string(),
-                ),
-            ),
-            ";".to_string(),
-        ),
-        v1_rt::concat(
-            v1_rt::concat((e.diagnostic_span.end.clone()).to_string(), ";".to_string()),
-            v1_rt::concat(
-                (e.containment.terminal.value.clone()).to_string(),
-                ancestors_string(e.containment.ancestors.clone()),
-            ),
-        ),
-    )
+    [
+        ([
+            ([
+                ((e.occurrence.value.clone()).to_string()).as_str(),
+                ";",
+                (category_string(e.category.clone())).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            ";",
+            ([
+                (e.diagnostic_span.file.clone()).as_str(),
+                ";",
+                ((e.diagnostic_span.start.clone()).to_string()).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat())
+        .as_str(),
+        ";",
+        ([
+            ((e.diagnostic_span.end.clone()).to_string()).as_str(),
+            ";",
+            ([
+                ((e.containment.terminal.value.clone()).to_string()).as_str(),
+                (ancestors_string(e.containment.ancestors.clone())).as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat())
+        .as_str(),
+    ]
+    .concat()
 }
 
 pub fn digest_rows(seed: String, rows: Rc<Vec<String>>) -> String {
     {
-        let seed_hash = crate::std_content_hash::content_hash_atom(v1_rt::concat(
-            v1_rt::concat("P13|".to_string(), seed.clone()),
-            "|SEED".to_string(),
-        ));
+        let seed_hash =
+            crate::std_content_hash::content_hash_atom(["P13|", (seed).as_str(), "|SEED"].concat());
         let combined = rows.iter().cloned().fold(
             seed_hash.clone(),
             |acc: Rc<crate::std_content_hash::Fnv1a64Structural>, r: String| {
                 crate::std_content_hash::content_hash_combine_structural(
                     acc,
-                    crate::std_content_hash::content_hash_atom(v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat("P13|".to_string(), seed.clone()),
-                            "|".to_string(),
-                        ),
-                        r.clone(),
-                    )),
+                    crate::std_content_hash::content_hash_atom(
+                        [
+                            (["P13|", (seed).as_str(), "|"].concat()).as_str(),
+                            (r).as_str(),
+                        ]
+                        .concat(),
+                    ),
                 )
             },
         );
@@ -456,7 +476,7 @@ pub fn content_matches_golden(
     golden_ref: String,
 ) -> bool {
     (((digest_rows(
-        v1_rt::concat(label.clone(), "/idx".to_string()),
+        [(label).as_str(), "/idx"].concat(),
         Rc::new(
             parsed
                 .occurrence_transport
@@ -470,7 +490,7 @@ pub fn content_matches_golden(
         ),
     ) == golden_idx.clone())
         && (digest_rows(
-            v1_rt::concat(label.clone(), "/decl".to_string()),
+            [(label).as_str(), "/decl"].concat(),
             Rc::new(
                 parsed
                     .occurrence_transport
@@ -483,7 +503,7 @@ pub fn content_matches_golden(
             ),
         ) == golden_decl.clone()))
         && (digest_rows(
-            v1_rt::concat(label.clone(), "/ref".to_string()),
+            [(label).as_str(), "/ref"].concat(),
             Rc::new(
                 parsed
                     .occurrence_transport

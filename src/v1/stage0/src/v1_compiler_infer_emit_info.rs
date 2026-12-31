@@ -276,7 +276,7 @@ pub fn dedupe_nonempty_strings(items: Rc<Vec<String>>) -> Rc<Vec<String>> {
                 } else {
                     Rc::new(UniqueStringAccum {
                         seen: v1_rt::rc_map_insert(inner.seen.clone(), item.clone(), true),
-                        result: v1_rt::concat(inner.result.clone(), Rc::new(vec![item.clone()])),
+                        result: v1_rt::rc_list_push(inner.result.clone(), item.clone()),
                     })
                 }
             },
@@ -469,10 +469,12 @@ pub fn type_decl_identity(owner_module: String, decl_name: String) -> String {
 }
 
 pub fn declaring_span_key(sp: Rc<SourceSpan>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(sp.file.clone(), "@".to_string()),
-        (sp.start.clone()).to_string(),
-    )
+    [
+        (sp.file.clone()).as_str(),
+        "@",
+        ((sp.start.clone()).to_string()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn type_decl_leaf_owner_after(
@@ -958,10 +960,10 @@ pub fn type_decl_routed_resolution_label(routed: Rc<TypeDeclRoutedResolution>) -
     crate::v1_compiler_infer_emit_info::TypeDeclReferenceRoute::RouteLeafSpelling => "leaf_spelling".to_string(),
 };
         match (*routed.resolution.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, .. } => v1_rt::concat(v1_rt::concat(route.clone(), ":Resolved:".to_string()), identity.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(route.clone(), ":LeafAmbiguous:".to_string()), leaf.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(route.clone(), ":KernelSpellingUndecided:".to_string()), leaf.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => v1_rt::concat(route.clone(), ":NotDeclared".to_string()),
+    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, .. } => [(route).as_str(), ":Resolved:", (identity).as_str()].concat(),
+    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: leaf, .. } => [(route).as_str(), ":LeafAmbiguous:", (leaf).as_str()].concat(),
+    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: leaf, .. } => [(route).as_str(), ":KernelSpellingUndecided:", (leaf).as_str()].concat(),
+    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => [(route).as_str(), ":NotDeclared"].concat(),
 }
     }
 }
@@ -1346,19 +1348,13 @@ pub fn variant_has_fields(
     variant_name: String,
 ) -> bool {
     {
-        let key = v1_rt::concat(
-            v1_rt::concat(enum_name.clone(), "::".to_string()),
-            variant_name.clone(),
-        );
+        let key = [(enum_name).as_str(), "::", (variant_name).as_str()].concat();
         v1_rt::set_contains(&emit_info.fielded_variants.clone(), key)
     }
 }
 
 pub fn variant_summary_key(enum_name: String, variant_name: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(enum_name.clone(), "::".to_string()),
-        variant_name.clone(),
-    )
+    [(enum_name).as_str(), "::", (variant_name).as_str()].concat()
 }
 
 pub fn lookup_emit_type_summary(
@@ -2004,9 +2000,9 @@ pub struct FnReachRound {
 pub fn fn_reach_target_keys(index: Rc<TypeSummaryIndex>, target: String) -> Rc<Vec<String>> {
     match v1_rt::map_get(&index.by_key.clone(), target.clone()) {
         Some(_) => Rc::new(vec![target.clone()]),
-        std::option::Option::None => v1_rt::concat(
+        std::option::Option::None => v1_rt::rc_list_push(
             type_summary_keys_of_leaf(index.clone(), target.clone()),
-            Rc::new(vec![target.clone()]),
+            target.clone(),
         ),
     }
 }
@@ -2059,17 +2055,16 @@ pub fn fn_reach_targets(
                 }
             }
         };
-        Rc::new({
-            let mut __result = Vec::new();
+        {
+            let mut __result = std::vec::Vec::new();
             for t in spelled.iter().cloned() {
                 if !field_type_is_realized_container(t.clone()) {
                     __result.push(t);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, t: String| {
             v1_rt::concat(acc, fn_reach_target_keys(summaries.clone(), t.clone()))
         })
@@ -2619,7 +2614,7 @@ pub fn rust_fn_sig_leaf_name(
 
 pub fn reference_declaration_owns_host_option(identity: String) -> bool {
     match (*crate::std_literal_elaboration::kernel_mint_declaration_for(crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows(), crate::gunbc_structural_realization_bindings::kernel_optional_mint_name())).clone() {
-    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: bound, .. } => (identity.clone() == v1_rt::concat(v1_rt::concat(bound.module_path.clone(), ".".to_string()), bound.decl_name.clone())),
+    crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound { declaration: bound, .. } => (identity.clone() == [(bound.module_path.clone()).as_str(), ".", (bound.decl_name.clone()).as_str()].concat()),
     crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAbsent => false,
     crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationAmbiguous { row_count: _, .. } => false,
 }

@@ -186,7 +186,7 @@ pub fn cgroup_memory_events_field(body: String, key: String) -> Option<i64> {
                 .collect::<Vec<_>>(),
         );
         let hit = crate::std_list::first_where(lines, |l| {
-            v1_rt::starts_with(v1_rt::trim(l), v1_rt::concat(key.clone(), " ".to_string()))
+            v1_rt::starts_with(v1_rt::trim(l), [(key).as_str(), " "].concat())
         });
         match hit.clone() {
             std::option::Option::None => std::option::Option::None,
@@ -220,7 +220,7 @@ pub fn cgroup_memory_events_field(body: String, key: String) -> Option<i64> {
 
 pub fn cgroup_memory_events_systemd_field(tokens: Rc<Vec<String>>, key: String) -> Option<i64> {
     match crate::std_list::first_where(tokens, |tk| {
-        v1_rt::starts_with(tk.clone(), v1_rt::concat(key.clone(), "=".to_string()))
+        v1_rt::starts_with(tk.clone(), [(key).as_str(), "="].concat())
     }) {
         std::option::Option::None => std::option::Option::None,
         Some(tk) => match v1_rt::parse_int(v1_rt::substring(
@@ -321,7 +321,7 @@ pub fn parse_cgroup_memory_events_systemd_property(raw: String) -> Rc<CgroupMemo
 pub fn cgroup_memory_events_wire(reading: Rc<CgroupMemoryEventsReading>) -> String {
     match (*reading.clone()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryEventsReading::CgroupMemoryEventsObserved { counters: c, .. } => Rc::new(vec!["low=".to_string(), crate::std_nat::nat_to_decimal_string(c.low.clone()), " high=".to_string(), crate::std_nat::nat_to_decimal_string(c.high.clone()), " max=".to_string(), crate::std_nat::nat_to_decimal_string(c.max.clone()), " oom=".to_string(), crate::std_nat::nat_to_decimal_string(c.oom.clone()), " oom_kill=".to_string(), crate::std_nat::nat_to_decimal_string(c.oom_kill.clone())]).join(&"".to_string()),
-    crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryEventsReading::CgroupMemoryEventsUnreadable { detail: d, .. } => v1_rt::concat(v1_rt::concat("unreadable(".to_string(), d.clone()), ")".to_string()),
+    crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryEventsReading::CgroupMemoryEventsUnreadable { detail: d, .. } => ["unreadable(", (d).as_str(), ")"].concat(),
 }
 }
 
@@ -470,8 +470,8 @@ pub struct CgroupBoundingDirsFold {
 }
 
 pub fn cgroup_v2_bounding_dirs(mount_point: String, relative_path: String) -> Rc<Vec<String>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for p in Rc::new(
             relative_path
                 .clone()
@@ -487,9 +487,8 @@ pub fn cgroup_v2_bounding_dirs(mount_point: String, relative_path: String) -> Rc
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(
         Rc::new(CgroupBoundingDirsFold {
             prefix: mount_point.clone(),
@@ -1029,7 +1028,7 @@ pub fn cgroup_memory_stat_field(body: String, key: String) -> String {
                     .map(|s| s.to_string())
                     .collect::<Vec<_>>(),
             ),
-            |l| v1_rt::starts_with(v1_rt::trim(l), v1_rt::concat(key.clone(), " ".to_string())),
+            |l| v1_rt::starts_with(v1_rt::trim(l), [(key).as_str(), " "].concat()),
         );
         match hit.clone() {
             std::option::Option::None => "absent".to_string(),

@@ -1287,8 +1287,8 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
             };
             Rc::new({
                 let mut __result = Vec::new();
-                for p in Rc::new({
-                    let mut __result = Vec::new();
+                for p in {
+                    let mut __result = std::vec::Vec::new();
                     for p in sig.params.clone().iter().cloned() {
                         if match (*p.ty.clone()).clone() {
                             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate {
@@ -1304,9 +1304,8 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(p.name.clone());
                 }
@@ -1339,8 +1338,8 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
             } {
                 Rc::new({
                     let mut __result = Vec::new();
-                    for p in Rc::new({
-                        let mut __result = Vec::new();
+                    for p in {
+                        let mut __result = std::vec::Vec::new();
                         for p in sig.params.clone().iter().cloned() {
                             if match (*p.ty.clone()).clone() {
                                 crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
@@ -1350,9 +1349,8 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(p.name.clone());
                     }

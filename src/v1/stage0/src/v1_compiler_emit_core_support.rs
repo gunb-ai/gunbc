@@ -275,10 +275,11 @@ pub fn make_indent(level: i64) -> String {
         if (level.clone() <= 0) {
             "".to_string()
         } else {
-            v1_rt::concat(
-                "    ".to_string(),
-                make_indent(v1_rt::int_sub(level.clone(), 1)),
-            )
+            [
+                "    ",
+                (make_indent(v1_rt::int_sub(level.clone(), 1))).as_str(),
+            ]
+            .concat()
         }
     })
 }
@@ -308,7 +309,7 @@ pub fn unique_strings(items: Rc<Vec<String>>) -> Rc<Vec<String>> {
 pub fn to_string(value: i64) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         if (value.clone() < 0) {
-            v1_rt::concat("-".to_string(), to_string(v1_rt::int_sub(0, value.clone())))
+            ["-", (to_string(v1_rt::int_sub(0, value.clone()))).as_str()].concat()
         } else {
             if (value.clone() == 0) {
                 "0".to_string()
@@ -424,10 +425,12 @@ pub fn to_snake(name: String) -> String {
                         if (idx.clone() == 0) {
                             crate::std_unicode_scalar::ascii_lowercase(spelled.clone())
                         } else {
-                            v1_rt::concat(
-                                "_".to_string(),
-                                crate::std_unicode_scalar::ascii_lowercase(spelled.clone()),
-                            )
+                            [
+                                "_",
+                                (crate::std_unicode_scalar::ascii_lowercase(spelled.clone()))
+                                    .as_str(),
+                            ]
+                            .concat()
                         }
                     } else {
                         spelled.clone()
@@ -518,19 +521,23 @@ pub fn test_function_name(projection: Rc<TestProjection>, target: RenderTarget) 
     {
         let conventions = crate::v1_compiler_languages::test_conventions_for_target(target);
         let formatted = match conventions.name_style.clone() {
-            crate::v1_compiler_languages::TestNameStyle::SnakeCaseTestNames => v1_rt::concat(
-                v1_rt::concat(
-                    to_snake(sanitize_service_name(projection.service_name.clone())),
-                    "_".to_string(),
-                ),
-                to_snake(projection.operation_name.clone()),
-            ),
-            crate::v1_compiler_languages::TestNameStyle::PascalCaseTestNames => v1_rt::concat(
-                to_pascal(sanitize_service_name(projection.service_name.clone())),
-                to_pascal(projection.operation_name.clone()),
-            ),
+            crate::v1_compiler_languages::TestNameStyle::SnakeCaseTestNames => [
+                (to_snake(sanitize_service_name(projection.service_name.clone()))).as_str(),
+                "_",
+                (to_snake(projection.operation_name.clone())).as_str(),
+            ]
+            .concat(),
+            crate::v1_compiler_languages::TestNameStyle::PascalCaseTestNames => [
+                (to_pascal(sanitize_service_name(projection.service_name.clone()))).as_str(),
+                (to_pascal(projection.operation_name.clone())).as_str(),
+            ]
+            .concat(),
         };
-        v1_rt::concat(conventions.function_prefix.clone(), formatted.clone())
+        [
+            (conventions.function_prefix.clone()).as_str(),
+            (formatted).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -634,8 +641,7 @@ pub fn apply_named_template_nested(
             std::option::Option::None => template.clone(),
             Some(key) => {
                 let rest = Rc::new(v1_rt::list_skip(&keys.clone(), 1));
-                let placeholder =
-                    v1_rt::concat(v1_rt::concat("{".to_string(), key.clone()), "}".to_string());
+                let placeholder = ["{", (key).as_str(), "}"].concat();
                 match v1_rt::map_get(&bindings, key.clone()) {
                     Some(val) => {
                         let parts = Rc::new(
@@ -659,7 +665,7 @@ pub fn apply_named_template_nested(
                         processed.clone().join(&val.clone())
                     }
                     std::option::Option::None => {
-                        v1_rt::concat("TEMPLATE_ERROR_MISSING_BINDING_".to_string(), key.clone())
+                        ["TEMPLATE_ERROR_MISSING_BINDING_", (key).as_str()].concat()
                     }
                 }
             }
@@ -690,8 +696,8 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
             __result.extend(
                 (*Rc::new({
                     let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in tm.items.clone().iter().cloned() {
                             if (item.module_item_kind.clone()
                                 == ParsedModuleItemKind::ModuleItemService)
@@ -700,15 +706,14 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.extend(
                             (*Rc::new({
                                 let mut __result = Vec::new();
-                                for c in Rc::new({
-                                    let mut __result = Vec::new();
+                                for c in {
+                                    let mut __result = std::vec::Vec::new();
                                     for c in item.children.clone().iter().cloned() {
                                         if {
                                             let mut __found = false;
@@ -729,9 +734,8 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
                                         }
                                     }
                                     __result
-                                })
-                                .iter()
-                                .cloned()
+                                }
+                                .into_iter()
                                 {
                                     __result.push(Rc::new(TestProjection {
                                         module_name: crate::v1_std_core::authored_name_at(
@@ -857,7 +861,7 @@ pub fn emitted_symbol_bindings_for_item(
         if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) {
             Rc::new(vec![Rc::new(EmittedSymbolBinding {
                 symbol: sanitize_service_name(name.clone()),
-                identity: v1_rt::concat("service ".to_string(), name.clone()),
+                identity: ["service ", (name).as_str()].concat(),
             })])
         } else {
             if ((is_type_def_item(item.clone())
@@ -866,7 +870,7 @@ pub fn emitted_symbol_bindings_for_item(
             {
                 Rc::new(vec![Rc::new(EmittedSymbolBinding {
                     symbol: name.clone(),
-                    identity: v1_rt::concat("type ".to_string(), name.clone()),
+                    identity: ["type ", (name).as_str()].concat(),
                 })])
             } else {
                 Rc::new(vec![])

@@ -12608,6 +12608,7 @@ mod peel_alias_fixpoint_termination {
             // the same constructor every other empty SymbolIndex uses.
             let empty_index = crate::v1_compiler_infer_env::empty_symbol_index();
             let symbol_index = std::rc::Rc::new(crate::v1_compiler_infer_env::SymbolIndex {
+                qualified_projections: empty_index.qualified_projections.clone(),
                 entries: empty_index.entries.clone(),
                 global_bare,
                 services: empty_index.services.clone(),

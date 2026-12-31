@@ -209,10 +209,7 @@ pub fn native_claim_report_parse(stdout: String) -> Rc<NativeClaimReportParse> {
             let rest: Rc<Vec<_>> = Rc::new(__fm.skip(1));
             if !v1_rt::starts_with(first.clone(), "roster ".to_string()) {
                 Rc::new(NativeClaimReportParse::NativeClaimReportMalformed {
-                    reason: v1_rt::concat(
-                        "the first line is not a roster: ".to_string(),
-                        first.clone(),
-                    ),
+                    reason: ["the first line is not a roster: ", (first).as_str()].concat(),
                 })
             } else {
                 {
@@ -261,7 +258,7 @@ pub fn native_claim_report_parse(stdout: String) -> Rc<NativeClaimReportParse> {
     rows: rows.clone(),
 }),
     crate::gunbc_native_claim_program::NativeClaimRowsParse::NativeClaimRowsMalformed { line: bad, .. } => Rc::new(NativeClaimReportParse::NativeClaimReportMalformed {
-    reason: v1_rt::concat("a line is neither the roster nor a row: ".to_string(), bad.clone()),
+    reason: ["a line is neither the roster nor a row: ", (bad).as_str()].concat(),
 }),
 }
                         }
@@ -310,7 +307,7 @@ pub fn native_claim_join_breaks(
 pub fn no_observation(reason: String) -> Rc<ProcessExit> {
     Rc::new(ProcessExit::ExitFailure {
         code: native_claim_no_observation_code(),
-        reason: v1_rt::concat("no observation: ".to_string(), reason.clone()),
+        reason: ["no observation: ", (reason).as_str()].concat(),
     })
 }
 
@@ -328,27 +325,29 @@ pub fn native_claim_program_standing(stdout: String, status: i64) -> Rc<ProcessE
             let breaks = native_claim_join_breaks(roster.clone(), rows.clone());
             let failed = Rc::new({
                 let mut __result = Vec::new();
-                for r in Rc::new({
-                    let mut __result = Vec::new();
+                for r in {
+                    let mut __result = std::vec::Vec::new();
                     for r in rows.iter().cloned() {
                         if !r.held.clone() {
                             __result.push(r);
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(r.identity.clone());
                 }
                 __result
             });
             if ((breaks.clone().len() as i64) > 0) {
-                no_observation(v1_rt::concat(
-                    "rows do not join the roster one-for-one at: ".to_string(),
-                    breaks.clone().join(&",".to_string()),
-                ))
+                no_observation(
+                    [
+                        "rows do not join the roster one-for-one at: ",
+                        (breaks.clone().join(&",".to_string())).as_str(),
+                    ]
+                    .concat(),
+                )
             } else {
                 if ((status.clone() == 0) && ((failed.clone().len() as i64) == 0)) {
                     Rc::new(ProcessExit::ExitSuccess)
@@ -356,28 +355,39 @@ pub fn native_claim_program_standing(stdout: String, status: i64) -> Rc<ProcessE
                     if ((status.clone() == 1) && ((failed.clone().len() as i64) > 0)) {
                         Rc::new(ProcessExit::ExitFailure {
                             code: native_claim_not_held_code(),
-                            reason: v1_rt::concat(
-                                "not held: ".to_string(),
-                                failed.clone().join(&",".to_string()),
-                            ),
+                            reason: [
+                                "not held: ",
+                                (failed.clone().join(&",".to_string())).as_str(),
+                            ]
+                            .concat(),
                         })
                     } else {
                         if (status.clone() == native_claim_no_observation_code()) {
                             no_observation("the program reported no observation".to_string())
                         } else {
-                            no_observation(v1_rt::concat(
-                                "exit status ".to_string(),
-                                v1_rt::concat(
-                                    (status.clone()).to_string(),
-                                    v1_rt::concat(
-                                        " disagrees with the rows (".to_string(),
-                                        v1_rt::concat(
-                                            (failed.clone().len() as i64).to_string(),
-                                            " not held)".to_string(),
-                                        ),
-                                    ),
-                                ),
-                            ))
+                            no_observation(
+                                [
+                                    "exit status ",
+                                    ([
+                                        ((status.clone()).to_string()).as_str(),
+                                        ([
+                                            " disagrees with the rows (",
+                                            ([
+                                                ((failed.clone().len() as i64).to_string())
+                                                    .as_str(),
+                                                " not held)",
+                                            ]
+                                            .concat())
+                                            .as_str(),
+                                        ]
+                                        .concat())
+                                        .as_str(),
+                                    ]
+                                    .concat())
+                                    .as_str(),
+                                ]
+                                .concat(),
+                            )
                         }
                     }
                 }
