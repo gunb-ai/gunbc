@@ -274,7 +274,7 @@ pub fn stage0_package_reach_table(
             Rc::new(vec![packages.host_shell_package_name.clone()]),
             Rc::new({
                 let mut __result = Vec::new();
-                for row in packages.rows.clone().iter().cloned() {
+                for row in packages.rows.clone().iter() {
                     __result.push(row.package_name.clone());
                 }
                 __result

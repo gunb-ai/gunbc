@@ -48,31 +48,23 @@ pub struct DagNodeIds {
 pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
     {
         let ordered_slots = Rc::new({
-            let mut __keyed: std::vec::Vec<_> = {
-                let mut __result = std::vec::Vec::new();
-                for bucket in Rc::new(v1_rt::map_values(&slots.buckets.clone()))
-                    .iter()
-                    .cloned()
-                {
-                    for __item in (*bucket.clone()).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }
-            .into_iter()
-            .map(|__e: Rc<DagCollectSlot>| {
-                let __k = (|s: Rc<DagCollectSlot>| s.seq.clone())(__e.clone());
-                (__k, __e)
-            })
-            .collect();
+            let mut __keyed: std::vec::Vec<_> = Rc::new(v1_rt::map_values(&slots.buckets.clone()))
+                .iter()
+                .cloned()
+                .map(|bucket| bucket.clone())
+                .flat_map(v1_rt::take_owned)
+                .map(|__e: Rc<DagCollectSlot>| {
+                    let __k = (|s: Rc<DagCollectSlot>| s.seq.clone())(__e.clone());
+                    (__k, __e)
+                })
+                .collect();
             __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
             __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         });
         Rc::new(DagCollectAcc {
             order: Rc::new({
                 let mut __result = Vec::new();
-                for s in ordered_slots.iter().cloned() {
+                for s in ordered_slots.iter() {
                     __result.push(s.node.clone());
                 }
                 __result

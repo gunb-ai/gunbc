@@ -1826,7 +1826,7 @@ pub fn exhaustiveness_witnesses(
                                         v1_rt::concat(
                                             Rc::new({
                                                 let mut __result = Vec::new();
-                                                for f in fields.iter().cloned() {
+                                                for f in fields.iter() {
                                                     __result.push(f.type_node.clone());
                                                 }
                                                 __result

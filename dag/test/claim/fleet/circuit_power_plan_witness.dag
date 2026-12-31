@@ -133,9 +133,9 @@ fn other_card_limits(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.typ
   }))
 }
 
-test fn breaker_a_and_its_strip_keep_the_limits_in_force_and_carry_nothing_higher() -> Bool {
+test fn breaker_a_and_its_strip_hold_with_everything_busy() -> Bool {
   let fleet = gunbc.fleet.circuit_power_plan.plan_on(circuits: [gunbc.fleet.fleet_power_circuit.breaker_a_circuit], strips: map(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => s.strip))
-  stands(fleet: fleet, words: ["nothing higher", "nothing higher"]) && clocks_in_force_stay(fleet: fleet) && other_card_limits(fleet: fleet).length() == 0
+  stands(fleet: fleet, words: ["holds", "holds"]) && clocks_in_force_stay(fleet: fleet) && other_card_limits(fleet: fleet).length() == 0
     && fleet.machines.length() == 5 && peaks_not_shown(fleet: fleet) == ["srv1"]
 }
 
@@ -204,7 +204,7 @@ test fn a_circuit_with_a_machine_that_was_not_planned_has_no_watts_for_builds() 
 
 fn a_small_breaker_b() -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   let made_up = test.fixture.power_machine.a_circuit(name: "breaker b", rated: 700, members: [test.fixture.power_machine.host_a()])
-  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }, identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
 }
 
 fn left_on_a_small_breaker_b(hottest: Int) -> gunbc.fleet.circuit_power_plan.BuildWattsLeft {

@@ -121,7 +121,7 @@ pub fn rust_source_variant_value_rows(
 pub fn rust_bound_declaration_refs() -> Rc<Vec<Rc<DeclarationRef>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for r in rust_source_type_binding_rows().iter().cloned() {
+        for r in rust_source_type_binding_rows().iter() {
             __result.push(r.source.clone());
         }
         __result

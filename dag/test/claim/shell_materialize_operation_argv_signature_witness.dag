@@ -10,13 +10,37 @@ data smoa_missing_argument: String = "fn smoa_b(p: String, s: String, o: String)
 data smoa_wrong_label: String = "fn smoa_c(p: String, s: String, o: String, b: List<OperationInputBinding>) -> ArgvMaterialization \{\n  shell_materialize_operation_argv(path: p, service: s, workspace_dir: o, binds: b)\n\}\n"
 
 test fn smoa_well_formed_call_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(smoa_prelude, smoa_well_formed))), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(smoa_prelude, smoa_well_formed))
+    ),
+    emitted_file: "src/smoa_probe_mod.rs",
+    includes: ["pub fn smoa_a(p: String, s: String, o: String, b:", "OperationInputBinding", "ArgvMaterialization"],
+    excludes: []
+  )
 }
 
 test fn smoa_missing_argument_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(smoa_prelude, smoa_missing_argument))), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(smoa_prelude, smoa_missing_argument))
+    ),
+    rendered_path: "src/smoa_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalDeficit", subject: "binds")
+    ]
+  )
 }
 
 test fn smoa_wrong_label_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(smoa_prelude, smoa_wrong_label))), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(smoa_prelude, smoa_wrong_label))
+    ),
+    rendered_path: "src/smoa_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "workspace_dir"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalDeficit", subject: "operation")
+    ]
+  )
 }

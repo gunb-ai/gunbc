@@ -130,7 +130,7 @@ fn candidate(
     std.optional.Absent => CannotEstimate { setup: setup, gap: ModelNotGraded, price: price }
     std.optional.Present { value: work } =>
       if work.succeeded == 0 { CannotEstimate { setup: setup, gap: NoTaskSucceeded, price: price } } else {
-        match speed_for(cells: filter(cells, c => c.setup.name == setup.name && c.setup.configuration == setup.configuration && c.setup.power_limits == setup.power_limits), prompt: std.measure.token_count_value(t: work.read) / work.attempted) {
+        match speed_for(cells: filter(cells, c => c.setup.key == setup.key && c.setup.configuration == setup.configuration && c.setup.power_limits == setup.power_limits), prompt: std.measure.token_count_value(t: work.read) / work.attempted) {
           std.optional.Absent => CannotEstimate { setup: setup, gap: SpeedNotMeasured, price: price }
           std.optional.Present { value: speed } => CanEstimate { estimate: Estimate { setup: setup, work: work, speed: speed }, price: price }
         }
@@ -199,12 +199,12 @@ fn limits(r: Requirement) -> std.types.List<Limit> {
   ]
 }
 
-fn setup_ref(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.decl_ref.DeclarationRef { ref(name: concat("setup ", setup.name as String)) }
+fn setup_ref(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.decl_ref.DeclarationRef { ref(name: concat("setup ", setup.key as String)) }
 
 fn entry(p: Plan) -> std.pareto.ParetoEntry {
   std.pareto.ParetoEntry {
     identity: setup_ref(setup: p.estimate.setup),
-    display_label: p.estimate.setup.name,
+    display_label: p.estimate.setup.key,
     readings: [
       std.pareto.axis_point_reading(axis: ax_success, point_micro: p.estimate.work.succeeded * 1000000 / p.estimate.work.attempted),
       std.pareto.axis_point_reading(axis: ax_slots, point_micro: p.slots * 1000000),
@@ -294,7 +294,7 @@ fn need_text(n: std.decision.SelectionEvidenceNeed) -> String {
 fn cheapest(plans: std.types.List<Plan>, limits: std.types.List<Limit>) -> Pick {
   if count(plans) == 0 { NothingQualifies } else {
     match select_plan(plans: plans, limits: limits) {
-      std.decision.SelectedWithin { candidate: c, receipt: _ } => match first(filter(plans, p => p.estimate.setup.name == c.display_label)) {
+      std.decision.SelectedWithin { candidate: c, receipt: _ } => match first(filter(plans, p => p.estimate.setup.key == c.display_label)) {
         std.optional.Present { value: p } => Picked { plan: p }
         std.optional.Absent => PickRefused { causes: ["the selected setup is not among the plans"] }
       }
@@ -341,7 +341,7 @@ fn price_ceiling(e: Estimate, candidates: std.types.List<Candidate>, r: Requirem
   let reasons = refusals(p: free, r: r)
   if count(reasons) > 0 { DoesNotQualify { reasons: reasons } } else {
     let affordable = std.measure.money_amount_micro_count(m: r.budget) / free.units
-    match cheapest(plans: filter(priced_plans(candidates: candidates, r: r), p => p.estimate.setup.name != e.setup.name), limits: limits(r: r)) {
+    match cheapest(plans: filter(priced_plans(candidates: candidates, r: r), p => p.estimate.setup.key != e.setup.key), limits: limits(r: r)) {
       NothingQualifies => WorthTheBudget { price: affordable }
       PickRefused { causes: cs } => DoesNotQualify { reasons: cs }
       Picked { plan: other } =>
@@ -360,7 +360,7 @@ type SpeedCheck {
 }
 
 fn speed_checks(estimates: std.types.List<Estimate>, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>) -> std.types.List<SpeedCheck> {
-  flat_map(estimates, e => flat_map(filter(runs, x => gunbc.serving.task_benchmark.same_model(run: x, setup: e.setup) && x.ran_on == [e.setup.name]), x => match x.elapsed {
+  flat_map(estimates, e => flat_map(filter(runs, x => gunbc.serving.task_benchmark.same_model(run: x, setup: e.setup) && x.ran_on == [e.setup.key]), x => match x.elapsed {
     std.optional.Present { value: s } => [SpeedCheck { setup: e.setup.name, estimated_ms: attempt_ms(read_tokens: std.measure.token_count_value(t: x.read), written_tokens: std.measure.token_count_value(t: x.written), speed: e.speed), measured_ms: std.measure.second_count(s: s) * 1000 }]
     std.optional.Absent => []
   }))
@@ -389,7 +389,7 @@ fn one_unit_could_win(setup: gunbc.serving.compute_benchmark_coverage.ServingSet
 }
 
 fn is_picked(winner: Pick, p: Plan) -> Bool {
-  match winner { Picked { plan: w } => w.estimate.setup.name == p.estimate.setup.name, _ => false }
+  match winner { Picked { plan: w } => w.estimate.setup.key == p.estimate.setup.key, _ => false }
 }
 
 fn success_gap(p: Plan, winner: Pick, r: Requirement) -> std.types.List<DecidingGap> {
@@ -454,7 +454,7 @@ type Choice {
 
 fn close_rival(plans: std.types.List<Plan>, winner: Pick, slowdown: std.nat.Nat, r: Requirement) -> std.types.List<DecidingGap> {
   match winner {
-    Picked { plan: w } => match cheapest(plans: filter(plans, p => p.estimate.setup.name != w.estimate.setup.name), limits: limits(r: r)) {
+    Picked { plan: w } => match cheapest(plans: filter(plans, p => p.estimate.setup.key != w.estimate.setup.key), limits: limits(r: r)) {
       Picked { plan: rival } => if rival.monthly * 1000 < w.monthly * slowdown { [TimeRealTasks { setup: w.estimate.setup.name, rival: rival.estimate.setup.name }] } else { [] }
       _ => []
     }

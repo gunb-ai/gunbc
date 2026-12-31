@@ -18,31 +18,14 @@
 //! is the root that imports both, so probe.floor.b is in the compile and its bare occurrences are
 //! resolved. The refusal must be typed and located at probe.floor.b's use site.
 
+use crate::helpers::{error_diag_messages, source_file};
 use std::rc::Rc;
 
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
-use v1_compiler::v1_std_core::{diagnostic_to_message, is_error_diagnostic};
-
-fn src(path: &str, content: &str) -> Rc<SourceFile> {
-    Rc::new(SourceFile {
-        path: path.to_string(),
-        content: content.to_string(),
-    })
-}
-
-fn error_diag_messages(sources: Vec<Rc<SourceFile>>) -> Vec<String> {
-    let resolved = compile_to_resolved(Rc::new(sources.into()));
-    resolved
-        .diagnostics
-        .iter()
-        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
-        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-        .collect()
-}
+use v1_compiler::v1_compiler_compile::SourceFile;
 
 /// probe.floor.a declares both names ONCE -- corpus-unique, so the pool's unique arm answers.
 fn probe_a() -> Rc<SourceFile> {
-    src(
+    source_file(
         "probe_floor_a.dag",
         "module probe.floor.a\ntype FloorProbeRecord { tag: Int }\ndata floor_probe_label: String = \"hit\"\n",
     )
@@ -57,7 +40,7 @@ fn probe_b(with_import: bool) -> Rc<SourceFile> {
     } else {
         "module probe.floor.b\n"
     };
-    src(
+    source_file(
         "probe_floor_b.dag",
         &format!(
             "{header}fn floor_probe_tag(x: FloorProbeRecord) -> Int {{ x.tag }}\nfn floor_probe_name() -> String {{ floor_probe_label }}\n"
@@ -68,7 +51,7 @@ fn probe_b(with_import: bool) -> Rc<SourceFile> {
 /// probe.floor.c is the root: it imports BOTH modules, which is what puts probe.floor.b's
 /// unimported reference inside the compile at all.
 fn probe_c() -> Rc<SourceFile> {
-    src(
+    source_file(
         "probe_floor_c.dag",
         "module probe.floor.c\nimport probe.floor.a { FloorProbeRecord }\nimport probe.floor.b { floor_probe_tag, floor_probe_name }\nfn floor_probe_go() -> Int { floor_probe_tag(x: FloorProbeRecord { tag: 1 }) }\nfn floor_probe_show() -> String { floor_probe_name() }\n",
     )
@@ -120,11 +103,11 @@ fn imported_bare_reference_compiles_clean() {
 #[test]
 fn chain_ancestor_bare_reference_compiles_clean() {
     let diags = error_diag_messages(vec![
-        src(
+        source_file(
             "probe_chain_mid.dag",
             "module probe.chain.mid\ntype ChainProbeRecord { tag: Int }\n",
         ),
-        src(
+        source_file(
             "probe_chain_leaf.dag",
             "module probe.chain.mid.leaf\nfn chain_probe_tag(x: ChainProbeRecord) -> Int { x.tag }\n",
         ),
@@ -141,7 +124,7 @@ fn chain_ancestor_bare_reference_compiles_clean() {
 /// this floor, and a fix that reddens them has cut too deep.
 #[test]
 fn kernel_builtins_and_none_stay_bare_and_admitted() {
-    let diags = error_diag_messages(vec![src(
+    let diags = error_diag_messages(vec![source_file(
         "probe_kernel_surface.dag",
         "module probe.kernel.surface\nfn floor_probe_tally(xs: List<Int>) -> Bool {\n  let doubled = map(xs, x => x + x)\n  let evens = filter(doubled, x => x % 2 == 0)\n  count(evens) > 0 && all(evens, x => x >= 0) && any(evens, x => x == 0)\n}\nfn floor_probe_missing() -> Optional<String> { none }\n",
     )]);
@@ -159,11 +142,11 @@ fn kernel_builtins_and_none_stay_bare_and_admitted() {
 #[test]
 fn qualified_call_returning_unimported_type_compiles_clean() {
     let diags = error_diag_messages(vec![
-        src(
+        source_file(
             "probe_q_a.dag",
             "module probe.q.a\ntype QProbeBox<B> { base: B }\ntype QProbeOut<B> = QProbeOk { value: B } | QProbeNo\nfn q_probe_make<B>(base: B) -> QProbeOut<QProbeBox<B>> { QProbeOk { value: QProbeBox { base: base } } }\n",
         ),
-        src(
+        source_file(
             "probe_q_b.dag",
             "module probe.q.b\nfn q_probe_use() -> Int {\n  match probe.q.a.q_probe_make(base: 1) {\n    probe.q.a.QProbeOk { value: b } => b.base\n    probe.q.a.QProbeNo => 0\n  }\n}\n",
         ),
@@ -178,7 +161,7 @@ fn qualified_call_returning_unimported_type_compiles_clean() {
 
 /// probe.ctor.a declares a coproduct whose unit arms are corpus-unique.
 fn ctor_a() -> Rc<SourceFile> {
-    src(
+    source_file(
         "probe_ctor_a.dag",
         "module probe.ctor.a\ntype FloorCtorKind = FloorCtorAlpha | FloorCtorBeta\n",
     )
@@ -190,14 +173,14 @@ fn ctor_b(with_import: bool) -> Rc<SourceFile> {
     } else {
         "module probe.ctor.b\n"
     };
-    src(
+    source_file(
         "probe_ctor_b.dag",
         &format!("{header}fn ctor_probe_pick() -> Int {{\n  let k = FloorCtorAlpha\n  1\n}}\n"),
     )
 }
 
 fn ctor_c() -> Rc<SourceFile> {
-    src(
+    source_file(
         "probe_ctor_c.dag",
         "module probe.ctor.c\nimport probe.ctor.a { FloorCtorKind }\nimport probe.ctor.b { ctor_probe_pick }\nfn ctor_probe_go() -> Int { ctor_probe_pick() }\n",
     )

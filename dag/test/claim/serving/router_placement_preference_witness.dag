@@ -41,8 +41,12 @@ test fn a_missing_reading_is_undecided_and_never_a_number() -> Bool {
 
 test fn shipped_rows_declare_every_layer_they_answer() -> Bool {
   row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/nvfp4", "flash-next/nvfp4/fp8"])
-    && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/iq3_s"])
+    && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, layers: ["reasoning", "flash-next", "flash-next/iq3_s", "flash-next/iq3_s/q4_0"])
     && row_layers(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String, layers: ["reasoning", "qwen4-35b-a3b", "qwen4-35b-a3b/q4_lite", "qwen4-35b-a3b/q4_lite/int8"])
+}
+
+fn tier_of(row: gunbc.serving.router_dev_policy.RouterDevUpstream) -> std.nat.Nat {
+  gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: row.variant))
 }
 
 test fn srv1_is_placed_before_every_other_row() -> Bool {
@@ -51,7 +55,7 @@ test fn srv1_is_placed_before_every_other_row() -> Bool {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => {
       let others = filter(rs, r => !starts_with(s: r.name, prefix: "srv1-"))
-      count(srv1) == 1 && count(others) > 0 && all(srv1, s => measured(preference: s.preference) > 0 && all(others, o => measured(preference: s.preference) > measured(preference: o.preference)))
+      count(srv1) == 1 && count(others) > 0 && all(srv1, s => measured(preference: s.preference) > 0 && all(others, o => tier_of(row: s) < tier_of(row: o)))
     }
   }
 }
