@@ -1246,13 +1246,12 @@ fn remote_build_outcome_names_a_moved_environment(outcome: extdeps.languages.jso
 fn remote_build_environment_retry_json(r: RemoteBuildEnvironmentRetry) -> extdeps.languages.json.emit.JsonValue {
   match r {
     EnvironmentRetryNotTaken => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "retries", value: extdeps.languages.json.emit.json_int(n: 0))])
-    EnvironmentMovedNotSentAgain { unsent } => extdeps.languages.json.emit.json_object(members: [
+    EnvironmentMovedNotSentAgain { unsent } => extdeps.languages.json.emit.json_object(members: concat(concat([
       extdeps.languages.json.emit.json_kv(key: "retries", value: extdeps.languages.json.emit.json_int(n: 0)),
       extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String)),
       extdeps.languages.json.emit.json_kv(key: "step", value: remote_build_step_json(s: unsent.step)),
       extdeps.languages.json.emit.json_kv(key: "reattach", value: remote_build_reattach_json(r: unsent.reattach)),
-      extdeps.languages.json.emit.json_kv(key: "capacity_wait", value: remote_build_capacity_wait_json(c: unsent.capacity)),
-    ])
+    ], remote_build_passed_over_members(passed: unsent.passed)), remote_build_capacity_wait_members(c: unsent.capacity)))
     EnvironmentMovedSentAgain { first_host } => extdeps.languages.json.emit.json_object(members: [
       extdeps.languages.json.emit.json_kv(key: "retries", value: extdeps.languages.json.emit.json_int(n: 1)),
       extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String)),
@@ -1610,7 +1609,7 @@ fn remote_build_capacity_wait_members(c: RemoteBuildCapacityWaits) -> std.types.
 
 fn remote_build_capacity_wait_ending_word(e: RemoteBuildCapacityWaitEnding) -> String {
   match e {
-    CapacityWaitNotOffered => "walk-answered"
+    CapacityWaitNotOffered => "not-offered"
     CapacityWaitBoundSpent { wait: _, detail: _ } => "bound-spent"
     CapacityWaitHintUnreadable { detail: _ } => "hint-unreadable"
     CapacityWaitNoHostEligible { detail: _ } => "no-host-eligible"

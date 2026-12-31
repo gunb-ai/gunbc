@@ -389,6 +389,30 @@ fn w_kept_its_moved_answer(result: gunbc.compute.remote_build_client.RemoteBuild
           _ => false
         })
     && string_contains(s: receipt, pattern: "\"retries\": 0") && string_contains(s: receipt, pattern: "\"not-asked\"") && string_contains(s: receipt, pattern: "request's own window")
+    && !string_contains(s: receipt, pattern: "capacity_wait")
+}
+
+fn w_names_every_skipped_host(result: gunbc.compute.remote_build_client.RemoteBuildRequestResult) -> Bool {
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_environment_retry_json(r: result.environment))
+  let fleet = gunbc.compute.remote_build.remote_build_candidates()
+  match result.environment {
+    gunbc.compute.remote_build_client.EnvironmentMovedNotSentAgain { unsent } => {
+      let skipped = unsent.passed |> filter(a => match a.answer { gunbc.compute.remote_build.HostNotAsked { refusal: _ } => true  _ => false })
+      string_contains(s: receipt, pattern: "\"passed_over\"")
+        && all(skipped, a => string_contains(s: receipt, pattern: a.host as String))
+        && match unsent.reattach {
+             gunbc.compute.remote_build_client.ReattachWalkStopped { stop } => all(fleet, c => (stop.next_host == (c.host as String)) != any(skipped, a => a.host == c.host))
+             _ => false
+           }
+    }
+    _ => false
+  }
+}
+
+test fn a_retry_stopped_between_its_probe_and_its_send_keeps_the_answer_and_names_the_hosts_it_skipped() -> Bool {
+  let between = w_replay(first: EnvironmentMoves, caller: none, spent: w_window() - w_attempt() - 190)
+  w_served(played: between) == [ready_c] && count(w_moved_results(played: between)) == 2
+    && all(w_moved_results(played: between), r => w_kept_its_moved_answer(result: r) && w_names_every_skipped_host(result: r))
 }
 
 test fn a_request_sent_again_after_its_environment_moved_keeps_its_first_deadline() -> Bool {

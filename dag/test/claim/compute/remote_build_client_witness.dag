@@ -673,20 +673,22 @@ fn w_refused_send(candidate: gunbc.compute.remote_build.RemoteBuildCandidate) ->
   gunbc.compute.remote_build_client.RemoteBuildHostTry { answer: HostUnreachable { detail: join(["the host ", candidate.host as String, " did not answer, so nothing was sent"], "") }, delivery: none }
 }
 
-fn w_stop_of(state: gunbc.compute.remote_build_client.RemoteBuildDriveState) -> gunbc.compute.remote_build_client.RemoteBuildWalkStop {
-  match state.stop {
-    std.optional.Present { value: s } => s
-    std.optional.Absent => w_walk_stop(attempts: state.attempts, deadline: none, now: none)
+fn w_walk_stop(attempts: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>, deadline: gunbc.compute.remote_build_client.RemoteBuildWaitDeadline?, now: std.types.EpochSecs?) -> gunbc.compute.remote_build_client.RemoteBuildWalkStop? {
+  let after = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(state: gunbc.compute.remote_build_client.RemoteBuildDriveState { attempts: attempts, deliveries: [], stop: none }, candidate: w_stop_candidate(), deadline: deadline, now: now, send: c => w_done(w_supplied_send(candidate: c))))
+  after.stop
+}
+
+fn w_stop_holds(stop: gunbc.compute.remote_build_client.RemoteBuildWalkStop?, check: fn(gunbc.compute.remote_build_client.RemoteBuildWalkStop) -> Bool) -> Bool {
+  match stop {
+    std.optional.Present { value: s } => check(s)
+    std.optional.Absent => false
   }
 }
 
-fn w_walk_stop(attempts: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>, deadline: gunbc.compute.remote_build_client.RemoteBuildWaitDeadline?, now: std.types.EpochSecs?) -> gunbc.compute.remote_build_client.RemoteBuildWalkStop {
-  gunbc.compute.remote_build_client.RemoteBuildWalkStop {
-    attempts: attempts, next_host: w_stop_candidate().host as String,
-    refusal: match gunbc.compute.remote_build_client.remote_build_attempt_refusal(deadline: deadline, now: now) {
-      std.optional.Present { value: refusal } => refusal
-      std.optional.Absent => gunbc.compute.remote_build.AttemptUnclocked { needs: 0, bound_by: gunbc.compute.remote_build.WaitBoundByLegDeadline }
-    },
+fn w_stop_text(stop: gunbc.compute.remote_build_client.RemoteBuildWalkStop?) -> String {
+  match stop {
+    std.optional.Present { value: s } => gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: s)
+    std.optional.Absent => "the walk did not stop"
   }
 }
 
@@ -769,12 +771,12 @@ test fn the_refused_before_send_answer_renders_its_detail_on_the_cli_line() -> B
 test fn the_walk_stop_names_how_far_it_got() -> Bool {
   let attempt = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget()) as Int
   let stop = w_walk_stop(attempts: w_not_sent_attempts(2), deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: std.optional.Present { value: 1000 })
-  let text = gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: stop)
+  let text = w_stop_text(stop: stop)
   text.contains("2 attempted candidate(s)")
     && text.contains(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
     && text.contains(std.integer.int_to_decimal_string(value: 900))
     && text.contains(std.integer.int_to_decimal_string(value: attempt))
-    && w_leaves(refusal: stop.refusal, seconds: 900)
+    && w_stop_holds(stop: stop, check: s => w_leaves(refusal: s.refusal, seconds: 900))
 }
 
 test fn an_accepted_send_ends_the_walk_rather_than_leaving_it_to_stop() -> Bool {
@@ -793,13 +795,13 @@ test fn an_accepted_send_ends_the_walk_rather_than_leaving_it_to_stop() -> Bool 
 
 test fn a_walk_stop_before_any_send_claims_no_open_outcome() -> Bool {
   let stop = w_walk_stop(attempts: [], deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: std.optional.Present { value: 1000 })
-  let driven = gunbc.compute.remote_build_client.remote_build_walk_stop_driven(waited: w_stopped_waited(stop: std.optional.Present { value: stop }), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait())
+  let driven = gunbc.compute.remote_build_client.remote_build_walk_stop_driven(waited: w_stopped_waited(stop: stop), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait())
   match driven.standing {
     std.optional.Absent => true
     _ => false
   }
     && gunbc.compute.remote_build_client.remote_build_standing_word(d: driven.standing) == "no-window"
-    && gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: stop).contains("0 attempted candidate(s)")
+    && w_stop_text(stop: stop).contains("0 attempted candidate(s)")
 }
 
 test fn a_walk_stop_after_only_proven_not_sent_attempts_claims_no_open_build() -> Bool {
@@ -826,8 +828,8 @@ test fn a_walk_stop_after_only_proven_not_sent_attempts_claims_no_open_build() -
          _ => false
        }
     && gunbc.compute.remote_build_client.remote_build_standing_word(d: gunbc.compute.remote_build_client.remote_build_walk_stop_driven(waited: w_stopped_waited(stop: after.stop), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait()).standing) == "no-window"
-    && !gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: w_stop_of(after)).contains("may have been accepted")
-    && gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: w_stop_of(after)).contains("1 attempted candidate(s)")
+    && !w_stop_text(stop: after.stop).contains("may have been accepted")
+    && w_stop_text(stop: after.stop).contains("1 attempted candidate(s)")
 }
 
 test fn a_walk_round_the_bound_covers_records_the_send_and_keeps_walking() -> Bool {
@@ -852,7 +854,7 @@ test fn a_walk_round_the_bound_no_longer_covers_stops_without_another_send() -> 
 
 test fn a_stopped_walk_keeps_its_first_stop_and_sends_nothing_more() -> Bool {
   let first = w_walk_stop(attempts: w_not_sent_attempts(2), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 })
-  let carried = gunbc.compute.remote_build_client.RemoteBuildDriveState { attempts: w_not_sent_attempts(1), deliveries: [], stop: std.optional.Present { value: first } }
+  let carried = gunbc.compute.remote_build_client.RemoteBuildDriveState { attempts: w_not_sent_attempts(1), deliveries: [], stop: first }
   let after = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(state: carried, candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 }, send: c => w_done(w_supplied_send(candidate: c))))
   count(after.attempts) == 1
     && count(after.deliveries) == 0
@@ -866,7 +868,7 @@ test fn the_walk_stop_driven_answer_carries_the_walk_and_claims_no_open_build() 
   let attempts = w_not_sent_attempts(2)
   let stop = w_walk_stop(attempts: attempts, deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: std.optional.Present { value: 1000 })
   let driven = gunbc.compute.remote_build_client.remote_build_walk_stop_driven(
-    waited: gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [], set_aside: [], ready: [] }, walked: w_walked_with(attempts), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: std.optional.Present { value: stop } },
+    waited: gunbc.compute.remote_build_client.RemoteBuildWaitedWalk { placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [], set_aside: [], ready: [] }, walked: w_walked_with(attempts), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: stop },
     capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(),
   )
   match driven.standing {
@@ -882,11 +884,12 @@ test fn the_walk_stop_driven_answer_carries_the_walk_and_claims_no_open_build() 
 
 test fn a_walk_stop_with_an_unread_clock_names_the_clock_and_never_a_zero_reading() -> Bool {
   let stop = w_walk_stop(attempts: w_not_sent_attempts(1), deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: none)
-  let text = gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: stop)
-  match stop.refusal {
-    gunbc.compute.remote_build.AttemptUnclocked { needs: _, bound_by: _ } => true
+  let text = w_stop_text(stop: stop)
+  w_stop_holds(stop: stop, check: s => match s.refusal {
+    gunbc.compute.remote_build.AttemptUnclocked { needs, bound_by } => needs == (std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget()) as Int)
+      && match bound_by { gunbc.compute.remote_build.WaitBoundByCaller => true  _ => false }
     _ => false
-  }
+  })
     && text.contains("the client clock could not be read")
     && !text.contains("leaves 0 s")
     && text.contains(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
@@ -894,7 +897,7 @@ test fn a_walk_stop_with_an_unread_clock_names_the_clock_and_never_a_zero_readin
 
 test fn the_walk_stop_receipt_carries_its_window_and_detail() -> Bool {
   let stop = w_walk_stop(attempts: w_not_sent_attempts(1), deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: std.optional.Present { value: 1000 })
-  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.remote_build_walk_reattach(stop: std.optional.Present { value: stop })))
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_reattach_json(r: gunbc.compute.remote_build_client.remote_build_walk_reattach(stop: stop)))
   receipt.contains("\"window\": \"walk-stopped\"") && receipt.contains("\"bound_by\": \"caller\"")
     && receipt.contains(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
     && !receipt.contains("\"window\": \"not-opened\"")
@@ -919,7 +922,7 @@ test fn an_unreadable_clock_admits_no_attempt_once_a_bound_is_declared() -> Bool
 
 test fn the_walk_stop_line_carries_its_cause_on_the_cli_line() -> Bool {
   let stop = w_walk_stop(attempts: w_not_sent_attempts(3), deadline: std.optional.Present { value: w_caller_bound(at: 1900) }, now: std.optional.Present { value: 1000 })
-  let line = gunbc.compute.remote_build_client.remote_test_summary_line(run: w_stopped_rounds(reattach: gunbc.compute.remote_build_client.remote_build_walk_reattach(stop: std.optional.Present { value: stop })), receipt_path: "receipt.json")
+  let line = gunbc.compute.remote_build_client.remote_test_summary_line(run: w_stopped_rounds(reattach: gunbc.compute.remote_build_client.remote_build_walk_reattach(stop: stop)), receipt_path: "receipt.json")
   line.contains("cause: the walk stopped: ")
     && line.contains("3 attempted candidate(s)")
     && line.contains(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
