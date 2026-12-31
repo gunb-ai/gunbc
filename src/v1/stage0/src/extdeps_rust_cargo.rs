@@ -139,24 +139,21 @@ pub fn cargo_target_source_path(
                     segments: Rc::new(vec![
                         "src".to_string(),
                         "bin".to_string(),
-                        v1_rt::concat(name.clone(), ".rs".to_string()),
+                        [(name).as_str(), ".rs"].concat(),
                     ]),
                 })
             }
         }
         crate::extdeps_rust_cargo::CargoTarget::CargoTest { name: name, .. } => {
             Rc::new(crate::std_types::FilePathParts {
-                segments: Rc::new(vec![
-                    "tests".to_string(),
-                    v1_rt::concat(name.clone(), ".rs".to_string()),
-                ]),
+                segments: Rc::new(vec!["tests".to_string(), [(name).as_str(), ".rs"].concat()]),
             })
         }
         crate::extdeps_rust_cargo::CargoTarget::Example { name: name, .. } => {
             Rc::new(crate::std_types::FilePathParts {
                 segments: Rc::new(vec![
                     "examples".to_string(),
-                    v1_rt::concat(name.clone(), ".rs".to_string()),
+                    [(name).as_str(), ".rs"].concat(),
                 ]),
             })
         }
@@ -164,7 +161,7 @@ pub fn cargo_target_source_path(
             Rc::new(crate::std_types::FilePathParts {
                 segments: Rc::new(vec![
                     "benches".to_string(),
-                    v1_rt::concat(name.clone(), ".rs".to_string()),
+                    [(name).as_str(), ".rs"].concat(),
                 ]),
             })
         }
@@ -174,10 +171,7 @@ pub fn cargo_target_source_path(
 pub fn rust_module_candidate_paths(stem: String) -> Rc<Vec<Rc<FilePathParts>>> {
     Rc::new(vec![
         Rc::new(crate::std_types::FilePathParts {
-            segments: Rc::new(vec![
-                "src".to_string(),
-                v1_rt::concat(stem.clone(), ".rs".to_string()),
-            ]),
+            segments: Rc::new(vec!["src".to_string(), [(stem).as_str(), ".rs"].concat()]),
         }),
         Rc::new(crate::std_types::FilePathParts {
             segments: Rc::new(vec!["src".to_string(), stem.clone(), "mod.rs".to_string()]),
@@ -275,7 +269,7 @@ pub fn cargo_workspace_footprint(
             display: "Cargo build artifacts".to_string(),
             upstream: "doc.rust-lang.org/cargo/".to_string(),
         }),
-        artifacts: v1_rt::concat(
+        artifacts: v1_rt::rc_list_push(
             Rc::new({
                 let mut __result = Vec::new();
                 for p in target_dir_patterns.iter().cloned() {
@@ -288,13 +282,11 @@ pub fn cargo_workspace_footprint(
                 }
                 __result
             }),
-            Rc::new(vec![Rc::new(
-                crate::std_workspace_artifact::WorkspaceArtifact {
-                    pattern: cargo_home_pattern.clone(),
-                    meaning: "CARGO_HOME registry/cache; may include git checkouts".to_string(),
-                    reason: Rc::new(IgnoreReason::LocalCacheState),
-                },
-            )]),
+            Rc::new(crate::std_workspace_artifact::WorkspaceArtifact {
+                pattern: cargo_home_pattern.clone(),
+                meaning: "CARGO_HOME registry/cache; may include git checkouts".to_string(),
+                reason: Rc::new(IgnoreReason::LocalCacheState),
+            }),
         ),
     })
 }

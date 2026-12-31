@@ -3,7 +3,7 @@ module test.claim.spark.spark_managed_grant_install_witness
 
 fn installer() -> std.types.NonEmptyStr { "briansrls" as std.types.NonEmptyStr }
 
-fn pending_lease() -> AuthorizationRequest<SparkBootstrapSubject> {
+fn pending_lease() -> std.scoped_authorization.AuthorizationRequest<gunbc.spark.grant_privileged_operation.SparkBootstrapSubject> {
   gunbc.spark.grant_privileged_operation.spark_bootstrap_credential_lease(
     host: "srv6",
     administrator: gunbc.spark.bootstrap_credential.CredentialMaterializationPending,
@@ -303,36 +303,36 @@ test fn a_local_read_failure_is_not_reported_as_an_unenrolled_credential() -> Bo
   }
 }
 
-test fn the_production_standing_is_the_exact_enrolled_version() -> Bool {
-  (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: "srv6" as product.host_identity.HostIdentity) {
-    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } =>
-      extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: r)
-        == "projects/gunbai-secrets/secrets/spark-administrator-password/versions/1"
-        && r.version as String != "latest"
-    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => false
+test fn a_machine_that_has_left_the_fleet_gets_no_administrator_credential() -> Bool {
+  (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: _ } => false
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => true
   })
-    && (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: "srv7" as product.host_identity.HostIdentity) {
-    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: r } =>
-      extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: r)
-        == "projects/gunbai-secrets/secrets/spark-administrator-password/versions/1"
-    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => false
+    && gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)
+    && (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: _ } => false
+    gunbc.spark.bootstrap_credential.CredentialMaterializationPending => true
   })
     && (match gunbc.spark.managed_grant_install.spark_grant_install_administrator_standing(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.spark.bootstrap_credential.CredentialMaterialized { ref: _ } => false
     gunbc.spark.bootstrap_credential.CredentialMaterializationPending => true
   })
+    && extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(
+      ref: gunbc.spark.credential_workflow.spark_administrator_password_secret_ref_at_version(version: gunbc.spark.credential_workflow.spark_administrator_credential_enrolled_version),
+    )
+      == "projects/gunbai-secrets/secrets/spark-administrator-password/versions/1"
+    && gunbc.spark.credential_workflow.spark_administrator_credential_enrolled_version != "latest"
 }
 
 test fn the_awaiting_credential_arm_asks_for_a_credential_and_not_a_hand_mutation() -> Bool {
   let text = gunbc.spark.grant_privileged_operation.spark_grant_install_outcome_wire(outcome: gunbc.spark.grant_privileged_operation.SparkGrantInstallAwaitingOperatorCredential {
-    host: "srv6",
+    host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9,
     grant: gunbc.spark.managed_access_bootstrap.RebootThisHost,
     principal: installer(),
   })
   string_contains(text, "AWAITING-OPERATOR-CREDENTIAL")
     && string_contains(text, "REQUIRED: an administrator credential")
-    && string_contains(text, "enrolled at ")
-    && string_contains(text, "spark-administrator-password")
+    && string_contains(text, "enrolled at NO ENROLLED SECRET for host-5b57b9 in spark_administrator_credential_roster")
     && !string_contains(text, "no secret is enrolled for this host yet")
     && !string_contains(text, "NOPASSWD:")
     && !string_contains(text, "visudo -c -f")

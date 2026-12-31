@@ -31,8 +31,8 @@ test fn both_retentions_sit_under_the_run_upload_prefix() -> Bool {
 }
 
 test fn the_retention_states_the_size_of_its_own_verbatim_content() -> Bool {
-  let kept = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "abc", stage: "written" as std.types.NonEmptyStr, error: "")
-  let two = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "hello there", stage: "read back" as std.types.NonEmptyStr, error: "")
+  let kept = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "abc", stage: "written" as std.types.NonEmptyStr)
+  let two = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "hello there", stage: "read back" as std.types.NonEmptyStr)
   let ks = match kept { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerRetained { path: _, bytes: n } => n  _ => std.measure.byte_size(count: 0) }
   let ts = match two { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerRetained { path: p2, bytes: n } => if (p2 as String) == "p" { n } else { std.measure.byte_size(count: 0) }  _ => std.measure.byte_size(count: 0) }
   eq_size(a: ks, b: std.measure.byte_size(count: 3))
@@ -42,27 +42,29 @@ test fn the_retention_states_the_size_of_its_own_verbatim_content() -> Bool {
 }
 
 test fn an_empty_answer_is_reported_never_kept() -> Bool {
-  let w = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "", stage: "written" as std.types.NonEmptyStr, error: "")
-  let r = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "", stage: "read back" as std.types.NonEmptyStr, error: "")
+  let w = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "", stage: "written" as std.types.NonEmptyStr)
+  let r = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: true, content: "", stage: "read back" as std.types.NonEmptyStr)
   let w_ok = match w { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: _ } => true  _ => false }
   let r_ok = match r { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: why } => std.algebra.string_contains(s: why, pattern: "read back")  _ => false }
   w_ok && r_ok
 }
 
 test fn the_two_failure_stages_keep_their_own_cause_and_verb() -> Bool {
-  let write_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: false, content: "", stage: "written" as std.types.NonEmptyStr, error: "disk full")
-  let read_back_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: false, content: "", stage: "read back" as std.types.NonEmptyStr, error: "no such file")
+  let write_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: false, content: "", stage: "written" as std.types.NonEmptyStr)
+  let read_back_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: "p" as std.types.NonEmptyStr, read_ok: false, content: "", stage: "read back" as std.types.NonEmptyStr)
   let wf = match write_failed { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: why } => why as String  _ => "" }
   let rf = match read_back_failed { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: why } => why as String  _ => "" }
-  std.algebra.string_contains(s: wf, pattern: "could not be written: disk full")
+  std.algebra.string_contains(s: wf, pattern: "could not be written")
     && !std.algebra.string_contains(s: wf, pattern: "read back")
-    && std.algebra.string_contains(s: rf, pattern: "could not be read back: no such file")
+    && !std.algebra.string_contains(s: wf, pattern: "disk full")
+    && std.algebra.string_contains(s: rf, pattern: "could not be read back")
     && !std.algebra.string_contains(s: rf, pattern: "could not be written")
+    && !std.algebra.string_contains(s: rf, pattern: "no such file")
     && wf != rf
 }
 
 test fn without_the_run_identity_nothing_is_read_and_the_variable_is_named() -> Bool {
-  let missing = gunbc.host.boot_attempt.AttemptIdentityUnavailable { variable: "GITHUB_RUN_ID", detail: "absent" }
+  let missing = gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: "GITHUB_RUN_ID" }
   let gate_mc = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_boot_pre_power_retained(attempt: missing, path_of: mc_path_of)
   let gate_fru = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_boot_pre_power_retained(attempt: missing, path_of: fru_path_of)
   let mc_ok = match gate_mc { gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: why } => std.algebra.string_contains(s: why, pattern: "GITHUB_RUN_ID") && std.algebra.string_contains(s: why, pattern: "run identity")  _ => false }
@@ -74,31 +76,32 @@ test fn a_missing_retention_says_its_own_why_on_the_receipt() -> Bool {
   let run = gunbc.host.boot_attempt.AttemptRunId { run_id: "43" }
   let never_ran = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Absent, run: run, path_of: mc_path_of)
   let not_read = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "fru" as std.types.NonEmptyStr, executed: std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_read_failure_reason(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, capture: "fru print 0", at: "2026-10-25T12:00:00Z", exit_code: 1, stderr: "Unable to send RAW command: Invalid data field in request") } }, run: run, path_of: fru_path_of)
-  let write_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: mc_path_of("43"), read_ok: false, content: "", stage: "written" as std.types.NonEmptyStr, error: "disk full")
+  let write_failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: test.claim.machine_intake.mtcollins1_boot_pre_power_retention_witness.mc_path_of("43"), read_ok: false, content: "", stage: "written" as std.types.NonEmptyStr)
   let unwritten = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Present { value: write_failed }, run: run, path_of: mc_path_of)
   std.algebra.string_contains(s: never_ran, pattern: "mc-info=not retained: the attempt ended before the pre-power phase ran")
-    && std.algebra.string_contains(s: not_read, pattern: "fru=not retained: fru print 0 failed: BMC read failed at ipmi lanplus 192.168.1.228 (2026-10-25T12:00:00Z, exit 1): Unable to send RAW command: Invalid data field in request")
+    && std.algebra.string_contains(s: not_read, pattern: "fru=not retained: fru print 0 failed: BMC read failed at ipmi lanplus 192.168.1.228 (2026-10-25T12:00:00Z, exit 1) while reading fru print 0 capture")
+    && !std.algebra.string_contains(s: not_read, pattern: "Invalid data field in request")
     && !std.algebra.string_contains(s: not_read, pattern: "read back")
-    && std.algebra.string_contains(s: unwritten, pattern: "could not be written: disk full")
+    && std.algebra.string_contains(s: unwritten, pattern: "could not be written") && !std.algebra.string_contains(s: unwritten, pattern: "disk full")
     && !std.algebra.string_contains(s: unwritten, pattern: "read back")
     && never_ran != not_read
     && unwritten != not_read
     && never_ran != unwritten
 }
 
-test fn a_failed_ipmitool_reports_its_own_stderr_on_the_receipt() -> Bool {
+test fn a_failed_ipmitool_reports_the_classified_cause_on_the_receipt() -> Bool {
   let refused = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_read_failure_reason(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, capture: "mc info", at: "2026-10-25T12:00:00Z", exit_code: 1, stderr: "RAKP 2 HMAC is invalid")
   let line_refused = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: refused } }, run: gunbc.host.boot_attempt.AttemptRunId { run_id: "45" }, path_of: mc_path_of)
   let lost = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_read_failure_reason(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, capture: "fru print 0", at: "2026-10-25T12:00:00Z", exit_code: 124, stderr: "Timeout while waiting for response")
   let line_lost = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "fru" as std.types.NonEmptyStr, executed: std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: lost } }, run: gunbc.host.boot_attempt.AttemptRunId { run_id: "45" }, path_of: fru_path_of)
   let plain = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_read_failure_reason(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, capture: "mc info", at: "2026-10-25T12:00:00Z", exit_code: 2, stderr: "Unable to send RAW command: Invalid data field in request\n(second line never quoted)")
   let line_plain = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: plain } }, run: gunbc.host.boot_attempt.AttemptRunId { run_id: "45" }, path_of: mc_path_of)
-  std.algebra.string_contains(s: line_refused, pattern: "RAKP 2 HMAC is invalid")
-    && std.algebra.string_contains(s: line_lost, pattern: "Timeout while waiting for response")
-    && std.algebra.string_contains(s: line_plain, pattern: "Invalid data field in request")
-    && std.algebra.string_contains(s: line_refused, pattern: "refused the credential")
-    && std.algebra.string_contains(s: line_lost, pattern: "timed out")
-    && std.algebra.string_contains(s: line_plain, pattern: "exit 2")
+  std.algebra.string_contains(s: line_refused, pattern: "BMC refused the credential at ipmi lanplus 192.168.1.228 (2026-10-25T12:00:00Z) while reading mc info capture")
+    && std.algebra.string_contains(s: line_lost, pattern: "BMC timed out at ipmi lanplus 192.168.1.228 (2026-10-25T12:00:00Z) while reading fru print 0 capture")
+    && std.algebra.string_contains(s: line_plain, pattern: "BMC read failed at ipmi lanplus 192.168.1.228 (2026-10-25T12:00:00Z, exit 2) while reading mc info capture")
+    && !std.algebra.string_contains(s: line_refused, pattern: "RAKP 2 HMAC is invalid")
+    && !std.algebra.string_contains(s: line_lost, pattern: "Timeout while waiting for response")
+    && !std.algebra.string_contains(s: line_plain, pattern: "Invalid data field in request")
     && !std.algebra.string_contains(s: line_plain, pattern: "second line")
     && !std.algebra.string_contains(s: line_refused, pattern: "was not read on this attempt")
     && !std.algebra.string_contains(s: line_lost, pattern: "was not read on this attempt")
@@ -123,7 +126,7 @@ test fn the_gate_reads_back_the_committed_capture_and_the_line_reports_both_ends
 
 test fn a_retention_written_then_lost_is_named_as_that() -> Bool {
   let run = gunbc.host.boot_attempt.AttemptRunId { run_id: "44" }
-  let kept = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: mc_path_of("44"), read_ok: true, content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_45, stage: "written" as std.types.NonEmptyStr, error: "")
+  let kept = gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: test.claim.machine_intake.mtcollins1_boot_pre_power_retention_witness.mc_path_of("44"), read_ok: true, content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_45, stage: "written" as std.types.NonEmptyStr)
   let line = gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "mc-info" as std.types.NonEmptyStr, executed: std.optional.Present { value: kept }, run: run, path_of: mc_path_of)
   std.algebra.string_contains(s: line, pattern: "written at artifacts/mtcollins1-boot-mc-info-44.txt but not on disk at conclusion")
     && !std.algebra.string_contains(s: line, pattern: "read back at conclusion")

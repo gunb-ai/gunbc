@@ -1,0 +1,40 @@
+module test.claim.qualified_projection_reuse_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn read_packet(definition: String, reader: String, expected: String, excluded: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let fixture = gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "sample/types.dag", content: concat("module sample.types\n", definition)),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "sample/reader.dag", content: concat("module sample.reader\n", reader))
+    ],
+    entry: "sample/reader.dag"
+  )
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: fixture, emitted_file: "src/sample_reader.rs", includes: [expected], excludes: [excluded]
+  )
+}
+
+fn text_packet() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  read_packet(
+    definition: "type Packet { value: String }\n",
+    reader: "fn combine(a: sample.types.Packet, b: sample.types.Packet) -> String { a.value + b.value }\n",
+    expected: "+ &b.value.clone()", excluded: "v1_rt::int_add("
+  )
+}
+
+test fn two_references_read_the_same_text_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  text_packet()
+}
+
+test fn replacing_the_same_qualified_declaration_changes_the_field_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    text_packet(),
+    read_packet(
+      definition: "type Packet { value: Int }\n",
+      reader: "fn combine(a: sample.types.Packet, b: sample.types.Packet) -> Int { a.value + b.value }\n",
+      expected: "v1_rt::int_add(", excluded: "+ &b.value.clone()"
+    )
+  ])
+}

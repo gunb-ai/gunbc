@@ -129,7 +129,11 @@ pub fn concat_separated(fields: Rc<Vec<String>>, separator: String) -> String {
             let first = (*__fm)[0].clone();
             let rest: Rc<Vec<_>> = Rc::new(__fm.skip(1));
             crate::std_algebra::fold_list(rest.clone(), first.clone(), |acc, field| {
-                v1_rt::concat(v1_rt::concat(acc.clone(), separator.clone()), field.clone())
+                [
+                    ([(acc).as_str(), (separator).as_str()].concat()).as_str(),
+                    (field).as_str(),
+                ]
+                .concat()
             })
         }
     }

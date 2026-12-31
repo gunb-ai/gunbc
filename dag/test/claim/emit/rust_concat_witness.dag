@@ -1,0 +1,72 @@
+module test.claim.emit.rust_concat_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test data adjacent_text_is_one_cooked_literal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module concat_probe.literals\nimport std.types { String }\nfn pair() -> String { concat(\"hello\", \" world\") }\nfn escaped() -> String { concat(\"a\\n\", \"\", \"b\\\"\", \"c\") }\nfn empty() -> String { concat(\"\", \"\") }\n"
+      )
+    ),
+    emitted_file: "src/concat_probe_literals.rs",
+    includes: ["\"hello world\".to_string()", "\"a\\nb\\\"c\".to_string()", "\"\".to_string()"],
+    excludes: ["v1_rt::concat("]
+  )
+
+test data dynamic_operands_separate_literal_runs: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module concat_probe.mixed\nimport std.types { String }\nfn surround(x: String) -> String { concat(\"a\", \"b\", x, \"c\", \"d\") }\nfn piped() -> String { \"e\" |> concat(\"f\") }\n"
+      )
+    ),
+    emitted_file: "src/concat_probe_mixed.rs",
+    includes: ["[\"ab\", (x).as_str(), \"cd\"].concat()", "\"ef\".to_string()"],
+    excludes: ["v1_rt::concat(", "x.clone()"]
+  )
+
+test data repeated_inputs_are_borrowed_in_order: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module concat_probe.borrowed\nimport std.types { String }\nfn repeat_inputs(x: String, y: String) -> String { concat(x, y, x) }\nfn pipe_inputs(x: String, y: String) -> String { y |> concat(x) }\n"
+      )
+    ),
+    emitted_file: "src/concat_probe_borrowed.rs",
+    includes: ["[(x).as_str(), (y).as_str(), (x).as_str()].concat()", "[(y).as_str(), (x).as_str()].concat()"],
+    excludes: ["v1_rt::concat(", ".clone()"]
+  )
+
+test data list_operands_still_use_the_runtime: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module concat_probe.lists\nimport std.types { List, Int }\nfn combine(xs: List<Int>, ys: List<Int>, zs: List<Int>) -> List<Int> { concat(xs, ys, zs) }\n"
+      )
+    ),
+    emitted_file: "src/concat_probe_lists.rs",
+    includes: ["v1_rt::concat(v1_rt::concat(xs", ", ys", ", zs"],
+    excludes: ["v1_rt::concat(ys"]
+  )
+
+test fn list_assembly_nests_in_operand_order() -> Bool {
+  extdeps.languages.rust.emit.rust_list_assembly(head: "xs", extensions: [
+    extdeps.languages.rust.emit.RustSingletonElement { element: "a" },
+    extdeps.languages.rust.emit.RustListOperand { operand: "ys" },
+    extdeps.languages.rust.emit.RustSingletonElement { element: "b" }
+  ]) == "v1_rt::rc_list_push(v1_rt::concat(v1_rt::rc_list_push(xs, a), ys), b)"
+}
+
+test data singleton_extensions_push_without_a_temporary_vector: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module concat_probe.push\nimport std.types { List, Int }\nfn extend(xs: List<Int>, ys: List<Int>) -> List<Int> { concat(xs, [1], ys, [2]) }\nfn piped(xs: List<Int>) -> List<Int> { xs |> concat([3]) }\n"
+      )
+    ),
+    emitted_file: "src/concat_probe_push.rs",
+    includes: ["v1_rt::rc_list_push(v1_rt::concat(v1_rt::rc_list_push(xs", ", ys", ", 3"],
+    excludes: ["vec!["]
+  )
