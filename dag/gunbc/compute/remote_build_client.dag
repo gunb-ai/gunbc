@@ -2613,6 +2613,42 @@ fn remote_test_not_sent_causes(run: RemoteTestRounds) -> std.types.List<String> 
   })
 }
 
+fn remote_test_answer_without_work(a: gunbc.compute.remote_build.RemoteBuildHostAnswer) -> Bool {
+  match a {
+    gunbc.compute.remote_build.HostServed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkFailed { receipt: _ } => false
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => false
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => true
+    gunbc.compute.remote_build.HostCannotServe { detail: _ } => true
+    gunbc.compute.remote_build.HostSetupCheckFails { findings: _ } => true
+    gunbc.compute.remote_build.HostUnreachable { detail: _ } => true
+    gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => false
+    gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => false
+    gunbc.compute.remote_build.HostLegOverran { deadline: _ } => false
+    gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => true
+    gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => true
+    gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => true
+    gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => false
+    gunbc.compute.remote_build.HostNotAsked { refusal: _ } => true
+  }
+}
+
+fn remote_test_refused_unrun_causes(run: RemoteTestRounds) -> std.types.List<String> {
+  flat_map(run.rounds, fn(round) {
+    match round.run {
+      RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
+        flat_map(results, fn(r) {
+          match remote_build_result_answer(x: r) {
+            std.optional.Present { value: a } => if remote_test_answer_without_work(a: a) { [remote_test_answer_words(a: a)] } else { [] as std.types.List<String> }
+            std.optional.Absent => [] as std.types.List<String>
+          }
+        })
+      RemoteBuildNotSent { step: _, detail: _ } => [] as std.types.List<String>
+    }
+  })
+}
+
 fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String, unfound: std.types.List<String> = []) -> String {
   let counts = remote_test_claim_counts(run: run)
   let finding = remote_test_finding(run: run)

@@ -112,6 +112,12 @@ fn labelled(targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> std.ty
   })
 }
 
+fn answered(run: gunbc.compute.remote_build_client.RemoteTestRounds, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile>) -> gunbc.roadmap.piece_judge.Answer {
+  let causes = concat(gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: run), gunbc.compute.remote_build_client.remote_test_refused_unrun_causes(run: run))
+  if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: run) { gunbc.roadmap.piece_judge.Unsent { why: join(causes, "; ") } }
+  else { gunbc.roadmap.piece_judge.Sent { modules: run.modules, unfound: unfound, marked: marked } }
+}
+
 fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> gunbc.roadmap.piece_judge.Answer {
   let asked = gunbc.roadmap.piece_judgement.labelled(targets: targets)
   if count(asked) != count(targets) { gunbc.roadmap.piece_judge.Unsent { why: "a test label was refused" } }
@@ -119,11 +125,8 @@ fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targe
     let folder = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.remote_build_client.remote_build_client_receipt_root as std.types.FilePath)
     let answer = gunbc.compute.remote_build_client.remote_test_answer(worktree: checkout, patterns: map(asked, a => a.pattern), profile: gunbc.compute.remote_build.remote_build_shared_os_isolation, identity_file: identity, host: none, bound: bound)
     let unfound = map(filter(asked, a => any(answer.unfound, u => u == extdeps.bazel.target_pattern.render_target_pattern(pattern: a.pattern))), a => a.label)
-    let causes = gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: answer.run)
     if !folder.success { gunbc.roadmap.piece_judge.Unsent { why: "the receipt folder could not be made" } }
     else if count(unfound) == count(asked) { gunbc.roadmap.piece_judge.Sent { modules: [], unfound: unfound, marked: answer.marked } }
-    else if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: answer.run) { gunbc.roadmap.piece_judge.Unsent { why: join(causes, "; ") } }
-    else { gunbc.roadmap.piece_judge.Sent { modules: answer.run.modules, unfound: unfound,
-      marked: answer.marked } }
+    else { gunbc.roadmap.piece_judgement.answered(run: answer.run, unfound: unfound, marked: answer.marked) }
   }
 }

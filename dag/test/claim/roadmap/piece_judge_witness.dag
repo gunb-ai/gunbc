@@ -214,3 +214,19 @@ test fn a_stored_pass_carries_no_outcome_and_still_counts() -> Bool {
   of(target: one(), cs: [said(name: "b", verdict: gunbc.target_invocation.ClaimHeld, outcome: none)]) == "pass"
 }
 
+fn hosted(answer: gunbc.compute.remote_build.RemoteBuildHostAnswer) -> String {
+  let module = gunbc.compute.remote_build.RemoteClaimModule { entry: entry as std.types.FilePath, functions: ["b" as std.types.NonEmptyStr] }
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: [module], send: ops => test.claim.compute.remote_test_client_witness.w_ran(results: flat_map(ops, op => test.claim.compute.remote_test_client_witness.w_result_of(op: op, answer: Present { value: answer }))))
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: whole(), asked: whole(), answer: gunbc.roadmap.piece_judgement.answered(run: run, unfound: [], marked: [gunbc.compute.test_selection.MarkedFile { path: entry, names: ["b"] }])))
+}
+
+test fn a_request_the_host_turned_away_leaves_the_piece_unjudged() -> Bool {
+  hosted(answer: gunbc.compute.remote_build.HostRefusedRequest { detail: "Cargo.lock does not match the approved bundle's exactly" }) == "not sent"
+    && hosted(answer: gunbc.compute.remote_build.HostCannotServe { detail: "no bundle" }) == "not sent"
+    && hosted(answer: gunbc.compute.remote_build.HostUnreachable { detail: "down" }) == "not sent"
+}
+
+test fn a_request_that_may_have_run_is_still_read_as_unclear() -> Bool {
+  hosted(answer: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "cut off" }) == "unread"
+    && hosted(answer: gunbc.compute.remote_build.HostWorkFailed { receipt: "unreadable" }) == "unread"
+}
