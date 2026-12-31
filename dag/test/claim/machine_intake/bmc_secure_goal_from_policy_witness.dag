@@ -117,7 +117,10 @@ test fn w_an_extra_served_surface_is_not_exactly_the_one_surface() -> Bool {
     credential_epoch: 1,
   ) {
     gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } =>
-      bundle.served_surfaces.length() == 2
+      bundle.served_surfaces == [
+        gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession,
+        gunbc.machine_intake.bmc_credential_policy.IpmiLanplus,
+      ]
       && sole_served_surface_is(surfaces: bundle.served_surfaces, wanted: gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession) == false,
     _ => false,
   }
@@ -161,6 +164,7 @@ test fn w_row_with_accepted_factory_login_publishes_the_generation() -> Bool {
       match bundle.goal {
         BmcSecureGoal { managed: managed, published_break_glass: published, policy: goal_policy } =>
           bundle.generation_is_published == true
+          && bundle.policy == row
           && admits_prod_risk(policy: goal_policy)
           && managed.credential_epoch == 4
           && published.credential_epoch == 4
