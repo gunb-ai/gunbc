@@ -1,0 +1,32 @@
+module extdeps.county.monroe_pa
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.monroecountypa.gov/getmedia/bce908bb-8d97-4144-ad6a-50b795894d73/2025_AnnualReport.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.county.monroe_pa",
+      decl_name: "monroe_pa_reading",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data monroe_pa_reading: gunbc.land_use.types.CountyReading = gunbc.land_use.types.CountyReading {
+  county: gunbc.land_use.types.County { name: "Monroe", region_code: "PA" },
+  zoning: gunbc.land_use.types.EveryMunicipalityZoned,
+  zoning_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  local_rules: gunbc.land_use.types.LocalRulesNamed { municipalities: ["Barrett", "Chestnuthill", "Coolbaugh", "Jackson", "Middle Smithfield", "Polk", "Ross", "Smithfield", "Stroud", "Tobyhanna", "Tunkhannock"], note: "proposed or adopted in 2025" },
+  local_rules_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+  regional_limits: [],
+  utilities: [gunbc.land_use.types.UtilityArea { utility: "Met-Ed", area: "by township, Ross included" }, gunbc.land_use.types.UtilityArea { utility: "PPL", area: "by township" }],
+  utility_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the utility's own service area map at the parcel" },
+}

@@ -2851,6 +2851,70 @@ pub fn list_at_optional<T: Clone>(xs: Rc<FreeMonoid<T>>, index: i64) -> Option<T
     v1_rt::list_get_optional(&xs, index)
 }
 
+pub fn sorted_int_lower_bound(xs: Rc<Vec<i64>>, key: i64) -> i64 {
+    sorted_int_lower_bound_in(xs.clone(), key, 0, length(xs.clone()))
+}
+
+pub fn sorted_int_lower_bound_in(
+    mut __tco_loop_xs: Rc<Vec<i64>>,
+    mut __tco_loop_key: i64,
+    mut __tco_loop_lo: i64,
+    mut __tco_loop_hi: i64,
+) -> i64 {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut xs = __tco_loop_xs;
+            #[allow(unused_mut)]
+            let mut key = __tco_loop_key;
+            #[allow(unused_mut)]
+            let mut lo = __tco_loop_lo;
+            #[allow(unused_mut)]
+            let mut hi = __tco_loop_hi;
+            if (lo.clone() >= hi.clone()) {
+                break lo.clone();
+            } else {
+                let mid = v1_rt::int_add(
+                    lo.clone(),
+                    v1_rt::int_div(v1_rt::int_sub(hi.clone(), lo.clone()), 2),
+                );
+                match v1_rt::list_get_optional(&xs, mid.clone()) {
+                    Some(x) => {
+                        if (x.clone() < key.clone()) {
+                            {
+                                let __tco_0 = xs;
+                                let __tco_1 = key;
+                                let __tco_2 = v1_rt::int_add(mid.clone(), 1);
+                                let __tco_3 = hi;
+                                __tco_loop_xs = __tco_0;
+                                __tco_loop_key = __tco_1;
+                                __tco_loop_lo = __tco_2;
+                                __tco_loop_hi = __tco_3;
+                                continue;
+                            }
+                        } else {
+                            {
+                                let __tco_0 = xs;
+                                let __tco_1 = key;
+                                let __tco_2 = lo;
+                                let __tco_3 = mid.clone();
+                                __tco_loop_xs = __tco_0;
+                                __tco_loop_key = __tco_1;
+                                __tco_loop_lo = __tco_2;
+                                __tco_loop_hi = __tco_3;
+                                continue;
+                            }
+                        }
+                    }
+                    std::option::Option::None => {
+                        break hi.clone();
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ListAtLookup<T> {
