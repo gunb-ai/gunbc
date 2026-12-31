@@ -2145,7 +2145,6 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         O::FixtureCheckRefused { .. } => ClaimRouteVerdict::ClaimUnobserved,
         O::RuntimeError { .. }
         | O::BudgetInterrupted { .. }
-        | O::CompletedOverBudget { .. }
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
         | O::CacheNamespaceUnobserved { .. }
@@ -5053,7 +5052,7 @@ mod claim_route_result_contract_tests {
         ));
         assert!(matches!(
             outcome_of("refused"),
-            M::Evaluated(O::ExitFailure { code: 1, .. })
+            M::Evaluated(O::ExitFailure { code: 1, reason: Some(reason) }) if reason == "a definite refusal"
         ));
         // THE REPAIR, end to end: the runner hands back the typed ProcessExit; the fold reads code 2.
         assert!(

@@ -97,8 +97,8 @@ fn opr_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticate
 test fn a_retried_acceptance_is_the_same_operation_and_the_same_command_because_the_guess_is_not_a_fact() -> Bool {
   let identity = "rn_FIXTURE_RETRY_HEAD_MOVED"
   let receipt = sample_receipt(identity)
-  let key = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(
-    identity: gunbc.planning.piece.minted(s: identity), choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) })
+  let key = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(
+    identity: gunbc.planning.piece.minted(s: identity), choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) })
   let first = gunbc.roadmap.roadmap_issue_command.AcceptNode {
     subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: gunbc.planning.piece.minted(s: identity), author: opr_principal(),
       operation: "op-retry-head-moved" as std.types.NonEmptyStr, expected: none },
@@ -110,7 +110,7 @@ test fn a_retried_acceptance_is_the_same_operation_and_the_same_command_because_
     receipt: receipt, evidence: earned(fact_set()) }
   claim("the operation key is the FACT — the node, the kind of fact and the receipt's digest — and never the caller's parent guess",
     std.algebra.string_contains(s: key, pattern: identity) && std.algebra.string_contains(s: key, pattern: "-acceptance-")
-      && std.algebra.string_contains(s: key, pattern: gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_receipt_digest_text(receipt: receipt))
+      && std.algebra.string_contains(s: key, pattern: gunbc.roadmap.acceptance_operation.roadmap_acceptance_receipt_digest_text(receipt: receipt))
       && !std.algebra.string_contains(s: key, pattern: "op-retry-head-moved"))
   && claim(join(["the carrier's own command equality compares the FACT and not the caller's parent guess,",
              "which is exactly why a retry whose head moved is answered from the operation receipt as already",
@@ -128,20 +128,20 @@ test fn a_retried_acceptance_is_the_same_operation_and_the_same_command_because_
         receipt: sample_receipt_on(identity: identity, day: "2026-11-07"), evidence: earned(fact_set()) },
         recorded_at: "2026-11-04T08:00:04Z")))
   && claim("the key is the receipt's CRITERIA digest: an acceptance under rewritten criteria is a different operation",
-    key != gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
-      choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt_other_criteria(identity: identity), evidence: earned(fact_set()) }))
+    key != gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
+      choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: sample_receipt_other_criteria(identity: identity), evidence: earned(fact_set()) }))
 }
 
 test fn the_operation_key_is_the_criteria_and_not_the_calendar() -> Bool {
   let identity = "rn_FIXTURE_RETRY_KEY_IS_CRITERIA"
-  let key = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(
-    identity: gunbc.planning.piece.minted(s: identity), choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt(identity), evidence: earned(fact_set()) })
+  let key = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(
+    identity: gunbc.planning.piece.minted(s: identity), choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: sample_receipt(identity), evidence: earned(fact_set()) })
   claim("the same criteria on a later day is the SAME operation, so a replay finishes it rather than duplicating it",
-    key == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
-      choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt_on(identity: identity, day: "2026-11-06"), evidence: earned(fact_set()) }))
+    key == gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
+      choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: sample_receipt_on(identity: identity, day: "2026-11-06"), evidence: earned(fact_set()) }))
   && claim("and the red control's own day is not the key either: same criteria, control executed later, same operation",
-    key == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
-      choice: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: sample_receipt_other_executed_day(identity: identity), evidence: earned(fact_set()) }))
+    key == gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: gunbc.planning.piece.minted(s: identity),
+      choice: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: sample_receipt_other_executed_day(identity: identity), evidence: earned(fact_set()) }))
 }
 
 test fn a_retired_node_is_retired_once_because_its_key_is_the_reason_not_the_call() -> Bool {

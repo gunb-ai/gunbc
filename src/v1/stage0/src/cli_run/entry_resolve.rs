@@ -613,7 +613,6 @@ pub(crate) fn path_to_source_lookup(
 pub(super) fn build_import_adjacency<'a>(
     declarations: impl IntoIterator<Item = (&'a str, &'a str)>,
     imports: impl IntoIterator<Item = (&'a str, &'a str)>,
-    read_refusals: Vec<(String, String)>,
 ) -> ModuleGraphFactsLive {
     let mut module_to_path = std::collections::HashMap::new();
     let mut declared_paths = HashSet::new();
@@ -638,7 +637,6 @@ pub(super) fn build_import_adjacency<'a>(
     ModuleGraphFactsLive {
         adjacency,
         declared_paths,
-        read_refusals,
     }
 }
 
@@ -709,7 +707,6 @@ pub(crate) fn build_module_graph_facts_live_uncached(
             .facts
             .iter()
             .map(|edge| (edge.path.as_str(), edge.import_module.as_str())),
-        observation.read_refusals,
     )
 }
 
@@ -1316,17 +1313,6 @@ pub(crate) fn resolve_entry_file_under_roots(
     ))
 }
 
-#[cfg(test)]
-pub(crate) fn import_closure_repo_paths_for_entry(
-    entry_path: &str,
-    facts: &ModuleGraphFactsLive,
-) -> HashSet<String> {
-    import_closure_live_paths_with_facts(entry_path, facts)
-        .into_iter()
-        .map(|p| workspace_relative_repo_path(&p))
-        .collect()
-}
-
 pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
@@ -1355,7 +1341,6 @@ pub(crate) fn import_resolution_facts_walk(
 ) -> ImportResolutionObservation {
     let abs_importer_roots = pool_roots_abs(importer_roots);
     let mut out = Vec::new();
-    let mut observed_paths: HashSet<String> = HashSet::new();
     let mut read_refusals: Vec<(String, String)> = Vec::new();
     for root in &abs_importer_roots {
         let root_path = Path::new(root);
@@ -1373,7 +1358,6 @@ pub(crate) fn import_resolution_facts_walk(
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            observed_paths.insert(workspace_relative_entry_path(&rel));
             let content = match file.read() {
                 Ok(c) => c,
                 Err(e) => {
@@ -1388,7 +1372,6 @@ pub(crate) fn import_resolution_facts_walk(
     }
     ImportResolutionObservation {
         facts: out,
-        observed_paths,
         read_refusals,
     }
 }
@@ -1406,15 +1389,6 @@ pub(crate) fn import_facts_for_file(
             import_module,
         })
         .collect()
-}
-
-#[cfg(test)]
-pub fn import_resolution_facts(
-    pool_roots: &[String],
-    importer_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<ImportResolutionFactRaw> {
-    import_resolution_facts_with_observation(pool_roots, importer_roots, exclude_substrings).facts
 }
 
 pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationFactRaw> {
