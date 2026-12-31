@@ -854,31 +854,32 @@ pub(super) fn serve_workspace_verification(
 }
 
 #[cfg(test)]
+pub(super) fn manifest_for(key: &ProductKey, bytes: &[u8]) -> Manifest {
+    Manifest {
+        inputs: None,
+        key: key.digest.clone(),
+        binary_sha256: hex(bytes),
+        closure_identity: "c".into(),
+        cargo_argv: vec![],
+        rustflags: "-D warnings".into(),
+        compiler_path: "rustc".into(),
+        rustc_identity: "rustc 1".into(),
+        seed_sha256: "seed-one".into(),
+        exit_status: 0,
+        warning_count: 0,
+        warning_headers: vec![],
+        discriminating_red_held: true,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::cli_run::{create_private_probe_root, test_directory, PrivateProbeRoot};
 
-    fn serve_manifest(closure: &str) -> Manifest {
-        Manifest {
-            inputs: None,
-            key: "k".to_string(),
-            binary_sha256: "b".to_string(),
-            closure_identity: closure.to_string(),
-            cargo_argv: vec![],
-            rustflags: String::new(),
-            compiler_path: "rustc".to_string(),
-            rustc_identity: "rustc".to_string(),
-            seed_sha256: "s".to_string(),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
-        }
-    }
-
     #[test]
     fn the_serve_verification_refuses_a_workspace_closure_that_is_not_the_recorded_one() {
-        let manifest = serve_manifest("closure-recorded");
+        let manifest = manifest_for(&key("workspace"), b"bin");
         let refusal = serve_workspace_verification(&manifest, "closure-forged")
             .expect_err("a served workspace whose closure differs from the manifest is refused");
         assert!(
@@ -889,8 +890,8 @@ mod tests {
 
     #[test]
     fn the_serve_verification_admits_the_recorded_workspace_closure() {
-        let manifest = serve_manifest("closure-recorded");
-        serve_workspace_verification(&manifest, "closure-recorded")
+        let manifest = manifest_for(&key("workspace"), b"bin");
+        serve_workspace_verification(&manifest, &manifest.closure_identity)
             .expect("matching closure admits");
     }
 
@@ -898,24 +899,6 @@ mod tests {
         ProductKey {
             digest: digest.to_string(),
             axes: vec![],
-        }
-    }
-
-    fn manifest_for(key: &ProductKey, bytes: &[u8]) -> Manifest {
-        Manifest {
-            inputs: None,
-            key: key.digest.clone(),
-            binary_sha256: hex(bytes),
-            closure_identity: "c".into(),
-            cargo_argv: vec![],
-            rustflags: "-D warnings".into(),
-            compiler_path: "rustc".into(),
-            rustc_identity: "rustc 1".into(),
-            seed_sha256: "seed-one".into(),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
         }
     }
 

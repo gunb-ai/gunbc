@@ -6433,7 +6433,7 @@ mod native_served_fixture {
     use super::*;
     use std::sync::Mutex;
 
-    pub(super) static SERVE_ENV: Mutex<()> = Mutex::new(());
+    static SERVE_ENV: Mutex<()> = Mutex::new(());
 
     /// The fields one seeding control may forge; every other manifest field carries the
     /// real seed product's value.
@@ -6448,6 +6448,8 @@ mod native_served_fixture {
         // Keep the store bound through the restore. Drop restores the prior binding
         // and removes just this test's directory, including on unwinding.
         _store: super::super::native_cache_namespace::RunnerCacheNamespace,
+        // Drop the namespace and restore the binding before releasing the lock.
+        _serial: std::sync::MutexGuard<'static, ()>,
         pub(super) root: PathBuf,
         pub(super) key: super::super::native_product_cache::ProductKey,
         pub(super) expected_parse_identity: String,
@@ -6464,6 +6466,9 @@ mod native_served_fixture {
         entry: &str,
         opts: SeedOpts<'_>,
     ) -> SeedProduct {
+        let serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let store = super::super::native_cache_namespace::provision_cache_namespace(
             "native_served_restore",
         )
@@ -6566,25 +6571,53 @@ mod native_served_fixture {
         assert_eq!(early.key.digest, key.digest);
         SeedProduct {
             _store: store,
+            _serial: serial,
             root,
             key,
             expected_parse_identity,
         }
     }
 
-    pub(super) fn receipt_lines(root: &Path) -> Vec<String> {
-        let mut lines = Vec::new();
-        for path in root
-            .parent()
-            .map(|p| p.join("receipt.jsonl"))
-            .into_iter()
-            .chain(std::iter::once(root.join("receipt.jsonl")))
-        {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                lines.extend(text.lines().map(|line| line.to_string()));
-            }
-        }
-        lines
+    pub(super) fn cli_restore(opts: SeedOpts<'_>) -> (SeedProduct, EmittedPreparation) {
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, opts);
+        let prepared = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY)
+            .expect("prepare the seeded CLI");
+        (seed, prepared)
+    }
+
+    pub(super) fn receipt(
+        root: &Path,
+        key: &super::super::native_product_cache::ProductKey,
+    ) -> serde_json::Value {
+        let file = root.parent().expect("store parent").join("receipt.jsonl");
+        let text = std::fs::read_to_string(file).expect("native product receipt");
+        assert!(
+            !root.join("receipt.jsonl").exists(),
+            "second receipt in the store"
+        );
+        // Each fixture owns its namespace. A second outcome, even for a
+        // different key, is a second charge for the same preparation.
+        let line: serde_json::Value = serde_json::from_str(&text).expect("exactly one receipt");
+        assert_eq!(line["key"], key.digest);
+        assert_eq!(line["entry"], V2_NATIVE_CLI_ENTRY);
+        line
+    }
+
+    pub(super) fn assert_cold_restore(opts: SeedOpts<'_>, cause: &str) {
+        use super::super::native_product_cache::{lookup, Lookup};
+        let (seed, prepared) = cli_restore(opts);
+        assert!(
+            !prepared.restored,
+            "an incompatible product must build cold"
+        );
+        let row = receipt(&seed.root, &seed.key);
+        assert_eq!(row["outcome"], "refused");
+        assert!(row["cause"].as_str().unwrap().contains(cause), "{row}");
+        assert!(
+            matches!(lookup(&seed.root, &seed.key), Lookup::Hit { .. }),
+            "the product stays available to other hosts"
+        );
     }
 }
 
@@ -6595,219 +6628,82 @@ mod native_served_fixture {
 mod native_served_restore_tests {
     use super::*;
 
-    use super::native_served_fixture::{receipt_lines, seed_product_store, SeedOpts, SERVE_ENV};
+    use super::native_served_fixture::{assert_cold_restore, cli_restore, receipt, SeedOpts};
 
     #[test]
     #[ignore = "full-subject serve: the recorded seed is provenance, not a compatibility axis"]
     fn a_restore_admits_a_product_recorded_by_a_differing_seed() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let forged_seed = "1".repeat(64);
-        let seed = seed_product_store(
-            &roots,
-            V2_NATIVE_CLI_ENTRY,
-            SeedOpts {
-                forged_seed: Some(&forged_seed),
-                ..SeedOpts::default()
-            },
-        );
-        let root = seed.root;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        let prepared = outcome.expect(
-            "a product recorded by a differing seed is admitted: the seed is provenance, not a \
-             compatibility axis",
-        );
-        assert!(
-            prepared.restored,
-            "the preparation came from the store, not a cold build"
-        );
-        let lines = receipt_lines(&root);
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert_eq!(hits.len(), 1, "exactly one hit is counted: {lines:?}");
-        assert!(
-            hits[0].contains(&format!("\"seed_sha256\":\"{forged_seed}\"")),
-            "the hit receipt records the producer's recorded seed as provenance: {}",
-            hits[0]
-        );
+        let (seed, prepared) = cli_restore(SeedOpts {
+            forged_seed: Some(&forged_seed),
+            ..SeedOpts::default()
+        });
+        assert!(prepared.restored, "the seed records provenance");
+        let row = receipt(&seed.root, &seed.key);
+        assert_eq!(row["outcome"], "hit");
+        assert_eq!(row["seed_sha256"], forged_seed);
     }
 
     #[test]
     #[ignore = "full-subject serve: an incompatible entry is counted once and falls to cold"]
     fn a_restore_refuses_an_incompatible_product_counted_once_and_builds_cold() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(
-            &roots,
-            V2_NATIVE_CLI_ENTRY,
+        assert_cold_restore(
             SeedOpts {
                 forged_rustc: Some("9.9.9-faultserve"),
                 ..SeedOpts::default()
             },
+            "cause=NativeProductToolchainDiffers",
         );
-        let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        let prepared = outcome.expect(
-            "an incompatible entry falls through to the cold-production path, not a refusal",
+    }
+
+    fn install(store: &Path, digest: &str, binary_path: &Path) -> Result<(), String> {
+        use super::super::native_product_cache::{manifest_for, ProductKey};
+        let root = store.join("native-products");
+        std::fs::create_dir_all(&root).expect("create store root");
+        let key = ProductKey {
+            digest: digest.into(),
+            axes: vec![],
+        };
+        let bytes = b"verified-bytes";
+        let manifest = manifest_for(&key, bytes);
+        let result = admit_restored_serve(
+            &root,
+            V2_NATIVE_CLI_ENTRY,
+            &key,
+            &manifest,
+            bytes,
+            binary_path,
         );
-        assert!(
-            !prepared.restored,
-            "the incompatible entry was not served; this run built the product itself"
-        );
-        let lines = receipt_lines(&root);
-        let for_key: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&format!("\"key\":\"{}\"", key.digest)))
-            .collect();
-        let refused: Vec<&String> = for_key
-            .iter()
-            .copied()
-            .filter(|line| {
-                line.contains("\"outcome\":\"refused\"")
-                    && line.contains("cause=NativeProductToolchainDiffers")
-            })
-            .collect();
-        assert_eq!(
-            refused.len(),
-            1,
-            "the incompatible entry is counted exactly once with its key and cause: {for_key:?}"
-        );
-        assert!(
-            !for_key
-                .iter()
-                .any(|line| line.contains("\"outcome\":\"hit\"")),
-            "no hit is counted for the incompatible entry: {for_key:?}"
-        );
-        // The reader does not DELETE what it cannot prove wrong: an entry that verifies
-        // structurally stands for every other host; the key, not deletion, is the answer.
-        assert!(
-            matches!(
-                super::super::native_product_cache::lookup(&root, &key),
-                super::super::native_product_cache::Lookup::Hit { .. }
-            ),
-            "the incompatible entry was counted, not deleted: the store stands untouched"
-        );
+        let row = receipt(&root, &key);
+        match &result {
+            Ok(()) => {
+                assert_eq!(row["outcome"], "hit");
+                assert_eq!(row["seed_sha256"], manifest.seed_sha256);
+            }
+            Err(cause) => {
+                assert_eq!(row["outcome"], "refused");
+                assert_eq!(row["cause"], *cause);
+            }
+        }
+        result
     }
 
     #[test]
     fn an_install_failure_counts_no_hit_and_refuses_once() {
         let store = super::super::lane_emit_compile_probe_root().expect("private store");
-        let root = store.join("native-products");
-        std::fs::create_dir_all(&root).expect("create store root");
-        let key = super::super::native_product_cache::ProductKey {
-            digest: "installfailure".to_string(),
-            axes: vec![],
-        };
-        let manifest = super::super::native_product_cache::Manifest {
-            inputs: None,
-            key: key.digest.clone(),
-            binary_sha256: "0".repeat(64),
-            closure_identity: "install-fail-closure".to_string(),
-            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
-            rustflags: String::new(),
-            compiler_path: "/bin/cargo".to_string(),
-            rustc_identity: "rustc-test".to_string(),
-            seed_sha256: "2".repeat(64),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
-        };
         let blocker = store.join("blocked-binary");
         std::fs::write(&blocker, b"not-a-directory").expect("blocker file");
-        let binary_path = blocker.join("release/gunbc");
-        let cause = admit_restored_serve(
-            &root,
-            V2_NATIVE_CLI_ENTRY,
-            &key,
-            &manifest,
-            b"verified-bytes",
-            &binary_path,
-        )
-        .expect_err("an unusable destination refuses the serve");
-        assert!(
-            cause.contains("cause=NativeProductNotRestored"),
-            "the installer's own cause reaches the refusal: {cause}"
-        );
-        let lines = receipt_lines(&root);
-        let refused: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
-            .collect();
-        assert_eq!(
-            refused.len(),
-            1,
-            "the failed install is counted exactly once with its cause: {lines:?}"
-        );
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert!(
-            hits.is_empty(),
-            "an entry that was never installed is never a hit: {lines:?}"
-        );
+        let cause = install(&store, "installfailure", &blocker.join("release/gunbc"))
+            .expect_err("an unusable destination refuses the serve");
+        assert!(cause.contains("cause=NativeProductNotRestored"), "{cause}");
     }
 
     #[test]
     fn an_admitted_install_counts_exactly_one_hit() {
         let store = super::super::lane_emit_compile_probe_root().expect("private store");
-        let root = store.join("native-products");
-        std::fs::create_dir_all(&root).expect("create store root");
-        let key = super::super::native_product_cache::ProductKey {
-            digest: "admittedinstall".to_string(),
-            axes: vec![],
-        };
-        let manifest = super::super::native_product_cache::Manifest {
-            inputs: None,
-            key: key.digest.clone(),
-            binary_sha256: "0".repeat(64),
-            closure_identity: "install-ok-closure".to_string(),
-            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
-            rustflags: String::new(),
-            compiler_path: "/bin/cargo".to_string(),
-            rustc_identity: "rustc-test".to_string(),
-            seed_sha256: "3".repeat(64),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
-        };
-        let binary_path = store.join("okbin/release/gunbc");
-        admit_restored_serve(
-            &root,
-            V2_NATIVE_CLI_ENTRY,
-            &key,
-            &manifest,
-            b"verified-bytes",
-            &binary_path,
-        )
-        .expect("the serve installs and admits");
-        assert!(binary_path.exists(), "the restored executable is on disk");
-        let lines = receipt_lines(&root);
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert_eq!(
-            hits.len(),
-            1,
-            "the admitted serve counts exactly one hit: {lines:?}"
-        );
-        let refused: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
-            .collect();
-        assert!(
-            refused.is_empty(),
-            "a successful serve is never counted as refused: {lines:?}"
-        );
+        let binary = store.join("okbin/release/gunbc");
+        install(&store, "admittedinstall", &binary).expect("admit install");
+        assert_eq!(std::fs::read(binary).unwrap(), b"verified-bytes");
     }
 }
 
@@ -6824,33 +6720,29 @@ mod native_served_restore_tests {
 mod native_served_workspace_tests {
     use super::*;
 
-    use super::native_served_fixture::{receipt_lines, seed_product_store, SeedOpts, SERVE_ENV};
+    use super::native_served_fixture::{
+        assert_cold_restore, cli_restore, seed_product_store, SeedOpts,
+    };
 
-    #[test]
-    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
-    fn a_served_cli_restore_admits_the_identity_publishing_operation() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
-        let expected_parse_identity = seed.expected_parse_identity;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        let prepared = outcome.expect("served restore");
-        assert!(
-            prepared.restored,
-            "the preparation came from the store, not a fresh build"
-        );
+    fn assert_served_sources(prepared: &EmittedPreparation) {
+        assert!(prepared.restored, "the preparation came from the store");
         let (served, _) = prepared
             .emitted_workspace
             .as_ref()
             .expect("the served restore writes the producer's workspace");
         assert!(
-            served.join("src").exists(),
+            served.join("src").is_dir(),
             "the served workspace carries its sources"
         );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_cli_restore_admits_the_identity_publishing_operation() {
+        let (seed, prepared) = cli_restore(SeedOpts::default());
+        assert_served_sources(&prepared);
         assert_eq!(
-            prepared.parse_compiler_identity, expected_parse_identity,
+            prepared.parse_compiler_identity, seed.expected_parse_identity,
             "the served restore derives the parse identity from the served emitted inputs — \
              equal to the seeded workspace's own derivation, so a fabricated identity fails"
         );
@@ -6864,25 +6756,10 @@ mod native_served_workspace_tests {
     #[test]
     #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
     fn a_served_self_host_restore_admits_the_calibration_operation() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::self_host_source_roots();
         let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
-        let outcome = prepare_emitted_compiler(&roots);
-        let prepared = outcome.expect("served restore");
-        assert!(
-            prepared.restored,
-            "the preparation came from the store, not a fresh build"
-        );
-        let (served, _) = prepared
-            .emitted_workspace
-            .as_ref()
-            .expect("the served restore writes the producer's workspace");
-        assert!(
-            served.join("src").exists(),
-            "the served workspace carries its sources"
-        );
+        let prepared = prepare_emitted_compiler(&roots).expect("served restore");
+        assert_served_sources(&prepared);
         assert_eq!(
             native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prepared),
             None,
@@ -6898,54 +6775,12 @@ mod native_served_workspace_tests {
     #[test]
     #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
     fn a_served_restore_falls_cold_and_counts_once_when_the_closure_is_not_the_recorded_one() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(
-            &roots,
-            V2_NATIVE_CLI_ENTRY,
+        assert_cold_restore(
             SeedOpts {
                 forged_closure: Some("closure-not-the-served-workspace"),
                 ..SeedOpts::default()
             },
-        );
-        let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        let prepared =
-            outcome.expect("an incompatible serve falls to the cold path, not a refusal");
-        assert!(
-            !prepared.restored,
-            "the entry built cold instead of serving a foreign workspace"
-        );
-        let lines = receipt_lines(&root);
-        let refused: Vec<&String> = lines
-            .iter()
-            .filter(|line| {
-                line.contains(&key.digest)
-                    && line.contains("\"outcome\":\"refused\"")
-                    && line.contains("cause=ClosureIdentityDiffers")
-            })
-            .collect();
-        assert_eq!(
-            refused.len(),
-            1,
-            "the incompatible entry is counted exactly once with its cause: {lines:?}"
-        );
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert!(
-            hits.is_empty(),
-            "an incompatible entry is never counted as a hit: {lines:?}"
-        );
-        assert!(
-            matches!(
-                super::super::native_product_cache::lookup(&root, &key),
-                super::super::native_product_cache::Lookup::Hit { .. }
-            ),
-            "the entry stays in place; a read does not mutate the store"
+            "cause=ClosureIdentityDiffers",
         );
     }
 }
