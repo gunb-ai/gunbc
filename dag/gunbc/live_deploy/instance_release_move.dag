@@ -1722,11 +1722,15 @@ fn instance_move_unit_activity_of(unit: String, state: String?) -> MoveUnitActiv
   }
 }
 
-fn instance_move_unit_activity(unit: std.types.NonEmptyStr) -> MoveUnitActivity {
-  instance_move_unit_activity_of(unit: unit as String, state: match instance_move_local_run(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.ActiveState])) {
+fn instance_move_unit_state(unit: std.types.NonEmptyStr) -> String? {
+  match instance_move_local_run(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.ActiveState])) {
     extdeps.shell.exec.ProcessOutputPresent { text } => extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: "ActiveState")
     _ => std.optional.Absent
-  })
+  }
+}
+
+fn instance_move_unit_activity(unit: std.types.NonEmptyStr) -> MoveUnitActivity {
+  instance_move_unit_activity_of(unit: unit as String, state: instance_move_unit_state(unit: unit))
 }
 
 type MoveActiveTriggers
@@ -1968,25 +1972,34 @@ fn instance_move_unit_answers_as(selection: gunbc.live_deploy.release_pair_deliv
   }
 }
 
-fn instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, activity: MoveUnitActivity, file: extdeps.systemd.systemctl.UnitFileState?) -> MoveUnitAnswer {
+fn instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, state: String?, file: extdeps.systemd.systemctl.UnitFileState?) -> MoveUnitAnswer {
   let name = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name as String
-  match activity {
-    UnitActivityUnread { why } => UnitRefused { text: why }
-    _ => match standing {
-      gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns =>
-        if activity == UnitRunning && file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled }) { UnitAnswers }
-        else { UnitRefused { text: concat(name, " is declared running, and it is not both running and enabled") } }
-      gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff =>
-        if activity == UnitStopped && any([extdeps.systemd.systemctl.UnitDisabled, extdeps.systemd.systemctl.UnitMasked], s => file == (std.optional.Present { value: s })) { UnitAnswers }
-        else { UnitRefused { text: concat(name, " is declared off, and it is not both stopped and disabled") } }
-    }
+  let is_in = fn(states) { any(states, s => state == (std.optional.Present { value: s })) }
+  let file_is = fn(files) { any(files, f => file == (std.optional.Present { value: f })) }
+  match standing {
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns =>
+      if !file_is([extdeps.systemd.systemctl.UnitEnabled]) { UnitRefused { text: concat(name, " is declared running, and it is not enabled") } }
+      else if is_in(["active"]) { UnitAnswers }
+      else if is_in(["activating", "reloading"]) { UnitPending { text: concat(name, " is still starting") } }
+      else { UnitRefused { text: concat(name, " is declared running, and it does not run") } }
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff =>
+      if !file_is([extdeps.systemd.systemctl.UnitDisabled, extdeps.systemd.systemctl.UnitMasked]) { UnitRefused { text: concat(name, " is declared off, and it is not disabled") } }
+      else if is_in(["inactive", "failed"]) { UnitAnswers }
+      else if is_in(["deactivating"]) { UnitPending { text: concat(name, " is still stopping") } }
+      else { UnitRefused { text: concat(name, " is declared off, and it is not stopped") } }
   }
 }
 
-fn instance_move_loop_answers(row: gunbc.live_deploy.desired.DesiredDeployment, activity: fn(std.types.NonEmptyStr) -> MoveUnitActivity, file: fn(std.types.NonEmptyStr) -> extdeps.systemd.systemctl.UnitFileState?) -> std.types.List<MoveUnitAnswer> {
+fn instance_move_answers(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  release_unit: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer,
+  state: fn(std.types.NonEmptyStr) -> String?,
+  file: fn(std.types.NonEmptyStr) -> extdeps.systemd.systemctl.UnitFileState?,
+) -> std.types.List<MoveUnitAnswer> {
   let unit = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name
-  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: instance_move_spec(row: row)) { [] as std.types.List<MoveUnitAnswer> }
-  else { [instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing, activity: activity(unit), file: file(unit))] }
+  let serving = map(instance_move_release_units(row: row), u => release_unit(u))
+  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: instance_move_spec(row: row)) { serving }
+  else { concat(serving, [instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing, state: state(unit), file: file(unit))]) }
 }
 
 type MoveVerification
@@ -2009,9 +2022,11 @@ fn instance_move_verification(move: InstanceMove) -> MoveVerification {
   } else if !instance_move_fixed_matches(row: move.row, target: move.target) {
     MoveVerifyRefused { text: "the fixed executable, clean checkout and admitted ref do not match the selected release" }
   } else {
-    instance_move_verification_of(answers: concat(
-      map(instance_move_release_units(row: move.row), u => instance_move_unit_answer(selection: move.target, unit: u)),
-      instance_move_loop_answers(row: move.row, activity: fn(unit) { instance_move_unit_activity(unit: unit) }, file: fn(unit) { instance_move_unit_file_state(unit: unit) }),
+    instance_move_verification_of(answers: instance_move_answers(
+      row: move.row,
+      release_unit: fn(u) { instance_move_unit_answer(selection: move.target, unit: u) },
+      state: fn(u) { instance_move_unit_state(unit: u) },
+      file: fn(u) { instance_move_unit_file_state(unit: u) },
     ))
   }
 }

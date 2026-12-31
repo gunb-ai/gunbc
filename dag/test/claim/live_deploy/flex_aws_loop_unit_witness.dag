@@ -61,29 +61,36 @@ test fn a_loop_declared_running_is_enabled_and_restarted() -> Bool {
   }
 }
 
-fn read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, state: String, file: String) -> Bool {
-  gunbc.live_deploy.instance_release_move.instance_move_loop_answer_of(standing: standing,
-    activity: gunbc.live_deploy.instance_release_move.instance_move_unit_activity_of(unit: "u", state: Present { value: state }),
-    file: extdeps.systemd.systemctl.parse_unit_file_state(raw: file)) == gunbc.live_deploy.instance_release_move.UnitAnswers
+fn read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, state: String, file: String) -> String {
+  match gunbc.live_deploy.instance_release_move.instance_move_loop_answer_of(standing: standing, state: if state == "" { none } else { Present { value: state } }, file: extdeps.systemd.systemctl.parse_unit_file_state(raw: file)) {
+    gunbc.live_deploy.instance_release_move.UnitAnswers => "yes"
+    gunbc.live_deploy.instance_release_move.UnitPending { text: _ } => "pending"
+    gunbc.live_deploy.instance_release_move.UnitRefused { text: _ } => "no"
+  }
 }
 
 test fn the_loop_counts_as_off_only_when_it_is_stopped_and_disabled() -> Bool {
   let off = fn(state, file) { read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff, state: state, file: file) }
-  let on = fn(state, file) { read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns, state: state, file: file) }
-  [off("inactive", "disabled"), off("failed", "disabled"), off("active", "disabled"), off("inactive", "enabled"), off("inactive", ""), off("deactivating", "disabled")] == [true, true, false, false, false, false]
-    && [on("active", "enabled"), on("inactive", "enabled"), on("active", "disabled")] == [true, false, false]
+  [off("inactive", "disabled"), off("failed", "disabled"), off("deactivating", "disabled"), off("active", "disabled"), off("activating", "disabled"), off("inactive", "enabled"), off("inactive", ""), off("", "disabled")]
+    == ["yes", "yes", "pending", "no", "no", "no", "no", "no"]
 }
 
-fn loop_verification(row: gunbc.live_deploy.desired.DesiredDeployment, activity: gunbc.live_deploy.instance_release_move.MoveUnitActivity) -> gunbc.live_deploy.instance_release_move.MoveVerification {
-  gunbc.live_deploy.instance_release_move.instance_move_verification_of(answers: gunbc.live_deploy.instance_release_move.instance_move_loop_answers(row: row,
-    activity: fn(_) { activity }, file: fn(_) { Present { value: extdeps.systemd.systemctl.UnitDisabled } }))
+test fn a_loop_that_is_still_starting_is_pending_and_not_running() -> Bool {
+  let on = fn(state, file) { read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns, state: state, file: file) }
+  [on("active", "enabled"), on("activating", "enabled"), on("inactive", "enabled"), on("active", "disabled"), on("activating", "disabled"), on("", "enabled")] == ["yes", "pending", "no", "no", "no", "no"]
+}
+
+fn routed(row: gunbc.live_deploy.desired.DesiredDeployment, state: String, serving: gunbc.live_deploy.instance_release_move.MoveUnitAnswer) -> gunbc.live_deploy.instance_release_move.MoveRoute {
+  let answers = gunbc.live_deploy.instance_release_move.instance_move_answers(row: row, release_unit: fn(_) { serving }, state: fn(_) { Present { value: state } }, file: fn(_) { Present { value: extdeps.systemd.systemctl.UnitDisabled } })
+  gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: gunbc.live_deploy.instance_release_move.instance_move_verification_of(answers: answers), confirmed: true, paused: [])
 }
 
 test fn a_loop_that_runs_again_is_no_current_release_on_the_machine_that_hosts_it() -> Bool {
-  let running = gunbc.live_deploy.instance_release_move.UnitRunning
-  let routed = fn(row, activity) { gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: loop_verification(row: row, activity: activity), confirmed: true, paused: []) }
+  let live = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let serves = gunbc.live_deploy.instance_release_move.UnitAnswers
   let current = gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent
-  routed(gunbc.live_deploy.desired.srv1_production_desired_deployment(), running) == gunbc.live_deploy.instance_release_move.MoveFull
-    && routed(gunbc.live_deploy.desired.srv1_production_desired_deployment(), gunbc.live_deploy.instance_release_move.UnitStopped) == current
-    && routed(gunbc.live_deploy.desired.srv1_lab_desired_deployment(), running) == current
+  routed(live, "active", serves) == gunbc.live_deploy.instance_release_move.MoveFull
+    && routed(live, "inactive", serves) == current
+    && routed(live, "inactive", gunbc.live_deploy.instance_release_move.UnitRefused { text: "down" }) == gunbc.live_deploy.instance_release_move.MoveFull
+    && routed(gunbc.live_deploy.desired.srv1_lab_desired_deployment(), "active", serves) == current
 }
