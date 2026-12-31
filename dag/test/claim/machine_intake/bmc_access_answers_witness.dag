@@ -36,6 +36,10 @@ fn manager_body_that_is_not_one_json_document() -> String {
   "Manager resource unavailable: connection reset"
 }
 
+fn fru_body_naming_another_part_number() -> String {
+  fru_body().replace("H11SSV", "H11SSW")
+}
+
 fn fru_body() -> String {
   "FRU Device Description : Builtin FRU Device (ID 0)\n Board Mfg             : Supermicro\n Board Product         : H11SSL\n Board Part Number     : H11SSV\n Chassis Part Number   : SYS-511S\n"
 }
@@ -465,65 +469,6 @@ fn manager_body_moves(base: extdeps.bmc.access_profile.BmcAccessObservation) -> 
   }
 }
 
-test fn w_a_census_not_taken_observes_no_account_surface() -> Bool {
-  match observation_of(standing: standing(
-    manager: manager_answer(),
-    fru: fru_answer(),
-    census: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "the named census was not asked"),
-    boot: bootparam_answer(),
-  )) {
-    std.optional.Absent => false
-    std.optional.Present { value: o } => surfaces_are_exactly(
-      surfaces: o.discovered_surfaces,
-      wanted: [
-        extdeps.bmc.access_profile.SurfaceManagerIdentity,
-        extdeps.bmc.access_profile.SurfaceChassisInventory,
-        extdeps.bmc.access_profile.SurfaceBootControl,
-      ],
-    )
-  }
-}
-
-test fn w_a_census_that_does_not_decode_observes_no_account_surface() -> Bool {
-  match observation_of(standing: standing(
-    manager: manager_answer(),
-    fru: fru_answer(),
-    census: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body_with_no_named_row()),
-    boot: bootparam_answer(),
-  )) {
-    std.optional.Absent => false
-    std.optional.Present { value: o } => surfaces_are_exactly(
-      surfaces: o.discovered_surfaces,
-      wanted: [
-        extdeps.bmc.access_profile.SurfaceManagerIdentity,
-        extdeps.bmc.access_profile.SurfaceChassisInventory,
-        extdeps.bmc.access_profile.SurfaceBootControl,
-      ],
-    )
-  }
-}
-
-test fn w_a_boot_parameter_that_does_not_decode_observes_no_route() -> Bool {
-  match observation_of(standing: standing(
-    manager: manager_answer(),
-    fru: fru_answer(),
-    census: census_answer(),
-    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_without_data_line()),
-  )) {
-    std.optional.Absent => false
-    std.optional.Present { value: o } =>
-      o.boot_control_routes.length() == 0
-      && surfaces_are_exactly(
-        surfaces: o.discovered_surfaces,
-        wanted: [
-          extdeps.bmc.access_profile.SurfaceManagerIdentity,
-          extdeps.bmc.access_profile.SurfaceChassisInventory,
-          extdeps.bmc.access_profile.SurfaceAccountManagement,
-        ],
-      )
-  }
-}
-
 test fn w_a_boot_parameter_answered_without_a_recorded_suite_keeps_the_route() -> Bool {
   match observation_of(standing_of(
     manager: manager_answer(),
@@ -548,29 +493,56 @@ test fn w_a_boot_parameter_answered_without_a_recorded_suite_keeps_the_route() -
 test fn w_the_digest_covers_every_answer_and_moves_with_one() -> Bool {
   match observation_of(standing: complete_standing()) {
     std.optional.Absent => false
-    std.optional.Present { value: whole } =>
-      match observation_of(standing: standing(
-        manager: manager_answer(),
-        fru: fru_answer(),
-        census: census_answer(),
-        boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_after_a_staged_override()),
-      )) {
-        std.optional.Absent => false
-        std.optional.Present { value: moved } =>
-          whole.raw_response != moved.raw_response
-          && whole.raw_response == gunbc.machine_intake.bmc_access_answers.answers_digest(rows: [manager_answer(), fru_answer(), census_answer(), bootparam_answer()])
-      }
+    std.optional.Present { value: base } =>
+      digest_moves(base: base, manager: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, body: manager_body_with_other_version()))
+        && digest_moves(base: base, fru: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, body: fru_body_naming_another_part_number()))
+        && digest_moves(base: base, census: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body_with_no_named_row()))
+        && digest_moves(base: base, boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_after_a_staged_override()))
   }
 }
 
-test fn w_the_digest_of_taken_rows_differs_from_the_digest_of_the_same_rows_not_taken() -> Bool {
-  gunbc.machine_intake.bmc_access_answers.answers_digest(rows: [manager_answer(), fru_answer(), census_answer(), bootparam_answer()])
-    != gunbc.machine_intake.bmc_access_answers.answers_digest(rows: [
-      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadManagerIdentity, cause: "not asked"),
-      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBoardFru, cause: "not asked"),
-      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "not asked"),
-      answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "not asked"),
-    ])
+fn digest_moves(
+  base: extdeps.bmc.access_profile.BmcAccessObservation,
+  manager: gunbc.machine_intake.bmc_access_answers.ControllerAnswer = manager_answer(),
+  fru: gunbc.machine_intake.bmc_access_answers.ControllerAnswer = fru_answer(),
+  census: gunbc.machine_intake.bmc_access_answers.ControllerAnswer = census_answer(),
+  boot: gunbc.machine_intake.bmc_access_answers.ControllerAnswer = bootparam_answer(),
+) -> Bool {
+  match observation_of(standing: standing(manager: manager, fru: fru, census: census, boot: boot)) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => o.raw_response != base.raw_response
+  }
+}
+
+test fn w_a_taken_an_unreadable_and_a_not_taken_answer_give_three_different_digests() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: ""),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: taken_empty } => match observation_of(standing: standing(
+      manager: manager_answer(),
+      fru: fru_answer(),
+      census: census_answer(),
+      boot: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "the boot parameter read was not asked"),
+    )) {
+      std.optional.Absent => false
+      std.optional.Present { value: not_taken } => match observation_of(standing: standing(
+        manager: manager_answer(),
+        fru: fru_answer(),
+        census: census_answer(),
+        boot: answer_unreadable(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "the boot parameter read came back unreadable"),
+      )) {
+        std.optional.Absent => false
+        std.optional.Present { value: unreadable } =>
+          taken_empty.raw_response != not_taken.raw_response
+            && taken_empty.raw_response != unreadable.raw_response
+            && not_taken.raw_response != unreadable.raw_response
+      }
+    }
+  }
 }
 
 test fn w_no_answer_is_ever_claimed_as_a_write() -> Bool {
@@ -579,3 +551,119 @@ test fn w_no_answer_is_ever_claimed_as_a_write() -> Bool {
     std.optional.Present { value: o } => o.successful_write_surfaces.length() == 0 && o.successful_read_surfaces.length() == o.discovered_surfaces.length()
   }
 }
+
+test fn w_a_census_not_taken_observes_no_account_surface() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, cause: "the named census was not asked"),
+    boot: bootparam_answer(),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceBootControl,
+        ],
+      )
+        && o.successful_read_surfaces.length() == 3
+        && o.successful_write_surfaces.length() == 0
+        && o.boot_control_routes.length() == 1
+  }
+}
+
+test fn w_a_census_that_does_not_decode_observes_no_account_surface() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadAccountCensus, body: census_body_with_no_named_row()),
+    boot: bootparam_answer(),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceBootControl,
+        ],
+      )
+        && o.successful_read_surfaces.length() == 3
+        && o.successful_write_surfaces.length() == 0
+        && o.boot_control_routes.length() == 1
+  }
+}
+
+test fn w_a_boot_parameter_that_does_not_decode_observes_no_route() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: answer_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, body: bootparam_body_without_data_line()),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceAccountManagement,
+        ],
+      )
+        && o.successful_read_surfaces.length() == 3
+        && o.successful_write_surfaces.length() == 0
+        && o.boot_control_routes.length() == 0
+  }
+}
+
+test fn w_a_boot_parameter_not_taken_observes_no_route() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: answer_not_taken(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "the boot parameter read was not asked"),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceAccountManagement,
+        ],
+      )
+        && o.successful_read_surfaces.length() == 3
+        && o.successful_write_surfaces.length() == 0
+        && o.boot_control_routes.length() == 0
+  }
+}
+
+test fn w_a_boot_parameter_that_came_back_unreadable_observes_no_route() -> Bool {
+  match observation_of(standing: standing(
+    manager: manager_answer(),
+    fru: fru_answer(),
+    census: census_answer(),
+    boot: answer_unreadable(read: gunbc.machine_intake.bmc_access_answers.ReadBootParameter, cause: "the boot parameter read came back unreadable"),
+  )) {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      surfaces_are_exactly(
+        surfaces: o.discovered_surfaces,
+        wanted: [
+          extdeps.bmc.access_profile.SurfaceManagerIdentity,
+          extdeps.bmc.access_profile.SurfaceChassisInventory,
+          extdeps.bmc.access_profile.SurfaceAccountManagement,
+        ],
+      )
+        && o.successful_read_surfaces.length() == 3
+        && o.successful_write_surfaces.length() == 0
+        && o.boot_control_routes.length() == 0
+  }
+}
+
