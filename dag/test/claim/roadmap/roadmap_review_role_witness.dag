@@ -450,3 +450,21 @@ test fn the_cause_question_is_asked_once_whatever_a_change_reaches() -> Bool {
     gunbc.roadmap.roadmap_review_criteria.all_homes_dependency_closure(),
   ], c => count(filter(gunbc.roadmap.roadmap_review_criteria.review_criterion_keys_for_closure(closure: c), k => k == "explicit-composition")) == 1)
 }
+
+test fn an_entry_that_mixes_two_kinds_of_account_is_no_approval() -> Bool {
+  let unshown = "\"decided\":\"the load\",\"determined_by\":\"rating\",\"told_apart_by\":\"kind\",\"follows_a_change\":\"moves\""
+  let chosen = "\"chosen_by\":\"operator\",\"scope\":\"this rack\""
+  let nothing = "\"inspected\":\"the diff\",\"decides_nothing_because\":\"a rename\""
+  all([
+    join(["[{", unshown, ",", chosen, "}]"], ""),
+    join(["[{", unshown, ",", nothing, "}]"], ""),
+    join(["[{", unshown, ",\"shown_by\":\"t\",\"scope\":\"this rack\"}]"], ""),
+    join(["[{\"decided\":\"ten seconds\",", chosen, ",\"determined_by\":7}]"], ""),
+    join(["[{", nothing, ",\"decided\":\"\"}]"], ""),
+  ], a => string_contains(s: cause_standing(text: accounted_text(account: a)), pattern: "verdict undecodable"))
+}
+
+test fn a_derived_answer_and_a_choice_stand_in_one_account() -> Bool {
+  let both = cause_standing(text: accounted_text(account: join(["[", derived_entry(), ",{\"decided\":\"ten seconds\",\"chosen_by\":\"verifier policy\",\"scope\":\"this fetch\"}]"], "")))
+  string_contains(s: both, pattern: "approved") && string_contains(s: both, pattern: "equipment kind") && string_contains(s: both, pattern: "verifier policy")
+}
