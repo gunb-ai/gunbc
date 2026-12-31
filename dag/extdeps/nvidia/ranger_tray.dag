@@ -54,12 +54,21 @@ type ControllerRecordChip {
   address: std.nat.Nat
 }
 
-type ControllerIdentity {
+type LabelField
+  = LabelFieldNotReported
+  | LabelFieldNamed { field: std.types.NonEmptyStr }
+
+type ReportedLabel {
+  text: std.types.NonEmptyStr
+  field: LabelField
+}
+
+type ControllerReportedMarks {
   part_number: std.types.NonEmptyStr?
   fru_object_names: std.types.List<std.types.NonEmptyStr>
-  inventory_name: std.types.NonEmptyStr
+  inventory_label: ReportedLabel
   record_chip: ControllerRecordChip
-  host_dmi_name: std.types.NonEmptyStr
+  host_dmi_description: ReportedLabel
   host_dmi_maker: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   faceplate: std.types.List<FaceplateFeature>
 }
@@ -67,19 +76,19 @@ type ControllerIdentity {
 type RangerController {
   slot: extdeps.zt_systems.ranger_front_io_board.FrontIoPosition
   processor: extdeps.bmc.aspeed_ast2600.AspeedAst2600CatalogRow
-  identity: ControllerIdentity
+  marks: ControllerReportedMarks
   standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data ranger_controller: RangerController = RangerController {
   slot: extdeps.zt_systems.ranger_front_io_board.FioJ18,
   processor: extdeps.bmc.aspeed_ast2600.aspeed_ast2600,
-  identity: ControllerIdentity {
+  marks: ControllerReportedMarks {
     part_number: std.optional.Absent,
     fru_object_names: ["P4265", "P4265_0"],
-    inventory_name: "TEMP_DCSCM",
+    inventory_label: ReportedLabel { text: "TEMP_DCSCM", field: LabelFieldNotReported },
     record_chip: ControllerRecordChip { kind: extdeps.nvidia.gracebmc_ranger.At24c02, controller_bus: 11, address: 80 },
-    host_dmi_name: "System Management Module",
+    host_dmi_description: ReportedLabel { text: "System Management Module", field: LabelFieldNotReported },
     host_dmi_maker: extdeps.vendor.nvidia.nvidia,
     faceplate: [WidePort { print: "SUV" }, Rj45Jack { print: "MGMT" }, PowerButton, PrintedButton { print: "ID" }, PrintedPinhole { print: "RST" }, WarningLight],
   },
@@ -95,10 +104,6 @@ fn faceplate_prints(features: std.types.List<FaceplateFeature>) -> std.types.Lis
     PrintedPinhole { print } => [print as String],
     WarningLight => [],
   })
-}
-
-fn fru_name_carries_tray_number(name: std.types.NonEmptyStr, tray: RangerTray) -> Bool {
-  string_length(s: name as String) >= 5 && string_contains(s: tray.part_number as String, pattern: substring(s: name as String, start: 1, end: 5))
 }
 
 type RangerFarEnd
@@ -250,8 +255,8 @@ data ranger_source_gaps: std.types.List<RangerSourceGap> = [
   PadPullSettings, WhetherBusWorkIsNeeded, PowerOffAndResetScriptFiles, Photographs,
 ]
 
-fn part_number_is_missing(identity: ControllerIdentity) -> Bool {
-  match identity.part_number {
+fn part_number_is_missing(marks: ControllerReportedMarks) -> Bool {
+  match marks.part_number {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
@@ -272,7 +277,7 @@ fn is_gap(g: RangerSourceGap, want: RangerSourceGap) -> Bool {
 
 fn ranger_gap_is_recorded(want: RangerSourceGap) -> Bool {
   match want {
-    ManagementModulePartNumber => part_number_is_missing(identity: ranger_controller.identity)
+    ManagementModulePartNumber => part_number_is_missing(marks: ranger_controller.marks)
     _ => any(ranger_source_gaps, g => is_gap(g: g, want: want))
   }
 }

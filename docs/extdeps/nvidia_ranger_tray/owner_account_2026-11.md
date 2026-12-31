@@ -424,9 +424,13 @@ show.
 | Faceplate | "a wide port printed SUV, an RJ45 printed MGMT, a power button, a button printed ID, a pinhole printed RST and a warning light" |
 | Seating | "Its card edge sits in the front IO board's slot printed J18 DC-SCM." |
 
-This repository's caution: the digits of `P4265` are those of the tray's own part number,
-675-24265-2020-T1C. The FRU name may therefore name the tray platform, and it does not by
-itself identify the module as a separate part.
+This repository's caution: `P4265` is the letter P followed by the last four characters of the
+second field of the tray's own part number, 675-24265-2020-T1C. The FRU name may therefore name
+the tray platform, and it does not by itself identify the module as a separate part. `P4265_0`
+is a second object name and is not that number. `TEMP_DCSCM` and "System Management Module" are
+recorded as labels: which field of the controller's inventory or of the host DMI table carries
+each was not reported, so neither is read as the module's product name. Only a part number
+would identify the module, and none was supplied.
 
 ### December 14 — the two intervals, from the controller's log
 
@@ -461,13 +465,30 @@ the run power-good wait is 200 passes, and a miss is followed by a forced shutdo
 up to 40 s for SHDN_OK_L. The owner: "That accounts for roughly half of the two minutes; we
 cannot account for the rest."
 
-This repository's arithmetic on those figures: the span from the request to Quiesced is 121 to
-127 s. The 20 s wait and the 2 s pause after the shutdown wait come to 22 s. The wait for
-SHDN_OK_L is stated only as an upper limit of 40 s, and how long it took was not logged, so
-the stated path takes between 22 and 62 s and leaves between 59 and 105 s unaccounted. The
-owner's "roughly half" matches the case in which that wait ran its whole 40 s. The later wait
-for RUN_POWER_PG to read 0 has no stated limit. These figures replace "after 25 seconds" and
-"about two minutes" in the follow-up above.
+This repository's arithmetic on those figures keeps the two builds apart. Observed on the K1's
+tray, under GraceBMC-23.08-1-rc1: the standby wait of 25.4 s, and a span from the request to
+Quiesced of about 121 to 127 s (the request time is "about 2 s" and the state was sampled every
+6 s). Stated by the scripts of message 2, read on another tray under GraceBMC-23.06-2-rc1: the
+pass counts, the pauses and the limits. The later build's scripts were not read, so every figure
+below that combines the two is conditional on that build running the same loops.
+
+| Figure | Standing |
+| --- | --- |
+| 25.4 s standby wait | observed under 23.08-1-rc1 |
+| 200 passes of 0.1 s, 20 s nominal | stated by the 23.06-2-rc1 scripts |
+| 5.4 s over the nominal wait | the difference of those two figures |
+| 127 ms a pass | holds only if the later build runs the same 200 passes |
+| about 121 to 127 s from the request to Quiesced | observed under 23.08-1-rc1, approximate |
+| 22 to 62 s after a missed run power-good | nominal path of the 23.06-2-rc1 scripts |
+| 59 to 105 s | the span less that nominal path; bounds nothing on the later build |
+
+The nominal path is the 20 s wait and the 2 s pause after the shutdown wait, 22 s, plus the
+wait for SHDN_OK_L, which is stated only as an upper limit of 40 s and whose length was not
+logged. The owner's "roughly half" matches the case in which that wait ran its whole 40 s. The
+later wait for RUN_POWER_PG to read 0 has no stated limit. One elapsed time does not count the
+executions of a loop: the standby figure is compared with the nominal wait and is not read as a
+number of waits or of passes. These figures replace "after 25 seconds" and "about two minutes"
+in the follow-up above.
 
 ### The E4833's USB port
 

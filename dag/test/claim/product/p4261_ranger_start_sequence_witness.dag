@@ -132,27 +132,71 @@ test fn the_bare_k1_reached_the_run_request_and_was_then_quiesced() -> Bool {
     }
 }
 
-test fn the_logged_standby_wait_is_one_whole_wait_at_a_slower_pace_than_stated() -> Bool {
+fn start_log_variant(build: std.types.NonEmptyStr, scripts_read: Bool, failed_at: extdeps.nvidia.p4261_k1_chassis.LogClock) -> extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
+  let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
+  extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
+    controller_build: build, that_builds_scripts_read: scripts_read,
+    standby_wait_logged_at: log.standby_wait_logged_at, unit_failed_at: failed_at, failed_wait_enables: log.failed_wait_enables,
+    second_start_after_first_seconds: log.second_start_after_first_seconds, restart_count_read: log.restart_count_read,
+    second_start_cause_known: log.second_start_cause_known, second_start_enables: log.second_start_enables,
+    stby_power_pg_after_stby_power_en_ms: log.stby_power_pg_after_stby_power_en_ms,
+    fpga_ready_after_resets_released_ms: log.fpga_ready_after_resets_released_ms, bmc_ready_after_fpga_ready_ms: log.bmc_ready_after_fpga_ready_ms,
+    run_request_after_bmc_ready_about_seconds: log.run_request_after_bmc_ready_about_seconds,
+    last_sample_before_quiesced_seconds: log.last_sample_before_quiesced_seconds, sample_period_seconds: log.sample_period_seconds,
+    run_process_name: log.run_process_name, run_processes_at_each_sample: log.run_processes_at_each_sample,
+    run_inner_steps_logged: log.run_inner_steps_logged, retry_seen: log.retry_seen, standing: log.standing,
+  }
+}
+
+test fn the_logged_standby_wait_is_set_against_another_builds_loop_without_counting_passes() -> Bool {
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
   let accounts = product.p4261.ranger_start_sequence.k1_standby_wait_accounts(log: log)
   let standby_waits = extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.StbyPowerPg)
-  let slower = product.p4261.ranger_start_sequence.standby_wait_accounts(waits: standby_waits, observed_ms: 41000, same_build: true)
+  let same_build = start_log_variant(build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.version, scripts_read: true, failed_at: log.unit_failed_at)
+  let cut_short = start_log_variant(build: log.controller_build, scripts_read: false, failed_at: extdeps.nvidia.p4261_k1_chassis.LogClock { hour: 5, minute: 12, second: 38, hundredths: 28 })
+  let longer = product.p4261.ranger_start_sequence.standby_wait_accounts(waits: standby_waits, observed_ms: 41000, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)
+  let exact = product.p4261.ranger_start_sequence.standby_wait_accounts(waits: standby_waits, observed_ms: 20000, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)
+  let shorter = product.p4261.ranger_start_sequence.standby_wait_accounts(waits: standby_waits, observed_ms: 12000, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)
   extdeps.nvidia.p4261_k1_chassis.log_clock_ms(stamp: log.standby_wait_logged_at) == 18746280
     && (match extdeps.nvidia.p4261_k1_chassis.standby_wait_ms(log: log) { std.optional.Present { value: ms } => ms == 25400, std.optional.Absent => false })
     && (match extdeps.nvidia.p4261_k1_chassis.log_interval_ms(earlier: log.unit_failed_at, later: log.standby_wait_logged_at) { std.optional.Absent => true, std.optional.Present { value: _ } => false })
     && count(accounts) == 1
     && all(accounts, acct => extdeps.nvidia.gracebmc_ranger.same_signal(a: acct.wait.signal, b: extdeps.nvidia.gracebmc_ranger.StbyPowerPg)
-      && acct.wait.passes == 200 && acct.wait.nominal_seconds == 20 && acct.stated_pause_ms == 100
-      && acct.observed_ms == 25400 && acct.observed_ms_per_pass == 127 && acct.observed_ms_per_pass > acct.stated_pause_ms
-      && acct.whole_nominal_waits == 1 && !acct.scripts_from_observed_build)
-    && !product.p4261.ranger_start_sequence.scripts_are_from_the_observed_build(log: log) && !log.that_builds_scripts_read && !log.retry_seen
+      && acct.wait.passes == 200 && acct.wait.nominal_seconds == 20 && acct.stated_pause_ms == 100 && acct.observed_ms == 25400
+      && (match acct.against_stated_loop {
+        product.p4261.ranger_start_sequence.NotShorterThanTheStatedLoop { over_nominal_ms, ms_per_pass_over_the_stated_passes } => over_nominal_ms == 5400 && ms_per_pass_over_the_stated_passes == 127 && ms_per_pass_over_the_stated_passes > acct.stated_pause_ms,
+        product.p4261.ranger_start_sequence.ShorterThanTheStatedLoop { short_by_ms: _ } => false,
+      })
+      && !product.p4261.ranger_start_sequence.basis_bounds_the_observed_build(basis: acct.basis)
+      && (match acct.basis {
+        product.p4261.ranger_start_sequence.ScriptsOfAnotherBuild { observed_build, observed_build_scripts_read } => (observed_build as String) == "GraceBMC-23.08-1-rc1" && !observed_build_scripts_read && !((observed_build as String) == (extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.version as String)),
+        product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild => false,
+      }))
+    && !log.that_builds_scripts_read && !log.retry_seen
     && (match log.failed_wait_enables { extdeps.nvidia.p4261_k1_chassis.ExternalEnablesNotHeld => true, _ => false })
-    && count(slower) == 1 && all(slower, acct => acct.whole_nominal_waits == 2 && acct.observed_ms_per_pass == 205 && acct.scripts_from_observed_build)
-    && count(product.p4261.ranger_start_sequence.standby_wait_accounts(waits: [extdeps.nvidia.gracebmc_ranger.PassCountedWait { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerPg, passes: 0, nominal_seconds: 20, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }], observed_ms: 25400, same_build: false)) == 0
+    && product.p4261.ranger_start_sequence.basis_bounds_the_observed_build(basis: product.p4261.ranger_start_sequence.script_basis(log: same_build))
+    && !product.p4261.ranger_start_sequence.basis_bounds_the_observed_build(basis: product.p4261.ranger_start_sequence.script_basis(log: cut_short))
+    && count(longer) == 1 && all(longer, acct => match acct.against_stated_loop {
+      product.p4261.ranger_start_sequence.NotShorterThanTheStatedLoop { over_nominal_ms, ms_per_pass_over_the_stated_passes } => over_nominal_ms == 21000 && ms_per_pass_over_the_stated_passes == 205,
+      product.p4261.ranger_start_sequence.ShorterThanTheStatedLoop { short_by_ms: _ } => false,
+    })
+    && count(exact) == 1 && all(exact, acct => match acct.against_stated_loop {
+      product.p4261.ranger_start_sequence.NotShorterThanTheStatedLoop { over_nominal_ms, ms_per_pass_over_the_stated_passes } => over_nominal_ms == 0 && ms_per_pass_over_the_stated_passes == 100,
+      product.p4261.ranger_start_sequence.ShorterThanTheStatedLoop { short_by_ms: _ } => false,
+    })
+    && count(shorter) == 1 && all(shorter, acct => match acct.against_stated_loop {
+      product.p4261.ranger_start_sequence.NotShorterThanTheStatedLoop { over_nominal_ms: _, ms_per_pass_over_the_stated_passes: _ } => false,
+      product.p4261.ranger_start_sequence.ShorterThanTheStatedLoop { short_by_ms } => short_by_ms == 8000,
+    })
+    && count(product.p4261.ranger_start_sequence.standby_wait_accounts(waits: [extdeps.nvidia.gracebmc_ranger.PassCountedWait { signal: extdeps.nvidia.gracebmc_ranger.StbyPowerPg, passes: 0, nominal_seconds: 20, on_miss: extdeps.nvidia.gracebmc_ranger.MissNotStated }], observed_ms: 25400, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)) == 0
     && count(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg)) == 0
     && count(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.FpgaReady)) == 0
     && count(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_forced_off, awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg)) == 0
-    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("STBY_POWER_PG wait: 200 passes, 20 s nominal in GraceBMC-23.06-2-rc1 scripts. Logged 25400 ms with the external enables not held under GraceBMC-23.08-1-rc1, whose scripts are unread: 127 ms a pass against a 100 ms pause, 1 whole wait. No retry seen."))
+    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("STBY_POWER_PG wait: 200 passes, 20 s nominal in GraceBMC-23.06-2-rc1 scripts. Logged 25400 ms with the external enables not held under GraceBMC-23.08-1-rc1, whose scripts are unread: 5400 ms over that nominal wait; 127 ms a pass against a 100 ms pause only if that build runs the same 200 passes. No retry seen."))
+    && !any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("whole wait"))
+    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: same_build), l => l.contains("Logged 25400 ms with the external enables not held: 5400 ms over that nominal wait; 127 ms a pass against a 100 ms pause. No retry seen."))
+    && !any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: same_build), l => l.contains("whose scripts are unread") || l.contains("it bounds nothing on the observed build") || l.contains("only if that build"))
+    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: cut_short), l => l.contains("Logged 12000 ms with the external enables not held under GraceBMC-23.08-1-rc1, whose scripts are unread: 8000 ms short of that nominal wait, so that loop did not run out. No retry seen."))
 }
 
 test fn the_second_start_came_within_two_seconds_of_the_failure_with_no_recorded_cause() -> Bool {
@@ -171,7 +215,7 @@ test fn the_second_start_came_within_two_seconds_of_the_failure_with_no_recorded
     && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("Second start 27 s after the first"))
 }
 
-test fn the_stated_miss_path_is_a_range_because_the_shutdown_wait_states_only_a_limit() -> Bool {
+test fn the_nominal_miss_path_is_a_range_from_another_builds_scripts_and_bounds_nothing_observed() -> Bool {
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
   let accounts = product.p4261.ranger_start_sequence.k1_run_miss_accounts(log: log)
   let run_waits = extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_run_power, awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg)
@@ -195,55 +239,79 @@ test fn the_stated_miss_path_is_a_range_because_the_shutdown_wait_states_only_a_
     && extdeps.nvidia.gracebmc_ranger.after_miss_fixed_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0 && extdeps.nvidia.gracebmc_ranger.after_miss_wait_limit_tenths(m: extdeps.nvidia.gracebmc_ranger.MissNotStated) == 0
     && count(extdeps.nvidia.gracebmc_ranger.after_miss_upper_limited_waits(m: extdeps.nvidia.gracebmc_ranger.MissNotStated)) == 0
     && count(run_waits) == 1
-    && any(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.StbyPowerPg), w => any(product.p4261.ranger_start_sequence.stated_miss_path_tenths(wait: w), p => std.interval.interval_low(interval: p) == 200 && std.interval.interval_high(interval: p) == 200))
+    && any(extdeps.nvidia.gracebmc_ranger.pass_counted_waits_for(s: extdeps.nvidia.gracebmc_ranger.script_standby, awaited: extdeps.nvidia.gracebmc_ranger.StbyPowerPg), w => any(product.p4261.ranger_start_sequence.nominal_miss_path_tenths(wait: w), p => std.interval.interval_low(interval: p) == 200 && std.interval.interval_high(interval: p) == 200))
     && count(accounts) == 1
     && all(accounts, acct => extdeps.nvidia.gracebmc_ranger.same_signal(a: acct.wait.signal, b: extdeps.nvidia.gracebmc_ranger.RunPowerPg) && acct.wait.passes == 200 && acct.wait.nominal_seconds == 20
-      && std.interval.interval_low(interval: acct.stated_miss_path_tenths) == 220 && std.interval.interval_high(interval: acct.stated_miss_path_tenths) == 620
-      && std.interval.interval_low(interval: acct.request_to_quiesced_seconds) == 121 && std.interval.interval_high(interval: acct.request_to_quiesced_seconds) == 127
-      && std.interval.interval_low(interval: acct.unaccounted_tenths) == 590 && std.interval.interval_high(interval: acct.unaccounted_tenths) == 1050
+      && std.interval.interval_low(interval: acct.nominal_miss_path_tenths) == 220 && std.interval.interval_high(interval: acct.nominal_miss_path_tenths) == 620
+      && std.interval.interval_low(interval: acct.request_to_quiesced_about_seconds) == 121 && std.interval.interval_high(interval: acct.request_to_quiesced_about_seconds) == 127
+      && std.interval.interval_low(interval: acct.span_less_nominal_path_tenths) == 590 && std.interval.interval_high(interval: acct.span_less_nominal_path_tenths) == 1050
       && count(acct.after_miss_upper_limited) == 1 && all(acct.after_miss_upper_limited, x => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: extdeps.nvidia.gracebmc_ranger.ShdnOkL))
-      && count(acct.after_miss_unlimited) == 1 && all(acct.after_miss_unlimited, x => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: extdeps.nvidia.gracebmc_ranger.RunPowerPg)))
-    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: wait_with_no_follow_up, request_after_bmc_ready: 2, not_yet_at: 123, by: 129)) == 1
-    && all(product.p4261.ranger_start_sequence.run_miss_accounts(waits: wait_with_no_follow_up, request_after_bmc_ready: 2, not_yet_at: 123, by: 129), acct =>
-      std.interval.interval_low(interval: acct.stated_miss_path_tenths) == 200 && std.interval.interval_high(interval: acct.stated_miss_path_tenths) == 200
-      && std.interval.interval_low(interval: acct.unaccounted_tenths) == 1010 && std.interval.interval_high(interval: acct.unaccounted_tenths) == 1070
+      && count(acct.after_miss_unlimited) == 1 && all(acct.after_miss_unlimited, x => extdeps.nvidia.gracebmc_ranger.same_signal(a: x, b: extdeps.nvidia.gracebmc_ranger.RunPowerPg))
+      && !product.p4261.ranger_start_sequence.basis_bounds_the_observed_build(basis: acct.basis))
+    && all(product.p4261.ranger_start_sequence.k1_run_miss_accounts(log: start_log_variant(build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.version, scripts_read: true, failed_at: log.unit_failed_at)), acct => product.p4261.ranger_start_sequence.basis_bounds_the_observed_build(basis: acct.basis))
+    && count(product.p4261.ranger_start_sequence.k1_run_miss_accounts(log: start_log_variant(build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.version, scripts_read: true, failed_at: log.unit_failed_at))) == 1
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: wait_with_no_follow_up, request_after_bmc_ready: 2, not_yet_at: 123, by: 129, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)) == 1
+    && all(product.p4261.ranger_start_sequence.run_miss_accounts(waits: wait_with_no_follow_up, request_after_bmc_ready: 2, not_yet_at: 123, by: 129, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild), acct =>
+      std.interval.interval_low(interval: acct.nominal_miss_path_tenths) == 200 && std.interval.interval_high(interval: acct.nominal_miss_path_tenths) == 200
+      && std.interval.interval_low(interval: acct.span_less_nominal_path_tenths) == 1010 && std.interval.interval_high(interval: acct.span_less_nominal_path_tenths) == 1070
       && count(acct.after_miss_upper_limited) == 0 && count(acct.after_miss_unlimited) == 0)
-    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56)) == 1
-    && all(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56), acct =>
-      std.interval.interval_low(interval: acct.unaccounted_tenths) == 0 && std.interval.interval_high(interval: acct.unaccounted_tenths) == 320)
-    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 12, by: 18)) == 0
-    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 130, not_yet_at: 123, by: 129)) == 0
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)) == 1
+    && all(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 50, by: 56, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild), acct =>
+      std.interval.interval_low(interval: acct.span_less_nominal_path_tenths) == 0 && std.interval.interval_high(interval: acct.span_less_nominal_path_tenths) == 320)
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 2, not_yet_at: 12, by: 18, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)) == 0
+    && count(product.p4261.ranger_start_sequence.run_miss_accounts(waits: run_waits, request_after_bmc_ready: 130, not_yet_at: 123, by: 129, basis: product.p4261.ranger_start_sequence.ScriptsOfTheObservedBuild)) == 0
     && count(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 7, high: 3)) == 0 && count(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 3, high: 3)) == 1
     && log.run_processes_at_each_sample == 1 && !log.run_inner_steps_logged
     && product.p4261.ranger_start_sequence.tenths_text(tenths: 425) == "42.5"
     && any(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 425, high: 425), i => product.p4261.ranger_start_sequence.tenths_interval_text(interval: i) == "42.5")
     && any(product.p4261.ranger_start_sequence.nat_interval_if_ordered(low: 220, high: 620), i => product.p4261.ranger_start_sequence.tenths_interval_text(interval: i) == "22.0 to 62.0")
-    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("RUN_POWER_PG wait: 200 passes, 20 s nominal. Request to Quiesced 121 to 127 s. Stated miss path with forced shutdown 22.0 to 62.0 s. Upper limit only on the later SHDN_OK_L wait. Unaccounted 59.0 to 105.0 s. No stated limit on the later RUN_POWER_PG wait. 1 powerctrl process at each 6 s sample; inner steps not logged."))
+    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("RUN_POWER_PG wait: 200 passes, 20 s nominal in GraceBMC-23.06-2-rc1 scripts. Request to Quiesced about 121 to 127 s under GraceBMC-23.08-1-rc1, whose scripts are unread. Nominal miss path of those scripts with forced shutdown 22.0 to 62.0 s. Upper limit only on the later SHDN_OK_L wait. No stated limit on the later RUN_POWER_PG wait. Span less that path 59.0 to 105.0 s; it bounds nothing on the observed build. 1 powerctrl process at each 6 s sample; inner steps not logged."))
+    && any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: start_log_variant(build: extdeps.nvidia.gracebmc_ranger.gracebmc_ranger.version, scripts_read: true, failed_at: log.unit_failed_at)), l => l.contains("Request to Quiesced about 121 to 127 s. Nominal miss path of those scripts with forced shutdown 22.0 to 62.0 s. Upper limit only on the later SHDN_OK_L wait. No stated limit on the later RUN_POWER_PG wait. Span less that path 59.0 to 105.0 s. 1 powerctrl process"))
+    && !any(product.p4261.ranger_start_sequence.k1_start_log_lines(log: log), l => l.contains("Unaccounted"))
 }
 
-test fn the_management_module_has_recognition_marks_and_still_no_part_number() -> Bool {
+test fn the_management_module_is_known_by_reported_labels_and_still_has_no_part_number() -> Bool {
   let controller = extdeps.nvidia.ranger_tray.ranger_controller
-  let id = controller.identity
+  let tray = extdeps.nvidia.ranger_tray.ranger_tray
+  let id = controller.marks
   let numbered = extdeps.nvidia.ranger_tray.RangerController {
     slot: controller.slot, processor: controller.processor, standing: controller.standing,
-    identity: extdeps.nvidia.ranger_tray.ControllerIdentity {
-      part_number: std.optional.Present { value: "fixture-part-number" }, fru_object_names: ["P4261"], inventory_name: id.inventory_name,
-      record_chip: id.record_chip, host_dmi_name: id.host_dmi_name, host_dmi_maker: id.host_dmi_maker, faceplate: id.faceplate,
+    marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+      part_number: std.optional.Present { value: "fixture-part-number" }, fru_object_names: ["P4261"],
+      inventory_label: extdeps.nvidia.ranger_tray.ReportedLabel { text: id.inventory_label.text, field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "fixture field" } },
+      record_chip: id.record_chip, host_dmi_description: id.host_dmi_description, host_dmi_maker: id.host_dmi_maker, faceplate: id.faceplate,
     },
   }
-  extdeps.nvidia.ranger_tray.part_number_is_missing(identity: id) && !extdeps.nvidia.ranger_tray.part_number_is_missing(identity: numbered.identity)
+  let tray_with_a_short_field = extdeps.nvidia.ranger_tray.RangerTray {
+    manufacturer: tray.manufacturer, name: tray.name, part_number: "675-4265-2020-T1C", cable_map_label: tray.cable_map_label,
+    front_io_board: tray.front_io_board, standing: tray.standing,
+  }
+  extdeps.nvidia.ranger_tray.part_number_is_missing(marks: id) && !extdeps.nvidia.ranger_tray.part_number_is_missing(marks: numbered.marks)
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.ManagementModulePartNumber)
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.Photographs)
     && count(id.fru_object_names) == 2
-    && all(id.fru_object_names, n => extdeps.nvidia.ranger_tray.fru_name_carries_tray_number(name: n, tray: extdeps.nvidia.ranger_tray.ranger_tray))
-    && !any(numbered.identity.fru_object_names, n => extdeps.nvidia.ranger_tray.fru_name_carries_tray_number(name: n, tray: extdeps.nvidia.ranger_tray.ranger_tray))
+    && (id.inventory_label.text as String) == "TEMP_DCSCM" && (id.host_dmi_description.text as String) == "System Management Module"
+    && product.p4261.ranger_start_sequence.reported_label_text(label: id.inventory_label) == "TEMP_DCSCM, record field not reported"
+    && product.p4261.ranger_start_sequence.reported_label_text(label: id.host_dmi_description) == "System Management Module, record field not reported"
+    && product.p4261.ranger_start_sequence.reported_label_text(label: numbered.marks.inventory_label) == "TEMP_DCSCM, in the field fixture field"
+    && count(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: tray.part_number)) == 1
+    && all(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: tray.part_number), code => code == "4265")
+    && all(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: "694-24261-0000-201"), code => code == "4261")
+    && count(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: "694-24261-0000-201")) == 1
+    && count(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: "675-4265-2020-T1C")) == 0
+    && count(product.p4261.ranger_start_sequence.board_code_in_part_number(part_number: "67524265")) == 0
+    && count(product.p4261.ranger_start_sequence.names_that_are_the_tray_number(names: id.fru_object_names, tray: tray)) == 1
+    && all(product.p4261.ranger_start_sequence.names_that_are_the_tray_number(names: id.fru_object_names, tray: tray), n => n == "P4265")
+    && count(product.p4261.ranger_start_sequence.names_that_are_the_tray_number(names: ["P2020", "X2020", "P42650", "P4265_0", "p4265", "4265", "P4261"], tray: tray)) == 0
+    && count(product.p4261.ranger_start_sequence.names_that_are_the_tray_number(names: id.fru_object_names, tray: tray_with_a_short_field)) == 0
     && count(id.faceplate) == 6 && count(extdeps.nvidia.ranger_tray.faceplate_prints(features: id.faceplate)) == 4
     && id.record_chip.controller_bus == 11 && id.record_chip.address == 80
     && (match id.record_chip.kind { extdeps.nvidia.gracebmc_ranger.At24c02 => true, _ => false })
     && !(id.record_chip.controller_bus == extdeps.nvidia.gracebmc_ranger.ranger_board_i2c_bus.number)
     && (match controller.slot { extdeps.zt_systems.ranger_front_io_board.FioJ18 => true, _ => false })
-    && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("Management module in J18 DC-SCM: no part number supplied. Controller FRU names P4265, P4265_0 repeat the tray's own number. Inventory name TEMP_DCSCM. Host DMI System Management Module from NVIDIA Corporation. Faceplate prints SUV, MGMT, ID, RST. Record chip 24c02 on controller bus 11 at address 80."))
-    && product.p4261.ranger_start_sequence.controller_identity_line(controller: numbered).contains("part number fixture-part-number. Controller FRU names P4261. Inventory name")
+    && any(product.p4261.ranger_start_sequence.first_boot_lines(), l => l.contains("Management module in J18 DC-SCM: no part number supplied. Controller FRU object names P4265, P4265_0; P4265 is the number in the tray's own part number 675-24265-2020-T1C. Controller inventory label TEMP_DCSCM, record field not reported. Host DMI description System Management Module, record field not reported, maker NVIDIA Corporation. Faceplate prints SUV, MGMT, ID, RST. Record chip 24c02 on controller bus 11 at address 80."))
+    && product.p4261.ranger_start_sequence.controller_marks_line(controller: numbered, tray: tray).contains("part number fixture-part-number. Controller FRU object names P4261. Controller inventory label TEMP_DCSCM, in the field fixture field. Host DMI description")
+    && product.p4261.ranger_start_sequence.controller_marks_line(controller: controller, tray: tray_with_a_short_field).contains("Controller FRU object names P4265, P4265_0. Controller inventory label")
 }
 
 test fn a_reported_bundle_can_be_missing_the_controller() -> Bool {
