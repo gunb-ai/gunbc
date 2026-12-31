@@ -601,12 +601,10 @@ mod tests {
 
     #[test]
     fn verify_build_artifacts_accepts_nonempty_executables() {
-        let dir = std::env::temp_dir().join(format!("cev-ok-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::cli_run::test_directory();
         let a = write_exec(&dir, "compiler-probe", b"\x7fELF-not-really-but-nonempty");
         let b = write_exec(&dir, "gunbc", b"binary");
         let r = verify_build_artifacts(&[a, b]);
-        std::fs::remove_dir_all(&dir).ok();
         assert!(
             matches!(r, Ok(c) if c == ExitCode::SUCCESS),
             "real bins pass"
@@ -615,12 +613,10 @@ mod tests {
 
     #[test]
     fn verify_build_artifacts_reds_on_zero_byte() {
-        let dir = std::env::temp_dir().join(format!("cev-zero-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::cli_run::test_directory();
         let a = write_exec(&dir, "compiler-probe", b"ok");
         let b = write_exec(&dir, "gunbc", b""); // sccache served a truncated/empty cached artifact
         let r = verify_build_artifacts(&[a, b]);
-        std::fs::remove_dir_all(&dir).ok();
         assert!(
             matches!(r, Err(c) if c == ExitCode::from(1)),
             "zero-byte artifact fails closed"
@@ -629,10 +625,8 @@ mod tests {
 
     #[test]
     fn verify_build_artifacts_reds_on_missing() {
-        let missing = std::env::temp_dir()
-            .join(format!("cev-missing-{}/gunbc", std::process::id()))
-            .to_string_lossy()
-            .into_owned();
+        let dir = crate::cli_run::test_directory();
+        let missing = dir.join("gunbc").to_string_lossy().into_owned();
         let r = verify_build_artifacts(&[missing]);
         assert!(
             matches!(r, Err(c) if c == ExitCode::from(1)),

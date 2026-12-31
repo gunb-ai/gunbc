@@ -20,7 +20,7 @@ type OwedRun {
   why: OwedReason
 }
 
-fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String { replace(s: setup.name as String, from: " ", to: "-") }
+fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String { replace(s: setup.key as String, from: " ", to: "-") }
 
 fn number(t: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: t)) }
 
@@ -34,6 +34,23 @@ fn workload_text(w: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> S
 
 fn setup_receipt(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
   join(concat(gunbc.serving.benchmark_engine.configuration_lines(c: setup.configuration), [concat("watts ", join(map(setup.power_limits, w => to_string(w)), " ")), workload_text(w: workload), ""]), "\n")
+}
+
+fn drafting_word(d: gunbc.serving.compute_benchmark_coverage.DraftUse) -> String {
+  match d {
+    gunbc.serving.compute_benchmark_coverage.DraftsOneRequestOnly => "one request only"
+    gunbc.serving.compute_benchmark_coverage.DraftsInBatches => "in batches"
+    gunbc.serving.compute_benchmark_coverage.NeverDrafts => "never"
+    gunbc.serving.compute_benchmark_coverage.DraftUseUnread => "unread"
+  }
+}
+
+fn saved_configuration(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
+  join([setup_receipt(setup: setup, workload: workload), "drafting ", drafting_word(d: setup.drafting), "\n"], "")
+}
+
+fn sharing_a_name(setups: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>) -> std.types.List<String> {
+  gunbc.serving.compute_benchmark_coverage.distinct_words(ws: map(filter(setups, s => any(setups, o => slug(setup: o) == slug(setup: s) && o != s)), s => slug(setup: s)))
 }
 
 fn receipt_path(path: String) -> String { concat(path, ".setup.txt") }
@@ -144,12 +161,86 @@ fn read_card(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workl
     decoding_windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => counted_rounds(requests: qs, floor: workload.together_floor), from: q => q.first_token, to: q => q.completed)) } else { std.optional.Absent }
 }
 
+fn engine_number(record: String, name: String) -> std.nat.Nat? {
+  match get(xs: split(s: record, delimiter: join(["\"", name, "\": "], "")), index: 1) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: rest } => match first(split(s: replace(s: replace(s: rest, from: "}", to: ","), from: ".", to: ","), delimiter: ",")) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: text } => match parse_int(s: std.algebra.trim(s: text)) { std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n), std.optional.Absent => std.optional.Absent }
+    }
+  }
+}
+
+type EngineReply {
+  prompt: std.nat.Nat
+  written: std.nat.Nat
+  offered: std.nat.Nat?
+  accepted: std.nat.Nat
+}
+
+fn engine_replies(engine: String, windows: std.types.List<Window>) -> std.types.List<EngineReply> {
+  let number = fn(record, name) { match engine_number(record: record, name: name) { std.optional.Present { value: n } => n, std.optional.Absent => 0 } }
+  let own = filter(split(s: engine, delimiter: "\"projection\": "), r => {
+    let at = number(r, "time") * 1000000
+    any(windows, w => at + 1000000 >= w.from && at < w.to)
+  })
+  map(own, r => EngineReply { prompt: number(r, "prompt_tokens"), written: number(r, "output_tokens"), offered: engine_number(record: r, name: "drafts_offered"), accepted: number(r, "drafts_accepted") })
+}
+
+fn drafts_during(engine: String, windows: std.types.List<Window>, requests: std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>) -> gunbc.serving.compute_benchmark.DraftReading {
+  let own = filter(engine_replies(engine: engine, windows: windows), e => any(requests, q => q.prompt == e.prompt && q.generated == e.written))
+  let one_each = all(requests, q => count(filter(requests, o => o.prompt == q.prompt && o.generated == q.generated)) == count(filter(own, e => q.prompt == e.prompt && q.generated == e.written)))
+  let offered = flat_map(own, e => match e.offered { std.optional.Present { value: n } => [n], std.optional.Absent => [] })
+  if count(requests) == 0 || !one_each || count(offered) != count(own) { gunbc.serving.compute_benchmark.DraftsNotCounted } else {
+    let total = fn(of) { std.measure.token_count(count: gunbc.serving.compute_benchmark.total(xs: of)) }
+    gunbc.serving.compute_benchmark.DraftsCounted { written: total(map(own, e => e.written)), offered: total(offered), accepted: total(map(own, e => e.accepted)) }
+  }
+}
+
+fn drafts_of(engine: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {
+  drafts_during(engine: engine, windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => qs, from: q => q.started, to: q => q.completed),
+    requests: gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm)))
+}
+
+fn read_drafts(path: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".engine.json"))
+  if file.success { drafts_of(engine: file.content, requests: requests) } else { gunbc.serving.compute_benchmark.DraftsNotCounted }
+}
+
+fn drafting_disagreement(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, facts: String) -> std.types.List<String> {
+  let seen = match get(xs: split(s: std.algebra.trim(s: facts), delimiter: "\n"), index: 5) { std.optional.Present { value: v } => std.algebra.trim(s: v), std.optional.Absent => "missing" }
+  if declared == gunbc.serving.compute_benchmark_coverage.DraftUseUnread || seen == drafting_word(d: declared) { [] } else { [join(["drafting declared ", drafting_word(d: declared), " reported ", seen], "")] }
+}
+
+fn drafting_contradicted(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, width: std.nat.Nat, drafts: gunbc.serving.compute_benchmark.DraftReading) -> String? {
+  match drafts {
+    gunbc.serving.compute_benchmark.DraftsNotCounted => std.optional.Absent
+    gunbc.serving.compute_benchmark.DraftsCounted { written: _, offered: o, accepted: _ } => {
+      let some = std.measure.token_count_value(t: o) > 0
+      let wrong = match declared {
+        gunbc.serving.compute_benchmark_coverage.NeverDrafts => some
+        gunbc.serving.compute_benchmark_coverage.DraftsInBatches => !some
+        gunbc.serving.compute_benchmark_coverage.DraftsOneRequestOnly => width == 1 && !some
+        gunbc.serving.compute_benchmark_coverage.DraftUseUnread => false
+      }
+      if wrong { std.optional.Present { value: join(["said to draft ", drafting_word(d: declared), ", and the engine counted ", number(t: o), " guesses at ", to_string(width), " at once"], "") } } else { std.optional.Absent }
+    }
+  }
+}
+
+fn run_contradiction(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, width: std.nat.Nat, engine: String, records: String) -> String? {
+  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: records) {
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => std.optional.Absent
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => drafting_contradicted(declared: declared, width: width, drafts: drafts_of(engine: engine, requests: rs))
+  }
+}
+
 fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
   let is_prime = fn(r) { r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhasePrime }
   let second = map(filter(requests, r => is_prime(r) && r.round > 0), r => r.round)
   let last = gunbc.serving.compute_benchmark.total(xs: map(requests, r => r.round)) + 1
   let cut = gunbc.serving.compute_benchmark.at_percent(values: concat(second, [last]), percent: 0)
-  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
+  let own = fn(rows, after) { gunbc.serving.compute_benchmark_coverage.SpeedRun { drafts: read_drafts(path: path, requests: rows), setup: setup.key, card: read_card(setup: setup, workload: workload, path: path, requests: rows), after_another: after, output: output, evidence: evidence, requests: rows } }
   let before = filter(requests, r => r.round < cut)
   let deltas = gunbc.serving.compute_benchmark.distinct(xs: map(filter(before, r => !is_prime(r)), r => std.measure.token_count_value(t: r.delta_tokens)))
   let main = map(deltas, d => own(filter(before, r => is_prime(r) || std.measure.token_count_value(t: r.delta_tokens) == d), false))
@@ -165,10 +256,10 @@ data read_live: String = "evidence read live, declared only:"
 
 fn evidence_line(facts: String) -> String { join(concat([read_live], map(gunbc.serving.benchmark_engine.unreported(reported: facts), n => concat(" ", n))), "") }
 
-fn receipt_with(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, evidence: String) -> String { join([setup_receipt(setup: setup, workload: workload), evidence, "\n"], "") }
+fn receipt_with(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, evidence: String) -> String { join([saved_configuration(setup: setup, workload: workload), evidence, "\n"], "") }
 
 fn admitted_evidence(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, receipt: String) -> gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence? {
-  let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"]] as std.types.List<std.types.List<String>>, names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
+  let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"], ["drafting"], ["seats", "drafting"], ["kv cache", "drafting"], ["seats", "kv cache", "drafting"]] as std.types.List<std.types.List<String>>, names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
   first(filter(possible, e => receipt == receipt_with(setup: setup, workload: workload, evidence: match e {
     gunbc.serving.compute_benchmark_coverage.WrittenAfterwards => ""
     gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names } => join(concat([read_live], map(names, n => concat(" ", n))), "")
@@ -201,7 +292,7 @@ fn needs_longer_replies(cells: std.types.List<gunbc.serving.compute_benchmark_co
   let short = workload.prompts
   limit(c) == std.optional.Present { value: workload.output }
     && (!gunbc.serving.compute_benchmark_coverage.together(d: decode)
-      || (first(short) == std.optional.Present { value: c.prompt } && any(cells, o => o.setup.name == c.setup.name && o.width == c.width && limit(o) == std.optional.Present { value: workload.long_output })))
+      || (first(short) == std.optional.Present { value: c.prompt } && any(cells, o => o.setup.key == c.setup.key && o.width == c.width && limit(o) == std.optional.Present { value: workload.long_output })))
 }
 
 fn owed_runs(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<OwedRun> {
