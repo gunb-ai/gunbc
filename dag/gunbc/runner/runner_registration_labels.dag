@@ -16,7 +16,10 @@ fn runner_evidence_gated_registration_labels(host: product.host_identity.HostIde
 }
 
 fn runner_declared_registration_labels(host: product.host_identity.HostIdentity) -> RunnerRegistrationLabelsResolution {
-  runner_registration_labels_of_class(host: host, class_labels: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().labels.github_labels)
+  runner_registration_labels_of_class(
+    host: host,
+    class_labels: if gunbc.runner.runner_slot_allocation.host_ci_slots_serve_only_pinned_jobs(host: host) { [] } else { gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().labels.github_labels },
+  )
 }
 
 fn runner_registration_labels_of_class(host: product.host_identity.HostIdentity, class_labels: std.types.List<String>) -> RunnerRegistrationLabelsResolution {

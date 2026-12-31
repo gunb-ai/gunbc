@@ -176,6 +176,21 @@ test fn srv3_registration_carries_platform_class_and_host_labels() -> Bool {
     && !gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), selector: ["srv4"])
 }
 
+test fn the_generated_files_check_runs_on_the_general_machines_and_never_on_srv1() -> Bool {
+  match gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile().heal {
+    std.optional.Absent => false
+    std.optional.Present { value: heal } => {
+      let selector = selector_labels(spec: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: heal.runner))
+      let srv1 = registered(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+      count(selector) > 0
+        && gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), selector: selector)
+        && gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), selector: selector)
+        && !gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: srv1, selector: selector)
+        && gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: srv1, selector: ["self-hosted", "linux", "arm64", "srv1"])
+    }
+  }
+}
+
 test fn host_without_a_compute_offer_refuses_registration_labels() -> Bool {
   match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: "not-an-enrolled-host" as product.host_identity.HostIdentity, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
     gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => true
