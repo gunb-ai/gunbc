@@ -34,7 +34,20 @@ fn closure_has(closure: std.algebra.FreeMonoid<String>, path: String) -> Bool {
 
 fn derived_module_file(module: String) -> String {
   match v2.compiler.module_file_read.module_file_presence_acquired(module_name: module, acquisition: []) {
-    v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: _, imports: _ } => p
+    v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: _, imports: _ } => if test.claim.roadmap.privileged_helper_closure_live_witness.declares_module(text: test.claim.roadmap.privileged_helper_closure_live_witness.read_file(path: p), name: module) { p } else { "" }
     _ => ""
   }
+}
+
+fn read_file(path: String) -> String {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => text
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => ""
+  }
+}
+
+fn declares_module(text: String, name: String) -> Bool {
+  let declared = join(["module ", name, "\n"], "")
+  v2.std.text.string_eq(a: std.algebra.take_prefix(xs: text, n: std.algebra.length(xs: declared)), b: declared)
 }
