@@ -39,14 +39,12 @@ fn left_because(s: gunbc.machine_intake.megarac_media_attach.OwnReleaseStep, pat
   }
 }
 
-fn evidence(readback_read: Bool, readback: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+fn evidence_of(readback_read: Bool, readback: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
   gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
     stale_image: runner_desired as String,
-    media_index: "0",
     share_cycle_start: none,
     command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: "{}", stderr: ""),
-    readback_read: readback_read,
-    readback: readback,
+    readback: if readback_read { gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: true, body: readback, image_name: test.claim.machine_intake.megarac_end_of_attempt_release_witness.runner_desired, firmware: firmware, replaceable_seeded_stems: stems) } else { gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread },
     cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
     general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: true, body: "{}", observed_at: std.optional.Present { value: 1 } },
   }
@@ -58,8 +56,8 @@ test fn our_own_started_session_is_stopped_when_admitted() -> Bool {
 }
 
 test fn our_own_session_at_an_uncatalogued_code_is_not_stopped() -> Bool {
-  left_because(s: step_on(configurations: rows1(a: row(name: runner_desired as String, status: "19")), firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "redirection_status 19 on firmware 0.45")
-    && left_because(s: step_on(configurations: rows1(a: row(name: runner_desired as String, status: "19")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "redirection_status 19 on firmware 0.32")
+  test.claim.machine_intake.megarac_end_of_attempt_release_witness.left_because(s: test.claim.machine_intake.megarac_end_of_attempt_release_witness.step_on(configurations: test.claim.machine_intake.megarac_end_of_attempt_release_witness.rows1(a: test.claim.machine_intake.megarac_end_of_attempt_release_witness.row(name: test.claim.machine_intake.megarac_end_of_attempt_release_witness.runner_desired as String, status: "19")), firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "the redirection reported a status code that the release's catalogue does not name")
+    && test.claim.machine_intake.megarac_end_of_attempt_release_witness.left_because(s: test.claim.machine_intake.megarac_end_of_attempt_release_witness.step_on(configurations: test.claim.machine_intake.megarac_end_of_attempt_release_witness.rows1(a: test.claim.machine_intake.megarac_end_of_attempt_release_witness.row(name: test.claim.machine_intake.megarac_end_of_attempt_release_witness.runner_desired as String, status: "19")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "the redirection reported a status code that the release's catalogue does not name")
 }
 
 fn boot10_row() -> String {
@@ -72,7 +70,7 @@ test fn w_our_own_row_at_100_beside_the_no_session_marker_is_stopped_at_the_read
 }
 
 test fn a_foreign_image_is_never_stopped_at_the_end() -> Bool {
-  left_because(s: step_on(configurations: rows1(a: row(name: "someone-elses-installer.iso", status: "1")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "not an image this lane publishes")
+  test.claim.machine_intake.megarac_end_of_attempt_release_witness.left_because(s: test.claim.machine_intake.megarac_end_of_attempt_release_witness.step_on(configurations: test.claim.machine_intake.megarac_end_of_attempt_release_witness.rows1(a: test.claim.machine_intake.megarac_end_of_attempt_release_witness.row(name: "someone-elses-installer.iso", status: "1")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "an image is presented that this lane does not publish; it is never stopped")
 }
 
 test fn another_image_of_this_lane_is_not_this_attempts_to_end() -> Bool {
@@ -90,25 +88,29 @@ test fn nothing_presented_ends_clean_and_an_unreadable_document_writes_nothing()
   }) && left_because(s: step_on(configurations: "curl: (28)", firmware: extdeps.bmc.megarac.megarac_firmware_0_32, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted), pattern: "could not be read")
 }
 
+fn evidence(readback_read: Bool, readback: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+  test.claim.machine_intake.megarac_end_of_attempt_release_witness.evidence_of(readback_read: readback_read, readback: readback, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, stems: test.claim.machine_intake.megarac_end_of_attempt_release_witness.both_stems)
+}
+
 test fn a_stop_without_a_read_back_is_not_established() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: evidence(readback_read: false, readback: "curl: (28)"), image_name: runner_desired, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: both_stems) {
+  match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: test.claim.machine_intake.megarac_end_of_attempt_release_witness.evidence_of(readback_read: false, readback: "curl: (28)", firmware: extdeps.bmc.megarac.megarac_firmware_0_32, stems: test.claim.machine_intake.megarac_end_of_attempt_release_witness.both_stems)) {
     gunbc.machine_intake.megarac_media_attach.OwnSessionStopUnconfirmed { detach: _, reason: why } => std.algebra.string_contains(s: why as String, pattern: "read-back after stop-media failed")
     _ => false
   }
 }
 
 test fn a_read_back_still_presenting_or_unread_is_not_established() -> Bool {
-  (match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: evidence(readback_read: true, readback: rows1(a: row(name: runner_desired as String, status: "1"))), image_name: runner_desired, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: both_stems) {
+  (match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: test.claim.machine_intake.megarac_end_of_attempt_release_witness.evidence_of(readback_read: true, readback: test.claim.machine_intake.megarac_end_of_attempt_release_witness.rows1(a: test.claim.machine_intake.megarac_end_of_attempt_release_witness.row(name: test.claim.machine_intake.megarac_end_of_attempt_release_witness.runner_desired as String, status: "1")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, stems: test.claim.machine_intake.megarac_end_of_attempt_release_witness.both_stems)) {
     gunbc.machine_intake.megarac_media_attach.OwnSessionStopUnconfirmed { detach: _, reason: _ } => true
     _ => false
-  }) && (match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: evidence(readback_read: true, readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, replaceable_seeded_stems: both_stems) {
-    gunbc.machine_intake.megarac_media_attach.OwnSessionStopUnconfirmed { detach: _, reason: why } => std.algebra.string_contains(s: why as String, pattern: "redirection_status 0 on firmware 0.45")
+  }) && (match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: test.claim.machine_intake.megarac_end_of_attempt_release_witness.evidence_of(readback_read: true, readback: test.claim.machine_intake.megarac_end_of_attempt_release_witness.rows1(a: test.claim.machine_intake.megarac_end_of_attempt_release_witness.row(name: "", status: "0")), firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, stems: test.claim.machine_intake.megarac_end_of_attempt_release_witness.both_stems)) {
+    gunbc.machine_intake.megarac_media_attach.OwnSessionStopUnconfirmed { detach: _, reason: why } => std.algebra.string_contains(s: why as String, pattern: "the redirection reported a status code that the release's catalogue does not name")
     _ => false
   })
 }
 
 test fn a_cleared_read_back_on_0_32_establishes_the_stop() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: evidence(readback_read: true, readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: both_stems) {
+  match gunbc.machine_intake.megarac_media_attach.own_session_end_of_detach(evidence: test.claim.machine_intake.megarac_end_of_attempt_release_witness.evidence_of(readback_read: true, readback: test.claim.machine_intake.megarac_end_of_attempt_release_witness.rows1(a: test.claim.machine_intake.megarac_end_of_attempt_release_witness.row(name: "", status: "0")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, stems: test.claim.machine_intake.megarac_end_of_attempt_release_witness.both_stems)) {
     gunbc.machine_intake.megarac_media_attach.OwnSessionStopped { detach: _ } => true
     _ => false
   }

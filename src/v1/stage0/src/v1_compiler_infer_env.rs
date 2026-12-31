@@ -330,6 +330,7 @@ pub struct ServiceCensusEntry {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SymbolIndex {
+    pub qualified_projections: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
     pub entries: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
     pub global_bare: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     pub services: Rc<HashMap<String, Rc<ServiceCensusEntry>>>,
@@ -355,6 +356,7 @@ pub struct Scope {
 
 pub fn empty_symbol_index() -> Rc<SymbolIndex> {
     Rc::new(SymbolIndex {
+        qualified_projections: v1_rt::rc_empty_map::<String, Rc<Node>>(),
         entries: v1_rt::rc_empty_map::<String, Rc<Node>>(),
         global_bare: v1_rt::rc_empty_map::<String, Rc<GlobalBareLookupState>>(),
         services: v1_rt::rc_empty_map::<String, Rc<ServiceCensusEntry>>(),
@@ -540,10 +542,7 @@ pub fn bare_occurrence_import_terminal(
                     std::option::Option::None => {
                         match symbol_index_lookup(
                             index.clone(),
-                            v1_rt::concat(
-                                v1_rt::concat(module_path.clone(), ".".to_string()),
-                                name.clone(),
-                            ),
+                            [(module_path).as_str(), ".", (name).as_str()].concat(),
                         ) {
                             Some(decl) => {
                                 break Rc::new(
@@ -650,12 +649,12 @@ pub fn symbol_index_track_global_bare(
                     global_bare.clone(),
                     binding.name.clone(),
                     Rc::new(GlobalBareLookupState::GlobalBareAmbiguousBinding {
-                        candidates: v1_rt::concat(
+                        candidates: v1_rt::rc_list_push(
                             cands.clone(),
-                            Rc::new(vec![Rc::new(GlobalBareCandidate {
+                            Rc::new(GlobalBareCandidate {
                                 module_path: module_path.clone(),
                                 binding: binding.clone(),
-                            })]),
+                            }),
                         ),
                     }),
                 )
@@ -704,43 +703,46 @@ pub fn symbol_index_insert(
     resolved: Rc<Node>,
 ) -> Rc<SymbolIndex> {
     {
-        let __rb_0_0 = v1_rt::rc_map_insert(
+        let __rb_0_0 = v1_rt::rc_empty_map::<String, Rc<Node>>();
+        let __rb_1_0 = v1_rt::rc_map_insert(
             index.entries.clone(),
             qualified_name.clone(),
             resolved.clone(),
         );
-        let __rb_1_0 = index.global_bare.clone();
-        let __rb_2_0 = index.services.clone();
-        let __rb_3_0 = index.transparent_alias_rep.clone();
-        let __rb_4_0 = index.alias_cycles.clone();
-        let __rb_5_0 = index.type_head_exposures.clone();
-        let __rb_6_0 = index.file_modules.clone();
-        let __rb_7_0 = index.module_named_imports.clone();
-        let __rb_8_0 = index.module_imports.clone();
+        let __rb_2_0 = index.global_bare.clone();
+        let __rb_3_0 = index.services.clone();
+        let __rb_4_0 = index.transparent_alias_rep.clone();
+        let __rb_5_0 = index.alias_cycles.clone();
+        let __rb_6_0 = index.type_head_exposures.clone();
+        let __rb_7_0 = index.file_modules.clone();
+        let __rb_8_0 = index.module_named_imports.clone();
+        let __rb_9_0 = index.module_imports.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
-                __rb_r.entries = __rb_0_0;
-                __rb_r.global_bare = __rb_1_0;
-                __rb_r.services = __rb_2_0;
-                __rb_r.transparent_alias_rep = __rb_3_0;
-                __rb_r.alias_cycles = __rb_4_0;
-                __rb_r.type_head_exposures = __rb_5_0;
-                __rb_r.file_modules = __rb_6_0;
-                __rb_r.module_named_imports = __rb_7_0;
-                __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_0_0;
+                __rb_r.entries = __rb_1_0;
+                __rb_r.global_bare = __rb_2_0;
+                __rb_r.services = __rb_3_0;
+                __rb_r.transparent_alias_rep = __rb_4_0;
+                __rb_r.alias_cycles = __rb_5_0;
+                __rb_r.type_head_exposures = __rb_6_0;
+                __rb_r.file_modules = __rb_7_0;
+                __rb_r.module_named_imports = __rb_8_0;
+                __rb_r.module_imports = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
-                    entries: __rb_0_0,
-                    global_bare: __rb_1_0,
-                    services: __rb_2_0,
-                    transparent_alias_rep: __rb_3_0,
-                    alias_cycles: __rb_4_0,
-                    type_head_exposures: __rb_5_0,
-                    file_modules: __rb_6_0,
-                    module_named_imports: __rb_7_0,
-                    module_imports: __rb_8_0,
+                    qualified_projections: __rb_0_0,
+                    entries: __rb_1_0,
+                    global_bare: __rb_2_0,
+                    services: __rb_3_0,
+                    transparent_alias_rep: __rb_4_0,
+                    alias_cycles: __rb_5_0,
+                    type_head_exposures: __rb_6_0,
+                    file_modules: __rb_7_0,
+                    module_named_imports: __rb_8_0,
+                    module_imports: __rb_9_0,
                 });
             }
         }
@@ -754,50 +756,50 @@ pub fn symbol_index_insert_decl(
     binding: Rc<TypeBinding>,
 ) -> Rc<SymbolIndex> {
     {
-        let __rb_0_0 = v1_rt::rc_map_insert(
+        let __rb_0_0 = v1_rt::rc_empty_map::<String, Rc<Node>>();
+        let __rb_1_0 = v1_rt::rc_map_insert(
             index.entries.clone(),
-            v1_rt::concat(
-                v1_rt::concat(module_path.clone(), ".".to_string()),
-                binding.name.clone(),
-            ),
+            [(module_path).as_str(), ".", (binding.name.clone()).as_str()].concat(),
             binding.resolved.clone(),
         );
-        let __rb_1_0 = symbol_index_track_global_bare(
+        let __rb_2_0 = symbol_index_track_global_bare(
             index.global_bare.clone(),
             module_path.clone(),
             binding.clone(),
         );
-        let __rb_2_0 = index.services.clone();
-        let __rb_3_0 = index.transparent_alias_rep.clone();
-        let __rb_4_0 = index.alias_cycles.clone();
-        let __rb_5_0 = index.type_head_exposures.clone();
-        let __rb_6_0 = index.file_modules.clone();
-        let __rb_7_0 = index.module_named_imports.clone();
-        let __rb_8_0 = index.module_imports.clone();
+        let __rb_3_0 = index.services.clone();
+        let __rb_4_0 = index.transparent_alias_rep.clone();
+        let __rb_5_0 = index.alias_cycles.clone();
+        let __rb_6_0 = index.type_head_exposures.clone();
+        let __rb_7_0 = index.file_modules.clone();
+        let __rb_8_0 = index.module_named_imports.clone();
+        let __rb_9_0 = index.module_imports.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
-                __rb_r.entries = __rb_0_0;
-                __rb_r.global_bare = __rb_1_0;
-                __rb_r.services = __rb_2_0;
-                __rb_r.transparent_alias_rep = __rb_3_0;
-                __rb_r.alias_cycles = __rb_4_0;
-                __rb_r.type_head_exposures = __rb_5_0;
-                __rb_r.file_modules = __rb_6_0;
-                __rb_r.module_named_imports = __rb_7_0;
-                __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_0_0;
+                __rb_r.entries = __rb_1_0;
+                __rb_r.global_bare = __rb_2_0;
+                __rb_r.services = __rb_3_0;
+                __rb_r.transparent_alias_rep = __rb_4_0;
+                __rb_r.alias_cycles = __rb_5_0;
+                __rb_r.type_head_exposures = __rb_6_0;
+                __rb_r.file_modules = __rb_7_0;
+                __rb_r.module_named_imports = __rb_8_0;
+                __rb_r.module_imports = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
-                    entries: __rb_0_0,
-                    global_bare: __rb_1_0,
-                    services: __rb_2_0,
-                    transparent_alias_rep: __rb_3_0,
-                    alias_cycles: __rb_4_0,
-                    type_head_exposures: __rb_5_0,
-                    file_modules: __rb_6_0,
-                    module_named_imports: __rb_7_0,
-                    module_imports: __rb_8_0,
+                    qualified_projections: __rb_0_0,
+                    entries: __rb_1_0,
+                    global_bare: __rb_2_0,
+                    services: __rb_3_0,
+                    transparent_alias_rep: __rb_4_0,
+                    alias_cycles: __rb_5_0,
+                    type_head_exposures: __rb_6_0,
+                    file_modules: __rb_7_0,
+                    module_named_imports: __rb_8_0,
+                    module_imports: __rb_9_0,
                 });
             }
         }
@@ -812,9 +814,10 @@ pub fn symbol_index_insert_service(
     item: Rc<Node>,
 ) -> Rc<SymbolIndex> {
     {
-        let __rb_0_0 = index.entries.clone();
-        let __rb_1_0 = index.global_bare.clone();
-        let __rb_2_0 = v1_rt::rc_map_insert(
+        let __rb_0_0 = v1_rt::rc_empty_map::<String, Rc<Node>>();
+        let __rb_1_0 = index.entries.clone();
+        let __rb_2_0 = index.global_bare.clone();
+        let __rb_3_0 = v1_rt::rc_map_insert(
             index.services.clone(),
             name.clone(),
             Rc::new(ServiceCensusEntry {
@@ -822,36 +825,38 @@ pub fn symbol_index_insert_service(
                 item: item.clone(),
             }),
         );
-        let __rb_3_0 = index.transparent_alias_rep.clone();
-        let __rb_4_0 = index.alias_cycles.clone();
-        let __rb_5_0 = index.type_head_exposures.clone();
-        let __rb_6_0 = index.file_modules.clone();
-        let __rb_7_0 = index.module_named_imports.clone();
-        let __rb_8_0 = index.module_imports.clone();
+        let __rb_4_0 = index.transparent_alias_rep.clone();
+        let __rb_5_0 = index.alias_cycles.clone();
+        let __rb_6_0 = index.type_head_exposures.clone();
+        let __rb_7_0 = index.file_modules.clone();
+        let __rb_8_0 = index.module_named_imports.clone();
+        let __rb_9_0 = index.module_imports.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
-                __rb_r.entries = __rb_0_0;
-                __rb_r.global_bare = __rb_1_0;
-                __rb_r.services = __rb_2_0;
-                __rb_r.transparent_alias_rep = __rb_3_0;
-                __rb_r.alias_cycles = __rb_4_0;
-                __rb_r.type_head_exposures = __rb_5_0;
-                __rb_r.file_modules = __rb_6_0;
-                __rb_r.module_named_imports = __rb_7_0;
-                __rb_r.module_imports = __rb_8_0;
+                __rb_r.qualified_projections = __rb_0_0;
+                __rb_r.entries = __rb_1_0;
+                __rb_r.global_bare = __rb_2_0;
+                __rb_r.services = __rb_3_0;
+                __rb_r.transparent_alias_rep = __rb_4_0;
+                __rb_r.alias_cycles = __rb_5_0;
+                __rb_r.type_head_exposures = __rb_6_0;
+                __rb_r.file_modules = __rb_7_0;
+                __rb_r.module_named_imports = __rb_8_0;
+                __rb_r.module_imports = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
-                    entries: __rb_0_0,
-                    global_bare: __rb_1_0,
-                    services: __rb_2_0,
-                    transparent_alias_rep: __rb_3_0,
-                    alias_cycles: __rb_4_0,
-                    type_head_exposures: __rb_5_0,
-                    file_modules: __rb_6_0,
-                    module_named_imports: __rb_7_0,
-                    module_imports: __rb_8_0,
+                    qualified_projections: __rb_0_0,
+                    entries: __rb_1_0,
+                    global_bare: __rb_2_0,
+                    services: __rb_3_0,
+                    transparent_alias_rep: __rb_4_0,
+                    alias_cycles: __rb_5_0,
+                    type_head_exposures: __rb_6_0,
+                    file_modules: __rb_7_0,
+                    module_named_imports: __rb_8_0,
+                    module_imports: __rb_9_0,
                 });
             }
         }
@@ -955,9 +960,9 @@ pub fn guarded_union_str_bindings_into_acc(
                                 name.clone(),
                                 incoming.clone(),
                             ),
-                            conflicts: v1_rt::concat(
+                            conflicts: v1_rt::rc_list_push(
                                 state.conflicts.clone(),
-                                Rc::new(vec![Rc::new(TypeEnvCacheMergeConflict {
+                                Rc::new(TypeEnvCacheMergeConflict {
                                     name: name.clone(),
                                     import_path: import_path.clone(),
                                     existing_site: existing.resolved.span.file.clone(),
@@ -968,7 +973,7 @@ pub fn guarded_union_str_bindings_into_acc(
                                     ) == source_tree_of(
                                         incoming.resolved.span.file.clone(),
                                     )),
-                                })]),
+                                }),
                             ),
                         })
                     }
@@ -1007,9 +1012,9 @@ pub fn guarded_union_str_bindings_into_overlay(
                     } else {
                         Rc::new(GuardedStrBindingsUnion {
                             bindings: state.bindings.clone(),
-                            conflicts: v1_rt::concat(
+                            conflicts: v1_rt::rc_list_push(
                                 state.conflicts.clone(),
-                                Rc::new(vec![Rc::new(TypeEnvCacheMergeConflict {
+                                Rc::new(TypeEnvCacheMergeConflict {
                                     name: name.clone(),
                                     import_path: import_path.clone(),
                                     existing_site: accumulated.resolved.span.file.clone(),
@@ -1020,7 +1025,7 @@ pub fn guarded_union_str_bindings_into_overlay(
                                     ) == source_tree_of(
                                         incoming.resolved.span.file.clone(),
                                     )),
-                                })]),
+                                }),
                             ),
                         })
                     }
@@ -1773,34 +1778,101 @@ pub fn node_with_inferred_carried(n: Rc<Node>, inferred: Option<Rc<InferredNode>
     })
 }
 
+pub fn has_structural_projection(resolved: Rc<Node>) -> bool {
+    ((resolved.connective.clone() == Connective::Disj)
+        || (resolved.connective.clone() == Connective::Conj))
+}
+
+pub fn qualified_structural_projection(
+    index: Rc<SymbolIndex>,
+    name: String,
+    resolved: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    qualified_projection_decl_node(
+        resolved,
+        qualified_all_but_last(name),
+        index,
+        source_indices,
+    )
+}
+
+pub fn index_qualified_projections(
+    index: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<SymbolIndex> {
+    {
+        let projections = Rc::new(v1_rt::sorted_map_keys(&index.entries.clone()))
+            .iter()
+            .cloned()
+            .fold(
+                v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                |acc: Rc<HashMap<String, Rc<Node>>>, name: String| match symbol_index_lookup(
+                    index.clone(),
+                    name.clone(),
+                ) {
+                    Some(resolved) => {
+                        if has_structural_projection(resolved.clone()) {
+                            v1_rt::rc_map_insert(
+                                acc.clone(),
+                                name.clone(),
+                                qualified_structural_projection(
+                                    index.clone(),
+                                    name.clone(),
+                                    resolved.clone(),
+                                    source_indices.clone(),
+                                ),
+                            )
+                        } else {
+                            acc.clone()
+                        }
+                    }
+                    std::option::Option::None => acc.clone(),
+                },
+            );
+        Rc::new(SymbolIndex {
+            qualified_projections: projections.clone(),
+            entries: index.entries.clone(),
+            global_bare: index.global_bare.clone(),
+            services: index.services.clone(),
+            transparent_alias_rep: index.transparent_alias_rep.clone(),
+            alias_cycles: index.alias_cycles.clone(),
+            type_head_exposures: index.type_head_exposures.clone(),
+            file_modules: index.file_modules.clone(),
+            module_named_imports: index.module_named_imports.clone(),
+            module_imports: index.module_imports.clone(),
+        })
+    }
+}
+
 pub fn lookup_qualified_module_projection(
     env: Rc<TypeEnv>,
     name: String,
 ) -> Option<Rc<TypeBinding>> {
     match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
         Some(resolved) => {
-            if ((resolved.connective.clone() == Connective::Disj)
-                || (resolved.connective.clone() == Connective::Conj))
-            {
-                Some(Rc::new(TypeBinding {
-                    name: name.clone(),
-                    resolved: qualified_projection_decl_node(
-                        resolved.clone(),
-                        qualified_all_but_last(name.clone()),
+            let projected = if has_structural_projection(resolved.clone()) {
+                match v1_rt::map_get(
+                    &env.symbol_index.qualified_projections.clone(),
+                    name.clone(),
+                ) {
+                    Some(node) => node.clone(),
+                    std::option::Option::None => qualified_structural_projection(
                         env.symbol_index.clone(),
+                        name.clone(),
+                        resolved.clone(),
                         env.source_indices.clone(),
                     ),
-                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
-                    alias_rhs: std::option::Option::None,
-                }))
+                }
             } else {
-                Some(Rc::new(TypeBinding {
-                    name: name.clone(),
-                    resolved: resolved.clone(),
-                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
-                    alias_rhs: std::option::Option::None,
-                }))
-            }
+                resolved.clone()
+            };
+            Some(Rc::new(TypeBinding {
+                name: name.clone(),
+                resolved: projected.clone(),
+                provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                alias_rhs: std::option::Option::None,
+            }))
         }
         std::option::Option::None => std::option::Option::None,
     }
@@ -2194,8 +2266,7 @@ pub fn qualify_borrowed_type_names(
                     rebuild
                 } else {
                     {
-                        let qname =
-                            v1_rt::concat(v1_rt::concat(mp.clone(), ".".to_string()), name.clone());
+                        let qname = [(mp).as_str(), ".", (name).as_str()].concat();
                         Rc::new(crate::v1_std_core::Node {
                             ident: std::option::Option::None,
                             occurrence_identity: Rc::new(
@@ -2325,7 +2396,7 @@ pub fn qualified_all_but_last(name: String) -> String {
                     if (acc.clone() == "".to_string()) {
                         seg.clone()
                     } else {
-                        v1_rt::concat(v1_rt::concat(acc.clone(), ".".to_string()), seg.clone())
+                        [(acc).as_str(), ".", (seg).as_str()].concat()
                     }
                 });
                 scan
@@ -2753,10 +2824,11 @@ pub fn type_ref_qualifier_is_declaring_module(
 ) -> bool {
     match symbol_index_lookup(
         env.symbol_index.clone(),
-        v1_rt::concat(
-            qualifier.clone(),
-            v1_rt::concat(".".to_string(), segment.clone()),
-        ),
+        [
+            (qualifier).as_str(),
+            ([".", (segment).as_str()].concat()).as_str(),
+        ]
+        .concat(),
     ) {
         Some(_) => true,
         std::option::Option::None => false,
@@ -2955,7 +3027,7 @@ pub fn append_inductive_field_absent(
     } {
         existing.clone()
     } else {
-        v1_rt::concat(existing.clone(), Rc::new(vec![incoming.clone()]))
+        v1_rt::rc_list_push(existing.clone(), incoming.clone())
     }
 }
 
@@ -3029,22 +3101,31 @@ pub fn recursion_shape_key(shape: RecursionShape) -> String {
 }
 
 pub fn inductive_field_key(f: Rc<InductiveField>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(f.variant_name.clone(), "|".to_string()),
-                        f.field_name.clone(),
-                    ),
-                    "|".to_string(),
-                ),
-                recursion_shape_key(f.shape.clone()),
-            ),
-            "|".to_string(),
-        ),
-        f.element_type.clone(),
-    )
+    [
+        ([
+            ([
+                ([
+                    ([
+                        ([(f.variant_name.clone()).as_str(), "|"].concat()).as_str(),
+                        (f.field_name.clone()).as_str(),
+                    ]
+                    .concat())
+                    .as_str(),
+                    "|",
+                ]
+                .concat())
+                .as_str(),
+                (recursion_shape_key(f.shape.clone())).as_str(),
+            ]
+            .concat())
+            .as_str(),
+            "|",
+        ]
+        .concat())
+        .as_str(),
+        (f.element_type.clone()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn merge_inductive_fields(
@@ -3117,7 +3198,7 @@ pub fn inductive_fields_list_to_map(
                 v1_rt::rc_map_insert(
                     acc.clone(),
                     field.type_name.clone(),
-                    v1_rt::concat(existing.clone(), Rc::new(vec![field.clone()])),
+                    v1_rt::rc_list_push(existing.clone(), field.clone()),
                 )
             },
         )
@@ -3383,8 +3464,8 @@ pub fn census_owner_import_decl(
         let is_qualified = (qualified_all_but_last(name.clone()) != "".to_string());
         let hits = Rc::new({
             let mut __result = Vec::new();
-            for r in Rc::new({
-                let mut __result = Vec::new();
+            for r in {
+                let mut __result = std::vec::Vec::new();
                 for r in rows.iter().cloned() {
                     if match v1_rt::map_get(&r.names.clone(), name.clone()) {
                         Some(_) => true,
@@ -3394,9 +3475,8 @@ pub fn census_owner_import_decl(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.extend(
                     (*match symbol_index_lookup(
@@ -3404,10 +3484,11 @@ pub fn census_owner_import_decl(
                         if is_qualified.clone() {
                             name.clone()
                         } else {
-                            v1_rt::concat(
-                                r.src_module.clone(),
-                                v1_rt::concat(".".to_string(), name.clone()),
-                            )
+                            [
+                                (r.src_module.clone()).as_str(),
+                                ([".", (name).as_str()].concat()).as_str(),
+                            ]
+                            .concat()
                         },
                     ) {
                         Some(n) => Rc::new(vec![Rc::new(CensusImportHit {
@@ -4048,7 +4129,7 @@ if is_where_refinement_node(decl.clone()) {
                                         let __tco_0 = decl.clone();
 let __tco_1 = env;
 let __tco_2 = v1_rt::int_sub(fuel, 1);
-let __tco_3 = v1_rt::concat(visited, Rc::new(vec![key.clone()]));
+let __tco_3 = v1_rt::rc_list_push(visited, key.clone());
 __tco_loop_n = __tco_0;
 __tco_loop_env = __tco_1;
 __tco_loop_fuel = __tco_2;
@@ -4071,7 +4152,7 @@ if target_is_itself.clone() {
                                                 let __tco_0 = target.clone();
 let __tco_1 = env;
 let __tco_2 = v1_rt::int_sub(fuel, 1);
-let __tco_3 = v1_rt::concat(visited, Rc::new(vec![key.clone()]));
+let __tco_3 = v1_rt::rc_list_push(visited, key.clone());
 __tco_loop_n = __tco_0;
 __tco_loop_env = __tco_1;
 __tco_loop_fuel = __tco_2;
@@ -4309,10 +4390,12 @@ pub fn parameterized_alias_of_declaration_raw(
 ) -> Option<Rc<ParameterizedAlias>> {
     match symbol_index_lookup(
         env.symbol_index.clone(),
-        v1_rt::concat(
-            v1_rt::concat(item_ref.module_path.clone(), ".".to_string()),
-            item_ref.decl_name.clone(),
-        ),
+        [
+            (item_ref.module_path.clone()).as_str(),
+            ".",
+            (item_ref.decl_name.clone()).as_str(),
+        ]
+        .concat(),
     ) {
         std::option::Option::None => std::option::Option::None,
         Some(item) => match parameterized_alias_rhs(item.clone(), source_indices) {
@@ -4803,10 +4886,12 @@ pub fn refinement_rhs_of_declaration(
 ) -> Option<Rc<Node>> {
     match symbol_index_lookup(
         env.symbol_index.clone(),
-        v1_rt::concat(
-            v1_rt::concat(item_ref.module_path.clone(), ".".to_string()),
-            item_ref.decl_name.clone(),
-        ),
+        [
+            (item_ref.module_path.clone()).as_str(),
+            ".",
+            (item_ref.decl_name.clone()).as_str(),
+        ]
+        .concat(),
     ) {
         std::option::Option::None => std::option::Option::None,
         Some(item) => match item.inferred.clone().as_deref().cloned() {
@@ -4855,10 +4940,12 @@ pub fn alias_rhs_of_declaration_raw(
             Some(rhs) => Some(rhs.clone()),
             std::option::Option::None => match symbol_index_lookup(
                 env.symbol_index.clone(),
-                v1_rt::concat(
-                    v1_rt::concat(item_ref.module_path.clone(), ".".to_string()),
-                    item_ref.decl_name.clone(),
-                ),
+                [
+                    (item_ref.module_path.clone()).as_str(),
+                    ".",
+                    (item_ref.decl_name.clone()).as_str(),
+                ]
+                .concat(),
             ) {
                 std::option::Option::None => std::option::Option::None,
                 Some(item) => match transparent_alias_rhs(item.clone()) {
@@ -4936,7 +5023,7 @@ pub fn declaration_named_in_module(
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { module_path: declaring, .. } => Some(crate::std_decl_ref::decl_ref(declaring.clone(), name.clone())),
     _ => std::option::Option::None,
 },
-    std::option::Option::None => match symbol_index_lookup(env.symbol_index.clone(), v1_rt::concat(v1_rt::concat(module_path.clone(), ".".to_string()), name.clone())) {
+    std::option::Option::None => match symbol_index_lookup(env.symbol_index.clone(), [(module_path).as_str(), ".", (name).as_str()].concat()) {
     Some(_) => Some(crate::std_decl_ref::decl_ref(module_path.clone(), name.clone())),
     std::option::Option::None => std::option::Option::None,
 },

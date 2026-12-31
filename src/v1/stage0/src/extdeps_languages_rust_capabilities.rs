@@ -548,7 +548,7 @@ pub fn derive_traits_union(
             if derive_traits_contain(acc.clone(), k.clone()) {
                 acc.clone()
             } else {
-                v1_rt::concat(acc.clone(), Rc::new(vec![k.clone()]))
+                v1_rt::rc_list_push(acc.clone(), k.clone())
             }
         },
     )

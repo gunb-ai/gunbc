@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data path: std.types.NonEmptyStr = "artifacts/mtcollins1-boot-hpm-check-40070230626.txt"
 
 fn read_of(content: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRetainedBuildReading {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: path, read_ok: true, content: content, error: "")
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: test.claim.machine_intake.mtcollins1_boot_build_reading_witness.path, read_ok: true, content: content)
 }
 
 test fn the_retained_file_is_named_by_the_run_that_read_it() -> Bool {
@@ -43,14 +43,14 @@ test fn an_empty_retained_file_is_not_a_reading() -> Bool {
 }
 
 test fn a_failed_read_back_is_not_a_reading() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: path, read_ok: false, content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, error: "ENOENT") {
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: r } => std.algebra.string_contains(s: r as String, pattern: "could not be read back: ENOENT")
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: test.claim.machine_intake.mtcollins1_boot_build_reading_witness.path, read_ok: false, content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32) {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: r } => (r as String) == "the retained hpm check could not be read back"
     _ => false
   }
 }
 
 test fn without_a_run_identity_no_file_is_taken() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_build_reading(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, attempt: (gunbc.host.boot_attempt.AttemptIdentityUnavailable { variable: "GITHUB_RUN_ID", detail: "absent" })) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_build_reading(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, attempt: (gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: "GITHUB_RUN_ID" })) {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: r } => std.algebra.string_contains(s: r as String, pattern: "run identity is unavailable")
     _ => false
   }

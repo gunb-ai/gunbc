@@ -775,10 +775,12 @@ pub fn variant_not_found_result(
         let scrut_label = if (scrut.return_cardinality.clone()
             == crate::v1_std_core::Cardinality::CardOptional)
         {
-            v1_rt::concat(
-                crate::v1_std_core::authored_name_at(source_indices.clone(), scrut.clone()),
-                "?".to_string(),
-            )
+            [
+                (crate::v1_std_core::authored_name_at(source_indices.clone(), scrut.clone()))
+                    .as_str(),
+                "?",
+            ]
+            .concat()
         } else {
             crate::v1_std_core::authored_name_at(source_indices.clone(), scrut.clone())
         };
@@ -1642,12 +1644,14 @@ pub fn render_constructor_witness(
                     if (cell.clone() == "_".to_string()) {
                         acc.clone()
                     } else {
-                        v1_rt::concat(
+                        v1_rt::rc_list_push(
                             acc.clone(),
-                            Rc::new(vec![v1_rt::concat(
-                                v1_rt::concat(pair.1.clone().name.clone(), ": ".to_string()),
-                                cell.clone(),
-                            )]),
+                            [
+                                (pair.1.clone().name.clone()).as_str(),
+                                ": ",
+                                (cell).as_str(),
+                            ]
+                            .concat(),
                         )
                     }
                 }
@@ -1657,13 +1661,13 @@ pub fn render_constructor_witness(
         if ((parts.clone().len() as i64) == 0) {
             ctor.clone()
         } else {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(ctor.clone(), " { ".to_string()),
-                    parts.clone().join(&", ".to_string()),
-                ),
-                " }".to_string(),
-            )
+            [
+                (ctor).as_str(),
+                " { ",
+                (parts.clone().join(&", ".to_string())).as_str(),
+                " }",
+            ]
+            .concat()
         }
     }
 }
@@ -1689,17 +1693,16 @@ pub fn default_pattern_rows(
 ) -> Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for r in Rc::new({
-            let mut __result = Vec::new();
+        for r in {
+            let mut __result = std::vec::Vec::new();
             for r in rows.iter().cloned() {
                 if pattern_row_is_irrefutable(r.clone()) {
                     __result.push(r);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(Rc::new(v1_rt::list_skip(&r.clone(), 1)));
         }
