@@ -2123,26 +2123,26 @@ struct ClaimRouteFold {
     refusals: Vec<String>,
 }
 
+fn record_claim_verdict(fold: &mut ClaimRouteFold, verdict: ClaimRouteVerdict) -> &'static str {
+    let (count, word) = match verdict {
+        ClaimRouteVerdict::ClaimHeld => (&mut fold.held, CLAIM_ROUTE_VERDICT_WORD_HELD),
+        ClaimRouteVerdict::ClaimDidNotHold => (
+            &mut fold.did_not_hold,
+            CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+        ),
+        ClaimRouteVerdict::ClaimUnobserved => {
+            (&mut fold.unobserved, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED)
+        }
+    };
+    *count += 1;
+    word
+}
+
+fn claim_route_selected_count(fold: &ClaimRouteFold) -> usize {
+    fold.held + fold.did_not_hold + fold.unobserved
+}
+
 impl ClaimRouteFold {
-    fn record_verdict(&mut self, verdict: ClaimRouteVerdict) -> &'static str {
-        let (count, word) = match verdict {
-            ClaimRouteVerdict::ClaimHeld => (&mut self.held, CLAIM_ROUTE_VERDICT_WORD_HELD),
-            ClaimRouteVerdict::ClaimDidNotHold => (
-                &mut self.did_not_hold,
-                CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
-            ),
-            ClaimRouteVerdict::ClaimUnobserved => {
-                (&mut self.unobserved, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED)
-            }
-        };
-        *count += 1;
-        word
-    }
-
-    fn selected(&self) -> usize {
-        self.held + self.did_not_hold + self.unobserved
-    }
-
     // See gunbc.target_invocation.claim_route_batch_termination.
     fn termination(&self) -> InvocationTermination {
         if self.did_not_hold > 0 {
@@ -2201,7 +2201,7 @@ fn claim_route_fold(
                 .retain(|outer| !patterns::target_pattern_within(inner.clone(), outer.clone()));
         }
         let label = labels::render_label(member);
-        let word = fold.record_verdict(claim_route_verdict(&m.outcome));
+        let word = record_claim_verdict(&mut fold, claim_route_verdict(&m.outcome));
         let mut line = format!("{label} {word} outcome=");
         let rendered;
         let detail: Option<&str> = match &m.outcome {
@@ -2636,7 +2636,7 @@ fn run_claim_selection(
     let held = fold.held;
     let did_not_hold = fold.did_not_hold;
     let unobserved = fold.unobserved;
-    let selected = fold.selected();
+    let selected = claim_route_selected_count(&fold);
     if let Some(label) = fold.duplicate.as_deref() {
         return InvocationOutcome {
             termination: fold.termination(),
@@ -2647,7 +2647,7 @@ fn run_claim_selection(
             ),
         };
     }
-    let mut note = if fold.selected() == 0 {
+    let mut note = if selected == 0 {
         claim_route_empty_selection_note(patterns)
     } else {
         String::new()
@@ -4548,7 +4548,7 @@ mod claim_route_result_contract_tests {
         let (lines, status, fold) = route_fold(&[]);
         assert_eq!(status, 2);
         assert!(lines.is_empty());
-        assert_eq!(fold.selected(), 0);
+        assert_eq!(claim_route_selected_count(&fold), 0);
     }
 
     // ---- a resolve failure is NOT a finding: it is the absence of an observation -------------
@@ -4732,7 +4732,11 @@ mod claim_route_result_contract_tests {
             2,
             "A held and B selected nothing: the batch has no observation for B"
         );
-        assert_eq!(fold.selected(), 1, "no claim identity is invented for B");
+        assert_eq!(
+            claim_route_selected_count(&fold),
+            1,
+            "no claim identity is invented for B"
+        );
         assert_eq!(fold.unmatched, vec!["//test/claim/zz:b".to_string()]);
         assert!(
             fold.lines
@@ -4767,7 +4771,11 @@ mod claim_route_result_contract_tests {
         assert_ne!(status, 0, "a doubled A must not certify success");
         assert_eq!(status, 2);
         assert!(fold.duplicate.as_deref().is_some());
-        assert_eq!(fold.selected(), 1, "the duplicate is dropped, not counted");
+        assert_eq!(
+            claim_route_selected_count(&fold),
+            1,
+            "the duplicate is dropped, not counted"
+        );
         assert_eq!(lines.len(), 1, "only the first line for A survives");
 
         // The discriminating control: the SAME two held outcomes across two DISTINCT identities DO
@@ -4890,7 +4898,7 @@ mod claim_route_result_contract_tests {
         // Both the printed lines and the exit status come from THIS one collection.
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(members.len(), 9, "one outcome per selected identity");
-        assert_eq!(fold.selected(), 9);
+        assert_eq!(claim_route_selected_count(&fold), 9);
         assert_eq!(fold.held, 4); // zz_a, zz_c, held, passes
         assert_eq!(
             fold.did_not_hold, 3,
@@ -4933,7 +4941,7 @@ mod claim_route_result_contract_tests {
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(status, 2);
         assert!(lines.is_empty());
-        assert_eq!(fold.selected(), 0);
+        assert_eq!(claim_route_selected_count(&fold), 0);
     }
 
     /// Run the REAL claim route over one scratch corpus, selecting ONLY the scratch modules (the
@@ -5223,9 +5231,9 @@ mod native_route_termination_tests {
         let status = |verdicts: &[ClaimRouteVerdict]| {
             let mut fold = ClaimRouteFold::default();
             for verdict in verdicts {
-                fold.record_verdict(*verdict);
+                record_claim_verdict(&mut fold, *verdict);
             }
-            assert_eq!(fold.selected(), verdicts.len());
+            assert_eq!(claim_route_selected_count(&fold), verdicts.len());
             invocation_exit_status(fold.termination())
         };
         assert_eq!(status(&[ClaimHeld, ClaimHeld]), 0);
