@@ -1,0 +1,311 @@
+module test.claim.json_document_body_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data body_listener_source: String = "const http=require('http');const fs=require('fs');const dir=process.env.BODY_DIR;const NL=String.fromCharCode(10);let n=0;fs.writeFileSync(dir+'/bodies.log','');const server=http.createServer((req,res)=>\{const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>\{const body=Buffer.concat(chunks).toString('utf8');if(req.url==='/ready')\{res.writeHead(200);res.end('ready');return;\}fs.appendFileSync(dir+'/bodies.log',String(n)+' '+body+NL);n=n+1;res.writeHead(200,\{'content-type':'application/json'\});res.end('\{\"data\":\"answered\"\}');\});\});server.listen(Number(process.env.PORT),'127.0.0.1',()=>\{console.log('json body witness listening');\});"
+
+data probe_file_name: String = "probe_json_body.dag"
+
+data jdb_refusal_not_a_document: String = "JsonBodyProbe.Put: input `rules` is declared Json, so its value must be written as a JSON document; a string value has to carry its own quotes"
+
+data jdb_refusal_unfaithful: String = "JsonBodyProbe.Put: input `rules` is declared Json, but this document has no faithful form on the interpreter's wire encoder: a JSON null becomes a tagged Optional, and an integer outside i64 loses exactness; refusing rather than sending something else"
+
+data jdb_refusal_whole_body: String = "JsonBodyProbe.Raw: a REST `body:` must be a record expression ({ field: value, ... }); text is not sent as a document, so pass the document through an input declared Json"
+
+data probe_head: String = "module probe_json_body\nimport extdeps.transports.rest \{ RestResult \}\n\ntype JsonBodyReply \{\n  data: String\n\}\n\nservice JsonBodyProbe \{\n  config \{\n    endpoint: \"http://127.0.0.1:"
+
+data probe_tail: String = "  \}\n  operation Put \{\n    requires std.resources.Network\n    input \{\n      rules: Json\n      note: String\n    \}\n    output \{\n      data: String from \"data\"\n    \}\n    transport rest \{\n      method: POST,\n      path: \"/put\",\n      body: \{ rules: rules, note: note \}\n    \}\n    response \{\n      200 => JsonBodyReply\n    \}\n  \}\n  operation Patch \{\n    requires std.resources.Network\n    input \{\n      maybe: Json?\n      note: String\n    \}\n    output \{\n      data: String from \"data\"\n    \}\n    transport rest \{\n      method: POST,\n      path: \"/patch\",\n      body: \{ maybe: maybe, note: note \}\n    \}\n    response \{\n      200 => JsonBodyReply\n    \}\n  \}\n  operation Raw \{\n    requires std.resources.Network\n    input \{\n      whole: String\n      note: String\n    \}\n    output \{\n      data: String from \"data\"\n    \}\n    transport rest \{\n      method: POST,\n      path: \"/raw\",\n      body: whole\n    \}\n    response \{\n      200 => JsonBodyReply\n    \}\n  \}\n\}\n"
+
+data probe_fn_jdb_document_field_arrives_as_a_document: String = "fn jdb_document_field_arrives_as_a_document() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"\{\\\"a\\\":1\}\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_fleet_shaped_document_arrives_unchanged: String = "fn jdb_fleet_shaped_document_arrives_unchanged() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"\{\\\"bucket\\\":\\\"b\\\",\\\"rules\\\":[\{\\\"id\\\":\\\"r1\\\",\\\"enabled\\\":true,\\\"prefix\\\":\\\"a/\\\"\},\{\\\"id\\\":\\\"r2\\\",\\\"enabled\\\":false\}]\}\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_text_field_stays_text_however_it_looks: String = "fn jdb_text_field_stays_text_however_it_looks() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"\{\\\"a\\\":1\}\", note: \"\{\\\"not\\\":\\\"json\\\"\}\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_optional_document_arrives_as_a_document: String = "fn jdb_optional_document_arrives_as_a_document() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Patch(maybe: \"\{\\\"b\\\":[1,2]\}\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_optional_absent_omits_the_field: String = "fn jdb_optional_absent_omits_the_field() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Patch(maybe: std.optional.Absent, note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_text_that_is_not_a_json_document_is_refused: String = "fn jdb_text_that_is_not_a_json_document_is_refused() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"\{not json\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_an_integer_beyond_i64_is_refused: String = "fn jdb_an_integer_beyond_i64_is_refused() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"123456789012345678901234567890\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_a_null_document_is_refused: String = "fn jdb_a_null_document_is_refused() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"null\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_integer_within_i64_arrives_digit_for_digit: String = "fn jdb_integer_within_i64_arrives_digit_for_digit() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Put(rules: \"\{\\\"n\\\":9007199254740993\}\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+data probe_fn_jdb_a_whole_text_body_is_refused: String = "fn jdb_a_whole_text_body_is_refused() -> std.process.ProcessExit \{\n  let sent = JsonBodyProbe.Raw(whole: \"\{\\\"a\\\":1\}\", note: \"plain note\")\n  std.process.ExitSuccess\n\}\n"
+
+fn probe_source(port: Int) -> String {
+  concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(test.claim.json_document_body_wet_witness.probe_head, to_string(port)), test.claim.json_document_body_wet_witness.probe_tail), test.claim.json_document_body_wet_witness.probe_fn_jdb_document_field_arrives_as_a_document), test.claim.json_document_body_wet_witness.probe_fn_jdb_fleet_shaped_document_arrives_unchanged), test.claim.json_document_body_wet_witness.probe_fn_jdb_text_field_stays_text_however_it_looks), test.claim.json_document_body_wet_witness.probe_fn_jdb_optional_document_arrives_as_a_document), test.claim.json_document_body_wet_witness.probe_fn_jdb_optional_absent_omits_the_field), test.claim.json_document_body_wet_witness.probe_fn_jdb_text_that_is_not_a_json_document_is_refused), test.claim.json_document_body_wet_witness.probe_fn_jdb_an_integer_beyond_i64_is_refused), test.claim.json_document_body_wet_witness.probe_fn_jdb_a_null_document_is_refused), test.claim.json_document_body_wet_witness.probe_fn_jdb_integer_within_i64_arrives_digit_for_digit), test.claim.json_document_body_wet_witness.probe_fn_jdb_a_whole_text_body_is_refused)
+}
+
+type JdbCase {
+  exit_code: Int
+  stderr: String
+  bodies: String
+  cleaned: Bool
+}
+
+fn jdb_ready_poll(url: std.types.NonEmptyStr, attempts_left: Int) -> Bool {
+  if attempts_left <= 0 {
+    false
+  } else {
+    let probe = extdeps.http.client.http.Client.GetWithinWithStatus(
+      url: url,
+      connect_seconds: extdeps.http.client.http_client_localhost_connect_timeout_flag(),
+      max_seconds: "3"
+    )
+    if probe.success {
+      true
+    } else {
+      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as std.types.NonEmptyStr)
+      jdb_ready_poll(url: url, attempts_left: attempts_left - 1)
+    }
+  }
+}
+
+fn jdb_run(fn_name: String) -> JdbCase {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let seeded = gunbc.instruments.emit_host_transport.node_http_serve_port_seed(workdir: dir.path)
+  match seeded {
+    std.optional.Absent => JdbCase { exit_code: -1, stderr: "no port seeded", bodies: "", cleaned: extdeps.shell.shell.Remove.RecursiveForce(path: dir.path).success }
+    std.optional.Present { value: port } => {
+      let wrote_listener = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: concat(dir.path, "/listener.js"),
+        content: test.claim.json_document_body_wet_witness.body_listener_source
+      )
+      let wrote_probe = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: concat(dir.path, "/", test.claim.json_document_body_wet_witness.probe_file_name),
+        content: test.claim.json_document_body_wet_witness.probe_source(port: port)
+      )
+      let spawn = extdeps.posix.process.posix.Process.StartDetached(
+        program: "env" as std.types.NonEmptyStr,
+        arguments: [
+          "-C",
+          dir.path,
+          "HOST=127.0.0.1",
+          concat("PORT=", to_string(port)),
+          concat("BODY_DIR=", dir.path),
+          "node",
+          concat(dir.path, "/listener.js")
+        ],
+        stdout_file: concat(dir.path, "/listener.stdout.log") as std.types.NonEmptyStr,
+        stderr_file: concat(dir.path, "/listener.stderr.log") as std.types.NonEmptyStr
+      )
+      match spawn.spawn {
+        extdeps.posix.process.Spawned { pid: pid } => {
+          let ready = jdb_ready_poll(url: concat("http://127.0.0.1:", to_string(port), "/ready") as std.types.NonEmptyStr, attempts_left: 24)
+          let child = extdeps.gunbc.gunbc.WitnessBin.Run(
+            workdir: root as std.types.FilePath,
+            bin_path: concat(root, "/target/release/gunbc") as std.types.FilePath,
+            args: [
+              "run",
+              "--function",
+              fn_name,
+              "--source-root",
+              "dag",
+              "--source-root",
+              "src/v2",
+              "--source-root",
+              dir.path,
+              "--entry",
+              concat(dir.path, "/", test.claim.json_document_body_wet_witness.probe_file_name)
+            ],
+            stderr_capture: std.shell_stream_capture.Complete
+          )
+          let logged = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(dir.path, "/bodies.log"))
+          let killed = match extdeps.posix.process.signal_target_pid(pid: pid) {
+            std.optional.Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
+            std.optional.Absent => false
+          }
+          let reaped = gunbc.instruments.emit_host_transport.node_http_await_reaped(pid: pid, attempts_left: 24)
+          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path).success
+          JdbCase {
+            exit_code: child.exit_code,
+            stderr: if ready { child.stderr } else { "the listener never answered within the poll budget" },
+            bodies: if logged.success { logged.content } else { "the body log was never written" },
+            cleaned: wrote_listener.success && wrote_probe.success && killed && reaped && cleaned
+          }
+        }
+        extdeps.posix.process.NotSpawned { reason: why } => JdbCase { exit_code: -1, stderr: why, bodies: "", cleaned: extdeps.shell.shell.Remove.RecursiveForce(path: dir.path).success }
+      }
+    }
+  }
+}
+
+fn jdb_log_line(index: Int, body: String) -> String {
+  concat(concat(to_string(index), " "), concat(body, String.fromCharCode(10)))
+}
+
+fn jdb_says_exactly(stderr: String, message: String) -> Bool {
+  stderr == message || stderr == concat(message, String.fromCharCode(10))
+}
+
+fn case_jdb_document_field_arrives_as_a_document() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_document_field_arrives_as_a_document")
+}
+
+fn case_jdb_fleet_shaped_document_arrives_unchanged() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_fleet_shaped_document_arrives_unchanged")
+}
+
+fn case_jdb_text_field_stays_text_however_it_looks() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_text_field_stays_text_however_it_looks")
+}
+
+fn case_jdb_optional_document_arrives_as_a_document() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_optional_document_arrives_as_a_document")
+}
+
+fn case_jdb_optional_absent_omits_the_field() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_optional_absent_omits_the_field")
+}
+
+fn case_jdb_text_that_is_not_a_json_document_is_refused() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_text_that_is_not_a_json_document_is_refused")
+}
+
+fn case_jdb_an_integer_beyond_i64_is_refused() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_an_integer_beyond_i64_is_refused")
+}
+
+fn case_jdb_a_null_document_is_refused() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_a_null_document_is_refused")
+}
+
+fn case_jdb_integer_within_i64_arrives_digit_for_digit() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_integer_within_i64_arrives_digit_for_digit")
+}
+
+fn case_jdb_a_whole_text_body_is_refused() -> JdbCase {
+  test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_a_whole_text_body_is_refused")
+}
+
+data expected_body_jdb_document_field_arrives_as_a_document: String = "\{\"rules\":\{\"a\":1\},\"note\":\"plain note\"\}"
+
+data expected_body_jdb_fleet_shaped_document_arrives_unchanged: String = "\{\"rules\":\{\"bucket\":\"b\",\"rules\":[\{\"id\":\"r1\",\"enabled\":true,\"prefix\":\"a/\"\},\{\"id\":\"r2\",\"enabled\":false\}]\},\"note\":\"plain note\"\}"
+
+data expected_body_jdb_text_field_stays_text_however_it_looks: String = "\{\"rules\":\{\"a\":1\},\"note\":\"\{\\\"not\\\":\\\"json\\\"\}\"\}"
+
+data expected_body_jdb_optional_document_arrives_as_a_document: String = "\{\"maybe\":\{\"b\":[1,2]\},\"note\":\"plain note\"\}"
+
+data expected_body_jdb_optional_absent_omits_the_field: String = "\{\"note\":\"plain note\"\}"
+
+data expected_body_jdb_integer_within_i64_arrives_digit_for_digit: String = "\{\"rules\":\{\"n\":9007199254740993\},\"note\":\"plain note\"\}"
+
+fn jdb_document_field_arrives_as_a_document() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_document_field_arrives_as_a_document")
+  c.cleaned
+    && c.exit_code == 0
+    && c.bodies == test.claim.json_document_body_wet_witness.jdb_log_line(index: 0, body: test.claim.json_document_body_wet_witness.expected_body_jdb_document_field_arrives_as_a_document)
+}
+
+test fn assert_jdb_document_field_arrives_as_a_document() -> Bool {
+  jdb_document_field_arrives_as_a_document()
+}
+
+fn jdb_fleet_shaped_document_arrives_unchanged() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_fleet_shaped_document_arrives_unchanged")
+  c.cleaned
+    && c.exit_code == 0
+    && c.bodies == test.claim.json_document_body_wet_witness.jdb_log_line(index: 0, body: test.claim.json_document_body_wet_witness.expected_body_jdb_fleet_shaped_document_arrives_unchanged)
+}
+
+test fn assert_jdb_fleet_shaped_document_arrives_unchanged() -> Bool {
+  jdb_fleet_shaped_document_arrives_unchanged()
+}
+
+fn jdb_text_field_stays_text_however_it_looks() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_text_field_stays_text_however_it_looks")
+  c.cleaned
+    && c.exit_code == 0
+    && c.bodies == test.claim.json_document_body_wet_witness.jdb_log_line(index: 0, body: test.claim.json_document_body_wet_witness.expected_body_jdb_text_field_stays_text_however_it_looks)
+}
+
+test fn assert_jdb_text_field_stays_text_however_it_looks() -> Bool {
+  jdb_text_field_stays_text_however_it_looks()
+}
+
+fn jdb_optional_document_arrives_as_a_document() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_optional_document_arrives_as_a_document")
+  c.cleaned
+    && c.exit_code == 0
+    && c.bodies == test.claim.json_document_body_wet_witness.jdb_log_line(index: 0, body: test.claim.json_document_body_wet_witness.expected_body_jdb_optional_document_arrives_as_a_document)
+}
+
+test fn assert_jdb_optional_document_arrives_as_a_document() -> Bool {
+  jdb_optional_document_arrives_as_a_document()
+}
+
+fn jdb_optional_absent_omits_the_field() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_optional_absent_omits_the_field")
+  c.cleaned
+    && c.exit_code == 0
+    && c.bodies == test.claim.json_document_body_wet_witness.jdb_log_line(index: 0, body: test.claim.json_document_body_wet_witness.expected_body_jdb_optional_absent_omits_the_field)
+}
+
+test fn assert_jdb_optional_absent_omits_the_field() -> Bool {
+  jdb_optional_absent_omits_the_field()
+}
+
+fn jdb_integer_within_i64_arrives_digit_for_digit() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_integer_within_i64_arrives_digit_for_digit")
+  c.cleaned
+    && c.exit_code == 0
+    && c.bodies == test.claim.json_document_body_wet_witness.jdb_log_line(index: 0, body: test.claim.json_document_body_wet_witness.expected_body_jdb_integer_within_i64_arrives_digit_for_digit)
+}
+
+test fn assert_jdb_integer_within_i64_arrives_digit_for_digit() -> Bool {
+  jdb_integer_within_i64_arrives_digit_for_digit()
+}
+
+fn jdb_text_that_is_not_a_json_document_is_refused() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_text_that_is_not_a_json_document_is_refused")
+  c.cleaned
+    && c.exit_code != 0
+    && c.bodies == ""
+    && test.claim.json_document_body_wet_witness.jdb_says_exactly(stderr: c.stderr, message: test.claim.json_document_body_wet_witness.jdb_refusal_not_a_document)
+}
+
+test fn assert_jdb_text_that_is_not_a_json_document_is_refused() -> Bool {
+  jdb_text_that_is_not_a_json_document_is_refused()
+}
+
+fn jdb_an_integer_beyond_i64_is_refused() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_an_integer_beyond_i64_is_refused")
+  c.cleaned
+    && c.exit_code != 0
+    && c.bodies == ""
+    && test.claim.json_document_body_wet_witness.jdb_says_exactly(stderr: c.stderr, message: test.claim.json_document_body_wet_witness.jdb_refusal_unfaithful)
+}
+
+test fn assert_jdb_an_integer_beyond_i64_is_refused() -> Bool {
+  jdb_an_integer_beyond_i64_is_refused()
+}
+
+fn jdb_a_null_document_is_refused() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_a_null_document_is_refused")
+  c.cleaned
+    && c.exit_code != 0
+    && c.bodies == ""
+    && test.claim.json_document_body_wet_witness.jdb_says_exactly(stderr: c.stderr, message: test.claim.json_document_body_wet_witness.jdb_refusal_unfaithful)
+}
+
+test fn assert_jdb_a_null_document_is_refused() -> Bool {
+  jdb_a_null_document_is_refused()
+}
+
+fn jdb_a_whole_text_body_is_refused() -> Bool {
+  let c = test.claim.json_document_body_wet_witness.jdb_run(fn_name: "jdb_a_whole_text_body_is_refused")
+  c.cleaned
+    && c.exit_code != 0
+    && c.bodies == ""
+    && test.claim.json_document_body_wet_witness.jdb_says_exactly(stderr: c.stderr, message: test.claim.json_document_body_wet_witness.jdb_refusal_whole_body)
+}
+
+test fn assert_jdb_a_whole_text_body_is_refused() -> Bool {
+  jdb_a_whole_text_body_is_refused()
+}
+
