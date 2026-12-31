@@ -30,7 +30,11 @@ fn zone_layers(place: SitePlace) -> std.types.List<extdeps.esri.arcgis_rest.MapL
   } else {
     if text_eq(a: place.region_code, b: "PA") && text_eq(a: place.county, b: "Bucks") { [extdeps.county.bucks_pa.bucks_zone_layer] } else {
       if text_eq(a: place.region_code, b: "PA") && text_eq(a: place.county, b: "Berks") { [extdeps.county.berks_pa.berks_zone_layer] } else {
-        if text_eq(a: place.region_code, b: "NY") && text_eq(a: place.county, b: "Ulster") { [extdeps.county.ulster_ny.ulster_zone_layer] } else { [] }
+        if text_eq(a: place.region_code, b: "NY") && text_eq(a: place.county, b: "Ulster") { [extdeps.county.ulster_ny.ulster_zone_layer] } else {
+          if text_eq(a: place.region_code, b: "PA") && text_eq(a: place.town, b: "Easton city") { [extdeps.municipality.easton_city_pa.easton_zone_layer] } else {
+            if text_eq(a: place.region_code, b: "PA") && text_eq(a: place.town, b: "Forks township") { [extdeps.municipality.forks_township_pa.forks_zone_layer] } else { [] }
+          }
+        }
       }
     }
   }
@@ -252,6 +256,9 @@ data town_districts: std.types.List<extdeps.land_use.district_uses.TownDistricts
   extdeps.municipality.new_brunswick_nj.new_brunswick_nj_districts,
   extdeps.municipality.toms_river_nj.toms_river_nj_districts,
   extdeps.municipality.west_whiteland_pa.west_whiteland_pa_districts,
+  extdeps.municipality.kutztown_borough_pa.kutztown_borough_pa_districts,
+  extdeps.municipality.maxatawny_township_pa.maxatawny_township_pa_districts,
+  extdeps.municipality.lower_saucon_township_pa.lower_saucon_township_pa_districts,
 ]
 
 type UseAnswer = UseYes | UseConditions | UseNo | UseNotKnown
@@ -286,13 +293,41 @@ fn place_districts(place: SitePlace) -> std.types.List<extdeps.land_use.district
   flat_map(filter(town_districts, t => text_eq(a: place.region_code, b: t.county.region_code as String) && text_eq(a: place.county, b: t.county.name as String) && text_eq(a: place.town, b: t.town as String)), t => t.districts)
 }
 
-fn district_lines(place: SitePlace) -> std.types.List<String> {
+fn zone_key(code: String) -> String { join(filter(code.split(delimiter: "-"), p => p != ""), "") }
+
+fn zones_found(zones: std.types.List<LayerAnswer>) -> std.types.List<String> {
+  flat_map(zones, z => match z.read {
+    extdeps.esri.arcgis_rest.LayerRows { rows: rows } => flat_map(rows, r => match first(r.split(delimiter: ", ")) {
+      std.optional.Present { value: code } => [zone_key(code: code)]
+      std.optional.Absent => []
+    })
+    extdeps.esri.arcgis_rest.LayerUnanswered { cause: _ } => []
+  })
+}
+
+fn use_text(use: extdeps.land_use.district_uses.UseStanding) -> String {
+  match use {
+    extdeps.land_use.district_uses.UseLimited { limit: l } => concat("with conditions - ", l as String)
+    _ => use_answer_text(answer: use_answer(use: use))
+  }
+}
+
+fn spot_line(district: extdeps.land_use.district_uses.DistrictUse, reach: extdeps.esri.arcgis_rest.PointReach) -> String {
+  let place = match reach { extdeps.esri.arcgis_rest.AtThePoint => "  At this address, ", extdeps.esri.arcgis_rest.WithinMetres { metres: _ } => "  On or near the lot, " }
+  join([place, district.district as String, " ", district.name as String, " (section ", district.section as String, "): office ", use_text(use: district.office), "; home office ", use_text(use: district.home_office)], "")
+}
+
+fn district_lines(place: SitePlace, zones: std.types.List<LayerAnswer>) -> std.types.List<String> {
   let districts = place_districts(place: place)
+  let codes = zones_found(zones: zones)
+  let here = filter(districts, d => codes.any(c => c == zone_key(code: d.district as String)))
   if (districts |> count) == 0 { ["  this town's zone rules have not been read, so ask whether the zone allows an office, home office or separate equipment building"] } else {
-    concat(
-      concat(use_lines(label: "Office", districts: districts, use: d => d.office), use_lines(label: "Home office", districts: districts, use: d => d.home_office)),
-      ["  Look up the lot's zone on the town map, then find it above. Separate equipment buildings have not been read."],
-    )
+    if (here |> count) > 0 { concat(map(here, d => spot_line(district: d, reach: place.reach)), ["  Separate equipment buildings have not been read."]) } else {
+      concat(
+        concat(use_lines(label: "Office", districts: districts, use: d => d.office), use_lines(label: "Home office", districts: districts, use: d => d.home_office)),
+        ["  Look up the lot's zone on the town map, then find it above. Separate equipment buildings have not been read."],
+      )
+    }
   }
 }
 
@@ -336,7 +371,7 @@ fn report_text(place: SitePlace, zones: std.types.List<LayerAnswer>, limits: std
     ["", "Official review limits added up, not counting drawings, revisions, agreed extensions, contractors or the power company"],
     clock_scope_lines(place: place),
     flat_map([AllowedInExistingRoom, SitePlanNeeded, VarianceNeeded], p => path_lines(region_code: place.region_code, path: p)),
-    ["", "What each zone allows"], district_lines(place: place),
+    ["", "What each zone allows"], district_lines(place: place, zones: zones),
   ], xs => xs), "\n")
 }
 

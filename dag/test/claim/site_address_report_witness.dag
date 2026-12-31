@@ -143,3 +143,26 @@ test fn finishing_your_own_pennsylvania_case_late_wins_nothing() -> Bool {
   let theirs = gunbc.site_address_report.step_line(region_code: "PA", step: extdeps.land_use.review_clock.VarianceDecision)
   yours.contains("100 calendar days") && !yours.contains("counts as approved") && theirs.contains("counts as approved")
 }
+
+fn berks_zones(rows: std.types.List<String>) -> std.types.List<gunbc.site_address_report.LayerAnswer> {
+  [gunbc.site_address_report.LayerAnswer { layer: extdeps.county.berks_pa.berks_zone_layer, read: extdeps.esri.arcgis_rest.LayerRows { rows: rows } }]
+}
+
+test fn a_county_zone_code_finds_the_town_rule_spelled_with_a_dash() -> Bool {
+  let place = sample_place(region_code: "PA", county: "Berks", town: "Kutztown borough", reach: extdeps.esri.arcgis_rest.AtThePoint)
+  let text = report_of(place: place, zones: berks_zones(rows: ["CC, Business Commercial Central"]))
+  text.contains("At this address, C-C Business Commercial Central") && text.contains("office listed as allowed; home office with conditions - no-impact business only")
+    && !text.contains("address, C-1 ") && !text.contains("Look up the lot's zone")
+}
+
+test fn a_zone_code_the_town_rules_do_not_have_falls_back_to_the_whole_list() -> Bool {
+  let place = sample_place(region_code: "PA", county: "Berks", town: "Kutztown borough", reach: extdeps.esri.arcgis_rest.AtThePoint)
+  let text = report_of(place: place, zones: berks_zones(rows: ["ZZ, Unknown"]))
+  !text.contains("At this address, ") && text.contains("Look up the lot's zone")
+}
+
+test fn an_estimated_spot_does_not_claim_the_zone_is_the_lots() -> Bool {
+  let place = sample_place(region_code: "PA", county: "Berks", town: "Maxatawny township", reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 })
+  let text = report_of(place: place, zones: berks_zones(rows: ["AR, Agricultural Residential"]))
+  text.contains("On or near the lot, A-R Agricultural-Residential") && !text.contains("At this address, ")
+}
