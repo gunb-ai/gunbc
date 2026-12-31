@@ -845,17 +845,11 @@ pub fn emit_go_sum_from_children(
                 .concat();
                 let variant_consts = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        children
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
+                    for pair in children
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
                     {
                         __result.push({
                             let child = pair.1.clone();

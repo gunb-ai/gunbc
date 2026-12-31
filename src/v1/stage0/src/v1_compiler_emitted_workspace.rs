@@ -275,50 +275,90 @@ pub fn emitted_workspace_realization_of(
         let unplaced = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend((*match (*p.clone()).clone() {
-    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedNowhere { path: path, .. } => Rc::new(vec![path.clone()]),
-    _ => Rc::new(vec![]),
-}).iter().cloned());
+                for __item in (*match (*p.clone()).clone() {
+                    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedNowhere {
+                        path: path,
+                        ..
+                    } => Rc::new(vec![path.clone()]),
+                    _ => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let entries = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend((*match (*p.clone()).clone() {
-    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedEntry { content: c, .. } => Rc::new(vec![c.clone()]),
-    _ => Rc::new(vec![]),
-}).iter().cloned());
+                for __item in (*match (*p.clone()).clone() {
+                    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedEntry {
+                        content: c,
+                        ..
+                    } => Rc::new(vec![c.clone()]),
+                    _ => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let modules = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend((*match (*p.clone()).clone() {
-    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule { file: f, .. } => Rc::new(vec![f.clone()]),
-    _ => Rc::new(vec![]),
-}).iter().cloned());
+                for __item in (*match (*p.clone()).clone() {
+                    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule {
+                        file: f,
+                        ..
+                    } => Rc::new(vec![f.clone()]),
+                    _ => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let basenames = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend((*match (*p.clone()).clone() {
-    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule { basename: b, .. } => Rc::new(vec![b.clone()]),
-    _ => Rc::new(vec![]),
-}).iter().cloned());
+                for __item in (*match (*p.clone()).clone() {
+                    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule {
+                        basename: b,
+                        ..
+                    } => Rc::new(vec![b.clone()]),
+                    _ => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let tests = Rc::new({
             let mut __result = Vec::new();
             for p in placements.iter().cloned() {
-                __result.extend((*match (*p.clone()).clone() {
-    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedTest { file: f, .. } => Rc::new(vec![f.clone()]),
-    _ => Rc::new(vec![]),
-}).iter().cloned());
+                for __item in (*match (*p.clone()).clone() {
+                    crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedTest {
+                        file: f,
+                        ..
+                    } => Rc::new(vec![f.clone()]),
+                    _ => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
