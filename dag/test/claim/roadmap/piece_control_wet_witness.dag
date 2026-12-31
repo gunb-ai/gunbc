@@ -113,7 +113,8 @@ fn unread_conflicts(root: String) -> Bool {
 
 fn fresh(root: String) -> Bool {
   map([["init", "-q", "-b", "main", concat(root, "/repo")], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a)) == ["", ""]
-    && folders(paths: map(["/src", "/test"], d => join([root, "/repo", d], "")))
+    && folders(paths: map(["/src", "/test", "/plan"], d => join([root, "/repo", d], "")))
+    && !starts_with(s: put(repo: concat(root, "/repo"), files: ["src/first", "test/first", "plan/first"], text: "first"), prefix: "not made")
 }
 
 fn moved(repo: String, from: String, to: String, text: String) -> String {
