@@ -115,6 +115,23 @@ test fn the_dedicated_worker_twin_of_the_lab_wears_the_dedicated_pair() -> Bool 
   identity_is_dedicated && worker_user_is_the_dedicated_account && owner_is_the_shared_group_pair && staged_mode_becomes_the_shared_pair && git_worker_grant_mode_is_the_shared_octal && everyone_traverse_becomes_the_shared_pair
 }
 
+test fn the_attempt_root_modes_keep_group_traverse_without_group_write() -> Bool {
+  let service_twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
+  let dedicated_twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
+  let service_user_keeps_the_staged_modes =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: service_twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    ) == "0700"
+      && gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: service_twin, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    ) == "0755"
+  let dedicated_gets_group_traverse_not_group_write =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: dedicated_twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    ) == "2750"
+  service_user_keeps_the_staged_modes && dedicated_gets_group_traverse_not_group_write
+}
+
 test fn witness_supplied_row_is_the_lab_row_at_a_supplied_root() -> Bool {
   let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let supplied = test.claim.roadmap.witness_supplied_instance.witness_supplied_instance(
