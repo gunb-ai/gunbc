@@ -39,20 +39,22 @@ fn radius_metres(radius: extdeps.units.statute_mile.StatuteMile) -> Int { radius
 type TownStanding
   = OwnRoomClear
   | NoRuleFound
+  | DraftRuleOnly
   | NoRuleOnRecord
   | OwnRoomUnsettled
   | RuleNotRead
   | OwnRoomCovered
 
-data standings_best_first: std.types.List<TownStanding> = [OwnRoomClear, NoRuleFound, NoRuleOnRecord, OwnRoomUnsettled, RuleNotRead, OwnRoomCovered]
+data standings_best_first: std.types.List<TownStanding> = [OwnRoomClear, NoRuleFound, DraftRuleOnly, NoRuleOnRecord, OwnRoomUnsettled, RuleNotRead, OwnRoomCovered]
 
 fn standing_text(standing: TownStanding) -> String {
   match standing {
     OwnRoomClear => "CLEAREST: the town's definition leaves out a room for your own work"
     NoRuleFound => "NO DATA CENTER RULE: the state tracker looked and found none, so ordinary zoning decides"
+    DraftRuleOnly => "DRAFT RULE: only a draft is on record, so today's zoning decides until the town adopts it"
     NoRuleOnRecord => "NOTHING ON RECORD: no list we have names a rule, which is not proof there is none"
     OwnRoomUnsettled => "ASK: the definition does not settle a room for your own work"
-    RuleNotRead => "NOT READ: there is a rule or a draft whose definition we have not read"
+    RuleNotRead => "NOT READ: there is a rule whose definition we have not read"
     OwnRoomCovered => "AVOID: the rule covers even a room for your own work"
   }
 }
@@ -81,6 +83,7 @@ fn undefined_standing(place: extdeps.census.town_positions_2020.TownPosition, as
   match first(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => same_place(a: r.county, a_town: r.town, b: place.county, b_town: place.town))) {
     std.optional.Present { value: r } => match r.status {
       extdeps.land_use.pa_data_center_tracker.NoRuleFound => NoRuleFound
+      extdeps.land_use.pa_data_center_tracker.RuleProposed => DraftRuleOnly
       _ => RuleNotRead
     }
     std.optional.Absent => {

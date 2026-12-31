@@ -259,6 +259,15 @@ data town_districts: std.types.List<extdeps.land_use.district_uses.TownDistricts
   extdeps.municipality.kutztown_borough_pa.kutztown_borough_pa_districts,
   extdeps.municipality.maxatawny_township_pa.maxatawny_township_pa_districts,
   extdeps.municipality.lower_saucon_township_pa.lower_saucon_township_pa_districts,
+  extdeps.municipality.easton_city_pa.easton_city_pa_districts,
+  extdeps.municipality.palmer_township_pa.palmer_township_pa_districts,
+  extdeps.municipality.nazareth_borough_pa.nazareth_borough_pa_districts,
+  extdeps.municipality.williams_township_pa.williams_township_pa_districts,
+  extdeps.municipality.wilson_borough_pa.wilson_borough_pa_districts,
+  extdeps.municipality.bethlehem_township_pa.bethlehem_township_pa_districts,
+  extdeps.municipality.upper_nazareth_township_pa.upper_nazareth_township_pa_districts,
+  extdeps.municipality.glendon_borough_pa.glendon_borough_pa_districts,
+  extdeps.municipality.west_easton_borough_pa.west_easton_borough_pa_districts,
 ]
 
 type UseAnswer = UseYes | UseConditions | UseNo | UseNotKnown
@@ -293,7 +302,7 @@ fn place_districts(place: SitePlace) -> std.types.List<extdeps.land_use.district
   flat_map(filter(town_districts, t => text_eq(a: place.region_code, b: t.county.region_code as String) && text_eq(a: place.county, b: t.county.name as String) && text_eq(a: place.town, b: t.town as String)), t => t.districts)
 }
 
-fn zone_key(code: String) -> String { join(filter(code.split(delimiter: "-"), p => p != ""), "") }
+fn zone_key(code: String) -> String { join(flat_map(code.split(delimiter: "-"), p => p.split(delimiter: " ")), "") }
 
 fn zones_found(zones: std.types.List<LayerAnswer>) -> std.types.List<String> {
   flat_map(zones, z => match z.read {
@@ -314,7 +323,7 @@ fn use_text(use: extdeps.land_use.district_uses.UseStanding) -> String {
 
 fn spot_line(district: extdeps.land_use.district_uses.DistrictUse, reach: extdeps.esri.arcgis_rest.PointReach) -> String {
   let place = match reach { extdeps.esri.arcgis_rest.AtThePoint => "  At this address, ", extdeps.esri.arcgis_rest.WithinMetres { metres: _ } => "  On or near the lot, " }
-  join([place, district.district as String, " ", district.name as String, " (section ", district.section as String, "): office ", use_text(use: district.office), "; home office ", use_text(use: district.home_office)], "")
+  join([place, district.district as String, " ", district.name as String, " (section ", district.section as String, "): office ", use_text(use: district.office), "; home office ", use_text(use: district.home_office), "; computing as the business ", use_text(use: district.data_center)], "")
 }
 
 fn district_lines(place: SitePlace, zones: std.types.List<LayerAnswer>) -> std.types.List<String> {

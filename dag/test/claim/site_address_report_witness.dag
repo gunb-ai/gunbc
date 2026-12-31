@@ -166,3 +166,22 @@ test fn an_estimated_spot_does_not_claim_the_zone_is_the_lots() -> Bool {
   let text = report_of(place: place, zones: berks_zones(rows: ["AR, Agricultural Residential"]))
   text.contains("On or near the lot, A-R Agricultural-Residential") && !text.contains("At this address, ")
 }
+
+fn easton_text(row: String) -> String {
+  report_of(place: sample_place(region_code: "PA", county: "Northampton", town: "Easton city", reach: extdeps.esri.arcgis_rest.AtThePoint),
+    zones: [gunbc.site_address_report.LayerAnswer { layer: extdeps.municipality.easton_city_pa.easton_zone_layer, read: extdeps.esri.arcgis_rest.LayerRows { rows: [row] } }])
+}
+
+test fn easton_downtown_lists_data_processing_and_its_street_corridor_keeps_it() -> Bool {
+  easton_text(row: "DD, Downtown District").contains("computing as the business with conditions - data processing, by right")
+    && easton_text(row: "DDSCO, Downtown District Street Corridor").contains("computing as the business with conditions - data processing, by right")
+}
+
+test fn easton_west_ward_corridor_adds_offices_and_not_data_processing() -> Bool {
+  let text = easton_text(row: "WWSCO, West Ward Street Corridor")
+  text.contains("office listed as allowed") && text.contains("computing as the business not listed") && easton_text(row: "WW, West Ward").contains("office not listed")
+}
+
+test fn a_zone_code_with_a_space_still_finds_its_rule() -> Bool {
+  easton_text(row: "WW/INS-2 T, West Ward/Institutional 2 Transitional Zone").contains("At this address, WW/INS-2T")
+}
