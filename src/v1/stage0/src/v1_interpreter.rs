@@ -2207,6 +2207,10 @@ pub enum InterpError {
     },
 }
 
+pub(crate) fn type_error(msg: impl Into<String>) -> InterpError {
+    InterpError::TypeError { msg: msg.into() }
+}
+
 impl InterpError {
     fn escapes_witness_frame(&self) -> bool {
         matches!(
@@ -7896,9 +7900,7 @@ fn call_function(
         Err(InterpError::TypeError { msg })
             if msg.contains(" [at ") && msg.matches(" <- ").count() < 12 =>
         {
-            Err(InterpError::TypeError {
-                msg: format!("{} <- {}", msg, fn_node.name),
-            })
+            Err(type_error(format!("{} <- {}", msg, fn_node.name)))
         }
         other => other,
     }
@@ -8314,9 +8316,7 @@ fn call_function_inner(
     let body = fn_node
         .body
         .as_ref()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("'{}' has no body", fn_node.name),
-        })?;
+        .ok_or_else(|| type_error(format!("'{}' has no body", fn_node.name)))?;
 
     let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
@@ -8934,15 +8934,13 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
             })
         }
 
-        ExprData::ExprError { message, .. } => Err(InterpError::TypeError {
-            // Located: an inference-side error node reaching evaluation is a
-            // fail-open seam (typed error without a blocking diagnostic); the
-            // span is the only thread back to the source.
-            msg: format!(
+        ExprData::ExprError { message, .. } => Err(type_error(
+            // Keep the source span when inference leaves an error node for evaluation.
+            format!(
                 "{message} at {}:{}-{}",
                 node.span.file, node.span.start, node.span.end
             ),
-        }),
+        )),
 
         ExprData::NoExprData => {
             // A List/Set type node (make_container_type) is NoExprData. Evaluating it as
@@ -8954,10 +8952,9 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
                 _ => node.clone(),
             };
             if crate::v1_compiler_infer_types::node_is_element_collection(ty, ctx.si()) {
-                Err(InterpError::TypeError {
-                    msg: "type node used as a value (empty list must remain ExprListLit)"
-                        .to_string(),
-                })
+                Err(type_error(
+                    "type node used as a value (empty list must remain ExprListLit)",
+                ))
             } else {
                 Ok(Value::Unit)
             }
@@ -8972,9 +8969,9 @@ fn eval_literal(lit: &LiteralValue, ctx: &InterpContext) -> InterpResult<Value> 
         LiteralValue::LitBool { value } => Ok(Value::Bool(*value)),
         LiteralValue::LitInt { value } => Ok(Value::Int(*value)),
         LiteralValue::LitFloat { value } => {
-            let f = value.parse::<f64>().map_err(|_| InterpError::TypeError {
-                msg: format!("invalid float literal: {}", value),
-            })?;
+            let f = value
+                .parse::<f64>()
+                .map_err(|_| type_error(format!("invalid float literal: {}", value)))?;
             Ok(Value::Float(f))
         }
         LiteralValue::LitStr { value } => Ok(str_value(value.clone())),
@@ -9191,18 +9188,17 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
             BinOp::Gt => Ok(Value::Bool(a > b)),
             BinOp::Le => Ok(Value::Bool(a <= b)),
             BinOp::Ge => Ok(Value::Bool(a >= b)),
-            _ => Err(InterpError::TypeError {
-                msg: format!("unsupported operator {:?} on String", op),
-            }),
+            _ => Err(type_error(format!(
+                "unsupported operator {:?} on String",
+                op
+            ))),
         },
-        _ => Err(InterpError::TypeError {
-            msg: format!(
-                "cannot apply {:?} to {} and {}",
-                op,
-                left.type_label(),
-                right.type_label()
-            ),
-        }),
+        _ => Err(type_error(format!(
+            "cannot apply {:?} to {} and {}",
+            op,
+            left.type_label(),
+            right.type_label()
+        ))),
     }
 }
 
@@ -9412,9 +9408,7 @@ fn eval_int_binop(op: &BinOp, a: i64, b: i64) -> InterpResult<Value> {
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
         BinOp::Ge => Ok(Value::Bool(a >= b)),
-        _ => Err(InterpError::TypeError {
-            msg: format!("unsupported int operator {:?}", op),
-        }),
+        _ => Err(type_error(format!("unsupported int operator {:?}", op))),
     }
 }
 
@@ -9439,9 +9433,7 @@ fn eval_float_binop(op: &BinOp, a: f64, b: f64) -> InterpResult<Value> {
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
         BinOp::Ge => Ok(Value::Bool(a >= b)),
-        _ => Err(InterpError::TypeError {
-            msg: format!("unsupported float operator {:?}", op),
-        }),
+        _ => Err(type_error(format!("unsupported float operator {:?}", op))),
     }
 }
 
@@ -9458,9 +9450,7 @@ fn eval_unaryop(op: &UnaryOpKind, val: Value) -> InterpResult<Value> {
                     rhs: n,
                 }),
             Value::Float(n) => Ok(Value::Float(-n)),
-            _ => Err(InterpError::TypeError {
-                msg: format!("cannot negate {}", val.type_label()),
-            }),
+            _ => Err(type_error(format!("cannot negate {}", val.type_label()))),
         },
     }
 }
@@ -9762,12 +9752,10 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     // is an `Optional.Present` variant (the literal arm would miss, the binding would hold the
     // variant), so that one case refuses, located, rather than falling back (gunbc.design_argument::fail_closed).
     if !facts.typed && is_optional_variant(&scrutinee_val, ctx) {
-        return Err(InterpError::TypeError {
-            msg: format!(
+        return Err(type_error(format!(
                 "match at {}:{}: the scrutinee is an Optional variant but carries no inferred type, so which arms see its present value (v1.compiler.infer optional_match_arm_sees_present_value) cannot be read",
                 node.span.file, node.span.start
-            ),
-        });
+            )));
     }
     // A host integer has no constructors here. A carrier realized as the kernel integer
     // (std.literal_elaboration KernelGrounding) has every constructor pattern folded to integer
@@ -9790,12 +9778,10 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
             }
             _ => None,
         }) {
-            return Err(InterpError::TypeError {
-                msg: format!(
+            return Err(type_error(format!(
                     "match at {}:{}: the constructor pattern `{}` is matched against a host integer; a kernel-grounded carrier's patterns are folded to integers before evaluation (v1.compiler.infer ground_kernel_views), and this one was not",
                     node.span.file, node.span.start, name
-                ),
-            });
+                )));
         }
     }
 
@@ -9861,8 +9847,7 @@ pub(crate) fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> Inter
     else {
         return Ok(false);
     };
-    wire::is_std_optional(type_name.0, variant_name.0, ctx)
-        .map_err(|msg| InterpError::TypeError { msg })
+    wire::is_std_optional(type_name.0, variant_name.0, ctx).map_err(type_error)
 }
 
 fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
@@ -9888,20 +9873,16 @@ pub(crate) fn optional_present_payload(
             }
             match fields_get(fields, "value") {
                 Some(payload) => Ok(Some(payload.clone())),
-                None => Err(InterpError::TypeError {
-                    msg: format!(
-                        "an Optional.Present carries no `value` field: {}",
-                        value.type_and_arm()
-                    ),
-                }),
+                None => Err(type_error(format!(
+                    "an Optional.Present carries no `value` field: {}",
+                    value.type_and_arm()
+                ))),
             }
         }
-        other => Err(InterpError::TypeError {
-            msg: format!(
-                "matched an Optional but the value is not an Optional variant: {}",
-                other.type_and_arm()
-            ),
-        }),
+        other => Err(type_error(format!(
+            "matched an Optional but the value is not an Optional variant: {}",
+            other.type_and_arm()
+        ))),
     }
 }
 
@@ -10887,9 +10868,7 @@ fn try_witness_evaluation_dispatch(
                 Some(Value::Record { fields, .. }) => fields_get(fields, "reason").cloned(),
                 _ => None,
             };
-            Some(rendered.ok_or_else(|| InterpError::TypeError {
-                msg: "witness diagnostic is malformed".to_string(),
-            }))
+            Some(rendered.ok_or_else(|| type_error("witness diagnostic is malformed")))
         }
         WitnessFrameHandler::EvaluateInFrame => {
             let argument = |name: &str, position: usize| {
@@ -10899,14 +10878,14 @@ fn try_witness_evaluation_dispatch(
                     .map(|(_, value)| value.clone())
             };
             let Some(frame) = argument("frame", 0) else {
-                return Some(Err(InterpError::TypeError {
-                    msg: "evaluate_in_witness_frame requires a frame".to_string(),
-                }));
+                return Some(Err(type_error(
+                    "evaluate_in_witness_frame requires a frame",
+                )));
             };
             let Some(subject) = argument("subject", 1) else {
-                return Some(Err(InterpError::TypeError {
-                    msg: "evaluate_in_witness_frame requires a subject".to_string(),
-                }));
+                return Some(Err(type_error(
+                    "evaluate_in_witness_frame requires a subject",
+                )));
             };
             let (evaluated, slot) = match admit_modeled_realization(call_node, &frame, env, ctx) {
                 Err(error) => (Err(error), None),
@@ -11353,18 +11332,14 @@ fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResul
     let scalars = args
         .first()
         .and_then(|(_, value)| value_to_list_carrier(value))
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "text_of_chars expects Unicode scalars".into(),
-        })?;
+        .ok_or_else(|| type_error("text_of_chars expects Unicode scalars"))?;
     let mut text = String::new();
     for value in scalars.iter() {
         let scalar = match value {
             Value::Int(cp) => u32::try_from(*cp).ok().and_then(char::from_u32),
             _ => None,
         }
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "text_of_chars: invalid Unicode scalar representation".into(),
-        })?;
+        .ok_or_else(|| type_error("text_of_chars: invalid Unicode scalar representation"))?;
         text.push(scalar);
     }
     Ok(str_value(text))
@@ -11393,9 +11368,7 @@ fn eval_host_text_concat_separated(
     let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
     let fields = formal_binding(&facts, &bindings, args, "fields")
         .and_then(|value| value_to_list_carrier(&value))
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "concat_separated expects a sequence of host text fields".into(),
-        })?;
+        .ok_or_else(|| type_error("concat_separated expects a sequence of host text fields"))?;
     let separator = expect_str_free_monoid(
         formal_binding(&facts, &bindings, args, "separator").as_ref(),
         "concat_separated separator",
@@ -11496,7 +11469,7 @@ fn eval_machine_word_native_operate(args: &[(Option<String>, Value)]) -> InterpR
     let b = expect_int(args.get(3).map(|(_, v)| v), "machine_word_native_operate b")?;
     v1_rt::machine_word_native_operate_checked(&op, bits, a, b)
         .map(Value::Int)
-        .map_err(|msg| InterpError::TypeError { msg })
+        .map_err(type_error)
 }
 
 /// One guard for every bridge family.
@@ -11571,12 +11544,10 @@ fn list_at_as_optional(
     let (list, index) = match args {
         [(_, list), (_, index)] => (list, index),
         _ => {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "{V2_STD_COLLECTION_MODULE}.list_at_optional expects (xs, index), got {} argument(s)",
-                    args.len()
-                ),
-            })
+            return Err(type_error(format!(
+            "{V2_STD_COLLECTION_MODULE}.list_at_optional expects (xs, index), got {} argument(s)",
+            args.len()
+        )))
         }
     };
     let index = expect_int(Some(index), "list_at_optional")?;
@@ -11589,11 +11560,11 @@ fn list_at_as_optional(
             }
         }
         other => {
-            let items = free_monoid_to_vec(other).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
+            let items = free_monoid_to_vec(other).ok_or_else(|| {
+                type_error(format!(
                     "{V2_STD_COLLECTION_MODULE}.list_at_optional expects a list, got {}",
                     other.type_label()
-                ),
+                ))
             })?;
             if index < 0 {
                 None
@@ -11623,12 +11594,10 @@ fn try_v2_std_collection_map_primitive_grounding(
     }
     match eval_builtin_inner(builtin_name, args, ctx) {
         Ok(Some(v)) => Some(Ok(v)),
-        Ok(None) => Some(Err(InterpError::TypeError {
-            msg: format!(
+        Ok(None) => Some(Err(type_error(format!(
                 "{V2_STD_COLLECTION_MODULE}.{}: native map primitive refused this argument shape (host misconfiguration, or a non-native map carrier reached a HostRealizedSeam)",
                 fn_node.name
-            ),
-        })),
+            )))),
         Err(e) => Some(Err(e)),
     }
 }
@@ -11801,22 +11770,20 @@ fn try_resolved_declaration_realization(
                     // declaration models the operation, so its body runs.
                     PrimitiveCallDisposition::RealizeFromHost
                     | PrimitiveCallDisposition::ExecuteProjectedDeclaration => None,
-                    PrimitiveCallDisposition::RefuseLocated => Some(Err(InterpError::TypeError {
-                        msg: format!(
-                            "no host realization for {owner}.{func_name} ({primitive_name}): \
+                    PrimitiveCallDisposition::RefuseLocated => Some(Err(type_error(format!(
+                        "no host realization for {owner}.{func_name} ({primitive_name}): \
                                  the projected declaration is a host seam whose body re-enters \
                                  the primitive; give it a HostRealizedSeam row in \
                                  std.primitive_projection projecting the declaration, a shape row \
                                  for that same PrimitiveIdentity in \
                                  extdeps.languages.rust.emit rust_host_bridge_shapes, and a bridge \
                                  body in src/v1/runtime_rust, or delete its consumers"
-                        ),
-                    })),
+                    )))),
                 }
             }
-            Ok(None) => Some(Err(InterpError::TypeError {
-                msg: format!("no host realization for {owner}.{func_name} ({primitive_name})"),
-            })),
+            Ok(None) => Some(Err(type_error(format!(
+                "no host realization for {owner}.{func_name} ({primitive_name})"
+            )))),
         },
         _ => None,
     }
@@ -12269,11 +12236,9 @@ fn eval_call_unshared(
                         .get(node.span.file.as_str())
                         .map(|owner| &**owner)
                         .unwrap_or(node.span.file.as_str());
-                    return Err(InterpError::TypeError {
-                        msg: format!(
-                            "no host realization for {owner}.{func_name} ({primitive_name})"
-                        ),
-                    });
+                    return Err(type_error(format!(
+                        "no host realization for {owner}.{func_name} ({primitive_name})"
+                    )));
                 };
                 decl
             }
@@ -12371,11 +12336,7 @@ fn eval_fold_list_native(
     let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
     let (xs, empty, cons) = match positional.as_slice() {
         [xs, empty, cons] => (xs, empty, cons),
-        _ => {
-            return Err(InterpError::TypeError {
-                msg: "fold_list requires (xs, empty, cons)".to_string(),
-            })
-        }
+        _ => return Err(type_error("fold_list requires (xs, empty, cons)")),
     };
     // NOTE (nimble-otter-476, adhoc-c328b166-bca): a streaming left-fold over the Cons-chain
     // without this Vec was BUILT, proven byte-identical (parse-tree content hash equal on
@@ -12386,9 +12347,8 @@ fn eval_fold_list_native(
     // source (`lex_repeat_loop`, 01_tokenize.dag:158 -- routed to the tokenize lane). Kept as
     // `free_monoid_to_vec` rather than churning the seed for a measured-zero rewrite (
     // gunbc.design_argument::how_to_work: denominate in displaced cost; a no-op displaces nothing).
-    let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
-        msg: format!("fold_list expects a list, got {}", xs.type_label()),
-    })?;
+    let items = free_monoid_to_vec(xs)
+        .ok_or_else(|| type_error(format!("fold_list expects a list, got {}", xs.type_label())))?;
     let mut acc = (*empty).clone();
     for item in items {
         acc = apply_closure(cons, &[acc, item], env, ctx)?;
@@ -12404,14 +12364,13 @@ fn eval_fold_list_right_native(
     let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
     let (xs, empty, snoc) = match positional.as_slice() {
         [xs, empty, snoc] => (xs, empty, snoc),
-        _ => {
-            return Err(InterpError::TypeError {
-                msg: "fold_list_right requires (xs, empty, snoc)".to_string(),
-            })
-        }
+        _ => return Err(type_error("fold_list_right requires (xs, empty, snoc)")),
     };
-    let items = free_monoid_to_vec(xs).ok_or_else(|| InterpError::TypeError {
-        msg: format!("fold_list_right expects a list, got {}", xs.type_label()),
+    let items = free_monoid_to_vec(xs).ok_or_else(|| {
+        type_error(format!(
+            "fold_list_right expects a list, got {}",
+            xs.type_label()
+        ))
     })?;
     let mut acc = (*empty).clone();
     for item in items.into_iter().rev() {
@@ -13853,9 +13812,9 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
         .collect::<InterpResult<_>>()?;
 
     if method_name == "lookup" {
-        let key = args.first().ok_or_else(|| InterpError::TypeError {
-            msg: "lookup requires a key argument".to_string(),
-        })?;
+        let key = args
+            .first()
+            .ok_or_else(|| type_error("lookup requires a key argument"))?;
         let raw = raw_map_lookup(&receiver_val, key, env, ctx)?;
         return Ok(map_lookup_as_optional(raw, ctx));
     }
@@ -13920,9 +13879,10 @@ fn eval_field_access(
             None if optional_base_read => return Ok(optional_absent(ctx)),
             None => {
                 return Err(locate_field_access_error(
-                    InterpError::TypeError {
-                        msg: format!("field '{}' read off an Absent optional", field_name),
-                    },
+                    type_error(format!(
+                        "field '{}' read off an Absent optional",
+                        field_name
+                    )),
                     node,
                 ))
             }
@@ -13979,9 +13939,10 @@ fn eval_field_access_on(
 // (harness_probe_cli, 2026-09-18) unlocatable without a bisect scaffold. Attach the span.
 fn locate_field_access_error(e: InterpError, node: &Rc<Node>) -> InterpError {
     match e {
-        InterpError::TypeError { msg } => InterpError::TypeError {
-            msg: format!("{} [at {} byte {}]", msg, node.span.file, node.span.start),
-        },
+        InterpError::TypeError { msg } => type_error(format!(
+            "{} [at {} byte {}]",
+            msg, node.span.file, node.span.start
+        )),
         other => other,
     }
 }
@@ -14005,9 +13966,11 @@ fn extract_field(
         Value::Map(_) => {
             raw_map_lookup(value, &str_value(field), env, ctx).map(RawMapLookup::into_raw)
         }
-        _ => Err(InterpError::TypeError {
-            msg: format!("cannot access field '{}' on {}", field, value.type_label()),
-        }),
+        _ => Err(type_error(format!(
+            "cannot access field '{}' on {}",
+            field,
+            value.type_label()
+        ))),
     }
 }
 
@@ -14061,13 +14024,11 @@ fn eval_map_lit(
             ),
             None => String::new(),
         };
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "map literal key type '{}' is not established as string-like, so the authored \
+        return Err(type_error(format!(
+            "map literal key type '{}' is not established as string-like, so the authored \
                  field names cannot be its keys; declared at {}:{}",
-                key_name, node.span.file, node.span.start
-            ),
-        });
+            key_name, node.span.file, node.span.start
+        )));
     }
     let mut entries = HamtMap::new();
     for child in node.children.iter() {
@@ -14078,9 +14039,10 @@ fn eval_map_lit(
                 entries = entries.update(ck, fval);
             }
             None => {
-                return Err(InterpError::TypeError {
-                    msg: format!("map literal key '{}' is not a valid map key", fname),
-                })
+                return Err(type_error(format!(
+                    "map literal key '{}' is not a valid map key",
+                    fname
+                )))
             }
         }
     }
@@ -14920,8 +14882,8 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // A refused cast names the DECLARED source type the typechecker admitted, beside the runtime
     // carrier the interpreter actually holds. Printing only the carrier made `Nat as Int` read as
     // "cannot cast Int to Int" -- a diagnostic that could not name what it rejected.
-    let refused = |v: &Value, target: &str| InterpError::TypeError {
-        msg: cast_refusal_message(&source_name, v.type_label(), target),
+    let refused = |v: &Value, target: &str| {
+        type_error(cast_refusal_message(&source_name, v.type_label(), target))
     };
 
     let target_name = if let RuntimeTypeIdentity::TypeVariable { owner, .. } = &target.identity {
@@ -14969,12 +14931,10 @@ fn eval_cast(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     // dag_cast_rules -- rostered in gunbc.recurring_failure_mode
     // the_checker_admits_a_cast_the_evaluator_refuses.
     if crate::std_coercion::dag_cast_requires_proof(source_name.clone(), target_name.clone()) {
-        return Err(InterpError::TypeError {
-            msg: format!(
+        return Err(type_error(format!(
                 "{}: a refinement cast the checker refuses (std.coercion refinement_cast_rules); use std.checked_arithmetic checked_int_to_nat",
                 cast_refusal_message(&source_name, val.type_label(), &target_name)
-            ),
-        });
+            )));
     }
     let conversion = runtime_type_identity(&resolved);
     let carrier = match &target.identity {
@@ -15059,13 +15019,11 @@ fn eval_index(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     if is_map_lookup_receiver(&base) {
         return raw_map_lookup(&base, &idx, env, ctx).map(RawMapLookup::into_raw);
     }
-    Err(InterpError::TypeError {
-        msg: format!(
-            "cannot index {} with {}",
-            base.type_label(),
-            idx.type_label()
-        ),
-    })
+    Err(type_error(format!(
+        "cannot index {} with {}",
+        base.type_label(),
+        idx.type_label()
+    )))
 }
 
 fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -15095,14 +15053,12 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
             return Ok(sliced);
         }
     }
-    Err(InterpError::TypeError {
-        msg: format!(
-            "cannot slice {} with {}..{}",
-            base.type_label(),
-            start.type_label(),
-            end.type_label()
-        ),
-    })
+    Err(type_error(format!(
+        "cannot slice {} with {}..{}",
+        base.type_label(),
+        start.type_label(),
+        end.type_label()
+    )))
 }
 
 /// Handler bodies for algebra method dispatch. Roster authority is
@@ -15113,9 +15069,7 @@ macro_rules! v1_algebra_method_arms {
         $cb! {
             $method, $receiver, $args, $env, $ctx;
             arm "method_call.lookup" { "lookup" } => {
-                let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "lookup requires a key argument".to_string(),
-                })?;
+                let key = $args.first().ok_or_else(|| type_error("lookup requires a key argument"))?;
                 raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, &$ctx))
             },
 
@@ -15145,9 +15099,7 @@ macro_rules! v1_algebra_method_arms {
                 let (init, f) = match $args {
                     [init, f] => (init.clone(), f),
                     _ => {
-                        return Err(InterpError::TypeError {
-                            msg: "fold requires (init, f) arguments".to_string(),
-                        })
+                        return Err(type_error("fold requires (init, f) arguments"))
                     }
                 };
                 let mut acc = init;
@@ -15219,13 +15171,12 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.list_push" { "list_push" } => {
                 if matches!(&$receiver, Value::Str(_)) {
-                    return Err(InterpError::TypeError {
-                        msg: "list_push not supported on String".to_string(),
-                    });
+                    return Err(type_error("list_push not supported on String"));
                 }
-                let items = value_to_list_carrier(&$receiver).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("list_push on non-list: {}", $receiver.type_label()),
-                })?;
+                let items = value_to_list_carrier(&$receiver)
+                    .ok_or_else(|| {
+                        type_error(format!("list_push on non-list: {}", $receiver.type_label()))
+                    })?;
                 Ok(push_list_item($ctx, &items, $args.first().unwrap_or(&Value::Null)))
             },
 
@@ -15253,9 +15204,10 @@ macro_rules! v1_algebra_method_arms {
                         }
                     }
                 }
-                let items = value_to_list_carrier(&$receiver).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("cannot concat on {}", $receiver.type_label()),
-                })?;
+                let items = value_to_list_carrier(&$receiver)
+                    .ok_or_else(|| {
+                        type_error(format!("cannot concat on {}", $receiver.type_label()))
+                    })?;
                 if $args.iter().any(|a| matches!(a, Value::Str(_))) {
                     if let Some(detail) = string_realization_straddle_detail(&$receiver, &items) {
                         return Err(InterpError::StringRealizationStraddle { detail });
@@ -15280,14 +15232,16 @@ macro_rules! v1_algebra_method_arms {
             },
 
             arm "method_call.length" { "length" | "count" | "size" } =>
-                collection_len(&$receiver).map(Value::Int).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("cannot get length of {}", $receiver.type_label()),
-                }),
+                collection_len(&$receiver).map(Value::Int)
+                    .ok_or_else(|| {
+                        type_error(format!("cannot get length of {}", $receiver.type_label()))
+                    }),
 
             arm "method_call.is_empty" { "is_empty" } =>
-                collection_len(&$receiver).map(|n| Value::Bool(n == 0)).ok_or_else(|| InterpError::TypeError {
-                    msg: format!("cannot check is_empty of {}", $receiver.type_label()),
-                }),
+                collection_len(&$receiver).map(|n| Value::Bool(n == 0))
+                    .ok_or_else(|| {
+                        type_error(format!("cannot check is_empty of {}", $receiver.type_label()))
+                    }),
 
             arm "method_call.first" { "first" } => {
                 let items = expect_list(&$receiver, "first")?;
@@ -15346,9 +15300,7 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.contains" { "contains" } => match &$receiver {
                 Value::Map(m) => {
-                    let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                        msg: "contains requires a key argument".to_string(),
-                    })?;
+                    let key = $args.first().ok_or_else(|| type_error("contains requires a key argument"))?;
                     match CanonKey::new(key.clone()) {
                         Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
                         None => Ok(Value::Bool(false)),
@@ -15363,9 +15315,7 @@ macro_rules! v1_algebra_method_arms {
                         let target = $args.first().cloned().unwrap_or(Value::Null);
                         Ok(Value::Bool(items.iter().any(|item| *item == target)))
                     }
-                    Err(_) => Err(InterpError::TypeError {
-                        msg: format!("contains not supported on {}", $receiver.type_label()),
-                    }),
+                    Err(_) => Err(type_error(format!("contains not supported on {}", $receiver.type_label()))),
                 },
             },
 
@@ -15388,9 +15338,7 @@ macro_rules! v1_algebra_method_arms {
             },
 
             arm "method_call.map_get" { "map_get" } => {
-                let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "map_get requires a key argument".to_string(),
-                })?;
+                let key = $args.first().ok_or_else(|| type_error("map_get requires a key argument"))?;
                 let raw = raw_map_lookup(&$receiver, key, $env, $ctx)?;
                 Ok(map_lookup_as_optional(raw, $ctx))
             },
@@ -15400,9 +15348,7 @@ macro_rules! v1_algebra_method_arms {
                     let idx = expect_int($args.first(), "get")?;
                     return Ok(list_get_at_optional(&items, idx, $ctx));
                 }
-                let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "get requires a key argument".to_string(),
-                })?;
+                let key = $args.first().ok_or_else(|| type_error("get requires a key argument"))?;
                 raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, $ctx))
             },
 
@@ -15433,9 +15379,7 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.map_contains_key" { "map_contains_key" | "map_has" } => {
                 let m = expect_map(&$receiver, "map_contains_key")?;
-                let key = $args.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "map_contains_key requires a key argument".to_string(),
-                })?;
+                let key = $args.first().ok_or_else(|| type_error("map_contains_key requires a key argument"))?;
                 match CanonKey::new(key.clone()) {
                     Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
                     None => Ok(Value::Bool(false)),
@@ -15450,13 +15394,12 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.insert" { "insert" | "map_insert" } => {
                 let m = expect_map(&$receiver, "insert")?;
                 let [key, value] = $args else {
-                    return Err(InterpError::TypeError {
-                        msg: "insert requires (key, value) arguments".to_string(),
-                    });
+                    return Err(type_error("insert requires (key, value) arguments"));
                 };
-                let key = CanonKey::new(key.clone()).ok_or_else(|| InterpError::TypeError {
-                    msg: "insert key is not a valid map key (closure/fn/NaN)".to_string(),
-                })?;
+                let key = CanonKey::new(key.clone())
+                    .ok_or_else(|| {
+                        type_error("insert key is not a valid map key (closure/fn/NaN)")
+                    })?;
                 Ok(insert_map_entry($ctx, &m, key, value))
             },
 
@@ -15474,9 +15417,7 @@ macro_rules! v1_algebra_method_arms {
                         let to_s = format!("{}", to);
                         Ok(str_value(s.replace(&from_s, &to_s)))
                     }
-                    _ => Err(InterpError::TypeError {
-                        msg: "replace requires (from, to) arguments".to_string(),
-                    }),
+                    _ => Err(type_error("replace requires (from, to) arguments")),
                 }
             },
 
@@ -15525,9 +15466,7 @@ macro_rules! v1_algebra_method_arms {
                             Ok(str_value(sliced))
                         }
                     }
-                    _ => Err(InterpError::TypeError {
-                        msg: "substring requires (start, end) arguments".to_string(),
-                    }),
+                    _ => Err(type_error("substring requires (start, end) arguments")),
                 }
             },
 
@@ -15555,9 +15494,10 @@ macro_rules! v1_algebra_method_arms {
                     let mut m = HamtMap::new();
                     for item in items.iter() {
                         let key = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
-                        let ck = CanonKey::new(key).ok_or_else(|| InterpError::TypeError {
-                            msg: "index_by key is not a valid map key (closure/fn/NaN)".to_string(),
-                        })?;
+                        let ck = CanonKey::new(key)
+                            .ok_or_else(|| {
+                                type_error("index_by key is not a valid map key (closure/fn/NaN)")
+                            })?;
                         m.insert(ck, item.clone());
                     }
                     Ok(map_value(m))
@@ -15843,9 +15783,7 @@ fn eval_service_call(
         .transport
         .as_ref()
         .or(service_node.transport.as_ref())
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("no transport for service {}", key),
-        })?;
+        .ok_or_else(|| type_error(format!("no transport for service {}", key)))?;
 
     let param_env = build_service_param_env(op_node, args, env, ctx)?;
     // A modeled operation realization, when one is active, answers EXCLUSIVELY: it is consulted
@@ -15872,7 +15810,7 @@ fn eval_service_call(
     }
     let (inputs_hash, inputs_json) =
         crate::recorded_fixture::service_inputs_fixture_json(op_node, &param_env, ctx)
-            .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+            .map_err(|e| type_error(e.to_string()))?;
     let dispatch = || {
         dispatch_service_wet(
             service_node,
@@ -15940,13 +15878,12 @@ fn eval_service_call(
                 "[hermetic:fixture] {}.{} inputs_hash={}",
                 service_name, op_name, inputs_hash
             );
-            let now_secs =
-                fixture_now_secs(ctx).map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+            let now_secs = fixture_now_secs(ctx).map_err(|e| type_error(e.to_string()))?;
             let fixture = store
                 .lookup(&key, &inputs_hash, &inputs_json, now_secs)
-                .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+                .map_err(|e| type_error(e.to_string()))?;
             return crate::recorded_fixture::value_from_fixture_json(&fixture.response, ctx)
-                .map_err(|e| InterpError::TypeError { msg: e.to_string() });
+                .map_err(|e| type_error(e.to_string()));
         }
         // An active witness replay frame OUTRANKS the published-mock layer: `eval_mock_response`
         // replays the operation RESULT off the declaration; a replay frame supplies the
@@ -15978,13 +15915,11 @@ fn eval_service_call(
             if is_shell_transport(transport.clone())
                 || is_file_transport(transport.clone(), ctx.si())
             {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "witness replay frame is active for {key}, but its transport has no \
+                return Err(type_error(format!(
+                    "witness replay frame is active for {key}, but its transport has no \
                          replay realization — refusing (only REST exchanges are replayable; \
                          the frame is not silently ignored)"
-                    ),
-                });
+                )));
             }
             return dispatch();
         }
@@ -16009,14 +15944,11 @@ fn eval_service_call(
         let store = ctx
             .fixture_store
             .as_ref()
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "--record requires --fixture-store".to_string(),
-            })?;
-        let now_secs =
-            fixture_now_secs(ctx).map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+            .ok_or_else(|| type_error("--record requires --fixture-store"))?;
+        let now_secs = fixture_now_secs(ctx).map_err(|e| type_error(e.to_string()))?;
         store
             .record(&key, &inputs_hash, &inputs_json, &result, now_secs)
-            .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+            .map_err(|e| type_error(e.to_string()))?;
         eprintln!(
             "[record] {}.{} inputs_hash={}",
             service_name, op_name, inputs_hash
@@ -16113,17 +16045,13 @@ fn dispatch_env_get_native(
     let name = match param_env.lookup(ctx.sym("name")) {
         Some(Value::Str(s)) => s.to_string(),
         Some(other) => {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "shell.Env.Get name must be String, got {}",
-                    other.type_and_arm()
-                ),
-            });
+            return Err(type_error(format!(
+                "shell.Env.Get name must be String, got {}",
+                other.type_and_arm()
+            )));
         }
         None => {
-            return Err(InterpError::TypeError {
-                msg: "shell.Env.Get missing name parameter".to_string(),
-            });
+            return Err(type_error("shell.Env.Get missing name parameter"));
         }
     };
     let value = match wet_env_var(&name) {
@@ -16220,78 +16148,65 @@ fn push_process_argv_expansion(
     argv: &mut Vec<String>,
     fields: &[(Symbol, Value)],
 ) -> InterpResult<()> {
-    let surface = argv_field(fields, "surface").ok_or_else(|| InterpError::TypeError {
-        msg: "ProcessArgvExpansion carries no `surface` field; argv expansion refuses rather \
-              than emitting a guessed word"
-            .to_string(),
+    let surface = argv_field(fields, "surface").ok_or_else(|| {
+        type_error(
+            "ProcessArgvExpansion carries no `surface` field; argv expansion refuses rather \
+              than emitting a guessed word",
+        )
     })?;
     let arguments = match surface {
         Value::Record { type_name, fields }
             if last_qualified_segment(type_name.0) == "CliSurface" =>
         {
-            argv_field(fields, "arguments").ok_or_else(|| InterpError::TypeError {
-                msg: "CliSurface carries no `arguments` field".to_string(),
-            })?
+            argv_field(fields, "arguments")
+                .ok_or_else(|| type_error("CliSurface carries no `arguments` field"))?
         }
         other => {
             let found = match other {
                 Value::Record { type_name, .. } => type_name.0.to_owned(),
                 _ => other.type_and_arm(),
             };
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "ProcessArgvExpansion.surface must be a CliSurface record, found `{found}`"
-                ),
-            });
+            return Err(type_error(format!(
+                "ProcessArgvExpansion.surface must be a CliSurface record, found `{found}`"
+            )));
         }
     };
     let items = match arguments {
         Value::List(_) | Value::Variant { .. } => {
-            value_to_list_carrier(arguments).ok_or_else(|| InterpError::TypeError {
-                msg: "CliSurface.arguments is neither a native list nor a list-shaped value"
-                    .to_string(),
+            value_to_list_carrier(arguments).ok_or_else(|| {
+                type_error("CliSurface.arguments is neither a native list nor a list-shaped value")
             })?
         }
         other => {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "CliSurface.arguments must be a list, found `{}`",
-                    other.type_and_arm()
-                ),
-            })
+            return Err(type_error(format!(
+                "CliSurface.arguments must be a list, found `{}`",
+                other.type_and_arm()
+            )))
         }
     };
     for item in items.iter() {
         let Value::Record { type_name, fields } = item else {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "CliSurface.arguments member must be a CliArgument, found `{}`",
-                    item.type_and_arm()
-                ),
-            });
+            return Err(type_error(format!(
+                "CliSurface.arguments member must be a CliArgument, found `{}`",
+                item.type_and_arm()
+            )));
         };
         if last_qualified_segment(type_name.0) != "CliArgument" {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "CliSurface.arguments member must be a CliArgument record, found `{}`",
-                    type_name.0
-                ),
-            });
+            return Err(type_error(format!(
+                "CliSurface.arguments member must be a CliArgument record, found `{}`",
+                type_name.0
+            )));
         }
-        let text = argv_field(fields, "text").ok_or_else(|| InterpError::TypeError {
-            msg: "CliArgument carries no `text` field".to_string(),
-        })?;
-        let word = value_as_host_string(text).ok_or_else(|| InterpError::TypeError {
-            msg: "CliArgument.text is not a host string".to_string(),
-        })?;
+        let text = argv_field(fields, "text")
+            .ok_or_else(|| type_error("CliArgument carries no `text` field"))?;
+        let word = value_as_host_string(text)
+            .ok_or_else(|| type_error("CliArgument.text is not a host string"))?;
         if word.contains('\0') {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "CliArgument.text contains an embedded NUL at argv position {}; a process \
+            return Err(type_error(format!(
+                "CliArgument.text contains an embedded NUL at argv position {}; a process \
                      argument vector is NUL-terminated and cannot carry one",
-                    argv.len()
-                ),
-            });
+                argv.len()
+            )));
         }
         argv.push(word);
     }
@@ -16320,19 +16235,17 @@ fn push_shell_argv_tokens(argv: &mut Vec<String>, val: &Value) -> InterpResult<(
                 // A modeled sequence of strings could be one word in fragments
                 // or several arguments. Only an explicit role distinguishes them.
                 if items.iter().any(|v| matches!(v, Value::Str(_))) {
-                    return Err(InterpError::TypeError {
-                        msg: format!(
-                            "argv position {}: a modeled sequence of {} string element(s) is \
+                    return Err(type_error(format!(
+                        "argv position {}: a modeled sequence of {} string element(s) is \
                              ambiguous here — it reads BOTH as one argument whose text is their \
                              concatenation AND as {} separate arguments, and the value records no \
                              choice. Refusing rather than picking. Say which is meant: wrap the \
                              surface in ProcessArgvExpansion for the argument-list reading, or \
                              join the parts explicitly for the single-word reading",
-                            argv.len(),
-                            items.len(),
-                            items.len()
-                        ),
-                    });
+                        argv.len(),
+                        items.len(),
+                        items.len()
+                    )));
                 }
                 // Code points form one word. Empty denotes the empty word here.
                 if let Some(word) = host_string_from_members(items.iter()) {
@@ -16804,12 +16717,10 @@ fn acquired_source_tokens_value(
             || span.end < span.start
             || span.end as usize > source_index.char_codes.len()
         {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "acquired token span outside source: {} [{}..{}]",
-                    span.file, span.start, span.end
-                ),
-            });
+            return Err(type_error(format!(
+                "acquired token span outside source: {} [{}..{}]",
+                span.file, span.start, span.end
+            )));
         }
         let mut lexeme = String::new();
         for offset in span.start as usize..span.end as usize {
@@ -16817,11 +16728,11 @@ fn acquired_source_tokens_value(
             let ch = u32::try_from(scalar)
                 .ok()
                 .and_then(char::from_u32)
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
+                .ok_or_else(|| {
+                    type_error(format!(
                         "acquired source contains an invalid scalar at {}:{}",
                         span.file, offset
-                    ),
+                    ))
                 })?;
             lexeme.push(ch);
         }
@@ -17276,17 +17187,13 @@ fn expectation_from_declared_arg(val: &Value) -> InterpResult<ExpectedOutcome> {
             "ExpectSuccess" => Ok(ExpectedOutcome::ExpectSuccess),
             "ExpectFailure" => Ok(ExpectedOutcome::ExpectFailure),
             "OutcomeIsData" => Ok(ExpectedOutcome::OutcomeIsData),
-            other => Err(InterpError::TypeError {
-                msg: format!(
+            other => Err(type_error(format!(
                     "`{EFFECT_EXPECTATION_ARG}:` must be an ExpectedOutcome (ExpectSuccess | ExpectFailure | OutcomeIsData), got variant `{other}`"
-                ),
-            }),
+                ))),
         },
-        _ => Err(InterpError::TypeError {
-            msg: format!(
+        _ => Err(type_error(format!(
                 "`{EFFECT_EXPECTATION_ARG}:` must be an ExpectedOutcome (ExpectSuccess | ExpectFailure), got a non-variant value"
-            ),
-        }),
+            ))),
     }
 }
 
@@ -17600,12 +17507,10 @@ fn shell_completion_stderr_content(stderr: &[u8]) -> Option<String> {
 fn shell_stdin_payload(val: &Value) -> InterpResult<Vec<u8>> {
     match val {
         Value::Str(s) => Ok(s.as_bytes().to_vec()),
-        _ => Err(InterpError::TypeError {
-            msg: format!(
-                "shell transport stdin must be String, got {}",
-                val.type_and_arm()
-            ),
-        }),
+        _ => Err(type_error(format!(
+            "shell transport stdin must be String, got {}",
+            val.type_and_arm()
+        ))),
     }
 }
 
@@ -17666,30 +17571,30 @@ fn declared_shell_leg_ceiling(
             fields,
             ..
         } if variant_name.0 == "Present" => {
-            let second = fields_get(fields, "value").ok_or_else(|| InterpError::TypeError {
-                msg: format!("{intent}: shell transport wall_deadline Present carries no value"),
+            let second = fields_get(fields, "value").ok_or_else(|| {
+                type_error(format!(
+                    "{intent}: shell transport wall_deadline Present carries no value"
+                ))
             })?;
             let secs = record_field(second, "count")
                 .and_then(|v| match v { Value::Int(n) => Some(n), _ => None })
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: format!("{intent}: shell transport wall_deadline Second must carry an integer count"),
+                .ok_or_else(|| {
+                    type_error(format!("{intent}: shell transport wall_deadline Second must carry an integer count"))
                 })?;
             if secs <= 0 {
-                return Err(InterpError::TypeError {
-                    msg: format!("{intent}: shell transport wall_deadline must be a positive number of seconds (a per-leg deadline is never 0-means-none)"),
-                });
+                return Err(type_error(
+                    format!("{intent}: shell transport wall_deadline must be a positive number of seconds (a per-leg deadline is never 0-means-none)"),
+                ));
             }
             Ok((
                 Some(std::time::Duration::from_secs(secs as u64)),
                 Some(second.clone()),
             ))
         }
-        other => Err(InterpError::TypeError {
-            msg: format!(
-                "{intent}: shell transport wall_deadline must be Optional<Second>, found `{}`",
-                other.type_and_arm()
-            ),
-        }),
+        other => Err(type_error(format!(
+            "{intent}: shell transport wall_deadline must be Optional<Second>, found `{}`",
+            other.type_and_arm()
+        ))),
     }
 }
 
@@ -17758,9 +17663,9 @@ fn shell_group_kill_refused(
     argv0: &str,
     refusal: crate::process_group::UnsignalablePid,
 ) -> InterpError {
-    InterpError::TypeError {
-        msg: format!("wall-deadline kill of '{argv0}' refused: {refusal}"),
-    }
+    type_error(format!(
+        "wall-deadline kill of '{argv0}' refused: {refusal}"
+    ))
 }
 
 /// Wait for a shell child, killing the process group when the whole-receipt wall
@@ -17790,9 +17695,7 @@ fn wait_child_honoring_wall_deadline(
     if leg_deadline.is_none() && ctx.witness_wall_deadline.get().is_none() {
         return bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy)
             .map(|output| (Some(output), false))
-            .map_err(|e| InterpError::TypeError {
-                msg: format!("failed to wait on '{}': {}", argv0, e),
-            });
+            .map_err(|e| type_error(format!("failed to wait on '{}': {}", argv0, e)));
     }
 
     let pid = child.id();
@@ -17872,16 +17775,15 @@ fn wait_child_honoring_wall_deadline(
             }
             Ok(Err(e)) => {
                 let _ = worker.join();
-                return Err(InterpError::TypeError {
-                    msg: format!("failed to wait on '{}': {}", argv0, e),
-                });
+                return Err(type_error(format!("failed to wait on '{}': {}", argv0, e)));
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 let _ = worker.join();
-                return Err(InterpError::TypeError {
-                    msg: format!("shell wait worker for '{}' disconnected", argv0),
-                });
+                return Err(type_error(format!(
+                    "shell wait worker for '{}' disconnected",
+                    argv0
+                )));
             }
         }
     }
@@ -17910,9 +17812,10 @@ fn settle_shell_stdin_writer(
         // reported (broken pipe on a child that exited early is ordinary), as before.
         Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => match writer.join() {
             Ok(_) => Ok(()),
-            Err(_) => Err(InterpError::TypeError {
-                msg: format!("shell transport stdin writer for '{}' panicked", argv0),
-            }),
+            Err(_) => Err(type_error(format!(
+                "shell transport stdin writer for '{}' panicked",
+                argv0
+            ))),
         },
         // Still parked on a pipe someone else holds open. Detach, as the drain worker is detached:
         // the leg's outcome — completion or overrun — is already decided and must not be stranded.
@@ -17941,9 +17844,7 @@ fn dispatch_shell(
     }
 
     if argv.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "shell transport has empty argv".to_string(),
-        });
+        return Err(type_error("shell transport has empty argv"));
     }
 
     render_shell_trace(intent);
@@ -17970,11 +17871,9 @@ fn dispatch_shell(
             ..
         }) if variant_name.0 == "Complete" => {
             let (budget, source) = crate::memory_governor::read_host_budget_bytes();
-            let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
-                msg: format!(
+            let max_bytes = budget.ok_or_else(|| type_error(format!(
                     "WitnessStderrCaptureCompleteBudgetUnreadable: Complete stderr capture requires the active host budget authority ({source})"
-                ),
-            })? as usize;
+                )))? as usize;
             (
                 bounded_shell_host_drain::StreamCapturePolicy::CompleteWithin { max_bytes },
                 Some(max_bytes),
@@ -18003,15 +17902,13 @@ fn dispatch_shell(
                     }
                     _ => None,
                 })
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with an integer count)"
-                        .to_string(),
+                .ok_or_else(|| {
+                    type_error("WitnessStderrCapturePolicy.BoundedTail requires a ByteSize bytes field (Measure record with an integer count)")
                 })?;
             if bytes < 0 {
-                return Err(InterpError::TypeError {
-                    msg: "WitnessStderrCapturePolicy.BoundedTail bytes must be non-negative"
-                        .to_string(),
-                });
+                return Err(type_error(
+                    "WitnessStderrCapturePolicy.BoundedTail bytes must be non-negative",
+                ));
             }
             (
                 bounded_shell_host_drain::StreamCapturePolicy::DigestAndBoundedTail {
@@ -18021,12 +17918,10 @@ fn dispatch_shell(
             )
         }
         Some(other) => {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "unknown WitnessStderrCapturePolicy value: {}",
-                    other.type_and_arm()
-                ),
-            })
+            return Err(type_error(format!(
+                "unknown WitnessStderrCapturePolicy value: {}",
+                other.type_and_arm()
+            )))
         }
         None => (
             bounded_shell_host_drain::default_shell_stderr_capture_policy(),
@@ -18052,9 +17947,7 @@ fn dispatch_shell(
     } else if let Some(node) = crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
     {
         let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
-            return Err(InterpError::TypeError {
-                msg: "stdin_file requires a file path".into(),
-            });
+            return Err(type_error("stdin_file requires a file path"));
         };
         let path = std::path::Path::new(path.as_str());
         let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
@@ -18242,45 +18135,36 @@ fn dispatch_start_detached_native(
                 .iter()
                 .map(|w| match w {
                     Value::Str(s) => Ok(s.to_string()),
-                    other => Err(InterpError::TypeError {
-                        msg: format!(
-                            "posix.Process.StartDetached `{name}` must carry String words, found `{}`",
-                            other.type_and_arm()
-                        ),
-                    }),
+                    other => Err(type_error(format!(
+                        "posix.Process.StartDetached `{name}` must carry String words, found `{}`",
+                        other.type_and_arm()
+                    ))),
                 })
                 .collect(),
-            Some(other) => Err(InterpError::TypeError {
-                msg: format!(
-                    "posix.Process.StartDetached `{name}` must be a List of String words, found `{}`",
-                    other.type_and_arm()
-                ),
-            }),
-            None => Err(InterpError::TypeError {
-                msg: format!("posix.Process.StartDetached requires `{name}`"),
-            }),
+            Some(other) => Err(type_error(format!(
+                "posix.Process.StartDetached `{name}` must be a List of String words, found `{}`",
+                other.type_and_arm()
+            ))),
+            None => Err(type_error(format!(
+                "posix.Process.StartDetached requires `{name}`"
+            ))),
         }
     };
     let program = match param_env.lookup(ctx.sym("program")) {
         Some(Value::Str(s)) if !s.is_empty() => s.to_string(),
         Some(Value::Str(_)) => {
-            return Err(InterpError::TypeError {
-                msg: "posix.Process.StartDetached `program` must be a non-empty String, found an empty String"
-                    .to_string(),
-            })
+            return Err(type_error(
+                "posix.Process.StartDetached `program` must be a non-empty String, found an empty String",
+            ))
         }
         Some(other) => {
             let found = other.type_and_arm();
-            return Err(InterpError::TypeError {
-                msg: format!(
+            return Err(type_error(format!(
                 "posix.Process.StartDetached `program` must be a non-empty String, found `{found}`"
-            ),
-            });
+            )));
         }
         None => {
-            return Err(InterpError::TypeError {
-                msg: "posix.Process.StartDetached requires `program`".to_string(),
-            })
+            return Err(type_error("posix.Process.StartDetached requires `program`"))
         }
     };
     let arguments = word_list("arguments")?;
@@ -18311,11 +18195,9 @@ fn dispatch_start_detached_native(
     );
     let output_field = |observed: std::fmt::Arguments<'_>| {
         transport_outcome_output_field(op_node, ctx, "ProcessSpawnOutcome")
-            .ok_or_else(|| InterpError::TypeError {
-                msg: format!(
+            .ok_or_else(|| type_error(format!(
                     "posix.Process.StartDetached {observed} but the operation declares no `ProcessSpawnOutcome` field to answer with"
-                ),
-        })
+                )))
     };
     match result {
         Ok(pid) => {
@@ -18351,18 +18233,16 @@ fn dispatch_start_detached_native(
 fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> InterpResult<String> {
     match param_env.lookup(ctx.sym(name)) {
         Some(Value::Str(s)) if !s.is_empty() => Ok(s.to_string()),
-        Some(Value::Str(_)) => Err(InterpError::TypeError {
-            msg: format!("posix.Process.StartDetached `{name}` is empty"),
-        }),
-        Some(other) => Err(InterpError::TypeError {
-            msg: format!(
-                "posix.Process.StartDetached `{name}` must be a String path, found `{}`",
-                other.type_and_arm()
-            ),
-        }),
-        None => Err(InterpError::TypeError {
-            msg: format!("posix.Process.StartDetached requires `{name}`"),
-        }),
+        Some(Value::Str(_)) => Err(type_error(format!(
+            "posix.Process.StartDetached `{name}` is empty"
+        ))),
+        Some(other) => Err(type_error(format!(
+            "posix.Process.StartDetached `{name}` must be a String path, found `{}`",
+            other.type_and_arm()
+        ))),
+        None => Err(type_error(format!(
+            "posix.Process.StartDetached requires `{name}`"
+        ))),
     }
 }
 
@@ -18390,11 +18270,7 @@ fn dispatch_process_reap_native(
 ) -> InterpResult<Value> {
     let pid_value = match param_env.lookup(ctx.sym("pid")) {
         Some(value) => value.clone(),
-        None => {
-            return Err(InterpError::TypeError {
-                msg: "posix.Process.Reap requires a `pid` argument".to_string(),
-            })
-        }
+        None => return Err(type_error("posix.Process.Reap requires a `pid` argument")),
     };
 
     // One waitpid(2) observation, typed exactly as the modeled authority
@@ -18475,8 +18351,8 @@ fn dispatch_process_reap_native(
         ),
     };
     let outcome_field = transport_outcome_output_field(op_node, ctx, "ProcessReapOutcome")
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "posix.Process.Reap declares no ProcessReapOutcome output field".to_string(),
+        .ok_or_else(|| {
+            type_error("posix.Process.Reap declares no ProcessReapOutcome output field")
         })?;
     Ok(attach_transport_outcome(
         op_node,
@@ -19307,16 +19183,10 @@ fn file_transport_path(
         ctx.si(),
     ) {
         Some(path_node) => transport_path_text(&path_node, param_env, ctx)?,
-        None => {
-            return Err(InterpError::TypeError {
-                msg: "file transport has no path".to_string(),
-            })
-        }
+        None => return Err(type_error("file transport has no path")),
     };
     if path.is_empty() {
-        return Err(InterpError::TypeError {
-            msg: "file transport resolved to an empty path".to_string(),
-        });
+        return Err(type_error("file transport resolved to an empty path"));
     }
     Ok(path)
 }
@@ -19340,8 +19210,10 @@ fn dispatch_file(
         param_env
             .lookup(ctx.sym(name))
             .map(ToString::to_string)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: format!("file {action} operation missing `{name}` argument for {path}"),
+            .ok_or_else(|| {
+                type_error(format!(
+                    "file {action} operation missing `{name}` argument for {path}"
+                ))
             })
     };
     let trace = |channel, intent: &str, clause: &str| {
@@ -19357,11 +19229,9 @@ fn dispatch_file(
                 Value::Int(n) => n.to_string(),
                 v => v.type_and_arm(),
             });
-            Err(InterpError::TypeError {
-                msg: format!(
+            Err(type_error(format!(
                     "file write_create_new_with_mode for {path} needs an Int `mode` within 0..=0o7777, got {found:?}"
-                ),
-            })
+                )))
         }
     };
     let text = |content: String| (content.len() as i64, content);
@@ -19377,14 +19247,10 @@ fn dispatch_file(
         }
         Some("stage_stdin") => {
             let Some(Value::Int(limit)) = param_env.lookup(ctx.sym("limit")) else {
-                return Err(InterpError::TypeError {
-                    msg: "stage_stdin requires an integer byte limit".to_string(),
-                });
+                return Err(type_error("stage_stdin requires an integer byte limit"));
             };
             let Some(Value::Int(deadline)) = param_env.lookup(ctx.sym("deadline_epoch_s")) else {
-                return Err(InterpError::TypeError {
-                    msg: "stage_stdin requires a host deadline".to_string(),
-                });
+                return Err(type_error("stage_stdin requires a host deadline"));
             };
             let read = crate::gunbc_file_transport_generated::gunbc_stage_process_stdin(
                 &path, *limit, *deadline,
@@ -19469,10 +19335,10 @@ fn dispatch_file(
             write.map(|()| (content.len() as i64, String::new()))
         }
         Some(_) => {
-            return Err(InterpError::TypeError {
-                msg: "the file transport verb is not a known action (delete, list, write_owner_only, \
-                      write_create_new, write_create_new_with_mode)".to_string(),
-            });
+            return Err(type_error(
+                "the file transport verb is not a known action (delete, list, write_owner_only, \
+                      write_create_new, write_create_new_with_mode)",
+            ));
         }
     };
     Ok(file_io_result(path, result))
@@ -19779,9 +19645,7 @@ fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
     } else if let Some(locator) = url.strip_prefix("http://") {
         ("Http", locator)
     } else {
-        return Err(InterpError::TypeError {
-            msg: "REST target is not an absolute HTTP(S) URI".to_string(),
-        });
+        return Err(type_error("REST target is not an absolute HTTP(S) URI"));
     };
     Ok(record_value(
         ctx,
@@ -19809,7 +19673,7 @@ fn rest_bound_invocation_value(
     let at = operation_ref_value(&op_node.span.file, &service, &operation, ctx);
     let input_digest =
         crate::recorded_fixture::content_hash_service_inputs(op_node, param_env, ctx, None)
-            .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+            .map_err(|e| type_error(e.to_string()))?;
     Ok(record_value(
         ctx,
         "RestBoundOperationInvocation",
@@ -19827,9 +19691,8 @@ fn rest_bound_invocation_value(
 }
 
 fn rest_observation_from_value(value: &Value) -> InterpResult<RestExchangeObservationHost> {
-    let malformed = || InterpError::TypeError {
-        msg: "REST replay fixture carried a malformed RestExchangeObservation".to_string(),
-    };
+    let malformed =
+        || type_error("REST replay fixture carried a malformed RestExchangeObservation");
     let Value::Variant {
         variant_name,
         fields,
@@ -19903,21 +19766,14 @@ fn rest_exchange_selection(
         return Ok(RestExchangeSelectionHost::Real);
     };
     let Value::Record { ref fields, .. } = frame else {
-        return Err(InterpError::TypeError {
-            msg: "witness evaluation frame is malformed".to_string(),
-        });
+        return Err(type_error("witness evaluation frame is malformed"));
     };
-    let envelope =
-        fields_get(fields, "envelope")
-            .cloned()
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "witness evaluation frame has no envelope".to_string(),
-            })?;
+    let envelope = fields_get(fields, "envelope")
+        .cloned()
+        .ok_or_else(|| type_error("witness evaluation frame has no envelope"))?;
     let fixtures = fields_get(fields, "rest_fixtures")
         .cloned()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "witness evaluation frame has no REST fixtures".to_string(),
-        })?;
+        .ok_or_else(|| type_error("witness evaluation frame has no REST fixtures"))?;
     let resolution = run_in_context_with_args(
         ctx,
         witness_frame_host_read::REST_EXCHANGE_RESOLUTION,
@@ -19933,17 +19789,15 @@ fn rest_exchange_selection(
         ..
     } = resolution
     else {
-        return Err(InterpError::TypeError {
-            msg: "REST handler selection returned a malformed resolution".to_string(),
-        });
+        return Err(type_error(
+            "REST handler selection returned a malformed resolution",
+        ));
     };
     match variant_name.0 {
         "RestRealExchangeRequired" => Ok(RestExchangeSelectionHost::Real),
         "RestReplayExchangeFound" => {
-            let observation =
-                fields_get(fields, "observation").ok_or_else(|| InterpError::TypeError {
-                    msg: "REST replay resolution omitted its observation".to_string(),
-                })?;
+            let observation = fields_get(fields, "observation")
+                .ok_or_else(|| type_error("REST replay resolution omitted its observation"))?;
             Ok(RestExchangeSelectionHost::Replay(
                 rest_observation_from_value(observation)?,
             ))
@@ -19968,37 +19822,31 @@ fn rest_exchange_selection(
                 })
                 .map(|scheme| format!(" as {scheme}"))
                 .unwrap_or_default();
-            Err(InterpError::TypeError {
-                msg: format!(
+            Err(type_error(format!(
                     "missing exact REST replay fixture for bound invocation {bound_target}{scheme}; real transport refused"
-                ),
-            })
+                )))
         }
         "RestReplayExchangeAmbiguous" => {
             let count = match fields_get(fields, "count") {
                 Some(Value::Int(count)) => *count,
                 _ => 0,
             };
-            Err(InterpError::TypeError {
-                msg: format!(
+            Err(type_error(format!(
                     "ambiguous exact REST replay fixture for bound invocation: {} matches; real transport refused",
                     count
-                ),
-            })
+                )))
         }
-        "RestExchangeHandlerUncovered" => Err(InterpError::TypeError {
-            msg: "REST invocation is not covered by the witness frame; real transport refused"
-                .to_string(),
-        }),
-        "RestExchangeModeledRealizationUnsupported" => Err(InterpError::TypeError {
-            msg:
-                "REST invocation is covered by a modeled operation realization, which has no REST \
-                  observation arm yet; real transport refused"
-                    .to_string(),
-        }),
-        other => Err(InterpError::TypeError {
-            msg: format!("unrecognized REST exchange resolution: {}", other),
-        }),
+        "RestExchangeHandlerUncovered" => Err(type_error(
+            "REST invocation is not covered by the witness frame; real transport refused",
+        )),
+        "RestExchangeModeledRealizationUnsupported" => Err(type_error(
+            "REST invocation is covered by a modeled operation realization, which has no REST \
+                  observation arm yet; real transport refused",
+        )),
+        other => Err(type_error(format!(
+            "unrecognized REST exchange resolution: {}",
+            other
+        ))),
     }
 }
 
@@ -20130,8 +19978,11 @@ fn dispatch_rest(
                 crate::v1_compiler_infer_service::rest_http_method_declaration(),
                 ctx,
             )
-            .map_err(|reason| InterpError::TypeError {
-                msg: format!("transport rest method on {}: {}", op_node.name, reason),
+            .map_err(|reason| {
+                type_error(format!(
+                    "transport rest method on {}: {}",
+                    op_node.name, reason
+                ))
             })?
             .0
         }
@@ -20203,7 +20054,7 @@ fn dispatch_rest(
                 let body_val = eval_expr(&body_node, param_env, ctx)?;
                 Some(
                     value_to_wire_json_at(&body_val, ctx, WirePlace::at_expr(&body_node, ctx))
-                        .map_err(|msg| InterpError::TypeError { msg })?,
+                        .map_err(type_error)?,
                 )
             }
             None => None,
@@ -20231,12 +20082,10 @@ fn dispatch_rest(
         ) {
             Ok((arm, _)) => arm,
             Err(reason) => {
-                return Err(InterpError::TypeError {
-                        msg: format!(
+                return Err(type_error(format!(
                             "transport rest response_format must be a std.serialization WireFormat variant (Json or Text) on {}: {}",
                             op_node.name, reason
-                        ),
-                    });
+                        )));
             }
         },
     };
@@ -20258,11 +20107,14 @@ fn dispatch_rest(
             crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
             ctx,
         )
-        .map_err(|reason| InterpError::TypeError {
-            msg: format!("rest transport tls on {}: {}", op_node.name, reason),
+        .map_err(|reason| {
+            type_error(format!(
+                "rest transport tls on {}: {}",
+                op_node.name, reason
+            ))
         })?;
         if let Err(msg) = rest_tls_posture_interp_disposition(&posture) {
-            return Err(InterpError::TypeError { msg });
+            return Err(type_error(msg));
         }
     }
 
@@ -20297,11 +20149,7 @@ fn dispatch_rest(
     };
     let mut request = match method.as_str() {
         "GET" | "POST" | "PUT" | "DELETE" | "PATCH" => agent.request(&method, &url),
-        _ => {
-            return Err(InterpError::TypeError {
-                msg: format!("unsupported HTTP method: {}", method),
-            })
-        }
+        _ => return Err(type_error(format!("unsupported HTTP method: {}", method))),
     };
 
     if let AuthResolution::Resolved {
@@ -20328,11 +20176,10 @@ fn dispatch_rest(
         si.clone(),
     ) {
         if rest_auth_authority_conflict(matches!(auth, AuthResolution::Resolved { .. }), true) {
-            return Err(InterpError::TypeError {
-                msg: "rest transport declares both config-level auth and auth_basic — one auth \
-                      authority per operation (gunbc.design_argument::single_authority)"
-                    .to_string(),
-            });
+            return Err(type_error(
+                "rest transport declares both config-level auth and auth_basic — one auth \
+                      authority per operation (gunbc.design_argument::single_authority)",
+            ));
         }
         let mut username: Option<String> = None;
         let mut password: Option<String> = None;
@@ -20343,13 +20190,11 @@ fn dispatch_rest(
                 ("username", Value::Str(s)) => username = Some(s.to_string()),
                 ("password", Value::Str(s)) => password = Some(s.to_string()),
                 ("username", _) | ("password", _) => {
-                    return Err(InterpError::TypeError {
-                        msg: format!(
-                            "auth_basic.{} must resolve to a String credential, got {}",
-                            fname,
-                            fval.type_and_arm()
-                        ),
-                    });
+                    return Err(type_error(format!(
+                        "auth_basic.{} must resolve to a String credential, got {}",
+                        fname,
+                        fval.type_and_arm()
+                    )));
                 }
                 _ => {}
             }
@@ -20361,9 +20206,9 @@ fn dispatch_rest(
                 request = request.set("Authorization", &header_val);
             }
             _ => {
-                return Err(InterpError::TypeError {
-                    msg: "auth_basic requires both username and password fields".to_string(),
-                });
+                return Err(type_error(
+                    "auth_basic requires both username and password fields",
+                ));
             }
         }
     }
@@ -20704,10 +20549,9 @@ fn transport_path_text(
         }
         _ => match extract_string_value(path_node) {
             Some(template) => fill_path_template(&template, param_env, ctx),
-            None => Err(InterpError::TypeError {
-                msg: "the transport path is neither a string literal nor an interpolation"
-                    .to_string(),
-            }),
+            None => Err(type_error(
+                "the transport path is neither a string literal nor an interpolation",
+            )),
         },
     }
 }
@@ -20718,9 +20562,9 @@ fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> Int
     while let Some(open) = rest.find('{') {
         filled.push_str(&rest[..open]);
         let Some(close) = rest[open..].find('}') else {
-            return Err(InterpError::TypeError {
-                msg: "the transport path opens a placeholder and does not close it".to_string(),
-            });
+            return Err(type_error(
+                "the transport path opens a placeholder and does not close it",
+            ));
         };
         let name = &rest[open + 1..open + close];
         let Some(value) = env.lookup(ctx.sym(name)) else {
@@ -21964,12 +21808,8 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.indexes.service_ops.contains_key("Filesystem.Read") {
         return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
-            InterpError::TypeError {
-                msg:
-                    "hermetic mode: filesystem_read requires Filesystem.Read in the import \
-                      closure (import extdeps.filesystem.filesystem_io) — refusing direct disk read"
-                        .to_string(),
-            }
+            type_error("hermetic mode: filesystem_read requires Filesystem.Read in the import \
+                      closure (import extdeps.filesystem.filesystem_io) — refusing direct disk read")
         } else {
             InterpError::Unimplemented {
                 what: "filesystem_read requires Filesystem.Read in the import closure \
@@ -22006,20 +21846,18 @@ fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResu
             (content, success, error)
         }
         _ => {
-            return Err(InterpError::TypeError {
-                msg: "filesystem_read: Filesystem.Read returned non-record".to_string(),
-            });
+            return Err(type_error(
+                "filesystem_read: Filesystem.Read returned non-record",
+            ));
         }
     };
 
     if !success {
-        return Err(InterpError::TypeError {
-            msg: if error.is_empty() {
-                "filesystem_read: read failed".to_string()
-            } else {
-                format!("filesystem_read: {error}")
-            },
-        });
+        return Err(type_error(if error.is_empty() {
+            "filesystem_read: read failed".to_string()
+        } else {
+            format!("filesystem_read: {error}")
+        }));
     }
 
     Ok(record_value(
@@ -22182,19 +22020,15 @@ fn require_permitted_transport(admission_arg: Option<&Value>, intrinsic: &str) -
             type_name,
             variant_name,
             ..
-        }) => Err(InterpError::TypeError {
-            msg: format!(
-                "{intrinsic} refuses: transport not permitted (decision {}::{}, expected \
+        }) => Err(type_error(format!(
+            "{intrinsic} refuses: transport not permitted (decision {}::{}, expected \
                  AccessDecision::Permit from build_transport_admissible)",
-                type_name.0, variant_name.0
-            ),
-        }),
-        _ => Err(InterpError::TypeError {
-            msg: format!(
-                "{intrinsic} refuses: missing authorization decision (AccessDecision required; \
+            type_name.0, variant_name.0
+        ))),
+        _ => Err(type_error(format!(
+            "{intrinsic} refuses: missing authorization decision (AccessDecision required; \
                  route through run_host_process_admitted)"
-            ),
-        }),
+        ))),
     }
 }
 
@@ -22202,17 +22036,20 @@ fn emit_host_admitted_names(
     operation: &str,
     environment_arg: Option<&Value>,
 ) -> InterpResult<Vec<String>> {
-    let val = environment_arg.ok_or_else(|| InterpError::TypeError {
-            msg: format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"),
+    let val = environment_arg
+        .ok_or_else(|| {
+            type_error(format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"))
         })?;
-    let items = free_monoid_to_vec(val).ok_or_else(|| InterpError::TypeError {
-        msg: format!("{operation}: environment must be a List<String> of admitted variable names"),
+    let items = free_monoid_to_vec(val).ok_or_else(|| {
+        type_error(format!(
+            "{operation}: environment must be a List<String> of admitted variable names"
+        ))
     })?;
     items
         .iter()
         .map(|v| {
-            free_monoid_to_string(v).ok_or_else(|| InterpError::TypeError {
-                msg: format!("{operation}: environment entries must be Strings"),
+            free_monoid_to_string(v).ok_or_else(|| {
+                type_error(format!("{operation}: environment entries must be Strings"))
             })
         })
         .collect()
@@ -22231,11 +22068,12 @@ fn decode_emit_host_process(
     build_arg: Option<&Value>,
     run_arg: Option<&Value>,
 ) -> InterpResult<EmitHostProcess> {
-    let files_val = files_arg.ok_or_else(|| InterpError::TypeError {
-        msg: format!("{operation} requires ({arguments}) arguments"),
-    })?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| InterpError::TypeError {
-        msg: format!("{operation}: files must be a List of {{path, text}} records"),
+    let files_val = files_arg
+        .ok_or_else(|| type_error(format!("{operation} requires ({arguments}) arguments")))?;
+    let files = free_monoid_to_vec(files_val).ok_or_else(|| {
+        type_error(format!(
+            "{operation}: files must be a List of {{path, text}} records"
+        ))
     })?;
     let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
     for f in &files {
@@ -22244,48 +22082,40 @@ fn decode_emit_host_process(
                 let field = |name: &str| {
                     fields_get(fields, name)
                         .and_then(free_monoid_to_string)
-                        .ok_or_else(|| InterpError::TypeError {
-                            msg: format!("{operation}: workspace file missing String {name}"),
+                        .ok_or_else(|| {
+                            type_error(format!("{operation}: workspace file missing String {name}"))
                         })
                 };
                 workspace_files.push((field("path")?, field("text")?));
             }
             other => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{operation}: workspace entry must be a record, got {}",
-                        other.type_label()
-                    ),
-                })
+                return Err(type_error(format!(
+                    "{operation}: workspace entry must be a record, got {}",
+                    other.type_label()
+                )))
             }
         }
     }
 
-    let build_val = build_arg.ok_or_else(|| InterpError::TypeError {
-        msg: format!("{operation} requires ({arguments}) arguments"),
-    })?;
-    let build_lists = free_monoid_to_vec(build_val).ok_or_else(|| InterpError::TypeError {
-        msg: format!("{operation}: build must be a List of argv Lists"),
-    })?;
+    let build_val = build_arg
+        .ok_or_else(|| type_error(format!("{operation} requires ({arguments}) arguments")))?;
+    let build_lists = free_monoid_to_vec(build_val)
+        .ok_or_else(|| type_error(format!("{operation}: build must be a List of argv Lists")))?;
     let argv = |input: Option<&Value>, kind: &str, label: &str| -> InterpResult<Vec<String>> {
         let items = input
             .and_then(free_monoid_to_vec)
-            .ok_or_else(|| InterpError::TypeError {
-                msg: format!("{operation}: {label} must be a List<String>"),
-            })?;
+            .ok_or_else(|| type_error(format!("{operation}: {label} must be a List<String>")))?;
         if items.is_empty() {
-            return Err(InterpError::TypeError {
-                msg: format!("{operation}: empty {kind} argv"),
-            });
+            return Err(type_error(format!("{operation}: empty {kind} argv")));
         }
         items
             .iter()
             .map(|item| {
-                free_monoid_to_string(item).ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
+                free_monoid_to_string(item).ok_or_else(|| {
+                    type_error(format!(
                         "{operation}: {kind} argv element must be String, got {}",
                         item.type_label()
-                    ),
+                    ))
                 })
             })
             .collect()
@@ -22439,10 +22269,11 @@ fn native_cache_rebase_workspace_dir(workspace_dir: String) -> InterpResult<Stri
     if native_cache_namespace_rest(&workspace_dir).is_none() {
         return Ok(workspace_dir);
     }
-    let root = native_cache_base_root().ok_or_else(|| InterpError::TypeError {
-        msg: "native cache: neither XDG_CACHE_HOME nor HOME names a user cache directory, and \
-                  the native cache has no host-global fallback; set GUNBC_NATIVE_CACHE_ROOT"
-            .to_string(),
+    let root = native_cache_base_root().ok_or_else(|| {
+        type_error(
+            "native cache: neither XDG_CACHE_HOME nor HOME names a user cache directory, and \
+                  the native cache has no host-global fallback; set GUNBC_NATIVE_CACHE_ROOT",
+        )
     })?;
     Ok(native_cache_rebased(&workspace_dir, &root))
 }
@@ -22542,15 +22373,11 @@ fn eval_emit_host_run_transport_cached_builtin(
     let admitted_names =
         emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
     let workspace_dir = free_monoid_to_string(workspace_dir_arg.ok_or_else(|| {
-        InterpError::TypeError {
-            msg:
-                "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments"
-                    .to_string(),
-        }
+        type_error(
+            "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments",
+        )
     })?)
-    .ok_or_else(|| InterpError::TypeError {
-        msg: "emit_host_run_transport_cached: workspace_dir must be String".to_string(),
-    })?;
+    .ok_or_else(|| type_error("emit_host_run_transport_cached: workspace_dir must be String"))?;
 
     let process = decode_emit_host_process(
         "emit_host_run_transport_cached",
@@ -22590,11 +22417,15 @@ fn run_cached_process_spec(
         .truncate(false)
         .write(true)
         .open(realization_workspace.join(".native_publish.lock"))
-        .map_err(|e| InterpError::TypeError {
-            msg: format!("emit_host_run_transport_cached: publish lock open failed: {e}"),
+        .map_err(|e| {
+            type_error(format!(
+                "emit_host_run_transport_cached: publish lock open failed: {e}"
+            ))
         })?;
-    publish_lock.lock().map_err(|e| InterpError::TypeError {
-        msg: format!("emit_host_run_transport_cached: publish lock failed: {e}"),
+    publish_lock.lock().map_err(|e| {
+        type_error(format!(
+            "emit_host_run_transport_cached: publish lock failed: {e}"
+        ))
     })?;
     emit_host_materialize_workspace_files(&realization_workspace, &process.workspace_files)?;
     let build_environment = emit_host_constructed_build_environment(admitted_names);
@@ -22652,9 +22483,9 @@ fn host_tool_spawn_failure(
     resolved: &str,
     err: &std::io::Error,
 ) -> InterpError {
-    InterpError::TypeError {
-        msg: format!("{operation}: spawn {spelling:?} (resolved to {resolved:?}) failed: {err}"),
-    }
+    type_error(format!(
+        "{operation}: spawn {spelling:?} (resolved to {resolved:?}) failed: {err}"
+    ))
 }
 
 fn resolve_host_tool_program(name: &str) -> InterpResult<String> {
@@ -22867,13 +22698,11 @@ fn observe_tool_identity(
         host_tool_spawn_failure("emit_host_run_transport_cached", requested, &resolved, &e)
     })?;
     if !output.status.success() {
-        return Err(InterpError::TypeError {
-            msg: format!(
-                "emit_host_run_transport_cached: version probe for {requested:?} \
+        return Err(type_error(format!(
+            "emit_host_run_transport_cached: version probe for {requested:?} \
                  exited {}; its error output is not shown",
-                output.status
-            ),
-        });
+            output.status
+        )));
     }
 
     let logical_name = std::path::Path::new(requested)
@@ -22914,9 +22743,9 @@ fn emit_host_resolved_build_context_identity(
         emit_host_cargo_configuration_digest(environment, probe_workspace)?;
     let mut observed_tool_identities = Vec::new();
     for argv in build_argvs {
-        let requested = argv.first().ok_or_else(|| InterpError::TypeError {
-            msg: "emit_host_run_transport_cached: empty build argv".to_string(),
-        })?;
+        let requested = argv
+            .first()
+            .ok_or_else(|| type_error("emit_host_run_transport_cached: empty build argv"))?;
         let requested_name = std::path::Path::new(requested)
             .file_name()
             .and_then(|name| name.to_str())
@@ -22995,9 +22824,9 @@ fn materialize_emit_host_files(
     for (rel, text) in files {
         let p = std::path::Path::new(rel);
         if p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(InterpError::TypeError {
-                msg: format!("{operation}: workspace path escapes workspace: {rel}"),
-            });
+            return Err(type_error(format!(
+                "{operation}: workspace path escapes workspace: {rel}"
+            )));
         }
         let full = workspace.join(p);
         if let Some(parent) = full.parent() {
@@ -23212,16 +23041,14 @@ macro_rules! v1_builtin_arms {
             $name, $positional, $ctx;
 
             arm "free_call.to_string" { "to_string" } => {
-                let v = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "to_string requires 1 argument".to_string(),
-                })?;
+                let v = $positional.first().ok_or_else(|| type_error("to_string requires 1 argument"))?;
                 Ok(Some(str_value(format!("{}", v))))
             },
 
             arm "free_call.utf8_decode_bytes" { "utf8_decode_bytes" } => {
                 let bytes = expect_byte_vec($positional.first().copied(), "utf8_decode_bytes")?;
                 let text =
-                    v1_rt::utf8_decode_bytes(&bytes).map_err(|msg| InterpError::TypeError { msg })?;
+                    v1_rt::utf8_decode_bytes(&bytes).map_err(type_error)?;
                 Ok(Some(str_value(text)))
             },
 
@@ -23235,23 +23062,17 @@ macro_rules! v1_builtin_arms {
                 let arg = $positional
                     .first()
                     .copied()
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: "octets_bytes requires a List<UInt8> argument".to_string(),
-                    })?;
-                let items = free_monoid_to_vec(arg).ok_or_else(|| InterpError::TypeError {
-                    msg: "octets_bytes expects a List<UInt8>".to_string(),
-                })?;
+                    .ok_or_else(|| type_error("octets_bytes requires a List<UInt8> argument"))?;
+                let items = free_monoid_to_vec(arg).ok_or_else(|| type_error("octets_bytes expects a List<UInt8>"))?;
                 let mut out: Vec<Value> = Vec::with_capacity(items.len());
                 for item in &items {
                     match item {
                         Value::Int(n) if (0..=255).contains(n) => out.push(Value::Int(*n)),
                         other => {
-                            return Err(InterpError::TypeError {
-                                msg: format!(
+                            return Err(type_error(format!(
                                     "octets_bytes expects octets 0..255, got element {}",
                                     other.type_label()
-                                ),
-                            })
+                                )))
                         }
                     }
                 }
@@ -23265,9 +23086,9 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.pure_dag_seam_unreachable" { "pure_dag_seam_unreachable" } => {
-                Err(InterpError::TypeError {
-                    msg: "std.error_primitives pure_dag_seam_unreachable reached: an arm declared unreachable was evaluated".to_string(),
-                })
+                Err(type_error(
+                    "std.error_primitives pure_dag_seam_unreachable reached: an arm declared unreachable was evaluated",
+                ))
             },
 
             arm "free_call.discriminant" { "discriminant" } => match $positional.first() {
@@ -23280,13 +23101,12 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.chars_to_string" { "chars_to_string" } => {
                 let cps = match $positional.first().copied() {
-                    Some(v) => value_to_list_carrier(v).ok_or_else(|| InterpError::TypeError {
-                        msg: "chars_to_string expects a list of code points".to_string(),
-                    })?,
+                    Some(v) => value_to_list_carrier(v)
+                        .ok_or_else(|| {
+                            type_error("chars_to_string expects a list of code points")
+                        })?,
                     None => {
-                        return Err(InterpError::TypeError {
-                            msg: "chars_to_string requires a code-point list".to_string(),
-                        })
+                        return Err(type_error("chars_to_string requires a code-point list"))
                     }
                 };
                 let len = cps.len() as i64;
@@ -23303,15 +23123,13 @@ macro_rules! v1_builtin_arms {
                         Value::Int(cp) => match u32::try_from(*cp).ok().and_then(char::from_u32) {
                             Some(ch) => s.push(ch),
                             None => {
-                                return Err(InterpError::TypeError {
-                                    msg: format!("chars_to_string: {cp} is not a Unicode scalar value: runtime representation-invariant violation; refusing to drop or substitute it"),
-                                });
+                                return Err(type_error(
+                                    format!("chars_to_string: {cp} is not a Unicode scalar value: runtime representation-invariant violation; refusing to drop or substitute it"),
+                                ));
                             }
                         },
                         _ => {
-                            return Err(InterpError::TypeError {
-                                msg: "chars_to_string: element is not an Int code point".to_string(),
-                            });
+                            return Err(type_error("chars_to_string: element is not an Int code point"));
                         }
                     }
                 }
@@ -23598,12 +23416,10 @@ macro_rules! v1_builtin_arms {
             arm "free_call.map_insert" { "map_insert" } => match $positional.as_slice() {
                 [Value::Map(m), k, v] => match CanonKey::new((*k).clone()) {
                     Some(ck) => Ok(Some(insert_map_entry($ctx, m, ck, v))),
-                    None => Err(InterpError::TypeError {
-                        msg: format!(
+                    None => Err(type_error(format!(
                             "map_insert key has no decidable identity (closure/fn/NaN): {}",
                             k.type_label()
-                        ),
-                    }),
+                        ))),
                 },
                 _ => Ok(None),
             },
@@ -23672,9 +23488,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.atom_identity_hash" { "atom_identity_hash" } => match $positional.as_slice() {
                 [Value::Str(s)] => Ok(Some(str_value(v1_rt::atom_identity_hash(s.to_string())))),
-                _ => Err(InterpError::TypeError {
-                    msg: "atom_identity_hash requires exactly one string argument".to_string(),
-                }),
+                _ => Err(type_error("atom_identity_hash requires exactly one string argument")),
             },
 
             // ObservePeakResidentAtSubject realization seam (witness-realization plan P1):
@@ -23696,15 +23510,12 @@ macro_rules! v1_builtin_arms {
                     let bytes = ($ctx.host.peak_rss)().and_then(|b| i64::try_from(b).ok());
                     match bytes {
                         Some(b) => Ok(Some(Value::Int(b))),
-                        None => Err(InterpError::TypeError {
-                            msg: "observed_peak_resident_bytes: no own-process peak reader for this host (Linux VmHWM or macOS getrusage); refusing to fabricate a Measured space fact"
-                                .to_string(),
-                        }),
+                        None => Err(type_error(
+                            "observed_peak_resident_bytes: no own-process peak reader for this host (Linux VmHWM or macOS getrusage); refusing to fabricate a Measured space fact",
+                        )),
                     }
                 }
-                _ => Err(InterpError::TypeError {
-                    msg: "observed_peak_resident_bytes takes no arguments".to_string(),
-                }),
+                _ => Err(type_error("observed_peak_resident_bytes takes no arguments")),
             },
 
             // ObserveElapsedAtSubject realization seam: a process-relative monotonic
@@ -23724,9 +23535,7 @@ macro_rules! v1_builtin_arms {
                         .min(i64::MAX as u128) as i64;
                     Ok(Some(Value::Int(nanos)))
                 }
-                _ => Err(InterpError::TypeError {
-                    msg: "observed_monotonic_nanos takes exactly one boundary label".to_string(),
-                }),
+                _ => Err(type_error("observed_monotonic_nanos takes exactly one boundary label")),
             },
 
             // ObserveThreadCpuAtSubject realization seam: the calling thread's CPU time
@@ -23740,15 +23549,11 @@ macro_rules! v1_builtin_arms {
             } {
                 [Value::Str(_boundary)] => match thread_cpu_nanos_checked() {
                     Ok(nanos) => Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64))),
-                    Err(cause) => Err(InterpError::TypeError {
-                        msg: format!(
+                    Err(cause) => Err(type_error(format!(
                             "observed_thread_cpu_nanos: clock_gettime(CLOCK_THREAD_CPUTIME_ID) unavailable on this host ({cause}); refusing rather than substituting the wall"
-                        ),
-                    }),
+                        ))),
                 },
-                _ => Err(InterpError::TypeError {
-                    msg: "observed_thread_cpu_nanos takes exactly one boundary label".to_string(),
-                }),
+                _ => Err(type_error("observed_thread_cpu_nanos takes exactly one boundary label")),
             },
 
             // ObserveAllocationAtSubject availability: the seed interpreter runs under the default
@@ -23761,9 +23566,7 @@ macro_rules! v1_builtin_arms {
                 $positional.as_slice()
             } {
                 [Value::Str(_boundary)] => Ok(Some(Value::Bool(false))),
-                _ => Err(InterpError::TypeError {
-                    msg: "observed_allocation_available takes exactly one boundary label".to_string(),
-                }),
+                _ => Err(type_error("observed_allocation_available takes exactly one boundary label")),
             },
 
             // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
@@ -23775,12 +23578,10 @@ macro_rules! v1_builtin_arms {
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
-                [Value::Str(_boundary)] => Err(InterpError::TypeError {
-                    msg: "observed_allocation_operations: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it".to_string(),
-                }),
-                _ => Err(InterpError::TypeError {
-                    msg: "observed_allocation_operations takes exactly one boundary label".to_string(),
-                }),
+                [Value::Str(_boundary)] => Err(type_error(
+                    "observed_allocation_operations: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
+                )),
+                _ => Err(type_error("observed_allocation_operations takes exactly one boundary label")),
             },
 
             // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
@@ -23792,26 +23593,20 @@ macro_rules! v1_builtin_arms {
                 note_effect_observation($ctx);
                 $positional.as_slice()
             } {
-                [Value::Str(_boundary)] => Err(InterpError::TypeError {
-                    msg: "observed_allocation_bytes: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it".to_string(),
-                }),
-                _ => Err(InterpError::TypeError {
-                    msg: "observed_allocation_bytes takes exactly one boundary label".to_string(),
-                }),
+                [Value::Str(_boundary)] => Err(type_error(
+                    "observed_allocation_bytes: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
+                )),
+                _ => Err(type_error("observed_allocation_bytes takes exactly one boundary label")),
             },
 
             arm "free_call.hash_combine" { "hash_combine" } => match $positional.as_slice() {
                 [Value::Str(a), Value::Str(b)] if $positional.len() == 2 => {
                     if !v1_rt::is_hash_digest(a) || !v1_rt::is_hash_digest(b) {
-                        return Err(InterpError::TypeError {
-                            msg: "hash_combine requires exactly two Hash arguments".to_string(),
-                        });
+                        return Err(type_error("hash_combine requires exactly two Hash arguments"));
                     }
                     Ok(Some(str_value(v1_rt::hash_combine(a.to_string(), b.to_string()))))
                 }
-                _ => Err(InterpError::TypeError {
-                    msg: "hash_combine requires exactly two Hash arguments".to_string(),
-                }),
+                _ => Err(type_error("hash_combine requires exactly two Hash arguments")),
             },
 
             arm "free_call.filesystem_read" { "filesystem_read" } => {
@@ -23821,7 +23616,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.toolchain_home_interference_probe" { "toolchain_home_interference_probe" } => {
                 if !$positional.is_empty() {
-                    return Err(InterpError::TypeError { msg: "toolchain_home_interference_probe takes no arguments".to_string() });
+                    return Err(type_error("toolchain_home_interference_probe takes no arguments"));
                 }
                 Ok(Some(eval_toolchain_home_interference_probe_builtin($ctx)))
             },
@@ -23851,14 +23646,12 @@ macro_rules! v1_builtin_arms {
                 let b = expect_int_list_flex($positional.get(2).copied(), $name)?;
                 let c = expect_int_list_flex($positional.get(3).copied(), $name)?;
                 if a.len() != b.len() || b.len() != c.len() {
-                    return Err(InterpError::TypeError {
-                        msg: format!(
+                    return Err(type_error(format!(
                             "{name} requires equal-length List<Int> buffer arguments, got lengths {}, {}, {}",
                             a.len(),
                             b.len(),
                             c.len()
-                        ),
-                    });
+                        )));
                 }
                 let out = v1_rt::contiguous_loop_elementwise_kernel(&op_codes, &a, &b, &c);
                 Ok(Some(list_value(
@@ -23916,14 +23709,12 @@ macro_rules! v1_builtin_arms {
                 let b = expect_float_list_flex($positional.get(3).copied(), $name)?;
                 let c = expect_float_list_flex($positional.get(4).copied(), $name)?;
                 if a.len() != b.len() || b.len() != c.len() {
-                    return Err(InterpError::TypeError {
-                        msg: format!(
+                    return Err(type_error(format!(
                             "{name} requires equal-length List<Float> buffer arguments, got lengths {}, {}, {}",
                             a.len(),
                             b.len(),
                             c.len()
-                        ),
-                    });
+                        )));
                 }
                 let out =
                     v1_rt::contiguous_loop_elementwise_float_kernel(&op_codes, fma_policy, &a, &b, &c);
@@ -24113,9 +23904,10 @@ fn apply_closure_inner(
             }
             call_function(ctx, &node, &named, env)
         }
-        _ => Err(InterpError::TypeError {
-            msg: format!("expected closure, got {}", closure.type_label()),
-        }),
+        _ => Err(type_error(format!(
+            "expected closure, got {}",
+            closure.type_label()
+        ))),
     }
 }
 
@@ -24131,9 +23923,9 @@ where
     F: FnOnce(&RrbVector<Value>, &Value, &Rc<Env>, &InterpContext) -> InterpResult<Value>,
 {
     let items = expect_list(&receiver, method_name)?;
-    let closure = args.first().ok_or_else(|| InterpError::TypeError {
-        msg: format!("{} requires a closure argument", method_name),
-    })?;
+    let closure = args
+        .first()
+        .ok_or_else(|| type_error(format!("{} requires a closure argument", method_name)))?;
     f(&items, closure, env, ctx)
 }
 
@@ -24678,8 +24470,12 @@ fn list_get_at_optional(items: &RrbVector<Value>, idx: i64, ctx: &InterpContext)
 }
 
 fn expect_list(val: &Value, context: &str) -> InterpResult<Rc<RrbVector<Value>>> {
-    value_to_list_carrier(val).ok_or_else(|| InterpError::TypeError {
-        msg: format!("{} expects a list, got {}", context, val.type_label()),
+    value_to_list_carrier(val).ok_or_else(|| {
+        type_error(format!(
+            "{} expects a list, got {}",
+            context,
+            val.type_label()
+        ))
     })
 }
 
@@ -24717,9 +24513,7 @@ fn raw_map_lookup(
                         ctx, node, &named, env,
                     )?))
                 }
-                Some(_) => Err(InterpError::TypeError {
-                    msg: "Map.lookup field is not callable".to_string(),
-                }),
+                Some(_) => Err(type_error("Map.lookup field is not callable")),
                 None => match key {
                     Value::Str(s) => Ok(RawMapLookup::NeedsWrap(
                         fields_get(fields, s).cloned().unwrap_or(Value::Null),
@@ -24728,27 +24522,32 @@ fn raw_map_lookup(
                 },
             }
         }
-        _ => Err(InterpError::TypeError {
-            msg: format!("raw_map_lookup expects Map, got {}", map.type_label()),
-        }),
+        _ => Err(type_error(format!(
+            "raw_map_lookup expects Map, got {}",
+            map.type_label()
+        ))),
     }
 }
 
 fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<HamtMap<CanonKey, Value>>> {
     match val {
         Value::Map(m) => Ok(m.clone()),
-        _ => Err(InterpError::TypeError {
-            msg: format!("{} expects a map, got {}", context, val.type_label()),
-        }),
+        _ => Err(type_error(format!(
+            "{} expects a map, got {}",
+            context,
+            val.type_label()
+        ))),
     }
 }
 
 fn expect_string(val: &Value, context: &str) -> InterpResult<String> {
     match val {
         Value::Str(s) => Ok(s.to_string()),
-        _ => Err(InterpError::TypeError {
-            msg: format!("{} expects a string, got {}", context, val.type_label()),
-        }),
+        _ => Err(type_error(format!(
+            "{} expects a string, got {}",
+            context,
+            val.type_label()
+        ))),
     }
 }
 
@@ -24809,16 +24608,15 @@ mod hmac_sha256_hex_tests {
 fn expect_value_str<'a>(val: Option<&'a Value>, context: &str) -> InterpResult<&'a RcStr> {
     match val {
         Some(Value::Str(s)) => Ok(s),
-        Some(v) => Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects a string argument, got {}",
-                context,
-                v.type_label()
-            ),
-        }),
-        None => Err(InterpError::TypeError {
-            msg: format!("{} requires a string argument", context),
-        }),
+        Some(v) => Err(type_error(format!(
+            "{} expects a string argument, got {}",
+            context,
+            v.type_label()
+        ))),
+        None => Err(type_error(format!(
+            "{} requires a string argument",
+            context
+        ))),
     }
 }
 
@@ -24847,24 +24645,22 @@ fn expect_byte_vec(val: Option<&Value>, context: &str) -> InterpResult<Vec<u8>> 
                 match item {
                     Value::Int(n) if (0..=255).contains(n) => out.push(*n as u8),
                     other => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "{} expects Bytes (List of 0..255), got element {}",
-                                context,
-                                other.type_label()
-                            ),
-                        });
+                        return Err(type_error(format!(
+                            "{} expects Bytes (List of 0..255), got element {}",
+                            context,
+                            other.type_label()
+                        )));
                     }
                 }
             }
             Ok(out)
         }
-        Some(v) => Err(InterpError::TypeError {
-            msg: format!("{} expects Bytes (List), got {}", context, v.type_label()),
-        }),
-        None => Err(InterpError::TypeError {
-            msg: format!("{} requires a Bytes argument", context),
-        }),
+        Some(v) => Err(type_error(format!(
+            "{} expects Bytes (List), got {}",
+            context,
+            v.type_label()
+        ))),
+        None => Err(type_error(format!("{} requires a Bytes argument", context))),
     }
 }
 
@@ -24942,23 +24738,19 @@ pub(crate) fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResul
             .iter()
             .map(|item| match item {
                 Value::Str(s) => Ok(s.to_string()),
-                other => Err(InterpError::TypeError {
-                    msg: format!(
-                        "{context} expects a List<String>, got element {}",
-                        other.type_label()
-                    ),
-                }),
+                other => Err(type_error(format!(
+                    "{context} expects a List<String>, got element {}",
+                    other.type_label()
+                ))),
             })
             .collect(),
-        Some(v) => Err(InterpError::TypeError {
-            msg: format!(
-                "{context} expects a List<String> argument, got {}",
-                v.type_label()
-            ),
-        }),
-        None => Err(InterpError::TypeError {
-            msg: format!("{context} requires a List<String> argument"),
-        }),
+        Some(v) => Err(type_error(format!(
+            "{context} expects a List<String> argument, got {}",
+            v.type_label()
+        ))),
+        None => Err(type_error(format!(
+            "{context} requires a List<String> argument"
+        ))),
     }
 }
 
@@ -24968,23 +24760,22 @@ fn expect_numeric_list<T>(
     number: &str,
     extract: impl Fn(&Value) -> Option<T>,
 ) -> InterpResult<Vec<T>> {
-    let v = val.ok_or_else(|| InterpError::TypeError {
-        msg: format!("{context} requires a List<{number}> argument"),
-    })?;
-    let items = value_to_list_carrier(v).ok_or_else(|| InterpError::TypeError {
-        msg: format!(
+    let v =
+        val.ok_or_else(|| type_error(format!("{context} requires a List<{number}> argument")))?;
+    let items = value_to_list_carrier(v).ok_or_else(|| {
+        type_error(format!(
             "{context} expects a List<{number}> argument, got {}",
             v.type_label()
-        ),
+        ))
     })?;
     items
         .iter()
         .map(|item| {
-            extract(item).ok_or_else(|| InterpError::TypeError {
-                msg: format!(
+            extract(item).ok_or_else(|| {
+                type_error(format!(
                     "{context} expects a List<{number}>, got element {}",
                     item.type_label()
-                ),
+                ))
             })
         })
         .collect()
@@ -25006,9 +24797,9 @@ fn expect_float_list_flex(val: Option<&Value>, context: &str) -> InterpResult<Ve
 
 fn expect_fma_contraction_policy_wire(val: Option<&Value>, context: &str) -> InterpResult<i64> {
     let Some(v) = val else {
-        return Err(InterpError::TypeError {
-            msg: format!("{context} requires FmaContractionRefused | FmaContractionPermitted"),
-        });
+        return Err(type_error(format!(
+            "{context} requires FmaContractionRefused | FmaContractionPermitted"
+        )));
     };
     match v {
         Value::Variant { variant_name, .. } => {
@@ -25018,35 +24809,27 @@ fn expect_fma_contraction_policy_wire(val: Option<&Value>, context: &str) -> Int
             } else if name == "FmaContractionPermitted" {
                 Ok(1)
             } else {
-                Err(InterpError::TypeError {
-                    msg: format!(
+                Err(type_error(format!(
                         "{context} requires FmaContractionRefused | FmaContractionPermitted, got `{name}`"
-                    ),
-                })
+                    )))
             }
         }
-        other => Err(InterpError::TypeError {
-            msg: format!(
-                "{context} requires FmaContractionRefused | FmaContractionPermitted, got {}",
-                other.type_label()
-            ),
-        }),
+        other => Err(type_error(format!(
+            "{context} requires FmaContractionRefused | FmaContractionPermitted, got {}",
+            other.type_label()
+        ))),
     }
 }
 
 fn expect_int(val: Option<&Value>, context: &str) -> InterpResult<i64> {
     match val {
         Some(Value::Int(n)) => Ok(*n),
-        Some(v) => Err(InterpError::TypeError {
-            msg: format!(
-                "{} expects an int argument, got {}",
-                context,
-                v.type_label()
-            ),
-        }),
-        None => Err(InterpError::TypeError {
-            msg: format!("{} requires an int argument", context),
-        }),
+        Some(v) => Err(type_error(format!(
+            "{} expects an int argument, got {}",
+            context,
+            v.type_label()
+        ))),
+        None => Err(type_error(format!("{} requires an int argument", context))),
     }
 }
 
@@ -25115,24 +24898,22 @@ fn admit_emitted_ord_keys<'a>(
 
     let mut kind: Option<KeyKind> = None;
     for k in keys {
-        let this = kind_of(k).ok_or_else(|| InterpError::TypeError {
-            msg: format!(
+        let this = kind_of(k).ok_or_else(|| {
+            type_error(format!(
                 "{what}: key of type '{}' has no emitted-Rust ordering to agree with \
                  (the emitted sort orders by K's own Ord; only Str, Int and \
                  Bool keys are proven to order identically in both realizations)",
                 k.type_label()
-            ),
+            ))
         })?;
         match &kind {
             None => kind = Some(this),
             Some(seen) if *seen == this => {}
             Some(_) => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "{what}: keys of more than one type, so there is no single emitted \
+                return Err(type_error(format!(
+                    "{what}: keys of more than one type, so there is no single emitted \
                          `K: Ord` ordering to agree with"
-                    ),
-                })
+                )))
             }
         }
     }

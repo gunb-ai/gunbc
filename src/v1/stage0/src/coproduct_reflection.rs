@@ -1,44 +1,35 @@
 use crate::cli_run::workspace_root;
-use crate::v1_interpreter::{str_value, InterpError, InterpResult, Value};
+use crate::v1_interpreter::{str_value, type_error, InterpResult, Value};
 
 fn expect_symbol<'a>(value: Option<&'a Value>, what: &str) -> InterpResult<&'a str> {
     match value {
         Some(Value::Str(s)) => Ok(s.as_ref()),
-        _ => Err(InterpError::TypeError {
-            msg: format!("{what} requires a Symbol argument"),
-        }),
+        _ => Err(type_error(format!("{what} requires a Symbol argument"))),
     }
 }
 
 fn expect_string_lexeme(value: Option<&Value>, what: &str) -> InterpResult<String> {
-    let val = value.ok_or_else(|| InterpError::TypeError {
-        msg: format!("{what} requires a lexeme argument"),
-    })?;
+    let val = value.ok_or_else(|| type_error(format!("{what} requires a lexeme argument")))?;
     match val {
         Value::Str(s) => Ok(s.to_string()),
         _ => {
-            let items = crate::v1_interpreter::free_monoid_to_vec(val).ok_or_else(|| {
-                InterpError::TypeError {
-                    msg: format!("{what} requires a String lexeme"),
-                }
-            })?;
+            let items = crate::v1_interpreter::free_monoid_to_vec(val)
+                .ok_or_else(|| type_error(format!("{what} requires a String lexeme")))?;
             let mut spelling = String::new();
             for item in items {
                 match item {
                     Value::Int(c) => match u32::try_from(c).ok().and_then(char::from_u32) {
                         Some(ch) => spelling.push(ch),
                         None => {
-                            return Err(InterpError::TypeError {
-                                msg: format!(
-                                    "{what} lexeme element {c} is not a Unicode scalar value"
-                                ),
-                            });
+                            return Err(type_error(format!(
+                                "{what} lexeme element {c} is not a Unicode scalar value"
+                            )));
                         }
                     },
                     _ => {
-                        return Err(InterpError::TypeError {
-                            msg: format!("{what} lexeme contains non-Char element"),
-                        });
+                        return Err(type_error(format!(
+                            "{what} lexeme contains non-Char element"
+                        )));
                     }
                 }
             }
