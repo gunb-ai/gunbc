@@ -112,7 +112,7 @@ fn chassis_observation_is_off(observation: ChassisPowerObservation) -> Bool {
 fn chassis_observation_text(observation: ChassisPowerObservation) -> std.types.NonEmptyStr {
   match observation {
     ChassisPowerRead { power_on: on } => if on { "on" } else { "off" }
-    ChassisStatusUndecodable { cause: c } => join(["undecodable (", c as String, ")"], "") as std.types.NonEmptyStr
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => "undecodable from the controller's answer" as std.types.NonEmptyStr
     ChassisUnreadable => "unreadable (chassis status read did not succeed)"
   }
 }

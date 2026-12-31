@@ -106,6 +106,13 @@ fn filesystem_failure_kind_name(kind: FilesystemFailureKind) -> String {
   }
 }
 
+fn filesystem_failure_kind_text(observed: String) -> String {
+  match extdeps.filesystem.filesystem_io.admit_filesystem_failure_kind(observed: observed) {
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindAdmitted { kind: k } => extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindUnrecognized { observed: _ } => "unclassified"
+  }
+}
+
 type FilesystemExactRead
   = FilesystemExactPathRead { path: String, content: String }
   | FilesystemExactPathAbsent { path: String }

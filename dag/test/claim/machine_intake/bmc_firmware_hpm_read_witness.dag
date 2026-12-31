@@ -28,9 +28,10 @@ test fn w_a_failed_hpm_check_names_the_transport_cause_and_no_credential() -> Bo
 }
 
 test fn w_a_retention_failure_names_the_write_never_the_controller_and_no_credential() -> Bool {
-  let cause = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_hpm_retention_refusal(at: "2026-11-19T09:40:00Z", retained_path: "/artifacts/bmc/srv15-hpm-check-44134741714.txt", write_error: "no space left on device")
-  std.algebra.string_contains(s: cause, pattern: "could not be retained at ") && std.algebra.string_contains(s: cause, pattern: "/artifacts/bmc/srv15-hpm-check-44134741714.txt")
-    && std.algebra.string_contains(s: cause, pattern: "no space left on device") && std.algebra.string_contains(s: cause, pattern: "2026-11-19T09:40:00Z")
+  let cause = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_hpm_retention_refusal(at: "2026-11-19T09:40:00Z", retained_path: "/artifacts/bmc/srv15-hpm-check-44134741714.txt")
+  (cause as String) == "hpm check answered but its evidence could not be retained at /artifacts/bmc/srv15-hpm-check-44134741714.txt (2026-11-19T09:40:00Z) -- the controller answered; the boot is refused until the evidence file can be written"
+    && std.algebra.string_contains(s: cause, pattern: "could not be retained at ") && std.algebra.string_contains(s: cause, pattern: "/artifacts/bmc/srv15-hpm-check-44134741714.txt")
+    && std.algebra.string_contains(s: cause, pattern: "2026-11-19T09:40:00Z")
     && !std.algebra.string_contains(s: cause, pattern: "was not read") && !std.algebra.string_contains(s: cause, pattern: "exit ")
     && !std.algebra.string_contains(s: cause, pattern: "password")
 }

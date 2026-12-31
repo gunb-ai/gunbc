@@ -79,7 +79,7 @@ test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool 
     gunbc.bmc_dry_realization.BmcRefused { exit_code: code, stderr: err, world: _ } => {
       let write = gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: false, exit_code: code, stderr: err)
       match write {
-        gunbc.host.boot_attempt.ClearWriteRefused { code: c, detail: _ } => c == 199
+        gunbc.host.boot_attempt.ClearWriteRefused { code: c } => c == 199
         _ => false
       }
       && match gunbc.machine_intake.megarac_boot_diagnostic_bundle.stale_clear_verdict(
@@ -87,7 +87,7 @@ test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool 
         write: write,
         readback: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_valid_after_bootdev_none,
       ) {
-        gunbc.host.boot_attempt.StaleOverrideWouldNotClear { write: gunbc.host.boot_attempt.ClearWriteRefused { code: c, detail: _ } } => c == 199
+        gunbc.host.boot_attempt.StaleOverrideWouldNotClear { write: gunbc.host.boot_attempt.ClearWriteRefused { code: c } } => c == 199
         _ => false
       }
     }
