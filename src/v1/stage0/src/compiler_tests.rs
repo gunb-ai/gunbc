@@ -5855,7 +5855,7 @@ mod compiler_tests {
             )
         );
         assert!(
-            crate::v1_compiler_emit_rust::declaration_is_grounded_coproduct_native_alias(
+            crate::v1_compiler_rust_imports::declaration_is_grounded_coproduct_native_alias(
                 "v2.std.diagnostic".to_string(),
                 "Diagnostics".to_string()
             )
@@ -5863,13 +5863,13 @@ mod compiler_tests {
         // The host option is a DECLARATION, not a name: the kernel optional's declaration is it, and a
         // coproduct another module declares as Optional is not.
         assert!(
-            crate::v1_compiler_emit_rust::declaration_is_grounded_coproduct_native_alias(
+            crate::v1_compiler_rust_imports::declaration_is_grounded_coproduct_native_alias(
                 "std.optional".to_string(),
                 "Optional".to_string()
             )
         );
         assert!(
-            !crate::v1_compiler_emit_rust::declaration_is_grounded_coproduct_native_alias(
+            !crate::v1_compiler_rust_imports::declaration_is_grounded_coproduct_native_alias(
                 "gunbc.instruments.native_emission_controls_optional_collision".to_string(),
                 "Optional".to_string()
             )
@@ -7791,7 +7791,7 @@ mod compiler_tests {
             vec!["kind", "mode"],
         );
         assert!(
-            crate::v1_compiler_emit_rust::resource_item_declares_name(
+            crate::v1_compiler_rust_imports::resource_item_declares_name(
                 resource.clone(),
                 "AllocationCounter".to_string(),
                 source_indices.clone(),
@@ -7799,7 +7799,7 @@ mod compiler_tests {
             "an imported resource declaration must keep its use-line"
         );
         assert!(
-            !crate::v1_compiler_emit_rust::resource_item_declares_name(
+            !crate::v1_compiler_rust_imports::resource_item_declares_name(
                 resource,
                 "Other".to_string(),
                 source_indices.clone(),
@@ -7808,7 +7808,7 @@ mod compiler_tests {
         );
         let type_item = item_of_kind("AllocationCounter", ModuleItemTypeDeclaration, Vec::new());
         assert!(
-            !crate::v1_compiler_emit_rust::resource_item_declares_name(
+            !crate::v1_compiler_rust_imports::resource_item_declares_name(
                 type_item,
                 "AllocationCounter".to_string(),
                 source_indices,

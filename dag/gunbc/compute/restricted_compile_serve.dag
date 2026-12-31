@@ -1121,13 +1121,6 @@ fn restricted_compile_checkout(work: gunbc.compute.remote_build.RemoteBuildWork,
   }
 }
 
-fn restricted_compile_digest_of(paths: std.types.List<String>, digests: std.types.List<extdeps.crypto.hash.Digest>, path: String) -> String {
-  match std.algebra.zip_map(a: paths, b: digests, f: (p, d) => if p == path { [d.hex as String] } else { [] as std.types.List<String> }) |> flat_map(x => x) |> first {
-    std.optional.Present { value: h } => h
-    std.optional.Absent => ""
-  }
-}
-
 type RestrictedCompileSubjectDerivation
   = RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject }
   | RestrictedCompileSubjectRefused { text: String }
@@ -1137,19 +1130,17 @@ fn restricted_compile_keyed(bundle: gunbc.compute.restricted_compile_units.Restr
   match gunbc.compute.work_provider_local.compute_digest_batches(directory: src, paths: paths) {
     gunbc.compute.work_provider_local.SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the checked-out files could not be digested: ", detail) }
     gunbc.compute.work_provider_local.SubjectDigestsRead { digests } =>
-      match gunbc.compute.work_provider_local.compute_digest_batches(directory: gunbc.compute.restricted_compile_units.restricted_compile_bundle_root(bundle: bundle), paths: ["Cargo.lock"]) {
-        gunbc.compute.work_provider_local.SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the bundle's Cargo.lock could not be digested: ", detail) }
-        gunbc.compute.work_provider_local.SubjectDigestsRead { digests: approved } => {
-          let submitted_lock = restricted_compile_digest_of(paths: paths, digests: digests, path: "Cargo.lock")
-          let approved_lock = restricted_compile_digest_of(paths: ["Cargo.lock"], digests: approved, path: "Cargo.lock")
-          if submitted_lock == "" || submitted_lock != approved_lock {
-            RestrictedCompileSubjectRefused { text: "Cargo.lock does not match the approved bundle's exactly; dependency changes wait for a new approved bundle" }
-          } else {
-            match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
-              gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
-              gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
-                RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
-            }
+      if !(paths |> any(path => path == "Cargo.lock")) { RestrictedCompileSubjectRefused { text: "the submitted tree has no Cargo.lock" } } else {
+        let lock = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(src, "/Cargo.lock"))
+        if !lock.success { RestrictedCompileSubjectCannotServe { text: concat("the submitted Cargo.lock could not be read: ", lock.error) } } else {
+          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: lock.content)) {
+            std.optional.Present { value: why } => RestrictedCompileSubjectRefused { text: why }
+            std.optional.Absent =>
+              match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
+                gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
+                gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
+                  RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
+              }
           }
         }
       }

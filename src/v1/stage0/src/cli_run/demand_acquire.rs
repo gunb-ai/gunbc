@@ -36,7 +36,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 // THE READ-SET RECEIPT: the one seed addition the operator admitted for the planning fast lane
-// (#gunbc.design_ruling::seed_read_set_receipt_is_admitted). Every filesystem fact demand acquisition
+// (#gunbc.design_ruling.seed_read_set_receipt_is_admitted). Every filesystem fact demand acquisition
 // consumes is recorded: a file it read, a path it probed and found absent (or could not admit), and a
 // directory it enumerated. A change to any recorded path -- or under any recorded directory -- can change
 // what this process acquires; a change to no recorded path cannot. When `GUNBC_READ_SET_OUT` names a file,
@@ -524,7 +524,7 @@ struct AcquiredLayoutClosure {
 type Members = BTreeMap<String, BTreeSet<String>>;
 
 // Selecting a module counts as visiting it
-// (gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28). An empty
+// (gunbc.design_ruling.selecting_a_module_visits_its_import_lines_2026_12_28). An empty
 // selection is not refused: `DeclarationWork::extend` queues the entry source on its first visit,
 // so the entry's own import lines are demanded -- a whole import at header grain, a named import
 // by that name -- even when no declaration of it is named.

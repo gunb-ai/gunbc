@@ -89,7 +89,10 @@ fn constant_text(
         }
         ExprData::ExprStringInterp => {
             let mut text = String::new();
-            for part in crate::v1_compiler_emit::extract_string_interp_parts(expr.clone()).iter() {
+            for part in
+                crate::v1_compiler_emit_core_support::extract_string_interp_parts(expr.clone())
+                    .iter()
+            {
                 match part.as_ref() {
                     StringPart::Text { value } => text.push_str(value),
                     StringPart::Interpolation { expr } => {

@@ -1288,35 +1288,31 @@ pub fn binop_symbol(
             __result
         });
         let specific = match algebra_field.clone() {
-            Some(af) => Rc::new({
-                let mut __result = Vec::new();
+            Some(af) => {
+                let mut __result = std::option::Option::None;
                 for spec in op_matching.iter().cloned() {
                     if match spec.algebra_field.clone() {
                         Some(sf) => (sf.clone() == af.clone()),
                         _ => false,
                     } {
-                        __result.push(spec);
+                        __result = __result.or(std::option::Option::Some(spec));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned(),
+            }
             std::option::Option::None => std::option::Option::None,
         };
         let result = match specific.clone() {
             Some(_) => specific.clone(),
-            std::option::Option::None => Rc::new({
-                let mut __result = Vec::new();
+            std::option::Option::None => {
+                let mut __result = std::option::Option::None;
                 for spec in op_matching.iter().cloned() {
                     if (spec.algebra_field.clone() == std::option::Option::None) {
-                        __result.push(spec);
+                        __result = __result.or(std::option::Option::Some(spec));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned(),
+            }
         };
         match result.clone() {
             Some(spec) => Some(spec.symbol.clone()),

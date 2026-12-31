@@ -22,7 +22,7 @@ use crate::v1_compiler_compile::{
 };
 
 /// THE SEED'S ONE EMISSION ENTRY for the `.dag` fixed-point check (`gunbc.heal_check`;
-/// gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03). It emits the
+/// gunbc.design_ruling.heal_is_a_fixed_point_check_written_in_dag_2026_12_03). It emits the
 /// whole stage0 population with THIS binary, writes every emitted file under `<output_dir>/src`
 /// in the admitted normal form (the bounded rustfmt fixed point, `write_emitted_tree`), and
 /// writes two rosters beside it: `generated.txt`, the emitted generated basenames as the emitted

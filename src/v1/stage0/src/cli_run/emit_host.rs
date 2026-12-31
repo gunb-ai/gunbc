@@ -140,7 +140,7 @@ fn project_resolved_rust_fn_signatures(
     resolved: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> ResolvedRustFunctions {
     use crate::v1_compiler_artifact::RenderTarget;
-    use crate::v1_compiler_emit::emit_ident;
+    use crate::v1_compiler_emit_core_support::emit_ident;
     use crate::v1_compiler_infer_items::ItemKind;
     use crate::v1_std_core::param_node_name_at;
     use std::collections::HashMap;
@@ -281,14 +281,14 @@ pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
 /// THE ONE ROUTE THAT ACQUIRES A SINGLE-SOURCE FIXTURE for the readout arm.
 ///
 /// A fixture is a named request: the claim names one module, so it owes the dependencies that
-/// module's declarations reach and nothing else (`gunbc.design_ruling::a_named_run_checks_only_its_dependencies_2026_12_26`).
+/// module's declarations reach and nothing else (`gunbc.design_ruling.a_named_run_checks_only_its_dependencies_2026_12_26`).
 /// It therefore settles through the run route's DECLARATION-GRAIN acquisition
-/// ([`DemandAcquisition::settle`], `gunbc.design_ruling::v1_runs_load_by_declaration_2026_12_23`),
+/// ([`DemandAcquisition::settle`], `gunbc.design_ruling.v1_runs_load_by_declaration_2026_12_23`),
 /// rooted at every declaration the fixture authors -- not through a second, module-grain closure of
 /// its imports. Only the scope is the fixture's demand; the compile options are the defaults.
 ///
 /// Roots: every module-scope declaration of the fixture, possibly none. Selecting the fixture's
-/// module visits it (`gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28`),
+/// module visits it (`gunbc.design_ruling.selecting_a_module_visits_its_import_lines_2026_12_28`),
 /// so a fixture that declares nothing still has its import lines checked: a whole import demands
 /// the imported module at header grain, a named import demands that name, and nothing else is
 /// fetched.

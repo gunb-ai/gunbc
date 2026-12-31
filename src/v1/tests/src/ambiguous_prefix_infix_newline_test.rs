@@ -39,7 +39,7 @@ fn explicit_subtraction_and_unary_statement_keep_their_values() {
 
     // The previous fixture put the parenthesized unary in NONFINAL position (its value would be
     // silently dropped), which the checker must still refuse under the value-disposition rule
-    // (gunbc.design_ruling::value_disposition_and_named_binding_use_are_explicit_2026_11_23).
+    // (gunbc.design_ruling.value_disposition_and_named_binding_use_are_explicit_2026_11_23).
     // This keeps that refusal covered; the check in 04_infer.dag is correct and untouched.
     let nonfinal_refused =
         "module explicit_unary_nonfinal\nfn f() -> Int {\n  let a = 10\n  (-1)\n  a\n}\n";

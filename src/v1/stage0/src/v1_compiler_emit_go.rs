@@ -347,7 +347,7 @@ pub fn emit_go_mock_prop_setup(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     [
-        (crate::v1_compiler_emit::emit_ident(
+        (crate::v1_compiler_emit_core_support::emit_ident(
             crate::v1_std_core::field_init_node_name_at(mock_prop.clone(), source_indices.clone()),
             RenderTarget::Go,
         ))
@@ -369,7 +369,7 @@ pub fn emit_go_module(
 ) -> Rc<TextFile> {
     {
         let m = typed_module.module.clone();
-        let scope = crate::v1_compiler_emit::module_emit_scope(typed_module.clone());
+        let scope = crate::v1_compiler_emit_core_support::module_emit_scope(typed_module.clone());
         let si = typed_module.type_env.source_indices.clone();
         let mod_name_str = crate::v1_std_core::authored_name_at(si.clone(), m.clone());
         let pkg_name = go_package_name(mod_name_str.clone());
@@ -845,17 +845,11 @@ pub fn emit_go_sum_from_children(
                 .concat();
                 let variant_consts = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        children
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
+                    for pair in children
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
                     {
                         __result.push({
                             let child = pair.1.clone();
@@ -1091,7 +1085,7 @@ pub fn emit_go_func_def(
     scope: Rc<InferScope>,
 ) -> String {
     {
-        let service_names = match crate::v1_compiler_emit::lookup_item_by_identity(
+        let service_names = match crate::v1_compiler_emit_core_support::lookup_item_by_identity(
             registry.clone(),
             Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: scope.module_name.clone(),
@@ -1176,7 +1170,7 @@ pub fn emit_go_func_params(
             for u in uses.iter().cloned() {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::resource_use_name_at(
                                 u.clone(),
                                 source_indices.clone(),
@@ -1437,7 +1431,7 @@ pub fn emit_go_capability_method(cap_node: Rc<Node>, depth: i64, env: Rc<TypeEnv
             for p in cap_node.params.clone().iter().cloned() {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit::emit_ident(
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::param_node_name_at(
                                 p.clone(),
                                 env.source_indices.clone(),

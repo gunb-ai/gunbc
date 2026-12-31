@@ -3,298 +3,230 @@ module test.claim.match_exhaustiveness_coproduct_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data exhaustive_coproduct_source: String = "module exhaust_exhaustive\ntype Trio = Red | Green | Blue\nfn f(c: Trio) -> Bool {\n  match c {\n    Red => true\n    Green => false\n    Blue => true\n  }\n}\n"
-
-data missing_arm_coproduct_source: String = "module exhaust_missing\ntype Trio = Red | Green | Blue\nfn f(c: Trio) -> Bool {\n  match c {\n    Red => true\n    Green => false\n  }\n}\n"
-
-data imported_projected_missing_arm_source: String = "module exhaust_imported_projected_missing\nimport v2.workflow.floor_terminal_ledger { ClaimPreemptionReachability, CooperativelyPollable, OpaqueHostCallUnbounded, ReachabilityUnobserved }\ntype Row { disposition: ClaimPreemptionReachability }\nfn f(row: Row) -> Bool {\n  match row.disposition {\n    CooperativelyPollable => true\n    OpaqueHostCallUnbounded { operation: _ } => false\n  }\n}\n"
-
-data imported_projected_exhaustive_source: String = "module exhaust_imported_projected_complete\nimport v2.workflow.floor_terminal_ledger { ClaimPreemptionReachability, CooperativelyPollable, OpaqueHostCallUnbounded, ReachabilityUnobserved }\ntype Row { disposition: ClaimPreemptionReachability }\nfn f(row: Row) -> Bool {\n  match row.disposition {\n    CooperativelyPollable => true\n    OpaqueHostCallUnbounded { operation: _ } => false\n    ReachabilityUnobserved => false\n  }\n}\n"
-
 test fn w_exhaustive_coproduct_match_observes_zero_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(exhaustive_coproduct_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_missing_coproduct_arm_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(missing_arm_coproduct_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_imported_projected_missing_arm_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(imported_projected_missing_arm_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_exhaustive\ntype Trio = Red | Green | Blue\nfn f(c: Trio) -> Bool {\n  match c {\n    Red => true\n    Green => false\n    Blue => true\n  }\n}\n")),
+    emitted_file: "src/exhaust_exhaustive.rs",
+    includes: ["crate::exhaust_exhaustive::Trio::Red => true", "crate::exhaust_exhaustive::Trio::Green => false", "crate::exhaust_exhaustive::Trio::Blue => true"],
+    excludes: []
+  )
 }
 
 test fn w_imported_projected_exhaustive_match_observes_zero_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(imported_projected_exhaustive_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_imported_projected_complete\nimport v2.workflow.floor_terminal_ledger { ClaimPreemptionReachability, CooperativelyPollable, OpaqueHostCallUnbounded, ReachabilityUnobserved }\ntype Row { disposition: ClaimPreemptionReachability }\nfn f(row: Row) -> Bool {\n  match row.disposition {\n    CooperativelyPollable => true\n    OpaqueHostCallUnbounded { operation: _ } => false\n    ReachabilityUnobserved => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_imported_projected_complete.rs",
+    includes: ["crate::v2_workflow_floor_terminal_ledger::ClaimPreemptionReachability::CooperativelyPollable => true", "crate::v2_workflow_floor_terminal_ledger::ClaimPreemptionReachability::OpaqueHostCallUnbounded { operation: _, .. } => false", "crate::v2_workflow_floor_terminal_ledger::ClaimPreemptionReachability::ReachabilityUnobserved => false"],
+    excludes: []
+  )
 }
 
-data cross_module_trio_provider: String = "module exhaust.provider\ntype Trio = A | B | C\n"
-data cross_module_quartet_provider: String = "module exhaust.provider\ntype Trio = A | B | C | D\n"
-data cross_module_missing_consumer: String = "module exhaust.consumer\nimport exhaust.provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true B => false } }\n"
-data cross_module_complete_consumer: String = "module exhaust.consumer\nimport exhaust.provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true B => false C => true } }\n"
-data cross_module_catch_all_consumer: String = "module exhaust.consumer\nimport exhaust.provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true _ => false } }\n"
-data unresolved_scrutinee_consumer: String = "module exhaust.unresolved\nfn f(x: MissingType) -> Bool { match x { A => true } }\n"
+test fn w_cross_module_complete_match_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust.consumer\nimport test.fixture.match_exhaustiveness_trio_provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true B => false C => true } }\n")),
+    emitted_file: "src/exhaust_consumer.rs",
+    includes: ["crate::test_fixture_match_exhaustiveness_trio_provider::Trio::A => true", "crate::test_fixture_match_exhaustiveness_trio_provider::Trio::B => false", "crate::test_fixture_match_exhaustiveness_trio_provider::Trio::C => true"],
+    excludes: []
+  )
+}
 
-fn cross_module_run(provider: String, consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("exhaust/provider.dag", provider),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("exhaust/consumer.dag", consumer)
-    ],
-    "exhaust/consumer.dag"
+test fn w_cross_module_catch_all_is_permitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust.consumer\nimport test.fixture.match_exhaustiveness_trio_provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true _ => false } }\n")),
+    emitted_file: "src/exhaust_consumer.rs",
+    includes: ["crate::test_fixture_match_exhaustiveness_trio_provider::Trio::A => true,
+    _ => false,"],
+    excludes: []
+  )
+}
+
+test fn w_nested_variant_pattern_covering_every_inner_arm_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_complete\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: P { v: v } } => v\n    A { i: Q } => false\n    B => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_nested_complete.rs",
+    includes: ["crate::exhaust_nested_complete::Outer::A { i: ref __rc_i, .. } => { match __rc_i.as_ref() {
+    crate::exhaust_nested_complete::Inner::P { v: v, .. } => v.clone(),
+    crate::exhaust_nested_complete::Inner::Q => false,
+} }", "crate::exhaust_nested_complete::Outer::B => false"],
+    excludes: []
+  )
+}
+
+test fn w_wildcard_field_binding_still_covers_its_variant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_wildcard\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: _ } => true\n    B => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_nested_wildcard.rs",
+    includes: ["crate::exhaust_nested_wildcard::Outer::A { i: _, .. } => true", "crate::exhaust_nested_wildcard::Outer::B => false"],
+    excludes: []
+  )
+}
+
+test fn w_named_field_binding_still_covers_its_variant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_bare\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: i } => true\n    B => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_nested_bare.rs",
+    includes: ["crate::exhaust_nested_bare::Outer::A { i: i, .. } => true", "crate::exhaust_nested_bare::Outer::B => false"],
+    excludes: []
+  )
+}
+
+test fn w_two_nested_columns_covered_pairwise_are_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_pair_complete\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: P } => true\n    A { x: P, y: Q } => true\n    A { x: Q, y: P } => false\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_nested_pair_complete.rs",
+    includes: ["crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::P, y: crate::exhaust_nested_pair_complete::Inner::P, .. } => true", "crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::P, y: crate::exhaust_nested_pair_complete::Inner::Q, .. } => true", "crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::Q, y: crate::exhaust_nested_pair_complete::Inner::P, .. } => false", "crate::exhaust_nested_pair_complete::Outer::A { x: crate::exhaust_nested_pair_complete::Inner::Q, y: crate::exhaust_nested_pair_complete::Inner::Q, .. } => false", "crate::exhaust_nested_pair_complete::Outer::B => false"],
+    excludes: []
+  )
+}
+
+test fn w_overlapping_wildcard_columns_are_not_over_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_overlapping\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: _ } => true\n    A { x: _, y: P } => true\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_nested_overlapping.rs",
+    includes: ["crate::exhaust_nested_overlapping::Outer::A { x: crate::exhaust_nested_overlapping::Inner::P, .. } => true", "crate::exhaust_nested_overlapping::Outer::A { y: crate::exhaust_nested_overlapping::Inner::P, .. } => true", "crate::exhaust_nested_overlapping::Outer::A { x: crate::exhaust_nested_overlapping::Inner::Q, y: crate::exhaust_nested_overlapping::Inner::Q, .. } => false", "crate::exhaust_nested_overlapping::Outer::B => false"],
+    excludes: []
+  )
+}
+
+test fn w_optional_nested_covering_every_inner_variant_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_optional_nested_complete\ntype Kind = KA { n: Bool } | KB { n: Bool } | KC\nfn f(v: Kind?) -> Bool {\n  match v {\n    Absent => false\n    Present { value: KA { n: n } } => n\n    Present { value: KB { n: n } } => n\n    Present { value: KC } => true\n  }\n}\n")),
+    emitted_file: "src/exhaust_optional_nested_complete.rs",
+    includes: ["std::option::Option::None => false", "Some(crate::exhaust_optional_nested_complete::Kind::KA { n: n, .. }) => n.clone()", "Some(crate::exhaust_optional_nested_complete::Kind::KB { n: n, .. }) => n.clone()", "Some(crate::exhaust_optional_nested_complete::Kind::KC) => true"],
+    excludes: []
+  )
+}
+
+test fn w_variant_type_position_covering_the_parent_roster_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_variant_type_position_covered\ntype Obs = VPresent | VAbsent { tool: Bool }\nfn producer() -> VAbsent? { none }\nfn f() -> Bool {\n  match producer() {\n    Present { value: VAbsent { tool: t } } => t\n    Present { value: VPresent } => false\n    Absent => false\n  }\n}\n")),
+    emitted_file: "src/exhaust_variant_type_position_covered.rs",
+    includes: ["Some(crate::exhaust_variant_type_position_covered::Obs::VAbsent { tool: t, .. }) => t.clone()", "Some(crate::exhaust_variant_type_position_covered::Obs::VPresent) => false", "std::option::Option::None => false"],
+    excludes: []
+  )
+}
+
+test fn w_dotted_declared_arm_covered_by_bare_patterns_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module dotted_decl_covered\ntype T = a.b.Alpha | Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n")),
+    emitted_file: "src/dotted_decl_covered.rs",
+    includes: ["crate::dotted_decl_covered::T::Alpha => true", "crate::dotted_decl_covered::T::Beta => false"],
+    excludes: []
+  )
+}
+
+test fn w_dotted_declared_arm_is_not_reported_missing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module dotted_decl_covered\ntype T = a.b.Alpha | Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n")),
+    emitted_file: "src/dotted_decl_covered.rs",
+    includes: ["crate::dotted_decl_covered::T::Alpha => true,
+    crate::dotted_decl_covered::T::Beta => false,"],
+    excludes: []
+  )
+}
+
+test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module dotted_decl_covered\ntype T = a.b.Alpha | Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n")),
+    emitted_file: "src/dotted_decl_covered.rs",
+    includes: ["crate::dotted_decl_covered::T::Alpha => true,
+    crate::dotted_decl_covered::T::Beta => false,"],
+    excludes: []
+  )
+}
+
+test fn w_missing_coproduct_arm_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_missing\ntype Trio = Red | Green | Blue\nfn f(c: Trio) -> Bool {\n  match c {\n    Red => true\n    Green => false\n  }\n}\n")),
+    rendered_path: "src/exhaust_missing.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
+}
+
+test fn w_imported_projected_missing_arm_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_imported_projected_missing\nimport v2.workflow.floor_terminal_ledger { ClaimPreemptionReachability, CooperativelyPollable, OpaqueHostCallUnbounded, ReachabilityUnobserved }\ntype Row { disposition: ClaimPreemptionReachability }\nfn f(row: Row) -> Bool {\n  match row.disposition {\n    CooperativelyPollable => true\n    OpaqueHostCallUnbounded { operation: _ } => false\n  }\n}\n")),
+    rendered_path: "src/exhaust_imported_projected_missing.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
   )
 }
 
 test fn w_cross_module_missing_c_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_missing_consumer),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_cross_module_complete_match_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_complete_consumer),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_cross_module_catch_all_is_permitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: cross_module_run(provider: cross_module_trio_provider, consumer: cross_module_catch_all_consumer),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust.consumer\nimport test.fixture.match_exhaustiveness_trio_provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true B => false } }\n")),
+    rendered_path: "src/exhaust_consumer.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
 
 test fn w_cross_module_provider_growth_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: cross_module_run(provider: cross_module_quartet_provider, consumer: cross_module_complete_consumer),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust.consumer\nimport test.fixture.match_exhaustiveness_quartet_provider { Trio, A, B, C }\ntype Row { disposition: Trio }\nfn f(row: Row) -> Bool { match row.disposition { A => true B => false C => true } }\n")),
+    rendered_path: "src/exhaust_consumer.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
 
 test fn w_unresolved_scrutinee_refuses_instead_of_becoming_not_a_coproduct() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-      [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("exhaust/unresolved.dag", unresolved_scrutinee_consumer)],
-      "exhaust/unresolved.dag"
-    ),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnresolvedType"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust.unresolved\nfn f(x: MissingType) -> Bool { match x { A => true } }\n")),
+    rendered_path: "src/exhaust_unresolved.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "MissingType")]
+  )
 }
-
-data nested_missing_source: String = "module exhaust_nested_missing\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: P { v: v } } => v\n    B => false\n  }\n}\n"
-
-data nested_complete_source: String = "module exhaust_nested_complete\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: P { v: v } } => v\n    A { i: Q } => false\n    B => false\n  }\n}\n"
-
-data nested_wildcard_field_source: String = "module exhaust_nested_wildcard\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: _ } => true\n    B => false\n  }\n}\n"
-
-data nested_bare_head_source: String = "module exhaust_nested_bare\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: i } => true\n    B => false\n  }\n}\n"
-
-data nested_pair_missing_source: String = "module exhaust_nested_pair_missing\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: P } => true\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n"
-
-data nested_pair_complete_source: String = "module exhaust_nested_pair_complete\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: P } => true\n    A { x: P, y: Q } => true\n    A { x: Q, y: P } => false\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n"
 
 test fn w_nested_variant_pattern_restricting_a_field_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_missing_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_nested_variant_pattern_covering_every_inner_arm_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_complete_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_wildcard_field_binding_still_covers_its_variant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_wildcard_field_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_named_field_binding_still_covers_its_variant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_bare_head_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_missing\ntype Inner = P { v: Bool } | Q\ntype Outer = A { i: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { i: P { v: v } } => v\n    B => false\n  }\n}\n")),
+    rendered_path: "src/exhaust_nested_missing.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
 
 test fn w_two_nested_columns_are_judged_jointly_not_per_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_pair_missing_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_nested_pair_missing\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: P } => true\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n")),
+    rendered_path: "src/exhaust_nested_pair_missing.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
-
-test fn w_two_nested_columns_covered_pairwise_are_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_pair_complete_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-data nested_overlapping_wildcard_source: String = "module exhaust_nested_overlapping\ntype Inner = P | Q\ntype Outer = A { x: Inner, y: Inner } | B\nfn f(o: Outer) -> Bool {\n  match o {\n    A { x: P, y: _ } => true\n    A { x: _, y: P } => true\n    A { x: Q, y: Q } => false\n    B => false\n  }\n}\n"
-
-test fn w_overlapping_wildcard_columns_are_not_over_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_overlapping_wildcard_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-data optional_nested_missing_source: String = "module exhaust_optional_nested_missing\ntype Kind = KA { n: Bool } | KB { n: Bool } | KC\nfn f(v: Kind?) -> Bool {\n  match v {\n    Absent => false\n    Present { value: KA { n: n } } => n\n    Present { value: KB { n: n } } => n\n  }\n}\n"
-
-data optional_nested_complete_source: String = "module exhaust_optional_nested_complete\ntype Kind = KA { n: Bool } | KB { n: Bool } | KC\nfn f(v: Kind?) -> Bool {\n  match v {\n    Absent => false\n    Present { value: KA { n: n } } => n\n    Present { value: KB { n: n } } => n\n    Present { value: KC } => true\n  }\n}\n"
 
 test fn w_optional_nested_missing_inner_variant_reports_one_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optional_nested_missing_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_optional_nested_missing\ntype Kind = KA { n: Bool } | KB { n: Bool } | KC\nfn f(v: Kind?) -> Bool {\n  match v {\n    Absent => false\n    Present { value: KA { n: n } } => n\n    Present { value: KB { n: n } } => n\n  }\n}\n")),
+    rendered_path: "src/exhaust_optional_nested_missing.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
-
-test fn w_optional_nested_covering_every_inner_variant_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optional_nested_complete_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-data variant_type_position_parent_roster_source: String = "module exhaust_variant_type_position\ntype Obs = VPresent | VAbsent { tool: Bool }\nfn producer() -> VAbsent? { none }\nfn f() -> Bool {\n  match producer() {\n    Present { value: VAbsent { tool: t } } => t\n    Absent => false\n  }\n}\n"
-
-data variant_type_position_parent_covered_source: String = "module exhaust_variant_type_position_covered\ntype Obs = VPresent | VAbsent { tool: Bool }\nfn producer() -> VAbsent? { none }\nfn f() -> Bool {\n  match producer() {\n    Present { value: VAbsent { tool: t } } => t\n    Present { value: VPresent } => false\n    Absent => false\n  }\n}\n"
 
 test fn w_variant_named_in_type_position_is_judged_against_its_parent_roster() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(variant_type_position_parent_roster_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_variant_type_position_covering_the_parent_roster_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(variant_type_position_parent_covered_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-data dotted_declared_arm_source: String = "module dotted_decl_covered\ntype T = a.b.Alpha | Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n"
-
-data dotted_declared_arm_missing_source: String = "module dotted_decl_missing\ntype T = a.b.Alpha | Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n  }\n}\n"
-
-data dotted_later_arm_source: String = "module dotted_decl_later_arm\ntype T = Alpha | a.b.Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n"
-
-fn single_source_run(path: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path, source)], path)
-}
-
-test fn w_dotted_declared_arm_covered_by_bare_patterns_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_dotted_declared_arm_is_not_reported_missing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn w_bare_pattern_resolves_against_a_dotted_declared_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_source_run(path: "dotted/covered.dag", source: dotted_declared_arm_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["VariantNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module exhaust_variant_type_position\ntype Obs = VPresent | VAbsent { tool: Bool }\nfn producer() -> VAbsent? { none }\nfn f() -> Bool {\n  match producer() {\n    Present { value: VAbsent { tool: t } } => t\n    Absent => false\n  }\n}\n")),
+    rendered_path: "src/exhaust_variant_type_position.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
 
 test fn w_dotted_declaration_with_a_genuinely_missing_arm_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_source_run(path: "dotted/missing.dag", source: dotted_declared_arm_missing_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["NonExhaustiveMatch"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module dotted_decl_missing\ntype T = a.b.Alpha | Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n  }\n}\n")),
+    rendered_path: "src/dotted_decl_missing.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
 
 test fn w_dotted_arm_in_later_position_refuses_at_parse() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_source_run(path: "dotted/later.dag", source: dotted_later_arm_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module dotted_decl_later_arm\ntype T = Alpha | a.b.Beta\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n    Beta => false\n  }\n}\n")),
+    rendered_path: "src/dotted_decl_later_arm.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected item declaration (alias, type, fn, service, resource, data, extern, …")]
+  )
 }
 
-data colliding_leaf_declaration_source: String = "module colliding_leaf_decl\ntype T = a.b.Alpha | Alpha\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n  }\n}\n"
-
 test fn w_two_declared_arms_sharing_a_leaf_key_refuse_rather_than_bind_the_first() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: single_source_run(path: "dotted/collide.dag", source: colliding_leaf_declaration_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module colliding_leaf_decl\ntype T = a.b.Alpha | Alpha\nfn f(t: T) -> Bool {\n  match t {\n    Alpha => true\n  }\n}\n")),
+    rendered_path: "src/colliding_leaf_decl.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "Alpha")]
+  )
 }

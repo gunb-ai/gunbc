@@ -2961,21 +2961,18 @@ pub fn call_named_arg_string_optional(
     arg_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for a in call.children.clone().iter().cloned() {
             if match arg_name_at(a.clone(), source_indices.clone()) {
                 Some(n) => (n.clone() == arg_name.clone()),
                 std::option::Option::None => false,
             } {
-                __result.push(a);
+                __result = __result.or(std::option::Option::Some(a));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(arg) => expr_literal_string_optional(arg_value(arg.clone())),
         std::option::Option::None => std::option::Option::None,
     }
@@ -3048,18 +3045,15 @@ pub fn fn_admit_callers(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Vec<Rc<AdmitCallersEntry>>>> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for p in n.properties.clone().iter().cloned() {
             if (p.name.clone() == "admit_callers".to_string()) {
-                __result.push(p);
+                __result = __result.or(std::option::Option::Some(p));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(p) => Some(admit_callers_entries_from_list(
             field_init_node_value(p.clone()).children.clone(),
             source_indices,
@@ -3074,20 +3068,21 @@ pub fn admit_callers_entry_uninterpretable_spans(
     Rc::new({
         let mut __result = Vec::new();
         for e in entries.iter().cloned() {
-            __result.extend(
-                (*match (*e.clone()).clone() {
-                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
-                        coords: _,
-                        ..
-                    } => Rc::new(vec![]),
-                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
-                        span: s,
-                        ..
-                    } => Rc::new(vec![s.clone()]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match (*e.clone()).clone() {
+                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
+                    coords: _,
+                    ..
+                } => Rc::new(vec![]),
+                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
+                    span: s,
+                    ..
+                } => Rc::new(vec![s.clone()]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -3099,20 +3094,21 @@ pub fn admit_callers_entry_coords(
     Rc::new({
         let mut __result = Vec::new();
         for e in entries.iter().cloned() {
-            __result.extend(
-                (*match (*e.clone()).clone() {
-                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
-                        coords: c,
-                        ..
-                    } => Rc::new(vec![c.clone()]),
-                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
-                        span: _,
-                        ..
-                    } => Rc::new(vec![]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match (*e.clone()).clone() {
+                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
+                    coords: c,
+                    ..
+                } => Rc::new(vec![c.clone()]),
+                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
+                    span: _,
+                    ..
+                } => Rc::new(vec![]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -3792,18 +3788,15 @@ pub fn find_property(
     prop_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for p in props.iter().cloned() {
             if (field_init_node_name_at(p.clone(), source_indices.clone()) == prop_name.clone()) {
-                __result.push(p);
+                __result = __result.or(std::option::Option::Some(p));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(fi) => Some(field_init_node_value(fi.clone())),
         std::option::Option::None => std::option::Option::None,
     }
@@ -3919,18 +3912,15 @@ pub fn record_lit_named_field_value_optional(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     match record_lit_expr_optional(record_expr) {
-        Some(record) => match Rc::new({
-            let mut __result = Vec::new();
+        Some(record) => match {
+            let mut __result = std::option::Option::None;
             for fi in record.children.clone().iter().cloned() {
                 if (field_init_node_name_at(fi.clone(), source_indices.clone()) == field.clone()) {
-                    __result.push(fi);
+                    __result = __result.or(std::option::Option::Some(fi));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(fi) => Some(field_init_node_value(fi.clone())),
             std::option::Option::None => std::option::Option::None,
         },
@@ -4457,16 +4447,7 @@ pub fn expr_has_non_tail_self_call(
                             let mut __found = false;
                             for p in {
                                 let mut __result = std::vec::Vec::new();
-                                for p in Rc::new(
-                                    ss.clone()
-                                        .iter()
-                                        .cloned()
-                                        .enumerate()
-                                        .map(|(i, v)| (i as i64, v))
-                                        .collect::<Vec<_>>(),
-                                )
-                                .iter()
-                                .cloned()
+                                for p in ss.iter().cloned().enumerate().map(|(i, v)| (i as i64, v))
                                 {
                                     if (p.0.clone() < v1_rt::int_sub(ss_count.clone(), 1)) {
                                         __result.push(p);
@@ -4583,17 +4564,15 @@ pub fn service_config_known_fields() -> Rc<Vec<ServiceConfigField>> {
 }
 
 pub fn service_config_field_for_property_name(name: String) -> Option<ServiceConfigField> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for f in service_config_known_fields().iter().cloned() {
             if (service_config_field_property_name(f.clone()) == name.clone()) {
-                __result.push(f);
+                __result = __result.or(std::option::Option::Some(f));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn service_config_properties(
@@ -5339,6 +5318,10 @@ pub struct LineCol {
     pub col: i64,
 }
 
+pub fn integer_text(value: i64) -> String {
+    (value).to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NewlineIndex {
     pub file: String,
@@ -5348,24 +5331,18 @@ pub struct NewlineIndex {
 
 pub fn newline_index_from_chars(file: String, char_codes: Rc<Vec<i64>>) -> Rc<NewlineIndex> {
     {
-        let offsets = Rc::new(
-            char_codes
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(Rc::new(vec![]), |acc: Rc<Vec<i64>>, pair: (i64, i64)| {
-            if (pair.1.clone() == 10) {
-                v1_rt::rc_list_push(acc, pair.0.clone())
-            } else {
-                acc
-            }
-        });
+        let offsets = char_codes
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(Rc::new(vec![]), |acc: Rc<Vec<i64>>, pair: (i64, i64)| {
+                if (pair.1.clone() == 10) {
+                    v1_rt::rc_list_push(acc, pair.0.clone())
+                } else {
+                    acc
+                }
+            });
         Rc::new(NewlineIndex {
             file: file.clone(),
             offsets: offsets.clone(),
@@ -5392,16 +5369,7 @@ pub fn byte_to_line_col(index: Rc<NewlineIndex>, offset: i64) -> LineCol {
             offset.clone()
         };
         let line = v1_rt::int_add(
-            (Rc::new({
-                let mut __result = Vec::new();
-                for o in index.offsets.clone().iter().cloned() {
-                    if (o.clone() < clamped.clone()) {
-                        __result.push(o);
-                    }
-                }
-                __result
-            })
-            .len() as i64),
+            crate::std_algebra::sorted_int_lower_bound(index.offsets.clone(), clamped.clone()),
             1,
         );
         let line_start = if (line.clone() <= 1) {

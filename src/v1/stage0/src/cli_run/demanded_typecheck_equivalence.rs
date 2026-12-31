@@ -1509,7 +1509,7 @@ fn grain_seeds_wire_contract_read_rows_so_the_decode_index_resolves_actor_spelli
             assert!(!unrelated.contains(row), "unrelated ID demands {row}");
         }
         assert!(!names.contains("extdeps.github.workflow_runs.extdeps_external_authority_anchor"));
-        use crate::v1_compiler_emit_rust::policy_is_string_variant;
+        use crate::v1_compiler_rust_wire::policy_is_string_variant;
         for written in [
             "extdeps.github.github.UserType",
             "extdeps.github.workflow_runs.WorkflowRunStatus",
