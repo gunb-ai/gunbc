@@ -1504,12 +1504,17 @@ fn census_host_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
   }
 }
 
+fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+}
+
 fn census_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
     built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: "/srv/bmc/gunbc-census.iso" as std.types.NonEmptyStr)),
     path: "/srv/bmc/gunbc-census.iso" as std.types.NonEmptyStr,
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
+    size: seeded_publication_size(),
   }
 }
 

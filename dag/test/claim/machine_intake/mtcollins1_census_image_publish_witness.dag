@@ -29,10 +29,14 @@ fn census_built() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeed
   }
 }
 
+fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+}
+
 fn published_clean(ok: Bool) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   match census_built() {
     Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
-    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: none }
+    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: none, size: seeded_publication_size() }
   }
 }
 
@@ -70,7 +74,7 @@ test fn an_unbuilt_rebuild_stops_the_run() -> Bool {
 test fn a_publication_with_staging_residue_does_not_hold() -> Bool {
   let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => match census_built() {
     Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
-    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: std.optional.Present { value: "/srv/bmc/x.iso.gunbc-staging: failed exit=1" } }
+    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: std.optional.Present { value: "/srv/bmc/x.iso.gunbc-staging: failed exit=1" }, size: seeded_publication_size() }
   })
   !gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a) && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "staging_residue=")
 }
@@ -96,7 +100,7 @@ test fn a_staging_residue_survives_a_later_record_write_failure() -> Bool {
   })
   let text = gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a)
   !gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a)
-    && match a { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishRan { regression: _, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: std.optional.Present { value: _ }, record: _ } } => true _ => false }
+    && match a { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishRan { regression: _, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: std.optional.Present { value: _ }, record: _, size: _ } } => true _ => false }
     && string_contains(s: text, pattern: "staging_residue=/srv/bmc/x.iso.gunbc-staging")
     && string_contains(s: text, pattern: "derivation_record=NOT CONVERGED (destination state unknown)")
     && string_contains(s: text, pattern: "output_digest=")

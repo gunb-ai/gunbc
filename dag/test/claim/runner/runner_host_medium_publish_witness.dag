@@ -67,7 +67,7 @@ test fn a_refused_publication_does_not_hold() -> Bool {
 test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr }
+      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
       gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a)
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_build_receipt")
@@ -79,11 +79,15 @@ test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> B
   }
 }
 
+fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+}
+
 test fn a_published_image_with_an_unremoved_build_directory_does_not_hold() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
       !gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-        built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.RemovalUnconfirmed { dir: "/tmp/w" as std.types.NonEmptyStr, exit_code: 1, stderr: "r" }, staging_residue: none }, link: gunbc.runner.runner_host_medium_publish.ServedLinkNotSet { reason: "r" } , receipt: std.optional.Absent })
+        built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.RemovalUnconfirmed { dir: "/tmp/w" as std.types.NonEmptyStr, exit_code: 1, stderr: "r" }, staging_residue: none, size: seeded_publication_size() }, link: gunbc.runner.runner_host_medium_publish.ServedLinkNotSet { reason: "r" } , receipt: std.optional.Absent })
     _ => false
   }
 }
@@ -101,7 +105,7 @@ fn link_word(l: gunbc.runner.runner_host_medium_publish.ServedLinkReading) -> St
 test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let set_ok_read_lost = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandUnanswered { cause: "readlink overran its deadline" } })
       let set_lost = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandUnanswered { cause: "ln overran its deadline" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso" } })
       link_word(l: set_ok_read_lost) == "set-unverified"
@@ -122,7 +126,7 @@ test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification
 test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let pointed = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso\n" } })
       let elsewhere = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/older.iso\n" } })
       let unset = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: "ln: Permission denied" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso" } })
@@ -144,7 +148,7 @@ test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly
 test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let link_ok = gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
       let ran = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: held, link: link_ok , receipt: std.optional.Absent }
       let cleanup_path = "/var/tmp/gunbc-mtcollins1-baked-release.AAAAAAAA" as std.types.NonEmptyStr

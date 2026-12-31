@@ -19,11 +19,41 @@ type SeededImageResolution
   | SeededImageRecordDiverged { path: std.types.NonEmptyStr, recorded: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
   | SeededImageUnobservable { reason: String }
 
+type SeededImageSize
+  = SizeMeasured { size: std.measure.ByteSize }
+  | SizeUnreadable { reason: String }
+
+fn seeded_image_size_text(s: SeededImageSize) -> String {
+  match s {
+    SizeMeasured { size: v } => concat("bytes=", to_string(std.measure.byte_size_count(b: v)))
+    SizeUnreadable { reason: r } => concat("size_unreadable=", r)
+  }
+}
+
+fn seeded_image_size_of(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
+  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.stat.stat_size_bytes_command(path: path as String)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+      match parse_int(s: std.algebra.trim(s: o)) {
+        std.optional.Absent => SizeUnreadable { reason: concat("stat of ", path as String, " answered no byte count: <", std.algebra.trim(s: o), ">") }
+        std.optional.Present { value: n } =>
+          if n < 0 {
+            SizeUnreadable { reason: concat("stat of ", path as String, " answered a negative byte count") }
+          } else {
+            match std.checked_arithmetic.checked_int_magnitude(a: n) {
+              std.checked_arithmetic.CheckedNatOverflow { cause: _ } => SizeUnreadable { reason: concat("stat's byte count for ", path as String, " does not fit a Nat") }
+              std.checked_arithmetic.CheckedNatReady { value: v } => SizeMeasured { size: std.measure.byte_size(count: v) }
+            }
+          }
+      }
+    other => SizeUnreadable { reason: concat("stat of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
+  }
+}
+
 type SeededImagePublication
-  = SeededImagePublished { built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String? }
-  | SeededImageAlreadyPublished { built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr }
+  = SeededImagePublished { built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?, size: SeededImageSize }
+  | SeededImageAlreadyPublished { built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, size: SeededImageSize }
   | SeededImagePublicationRefused { reason: String, work: gunbc.host_command_binding.ScratchOutcome }
-  | SeededImagePublishedRecordNotWritten { built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?, record: gunbc.host_command_binding.HostFileWrite }
+  | SeededImagePublishedRecordNotWritten { built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?, record: gunbc.host_command_binding.HostFileWrite, size: SeededImageSize }
 
 fn seeded_image_publication_refused(reason: String) -> SeededImagePublication {
   SeededImagePublicationRefused { reason: reason, work: gunbc.host_command_binding.CreationNotRequested }
@@ -116,19 +146,20 @@ fn publish_staged_seeded_image(host: gunbc.host_command_binding.CommandHost, bou
   }
 }
 
-fn seeded_image_publication_after_record(built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?, record: gunbc.host_command_binding.HostFileWrite) -> SeededImagePublication {
+fn seeded_image_publication_after_record(built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?, size: SeededImageSize, record: gunbc.host_command_binding.HostFileWrite) -> SeededImagePublication {
   match record {
-    gunbc.host_command_binding.HostFileWritten => SeededImagePublished { built: built, path: path, work: work, staging_residue: staging_residue }
-    other => SeededImagePublishedRecordNotWritten { built: built, path: path, work: work, staging_residue: staging_residue, record: other }
+    gunbc.host_command_binding.HostFileWritten => SeededImagePublished { built: built, path: path, work: work, staging_residue: staging_residue, size: size }
+    other => SeededImagePublishedRecordNotWritten { built: built, path: path, work: work, staging_residue: staging_residue, record: other, size: size }
   }
 }
 
-fn record_published_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?) -> SeededImagePublication {
+fn record_published_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, work: gunbc.host_command_binding.ScratchOutcome, staging_residue: String?, size: SeededImageSize) -> SeededImagePublication {
   seeded_image_publication_after_record(
     built: built,
     path: path,
     work: work,
     staging_residue: staging_residue,
+    size: size,
     record: gunbc.host_command_binding.host_write_file(host: host, path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir, input: input), content: concat(built.output_digest.hex as String, "\n"), scope_root: dir),
   )
 }
@@ -148,11 +179,11 @@ fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, inpu
         SeededImagePublicationRefused { reason: concat("the measured digest names ", digest.path as String, ", not the staged ", s as String, " or published ", path as String), work: w }
       } else {
       match publish_staged_seeded_image(host: host, boundary: boundary, staging_path: s, published_path: path, digest: digest.hex) {
-        gunbc.machine_intake.boot_image_fetch.BootImageAdmitted { path: _, digest: _ } => record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: none)
+        gunbc.machine_intake.boot_image_fetch.BootImageAdmitted { path: _, digest: _ } => record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: none, size: seeded_image_size_of(host: host, path: path))
         gunbc.machine_intake.boot_image_fetch.BootImageAdmittedStagingRemains { path: _, digest: _, staging: st, reason: r } =>
-          record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": ", r) })
+          record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": ", r) }, size: seeded_image_size_of(host: host, path: path))
         BootImageAdmittedStagingUnconfirmed { path: _, digest: _, staging: st, reason: r } =>
-          record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": UNCONFIRMED ", r) })
+          record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": UNCONFIRMED ", r) }, size: seeded_image_size_of(host: host, path: path))
         other => SeededImagePublicationRefused { reason: seeded_image_publish_refusal(outcome: other), work: w }
       }
       }
@@ -178,7 +209,7 @@ fn publish_seeded_image_resolving(host: gunbc.host_command_binding.CommandHost, 
     std.optional.Absent => {
       let dir = seeded_image_boundary_dir(boundary: boundary)
       match resolve(host, input, dir) {
-        SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p }
+        SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p, size: seeded_image_size_of(host: host, path: p) }
         SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
           seeded_image_publication_refused(reason: concat("derivation record names ", r as String, " but ", p as String, " reads ", o as String))
         SeededImageUnobservable { reason: r } => seeded_image_publication_refused(reason: r)
@@ -207,32 +238,33 @@ fn build_and_publish_seeded_image(host: gunbc.host_command_binding.CommandHost, 
 
 fn seeded_image_publication_holds(p: SeededImagePublication) -> Bool {
   match p {
-    SeededImageAlreadyPublished { built: _, path: _ } => true
-    SeededImagePublished { built: _, path: _, work: w, staging_residue: residue } =>
+    SeededImageAlreadyPublished { built: _, path: _, size: _ } => true
+    SeededImagePublished { built: _, path: _, work: w, staging_residue: residue, size: _ } =>
       gunbc.host_command_binding.scratch_removed(o: w) && match residue { Absent => true std.optional.Present { value: _ } => false }
     SeededImagePublicationRefused { reason: _, work: _ } => false
-    SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => false
+    SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } => false
   }
 }
 
-fn render_seeded_image_built(built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr) -> String {
+fn render_seeded_image_built(built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, size: SeededImageSize) -> String {
   concat(
     "image_name=", built.image_name as String, "\n",
     "output_digest=", built.output_digest.hex as String, "\n",
     "build_key=", built.build_key as String, "\n",
     "published_path=", path as String, "\n",
+    seeded_image_size_text(s: size), "\n",
   )
 }
 
 fn render_seeded_image_publication(p: SeededImagePublication) -> String {
   match p {
-    SeededImagePublished { built: b, path: path, work: w, staging_residue: residue } =>
-      concat(render_seeded_image_built(built: b, path: path), gunbc.host_command_binding.render_scratch_outcome(label: "build_work", prefix: "", o: w),
+    SeededImagePublished { built: b, path: path, work: w, staging_residue: residue, size: size } =>
+      concat(render_seeded_image_built(built: b, path: path, size: size), gunbc.host_command_binding.render_scratch_outcome(label: "build_work", prefix: "", o: w),
         match residue { Absent => "" std.optional.Present { value: r } => concat("staging_residue=", r, "\n") })
-    SeededImageAlreadyPublished { built: b, path: path } => concat("already_published=true\n", render_seeded_image_built(built: b, path: path))
+    SeededImageAlreadyPublished { built: b, path: path, size: size } => concat("already_published=true\n", render_seeded_image_built(built: b, path: path, size: size))
     SeededImagePublicationRefused { reason: r, work: w } => concat("publication=refused\npublication_reason=", r, "\n", gunbc.host_command_binding.render_scratch_outcome(label: "build_work", prefix: "", o: w))
-    SeededImagePublishedRecordNotWritten { built: b, path: path, work: w, staging_residue: residue, record: rec } =>
-      concat(render_seeded_image_built(built: b, path: path), "derivation_record=", gunbc.host_command_binding.host_file_write_text(w: rec), "\n", gunbc.host_command_binding.render_scratch_outcome(label: "build_work", prefix: "", o: w),
+    SeededImagePublishedRecordNotWritten { built: b, path: path, work: w, staging_residue: residue, record: rec, size: size } =>
+      concat(render_seeded_image_built(built: b, path: path, size: size), "derivation_record=", gunbc.host_command_binding.host_file_write_text(w: rec), "\n", gunbc.host_command_binding.render_scratch_outcome(label: "build_work", prefix: "", o: w),
         match residue { Absent => "" std.optional.Present { value: r } => concat("staging_residue=", r, "\n") })
   }
 }
